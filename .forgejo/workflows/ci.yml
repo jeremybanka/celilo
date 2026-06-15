@@ -1,13 +1,45 @@
-# First CI workflow for celilo/celilo. Bring-up smoke test proving the
-# self-hosted forgejo-runner (celilo-light-1, dmz) executes jobs end to end.
-# Real lint/test/build jobs follow once the builder profile lands
-# (v2/FORGEJO_RUNNER.md).
+# CI validation for celilo — runs on the self-hosted forgejo-runner (host-mode,
+# label `native`). Phase 1 of apps/celilo/designs/FORGEJO_CI_PUBLISH.md.
+#
+# The runner provides only mise + build-essential; this job materializes the
+# repo-pinned toolchain (.mise.toml -> bun) and runs the zero-tolerance gates
+# (tests / lint / typecheck). No node needed: git-native checkout, bun for
+# everything. Publishing is a separate, dispatch-only workflow (Phase 2) — this
+# one is read-only and secret-free.
 name: ci
-on: [push, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
 jobs:
-  smoke:
+  validate:
     runs-on: native
     steps:
-      - run: echo "celilo self-hosted runner executed a job"
-      - run: uname -a
-      - run: date -u
+      - name: Checkout (git-native, token auth — no JS action / node)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          host="${GITHUB_SERVER_URL#http*://}"
+          git init -q .
+          git remote add origin "https://token:${TOKEN}@${host}/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git checkout -q "${GITHUB_SHA}"
+
+      - name: Materialize toolchain (mise -> bun from .mise.toml)
+        run: mise install --yes
+
+      - name: Install dependencies
+        run: mise exec -- bun install --frozen-lockfile
+
+      # Cheap checks first — fail fast. Lint (~200ms) before typecheck (seconds)
+      # before the slow unit tests, so a style/type slip kills the PR in seconds.
+      - name: Lint (biome)
+        run: cd apps/celilo && mise exec -- bunx biome check src/
+
+      - name: Typecheck
+        run: cd apps/celilo && mise exec -- bunx tsc --noEmit
+
+      - name: Unit tests
+        run: mise exec -- bun run test:unit

@@ -1,0 +1,6 @@
+# Toolchain pin for celilo. CI (the self-hosted forgejo-runner) and local dev
+# both run this exact bun via mise — `mise install` materializes it. Keep in
+# sync with packaging/celilo/conffiles/mise.toml.template (the .deb's pin).
+# See apps/celilo/designs/FORGEJO_CI_PUBLISH.md (D1).
+[tools]
+bun = "1.3.3"

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { skipIntegration } from '../test-utils/integration-guard';
 import { getDataDir, getDbPath, getMasterKeyPath, getModuleStoragePath } from './paths';
 
 describe('paths configuration', () => {
@@ -34,18 +35,21 @@ describe('paths configuration', () => {
       expect(path).toMatch(/celilo-data\/modules$/);
     });
 
-    it('returns platform-specific path by default', () => {
-      process.env.CELILO_DATA_DIR = undefined;
-      process.env.ENVIRONMENT = undefined;
+    it.skipIf(skipIntegration({ platform: 'darwin' }))(
+      'returns platform-specific path by default',
+      () => {
+        process.env.CELILO_DATA_DIR = undefined;
+        process.env.ENVIRONMENT = undefined;
 
-      const path = getModuleStoragePath();
+        const path = getModuleStoragePath();
 
-      if (process.platform === 'darwin') {
-        expect(path).toMatch(/Library\/Application Support\/celilo\/modules$/);
-      } else {
-        expect(path).toBe('/var/lib/celilo/modules');
-      }
-    });
+        if (process.platform === 'darwin') {
+          expect(path).toMatch(/Library\/Application Support\/celilo\/modules$/);
+        } else {
+          expect(path).toBe('/var/lib/celilo/modules');
+        }
+      },
+    );
 
     it('prioritizes CELILO_DATA_DIR over ENVIRONMENT=dev', () => {
       process.env.CELILO_DATA_DIR = '/custom/data';
@@ -73,18 +77,21 @@ describe('paths configuration', () => {
       expect(path).toMatch(/celilo-data$/);
     });
 
-    it('returns platform-specific path by default', () => {
-      process.env.CELILO_DATA_DIR = undefined;
-      process.env.ENVIRONMENT = undefined;
+    it.skipIf(skipIntegration({ platform: 'darwin' }))(
+      'returns platform-specific path by default',
+      () => {
+        process.env.CELILO_DATA_DIR = undefined;
+        process.env.ENVIRONMENT = undefined;
 
-      const path = getDataDir();
+        const path = getDataDir();
 
-      if (process.platform === 'darwin') {
-        expect(path).toMatch(/Library\/Application Support\/celilo$/);
-      } else {
-        expect(path).toBe('/var/lib/celilo');
-      }
-    });
+        if (process.platform === 'darwin') {
+          expect(path).toMatch(/Library\/Application Support\/celilo$/);
+        } else {
+          expect(path).toBe('/var/lib/celilo');
+        }
+      },
+    );
   });
 
   describe('getMasterKeyPath', () => {
@@ -103,19 +110,22 @@ describe('paths configuration', () => {
       expect(path).toBe('/custom/data/master.key');
     });
 
-    it('uses platform-specific data dir by default', () => {
-      process.env.CELILO_MASTER_KEY_PATH = undefined;
-      process.env.CELILO_DATA_DIR = undefined;
-      process.env.ENVIRONMENT = undefined;
+    it.skipIf(skipIntegration({ platform: 'darwin' }))(
+      'uses platform-specific data dir by default',
+      () => {
+        process.env.CELILO_MASTER_KEY_PATH = undefined;
+        process.env.CELILO_DATA_DIR = undefined;
+        process.env.ENVIRONMENT = undefined;
 
-      const path = getMasterKeyPath();
+        const path = getMasterKeyPath();
 
-      if (process.platform === 'darwin') {
-        expect(path).toMatch(/Library\/Application Support\/celilo\/master\.key$/);
-      } else {
-        expect(path).toBe('/var/lib/celilo/master.key');
-      }
-    });
+        if (process.platform === 'darwin') {
+          expect(path).toMatch(/Library\/Application Support\/celilo\/master\.key$/);
+        } else {
+          expect(path).toBe('/var/lib/celilo/master.key');
+        }
+      },
+    );
   });
 
   describe('getDbPath', () => {
@@ -128,19 +138,22 @@ describe('paths configuration', () => {
       expect(path).toBe('/custom/path/celilo.db');
     });
 
-    it('returns data dir + celilo.db on macOS in production', () => {
-      process.env.CELILO_DB_PATH = undefined;
-      process.env.CELILO_DATA_DIR = undefined;
-      process.env.ENVIRONMENT = undefined;
+    it.skipIf(skipIntegration({ platform: 'darwin' }))(
+      'returns data dir + celilo.db on macOS in production',
+      () => {
+        process.env.CELILO_DB_PATH = undefined;
+        process.env.CELILO_DATA_DIR = undefined;
+        process.env.ENVIRONMENT = undefined;
 
-      const path = getDbPath();
+        const path = getDbPath();
 
-      if (process.platform === 'darwin') {
-        expect(path).toMatch(/Library\/Application Support\/celilo\/celilo.db$/);
-      } else {
-        expect(path).toBe('/var/lib/celilo/celilo.db');
-      }
-    });
+        if (process.platform === 'darwin') {
+          expect(path).toMatch(/Library\/Application Support\/celilo\/celilo.db$/);
+        } else {
+          expect(path).toBe('/var/lib/celilo/celilo.db');
+        }
+      },
+    );
 
     it('returns celilo-data/celilo.db in development mode', () => {
       process.env.CELILO_DB_PATH = undefined;

@@ -5,6 +5,7 @@ import { eq } from 'drizzle-orm';
 import { log } from '../cli/prompts';
 import { type DbClient, createDbClient } from '../db/client';
 import { moduleBuilds, modules } from '../db/schema';
+import { skipIntegration } from '../test-utils/integration-guard';
 import { buildModuleFromSource, getModuleBuildStatus, verifyArtifactsExist } from './module-build';
 
 const TEST_DB_PATH = './test-module-build.db';
@@ -156,12 +157,14 @@ describe('Module Build Service', () => {
       // We're just testing that detection happens (message logged)
     }, 10000); // 10 second timeout
 
-    test('should record build metadata in database', async () => {
-      await mkdir(TEST_MODULE_DIR, { recursive: true });
-      await mkdir(`${TEST_MODULE_DIR}/build`, { recursive: true });
-      await writeFile(
-        `${TEST_MODULE_DIR}/build/playbook.yml`,
-        `---
+    test.skipIf(skipIntegration({ tools: ['ansible'] }))(
+      'should record build metadata in database',
+      async () => {
+        await mkdir(TEST_MODULE_DIR, { recursive: true });
+        await mkdir(`${TEST_MODULE_DIR}/build`, { recursive: true });
+        await writeFile(
+          `${TEST_MODULE_DIR}/build/playbook.yml`,
+          `---
 - name: Quick test build
   hosts: localhost
   gather_facts: false
@@ -170,43 +173,45 @@ describe('Module Build Service', () => {
       ansible.builtin.debug:
         msg: "Build test"
 `,
-      );
+        );
 
-      db.insert(modules)
-        .values({
-          id: 'record-test',
-          name: 'Record Test',
-          version: '1.0.0',
-          sourcePath: TEST_MODULE_DIR,
-          manifestData: {
+        db.insert(modules)
+          .values({
             id: 'record-test',
             name: 'Record Test',
             version: '1.0.0',
-            build: {
-              script: 'build/playbook.yml',
+            sourcePath: TEST_MODULE_DIR,
+            manifestData: {
+              id: 'record-test',
+              name: 'Record Test',
+              version: '1.0.0',
+              build: {
+                script: 'build/playbook.yml',
+              },
             },
-          },
-        })
-        .run();
+          })
+          .run();
 
-      const result = await buildModuleFromSource('record-test', db);
+        const result = await buildModuleFromSource('record-test', db);
 
-      // Build should succeed (simple debug task)
-      expect(result.success).toBe(true);
+        // Build should succeed (simple debug task)
+        expect(result.success).toBe(true);
 
-      // Verify build metadata was recorded
-      const buildRecord = await db
-        .select()
-        .from(moduleBuilds)
-        .where(eq(moduleBuilds.moduleId, 'record-test'))
-        .get();
+        // Verify build metadata was recorded
+        const buildRecord = await db
+          .select()
+          .from(moduleBuilds)
+          .where(eq(moduleBuilds.moduleId, 'record-test'))
+          .get();
 
-      expect(buildRecord).toBeDefined();
-      expect(buildRecord?.moduleId).toBe('record-test');
-      expect(buildRecord?.version).toBe('1.0.0');
-      expect(buildRecord?.status).toBe('success');
-      expect(buildRecord?.environment).toBe('system'); // No flake.nix
-    }, 10000); // 10 second timeout for ansible execution
+        expect(buildRecord).toBeDefined();
+        expect(buildRecord?.moduleId).toBe('record-test');
+        expect(buildRecord?.version).toBe('1.0.0');
+        expect(buildRecord?.status).toBe('success');
+        expect(buildRecord?.environment).toBe('system'); // No flake.nix
+      },
+      10000,
+    ); // 10 second timeout for ansible execution
 
     // Regression: a build.command that references $CELILO_MODULE_SOURCE_DIR
     // (the variable celilo-registry's manifest uses to find sibling packages
