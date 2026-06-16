@@ -54,7 +54,7 @@ describe('refreshRegistrations', () => {
       { fqdn: 'git.example.net', ip: '198.51.100.7' },
     ];
     await expect(refreshRegistrations(registrations, deps(fetcher))).rejects.toThrow(
-      /1\/2 registration\(s\)[\s\S]*git\.lunacycle\.net.*Passwords do not match/,
+      /1\/2 registration\(s\)[\s\S]*git\.example\.net.*Passwords do not match/,
     );
   });
 
