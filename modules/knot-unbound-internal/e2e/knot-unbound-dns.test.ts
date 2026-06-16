@@ -11,7 +11,7 @@
  */
 
 import { afterAll, describe, test } from 'bun:test';
-import { network, progress, publicResolverIp } from '@celilo/e2e';
+import { createObserverTransport, network, progress, publicResolverIp, VantageProbe } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
 const DOMAIN = 'iamtheinternet.org';
@@ -44,6 +44,7 @@ describe('knot + unbound internal DNS', () => {
     try {
       net = await network()
         .internal({ 'dns-int': DNS_IP })
+        .observe('internalDevice')
         .start();
 
       progress('adding machines', 'machines added');
@@ -187,6 +188,19 @@ describe('knot + unbound internal DNS', () => {
       30_000,
       `${testHost} resolves to ${testIp} through Unbound`,
     );
+
+    // Vantage assertion (ISS-0117): a real internal LAN device — not just `management`,
+    // which has all-VLAN routes — resolves the freshly-registered record through the
+    // internal resolver. Proves the resolution works from the seat a real client occupies.
+    progress('asserting resolution from an internal device', 'internal device resolves');
+    const probe = new VantageProbe(createObserverTransport(net));
+    await probe.assertResolvesTo({
+      from: 'internalDevice',
+      name: testHost,
+      method: 'dns',
+      server: DNS_IP,
+      expected: testIp,
+    });
 
     progress.done('nsupdate and split-horizon DNS resolution verified');
   }, 60_000);
