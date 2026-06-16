@@ -31,6 +31,12 @@ export interface ProxmoxConfig {
   default_target_node: string;
   lxc_template: string;
   storage: string;
+  /**
+   * Cloud-init VM template to clone for `requires.system.type: vm` modules — the
+   * VM analogue of `lxc_template`. Optional: only services hosting VM modules set
+   * it (the operator builds the template once, per VM_INFRA_TYPE.md).
+   */
+  vm_template?: string;
 }
 
 /**

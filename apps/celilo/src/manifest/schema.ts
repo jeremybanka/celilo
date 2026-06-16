@@ -311,6 +311,13 @@ export const SystemResourceSchema = z.object({
   memory: z.number().int().positive().optional().describe('Recommended memory in MB'),
   disk: z.number().int().positive().optional().describe('Recommended disk size in GB'),
   storage: z.string().optional().describe('Proxmox storage backend (defaults to system config)'),
+  type: z
+    .enum(['lxc', 'vm'])
+    .default('lxc')
+    .describe(
+      'Proxmox provisioning type: lxc (default) or vm (qemu, for Docker / kernel-module workloads). ' +
+        'Modules declare this explicitly; celilo never infers it. Moot for machine-pool / external infra.',
+    ),
   zone: z
     .enum(['internal', 'dmz', 'app', 'secure', 'external'])
     .describe('Required security zone for this module'),

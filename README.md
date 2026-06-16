@@ -44,7 +44,7 @@ the architecture documents.
 
 - **Core:** TypeScript on [Bun](https://bun.sh), tRPC, SQLite + Drizzle ORM
 - **Generated IaC:** Terraform (HCL) + Ansible (YAML)
-- **Frontend:** React + Vite + TanStack Query + Jotai + Tailwind
+- **CLI/TUI:** Ink (React 19) terminal UI (a React/Vite/Tailwind web UI is planned, not yet built)
 - **Tooling:** Biome (lint/format), Vitest/`bun test`
 
 ## Repository layout

@@ -77,6 +77,59 @@ variables:
     }
   });
 
+  test('requires.system.type defaults to lxc when omitted', () => {
+    const yaml = `
+${CONTRACT_LINE}
+id: homebridge
+name: Homebridge
+version: 1.0.0
+requires:
+  system:
+    cpu: 1
+    zone: app
+`;
+    const result = validateManifest(yaml);
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.requires.system?.type).toBe('lxc');
+    }
+  });
+
+  test('requires.system.type accepts an explicit vm', () => {
+    const yaml = `
+${CONTRACT_LINE}
+id: forgejo-runner
+name: Forgejo Runner
+version: 1.0.0
+requires:
+  system:
+    cpu: 4
+    memory: 8192
+    type: vm
+    zone: dmz
+`;
+    const result = validateManifest(yaml);
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.requires.system?.type).toBe('vm');
+    }
+  });
+
+  test('requires.system.type rejects an unknown infra type', () => {
+    const yaml = `
+${CONTRACT_LINE}
+id: homebridge
+name: Homebridge
+version: 1.0.0
+requires:
+  system:
+    type: container
+    zone: app
+`;
+    const result = validateManifest(yaml);
+    expect(result.success).toBe(false);
+  });
+
   test('should validate dns-external manifest with capability provider', () => {
     const yaml = `
 ${CONTRACT_LINE}

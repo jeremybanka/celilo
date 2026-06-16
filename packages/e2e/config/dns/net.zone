@@ -7,5 +7,5 @@ $TTL 86400
 
 net.                    IN NS   tld-dns.lab.
 
-lunacycle               IN NS   ns1.example.net.
+example                 IN NS   ns1.example.net.
 ns1.example.net.      IN A    100.64.0.55

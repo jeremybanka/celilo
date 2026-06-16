@@ -1,0 +1,142 @@
+# yaml-language-server: $schema=../../schemas/module-manifest.schema.json
+celilo_contract: "1.0"
+id: forgejo-builder
+name: Forgejo Builder
+version: 0.1.0
+description: >-
+  VM-based, Docker-capable Forgejo Actions runner for celilo's build + publish
+  pipeline (FORGEJO_CI_PUBLISH.md Phase 2). The heavier sibling of forgejo-runner:
+  where the `light` runner is a host-mode LXC for unit/lint jobs, the builder is a
+  real-kernel VM (requires.system.type: vm — the first consumer of VM_INFRA_TYPE.md)
+  with Docker, so it can run hermetic release builds and the full cele2e suite.
+  Consumes git_forge for a registration token (same as forgejo-runner) and
+  registers a multi-label runner: `docker` for hermetic per-build jobs, `native`
+  for cele2e (which drives the host's Docker directly — no docker-in-docker). Lives
+  in the dmz, outbound-only, so egress can be allow-listed. Deregistration on
+  uninstall is deferred (ISS-0110), same as forgejo-runner.
+
+requires:
+  capabilities:
+    - name: git_forge
+      version: 1.0.0
+  system:
+    type: vm
+    cpu: 4
+    memory: 8192
+    disk: 80
+    storage: datacenter
+    zone: dmz
+
+provides:
+  capabilities: []
+
+variables:
+  owns:
+    - name: target_node
+      type: string
+      required: false
+      description: Proxmox node for VM deployment (auto-derived from container service)
+      source: infrastructure
+
+    - name: vm_template
+      type: string
+      required: true
+      description: >-
+        Cloud-init VM template to clone (auto-derived from the container service's
+        vm_template). Built once per node — see v2/PROXMOX_VM_TEMPLATE.md. Required:
+        deploying against a service with no VM template configured fails loudly.
+      source: infrastructure
+
+    - name: hostname
+      type: string
+      required: false
+      description: VM hostname
+      source: user
+      pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+      default: forgejo-builder
+
+    # Forgejo instance URL the runner registers against. Derived from the
+    # git_forge capability's data block (D9-safe: a source:capability variable
+    # referenced via $self: in any downstream template, never $capability: in a
+    # data block).
+    - name: forge_fqdn
+      type: string
+      required: false
+      description: Forgejo public hostname to register against (derived from git_forge capability)
+      source: capability
+      derive_from: $capability:git_forge.forge_fqdn
+
+    # caddy's dmz ingress IP for the forge. The builder lives in the dmz; the
+    # shared resolver answers the firewall natIp for forge_fqdn, which a dmz host
+    # can't route to (ISS-0095). setup.ts pins `forge_fqdn -> forge_dmz_ip` in the
+    # VM's /etc/hosts before registering. Mirrors forgejo-runner.
+    - name: forge_dmz_ip
+      type: string
+      required: false
+      description: caddy dmz ingress IP for forge_fqdn, pinned in /etc/hosts (derived from git_forge capability)
+      source: capability
+      derive_from: $capability:git_forge.forge_dmz_ip
+
+    - name: runner_org
+      type: string
+      required: false
+      description: >-
+        Forgejo org the runner registers under. Org-scoped so one builder pool
+        serves every repo in the org (celilo + lunacycle).
+      source: user
+      pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+      default: celilo
+
+    - name: runner_name
+      type: string
+      required: true
+      description: Stable name shown in Forgejo's runner list (e.g. celilo-builder-1).
+      source: user
+      pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+
+    - name: labels
+      type: string
+      required: false
+      description: >-
+        act_runner labels. Multi-label by default: `docker` runs jobs in a fresh
+        container (hermetic release/publish builds); `native:host` runs jobs on the
+        VM itself (cele2e, which drives the host's Docker). Refined alongside the
+        release/cele2e workflows.
+      source: user
+      default: "docker:docker://node:20-bookworm,native:host"
+
+    - name: concurrency
+      type: integer
+      required: false
+      description: Max concurrent jobs this builder accepts.
+      source: user
+      default: 1
+
+    - name: runner_version
+      type: string
+      required: false
+      description: >-
+        Pinned act_runner release to install (from code.forgejo.org/forgejo/runner
+        releases). Bump the default once a newer release is verified locally.
+      source: user
+      default: "6.3.1"
+
+  imports: []
+
+secrets:
+  declares: []
+
+hooks:
+  # on_install: obtain a registration token via git_forge and hand it to the
+  # Ansible role (one-time `act_runner register` + systemd daemon). Same shape as
+  # forgejo-runner's setup.ts; the builder additionally installs Docker.
+  on_install:
+    script: ./scripts/setup.ts
+    timeout: 120000
+  # No on_uninstall: runner deregistration is deferred (ISS-0110).
+  health_check:
+    script: ./scripts/health-check.ts
+    timeout: 15000
+
+e2e:
+  tests_dir: e2e

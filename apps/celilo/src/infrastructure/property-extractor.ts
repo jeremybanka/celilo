@@ -47,6 +47,13 @@ export interface ProxmoxProviderConfig {
   default_target_node: string;
   lxc_template: string;
   storage: string;
+  /**
+   * Cloud-init VM template to clone for `requires.system.type: vm` modules — the
+   * VM analogue of `lxc_template`. Optional: only Proxmox services that host VM
+   * modules configure it. A VM module declares `vm_template` as a *required*
+   * infrastructure var, so a service missing it fails loudly at resolution.
+   */
+  vm_template?: string;
 }
 
 /**
@@ -72,6 +79,11 @@ export function extractProxmoxProperties(
     target_node: providerConfig.default_target_node,
     lxc_template: providerConfig.lxc_template,
     storage: providerConfig.storage,
+    // VM clone source — present only when the service configures it. VM modules
+    // declare `vm_template` as a required infrastructure var (resolution errors
+    // if absent); LXC modules never reference it. Omitted (not empty) when unset
+    // so the resolver's required/optional handling stays correct.
+    ...(providerConfig.vm_template ? { vm_template: providerConfig.vm_template } : {}),
   };
 }
 
