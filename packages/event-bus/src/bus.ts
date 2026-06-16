@@ -1,5 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { hostname } from 'node:os';
+import pkg from '../package.json';
 import { applySchema } from './schema';
 import type {
   AnyEventRegistry,
@@ -51,7 +52,10 @@ const DEFAULT_RETENTION: Required<RetentionOptions> = {
   failedRetentionDays: 90,
 };
 
-export const BUS_VERSION = '0.1.0';
+// Derived from package.json so it can never drift from the published version
+// (the old hardcoded '0.1.0' silently diverged to 0.1.6 and made the doctor's
+// dispatcher-currency detail wrong — ISS-0121).
+export const BUS_VERSION: string = pkg.version;
 
 /**
  * The Bus is the entry point for everything. Holds the database
