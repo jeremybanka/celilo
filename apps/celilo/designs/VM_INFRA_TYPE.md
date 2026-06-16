@@ -119,7 +119,8 @@ builder.
 4. **Variable resolution** — done: everything a VM cloud-init needs already
    resolved (cidr, zone gateway, fleet key) except the clone source; added
    `vm_template` to the Proxmox provider config + `extractProxmoxProperties`. ✅ committed.
-5. **Operator doc** — building the cloud-init Ubuntu template once on a node.
+5. **Operator doc** — `v2/PROXMOX_VM_TEMPLATE.md`, the one-time `qm` recipe for
+   the cloud-init template + pointing celilo's `vm_template` at it. ✅ committed.
 6. **First consumer** — a **separate** VM-typed builder module
    (`requires.system.type: vm`), *not* the light runner — one type per module, per
    decision 1. VM + Docker + the release / nightly-cele2e jobs (FORGEJO_CI_PUBLISH
