@@ -1,177 +1,132 @@
-# Forgejo CI/CD — from `/ship-alpha` skill to a self-hosted action
+# Forgejo CI/CD — celilo's build + publish moves to the forge; celilo-mgr deploys
 
-> **Status:** Reviewed — first-pass comments resolved (2026-06-15). Decisions
-> below are settled; further markup welcome.
+> **Status:** Re-architected 2026-06-15 after the back-half reframe. Phase 0
+> (toolchain) + Phase 1 (validation CI) **SHIPPED & merged** — green on the live
+> runner, a required check on `main`. This revision recasts the back half around
+> one insight: **the forge builds + publishes; celilo-mgr only deploys.** Ready
+> for markup.
 
-## Context
+## The evolution (why this doc changed shape)
 
-FORGEJO_RUNNER Phase C shipped a live self-hosted runner (`celilo-light-1`,
-dmz, host-mode `light`) that registers against `git.celilo.computer` and
-executes jobs (proven: a smoke workflow ran green). Now we want celilo to
-**build and publish itself** through that runner — turning the laptop-only
-`bun run publish` flow (driven by `/ship-alpha` + `/celilo-release`) into a
-Forgejo action.
+celilo is individuating. A week ago it was one laptop that **developed, built,
+and deployed** — all three on the same box. As it matures the roles have
+differentiated, and each system earns its own dignity:
 
-The catch surfaced immediately: the `light` runner host has **only `git` +
-`curl`** — no `node`, `bun`, `npm`, `docker`, `mise`. It can run pure-shell
-steps and nothing else. So "publish as an action" is three stacked problems —
-**toolchain**, then **validation**, then **publish** — and publish is the
-hardest. This doc sequences them.
+- **Develop** — the laptop (only).
+- **Build + publish** — the forge / CI (new capability, now online).
+- **Deploy** — celilo-mgr: a specialized coordination + deployment system.
 
-## Current state
+So **celilo-mgr is no longer a build system.** Installing build tooling on it now
+reads as a security problem *and* an architecture/power problem — it's an internal
+coordination node, not a build box. The forge does the building. This explicitly
+**retires `project_build_bus_vision`'s celilo-mgr-as-build-bus** — the forge *is*
+the build bus now.
 
-- **Publish tool:** `bun run publish` (driver `scripts/publish.ts`), wrapped by
-  the `/ship-alpha` skill. **Interactive** (prompts to confirm, release-touch,
-  bump versions), needs **npm auth** (publish `@celilo/*` to real npm) + the
-  **celilo registry** auth, refuses a dirty tree, and embodies **human
-  judgment** — semver bumps are the operator's call; alpha-during-iteration,
-  promote-to-`X.Y.Z`-only-after-consumer-e2e-green (`feedback_alpha_publishes`).
-- **Release chain:** publish → `.deb` → `apt_publish` → `apt upgrade` →
-  `module update`/`deploy` → verify (`/celilo-release`). Publish is **stage 1**.
-- **Build-bus vision** (`project_build_bus_vision`): a published build drives
-  downstream — build the `.deb`, `apt_publish`, deploy, verify.
-- **Runner:** `light`/`native:host`, labels `[native]`, **x86_64**, Ubuntu
-  22.04, in the dmz with allow-listed egress (supply-chain containment, Dec. 6).
+**Single-system celilo stays first-class.** A fresh operator trying celilo, and
+our own e2e harness, still run develop+build+deploy on one box. The distributed
+pipeline below is what celilo *grows into* in production — never a requirement.
+The architecture must keep supporting both: the monolith for trial/e2e, the split
+for production.
 
-## Decisions (settled)
+## Architecture: two runner profiles + a merge-triggered pipeline
 
-### D1 — Toolchain: minimal `mise` base; repos bring their own tools
+**Two runner profiles, separated by trust + need:**
 
-The `forgejo-runner` role installs **`mise` + `build-essential`** (git/curl are
-already present) — and nothing else. **Each repo declares its own toolchain in
-its `.mise.toml`**, which `mise` honors after checkout.
+- **`light` (native / mise) — validation.** PR-triggered: `mise install` →
+  `bun install` → `test:unit` → biome → tsc. **No secrets, minimal surface.**
+  ✅ shipped (Phase 1).
+- **`builder` (Docker) — build + publish + heavy tests.** Merge-triggered: the
+  changesets release pipeline, the `.deb` build, plus the `integration` suite +
+  cele2e (the tool-bound tests we split out of `unit`). **Holds the secrets,
+  builds artifacts, runs hermetic containers** — so the npm/registry/apt tokens
+  never sit on a shared mutable host. This is where the builder profile (was D5)
+  stops being optional.
 
-Why this over the earlier "`apt install celilo`" idea:
-- **No straight-jacket / no coupling.** celilo's repo pins `bun = "1.3.3"`;
-  lunacycle pins its own; a future repo pins node/python/go. The runner doesn't
-  decide for any maintainer.
-- **celilo CI still gets byte-identical bun** — because *celilo's own
-  `.mise.toml`* pins it, not because the runner forces it. Reproducibility
-  without coupling.
-- **Multi-arch, no `.deb` dependency.** `mise` is apt-installable on amd64 and
-  arm64. `apt install celilo` would have needed an **amd64 celilo `.deb` we
-  don't build** (the runner is x86_64; every celilo `.deb` is arm64) — see
-  **ISS-0119**. mise sidesteps it entirely.
-- **No PATH hacks.** mise activates per-job shell — no global `bun` symlink, no
-  running jobs as the celilo user.
-- **node:** neither provided nor forbidden — a job that wants node lists it in
-  its `.mise.toml` (mise installs node too). No JS-action straight-jacket.
+**The pipeline — PR → merge → ship → deploy:**
 
-*Rejected: `apt install celilo`* — couples CI to celilo's pinned bun, drags the
-celilo-user + `/var/celilo` postinst onto a CI box, and needs an unbuilt amd64
-`.deb` (ISS-0119).
+1. **PR** carries a **changeset** (declared bump + note) → **`light`** validates.
+2. **Merge to `main`** → **`builder`** runs the release:
+   **changesets** versions (bumps + changelogs) + publishes `@celilo/*` to npm and
+   modules to the registry → **builds the `.deb` (multi-arch) + `apt_publish`es
+   it** → **cuts a Forgejo release** whose body manifests exactly what shipped.
+3. **celilo-mgr polls the release** → routes deploy by *what changed* → verifies.
+4. **Nothing releases from the laptop.** The forge is the single release origin.
 
-### D2 — Validation action first, publish second
+## Decisions (settled this pass)
 
-The first action is the validation gates: `mise install` (per repo `.mise.toml`)
-→ `bun install` → `bun test` → `biome check src/` → `tsc --noEmit`. **No secrets,
-no write-back, no prod risk**, it enforces the zero-tolerance gates
-automatically, and it *proves the runner runs real bun jobs* before we ever hand
-it a publish token.
+### D-A — Changesets is the release engine (replaces `scripts/publish.ts`)
 
-### D3 — Publish action: `workflow_dispatch`, alpha-gated, non-interactive
+PRs carry a **changeset file** (declared bump + human note). On merge, the
+changesets action computes versions, writes changelogs, and publishes — so
+docs-only PRs don't ship, and no human picks a version number at release time.
+This **retires most of `scripts/publish.ts`'s** custom interactive logic. (Its
+hard-won knowledge — the stale-manifest / bundled-dep / `.deb` ordering gates —
+moves into the changeset publish step or the `.deb` build job, not a custom CLI.)
 
-Publish is **manually triggered** (`workflow_dispatch`, operator picks the
-version) — never `on: push` — preserving the semver human-gate. It runs
-`bun run publish` **non-interactively** (`--yes`), **alpha by default**, never
-auto-`@latest`. Secrets (npm token, registry auth) are **Forgejo org secrets**,
-narrowly scoped, exposed only to this trusted workflow. The laptop `/ship-alpha`
-path stays as the escape hatch.
+### D-B — Alpha vs release is the operator's call, per release
 
-**Write-back: in-action** (settled). Publish does `release-touch` (the
-`# released:` marker) and may bump versions; the runner pushes that commit with
-a scoped git write token, tagged `[skip ci]` to avoid a trigger loop.
+Use changesets' **pre-release / snapshot mode**: the operator decides at release
+time whether a merge cuts an `-alpha.N` or a real `X.Y.Z`. We do **not** force
+always-alpha yet — that's correct only once there's **automated downstream
+validation** (lunacycle e2e in CI) to gate promotion. Until then, the human keeps
+the alpha-vs-promote judgment, just expressed through the changeset, not the laptop.
 
-With mise, the job's toolchain is already per-job isolated, so publish does
-**not** need its own container image for toolchain reasons. (True process
-isolation, if ever wanted, is the builder profile — D5.)
+### D-C — Build + publish run on the `builder` (Docker) profile
 
-### D4 — Downstream on celilo-mgr; celilo-mgr **polls** the forge
+The merge-time job holds `NPM_TOKEN` + `CELILO_PUBLISH_TOKEN` + the **apt-repo
+upload token**, builds the multi-arch `.deb`, and `apt_publish`es it — all inside
+a **fresh, hermetic container** rather than on the shared `light` host. That's the
+answer to "the runner's growing attack surface": isolate it. Egress allow-list
+grows to npm + the registry + `apt.celilo.computer` + the image source.
 
-The action ends at **publish** (which leaves a release/tag/package the forge
-records). celilo-mgr — on its own **dedicated 10-net** — does *not* receive a
-push from the dmz runner or forge. Instead it **polls the forge** for new
-published versions (outbound, the direction that already works), then runs the
-`.deb` / `apt_publish` / `deploy` / `verify` chain locally.
+### D-D — celilo-mgr deploys only; the release manifest is the contract
 
-Polling is chosen specifically because it **opens no new inbound attack
-surface**. A forge→celilo-mgr webhook would require celilo-mgr to expose an
-ingress reachable from the dmz — rejected. (This supersedes the webhook path
-sketched in the apt-package design D8.)
+celilo-mgr (its own dedicated 10-net) **polls forge releases** (outbound; no
+inbound webhook, no new attack surface). It reads the manifest and routes deploy
+by *what changed* (`project_celilo_release_rollout_chain`):
+- `cli@X` → `apt update && apt upgrade celilo` (+ apply migration; ISS-0100).
+- `capabilities@Y` → the manifest names the consuming modules → `module update` +
+  redeploy each (a module runs the capability code it *bundles* — ISS-0104).
+- `module@Z` → `module update` + `module deploy`.
+Then **verify by real signal** (dig the resolver / curl the header), never "it ran".
+celilo-mgr **builds nothing** — it only consumes what the forge published.
 
-### D5 — Builder/Docker profile: deferred
+## Phases (revised)
 
-Host-mode + mise already gives per-job toolchains without Docker. The `builder`
-profile (Docker → container/image jobs, "publish in its own image") is
-**deferred** until a job genuinely needs isolation (cele2e, or running untrusted
-PR code), because Docker reintroduces image-pull egress + a supply-chain surface
-that the light/dmz/allow-listed design deliberately avoids. Revisit when that
-need is concrete.
+- **Phase 0 — Toolchain (`light`). ✅ SHIPPED.**
+- **Phase 1 — Validation CI (`light`, PR). ✅ SHIPPED** — required check on `main`.
+- **Phase 2 — `builder` profile + changesets release pipeline (next).** Docker on
+  a runner; adopt changesets; merge-to-`main` job: version + publish (npm +
+  registry) + build `.deb` (multi-arch) + `apt_publish` + cut release. Also hosts
+  the `integration`/cele2e suites.
+- **Phase 3 — celilo-mgr release-poller → deploy.** Timer/subscription polls forge
+  releases → routes deploy (D-D) → verify. Build-free.
 
-## Implementation plan (phased)
+## Secret model (all on the `builder` profile, never `light`)
 
-**Phase 0 — Toolchain (role change).** `forgejo-runner` role: `apt install mise
-build-essential` (+ `dpkg-dev`/`nfpm` for the later `.deb` job). No celilo
-install, no bun symlink. Bump `forgejo-runner` version. e2e asserts `mise` is
-present and a `mise install` against a sample `.mise.toml` materializes bun.
+| Secret | Used by | Notes |
+|---|---|---|
+| `NPM_TOKEN` | publish job | publish `@celilo/*` to real npm |
+| `CELILO_PUBLISH_TOKEN` | publish job | registry publish, via **env (resolution #2)** — never opens a DB |
+| apt-repo upload token | `.deb` publish | `apt_publish` → `apt.celilo.computer` |
 
-**Phase 1 — Validation workflow.** `.forgejo/workflows/ci.yml` on `celilo/celilo`
-(and lunacycle): `runs-on: native`, `mise install` → `bun install` → `bun test`
-→ `biome check src/` → `tsc --noEmit`. `on: [push, pull_request]`.
+`light`/validation needs none of these — the reason it shipped first.
 
-**Phase 2 — Publish workflow.** `publish.yml`, `on: workflow_dispatch`
-(`version`/`alpha` inputs). Injects npm + registry secrets. Runs
-`bun run publish --yes <args>`, does the in-action write-back, leaves a forge
-release/package marker.
+## Open items
 
-**Phase 3 — celilo-mgr polling subscriber.** Polls the forge for new published
-versions → runs the `.deb` / `apt_publish` / `deploy` / `verify` chain (the
-`/celilo-release` middle). **Blocked on ISS-0119** for the `.deb` step: the
-runner is x86_64 and we only build arm64 today, so multi-arch (or
-`Architecture: all`) must land first.
-
-## Secret model
-
-| Secret | Scope | Used by | Notes |
-|---|---|---|---|
-| `NPM_TOKEN` | org, publish workflow only | Phase 2 | automation token, publish rights to `@celilo/*`; supply-chain-sensitive (why the runner is dmz + egress-allow-listed) |
-| celilo registry auth | org, publish workflow only | Phase 2 | publish modules to `celilo.computer/registry` |
-| git write token | publish workflow only | Phase 2 | release-touch/version write-back; scoped; `[skip ci]` |
-
-Validation (Phase 1) needs **none** of these — the reason it goes first.
-
-## Testing strategy
-
-- cele2e `forgejo-deploy` already deploys the runner; after Phase 0 it asserts
-  `mise` is present and `mise install` yields bun on the host.
-- Phase 1 validation is proven on the **live** runner against real
-  `celilo/celilo` — no heavy e2e fixture-repo needed (decided: live proof is
-  enough; keep the e2e light).
-- Phase 2 publish is dispatch-only + secret-bearing — verified live (alpha),
-  not in e2e.
-
-## Scope
-
-Both **`celilo/celilo`** and **lunacycle** (shared org runner pool). Each brings
-its own `.mise.toml`, which is exactly why the mise base (D1) over a celilo-bound
-toolchain matters.
-
-## Cross-cutting dependency
-
-- **ISS-0119** (multi-arch `.deb` builds) gates Phase 3's `.deb` step.
-
-## Follow-ups (not blocking)
-
-- D5 builder-profile trigger — revisit when a job needs true isolation.
-- lunacycle onboarding specifics (its `.mise.toml`, which workflows).
-- mise version pin for the role.
+- **Multi-arch `.deb` (ISS-0119) — NEEDED**, not sidestepped. The forge build job
+  produces amd64 + arm64 (or `Architecture: all`). Gates the `cli` deploy path;
+  module-only releases can flow end-to-end first.
+- **Changesets migration** — adopt config, teach the PR flow, retire
+  `scripts/publish.ts` (carry its gates into the publish job).
+- **`builder` profile build** — Docker on the runner + egress allow-list.
+- **Always-alpha future** — unlocks once lunacycle-e2e-in-CI gates promotion (D-B).
 
 ## Critical files
 
-- `modules/forgejo-runner/ansible/roles/.../tasks/main.yml` — Phase 0 (mise +
-  build-essential)
-- `modules/forgejo-runner/manifest.yml` — version bump
-- `.forgejo/workflows/ci.yml` (validation), `publish.yml` (publish) — on
-  `celilo/celilo` (+ lunacycle)
-- celilo-mgr forge-polling subscriber (Phase 3) — TBD location
-- `v2/issues/ISS-0119-cross-platform-deb-builds.yaml` — gates the `.deb` step
+- `modules/forgejo-runner/` — add the `builder` (Docker) profile (Phase 2 / D-C)
+- `.forgejo/workflows/` — `ci.yml` (validation ✅), `release.yml` (merge → publish)
+- `.changeset/` — changesets config + per-PR changesets (D-A)
+- `scripts/publish.ts` — to be retired into the publish job
+- celilo-mgr release-poller (Phase 3 / D-D) — TBD location
+- `v2/issues/ISS-0119-cross-platform-deb-builds.yaml` — gates the `.deb` path
