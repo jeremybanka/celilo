@@ -77,6 +77,10 @@ export function runDispatcher(
 
   let stopping = false;
   let activeLoop: Promise<void> | null = null;
+  // Captured once per process start. The heartbeat reports THIS process's start
+  // time (not the first-ever row), so the doctor's started_at-vs-installed-code
+  // currency check resets on restart instead of being permanently stuck (ISS-0121).
+  const dispatcherStartedAt = Date.now();
   bus.dispatcherRunning = true;
   bus.dispatcherStop = () => {
     stopping = true;
@@ -93,7 +97,7 @@ export function runDispatcher(
   const loop = (async () => {
     while (!stopping) {
       try {
-        writeHeartbeat(bus);
+        writeHeartbeat(bus, dispatcherStartedAt);
         // Scheduler surface (timer.ts): emit due timer.tick.* events
         // before claiming, so a tick's deliveries are claimable in the
         // same pass. Subscriber- and interval-gated; cheap when idle.
@@ -134,13 +138,22 @@ export function runDispatcher(
   };
 }
 
-function writeHeartbeat(bus: Bus): void {
+function writeHeartbeat(bus: Bus, startedAt: number): void {
   const now = Date.now();
+  // Refresh started_at AND version on conflict — not just last_heartbeat/pid.
+  // A restarted process must report its own start time and current code version;
+  // otherwise the row stays frozen at the first-ever insert and the doctor's
+  // "running current code" check is permanently stuck (a restart can never move
+  // started_at, making its remediation futile). ISS-0121.
   bus.db.run(
     `INSERT INTO dispatcher_heartbeat (dispatcher_id, last_heartbeat, started_at, pid, version)
      VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(dispatcher_id) DO UPDATE SET last_heartbeat = excluded.last_heartbeat, pid = excluded.pid`,
-    [bus.dispatcherId, now, now, process.pid, BUS_VERSION],
+     ON CONFLICT(dispatcher_id) DO UPDATE SET
+       last_heartbeat = excluded.last_heartbeat,
+       pid = excluded.pid,
+       started_at = excluded.started_at,
+       version = excluded.version`,
+    [bus.dispatcherId, now, startedAt, process.pid, BUS_VERSION],
   );
 }
 
