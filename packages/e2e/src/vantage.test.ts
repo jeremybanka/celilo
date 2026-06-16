@@ -92,6 +92,41 @@ describe('assertResolvesInZone — the killer verb', () => {
   });
 });
 
+describe('assertResolvesTo — exact-IP DNS correctness', () => {
+  test('passes when the resolver returns the expected IP (via a specific server)', async () => {
+    const probe = new VantageProbe(fakeTransport({ resolve: async () => ({ ips: ['192.168.0.53'] }) }));
+    const r = await probe.assertResolvesTo({
+      from: 'internalDevice',
+      name: 'host.infra.example.com',
+      method: 'dns',
+      server: '192.168.0.10',
+      expected: '192.168.0.53',
+    });
+    expect(r.ips).toEqual(['192.168.0.53']);
+  });
+
+  test('fails (naming the server) when the expected IP is absent', async () => {
+    const probe = new VantageProbe(fakeTransport({ resolve: async () => ({ ips: ['10.0.10.99'] }) }));
+    await expect(
+      probe.assertResolvesTo({
+        from: 'internalDevice',
+        name: 'host.infra.example.com',
+        method: 'dns',
+        server: '192.168.0.10',
+        expected: '192.168.0.53',
+      }),
+    ).rejects.toThrow(/via 192\.168\.0\.10.*expected to include \[192\.168\.0\.53\]/);
+  });
+
+  test('accepts an array of expected IPs (all must be present)', async () => {
+    const probe = new VantageProbe(fakeTransport({ resolve: async () => ({ ips: ['1.2.3.4', '5.6.7.8'] }) }));
+    await probe.assertResolvesTo({ from: 'publicInternet', name: 'x', expected: ['1.2.3.4', '5.6.7.8'] });
+    await expect(
+      probe.assertResolvesTo({ from: 'publicInternet', name: 'x', expected: ['1.2.3.4', '9.9.9.9'] }),
+    ).rejects.toThrow(/9\.9\.9\.9/);
+  });
+});
+
 describe('reachability + isolation (§D6)', () => {
   test('assertReachable throws when the connection fails (ISS-0111 git-ssh:2222)', async () => {
     const probe = new VantageProbe(fakeTransport({ tcpConnect: async () => ({ connected: false, detail: 'timeout' }) }));

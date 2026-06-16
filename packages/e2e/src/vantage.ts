@@ -172,6 +172,26 @@ export class VantageProbe {
     return result;
   }
 
+  /**
+   * Resolve and assert the answer includes the EXACT expected IP(s) — the DNS-correctness
+   * verb. Pair with `method: 'dns', server` to assert what a SPECIFIC resolver returns (e.g.
+   * the internal split-horizon resolver vs the public resolver). Used by the DNS suites to
+   * check a DDNS-registered IP, an nsupdate'd A record, or a split-horizon answer.
+   */
+  async assertResolvesTo(opts: ResolveOpts & { expected: string | string[] }): Promise<ResolveResult> {
+    const result = await this.assertResolves(opts);
+    const expected = Array.isArray(opts.expected) ? opts.expected : [opts.expected];
+    const missing = expected.filter((ip) => !result.ips.includes(ip));
+    if (missing.length > 0) {
+      const via = opts.server ? ` via ${opts.server}` : '';
+      throw new VantageAssertionError(
+        `${opts.name} from ${opts.from}${via} resolved to [${result.ips.join(', ')}], ` +
+          `expected to include [${missing.join(', ')}].`,
+      );
+    }
+    return result;
+  }
+
   async ping(opts: { from: Vantage; target: string }): Promise<boolean> {
     const { alive } = await this.transport.ping(opts);
     return alive;
