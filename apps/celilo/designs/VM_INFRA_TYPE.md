@@ -1,7 +1,9 @@
 # VM infrastructure type — Proxmox qemu VMs alongside LXC
 
-> **Status:** Approved 2026-06-16 — ready to build. Prerequisite for the Forgejo
-> CI `builder` (FORGEJO_CI_PUBLISH.md, D-C).
+> **Status:** In progress 2026-06-16. Steps 1 (discriminator), 2 (generator), 4
+> (vm_template resolution) **committed**; step 3 (template) documented below; steps
+> 5–6 (operator doc + the VM-typed builder module) remain. Prerequisite for the
+> Forgejo CI `builder` (FORGEJO_CI_PUBLISH.md, D-C).
 
 ## Context
 
@@ -42,13 +44,55 @@ it explicitly** in its manifest; celilo never infers the type.
 
 ### 2. The VM terraform block (cloud-init)
 
-A VM is `resource "proxmox_vm_qemu"` that **clones a cloud-init template** and sets:
-- `ipconfig0 = "ip=$infra:main.cidr,gw=<zone gateway>"` — the IPAM IP (same
-  allocation path as LXC).
-- `nameserver` (cloud-init) — the resolver, same source as `lxc_nameserver`.
-- `sshkeys` — the fleet key, so SSH-wait + ansible work unchanged.
-- `ciuser` — the deploy user.
-- vmid / cores / memory / disk / target_node — same sources as LXC.
+A VM is `resource "proxmox_vm_qemu"` that **clones a cloud-init template**. Every
+value it needs already resolves on the LXC path **except the clone source** — the
+one new infrastructure variable, `$self:vm_template` (the VM analogue of
+`$self:lxc_template`; added in step 4). `nameserver` is *injected* by celilo
+(`injectProxmoxDns`), not author-written — same as for an LXC.
+
+Worked example. The celilo-variable → cloud-init-field mapping is the load-bearing
+part (all verified to resolve); confirm the exact telmate 3.x block nesting
+(`cpu {}`, disk slots) with `terraform validate` when the first builder deploys:
+
+```hcl
+resource "proxmox_vm_qemu" "builder" {
+  target_node = "$self:target_node"
+  name        = "$self:hostname"
+  clone       = "$self:vm_template"     # NEW infra var — the cloud-init template
+  full_clone  = true
+  onboot      = true
+
+  vmid   = $infra:main.vmid
+  memory = $self:requires.system.memory
+  cpu { cores = $self:requires.system.cpu }
+
+  disk {
+    slot    = "scsi0"
+    type    = "disk"
+    storage = "$self:requires.system.storage"
+    size    = "${self:requires.system.disk}G"
+  }
+  disk {
+    slot    = "ide2"
+    type    = "cloudinit"
+    storage = "$self:requires.system.storage"
+  }
+
+  network {
+    id     = 0
+    model  = "virtio"
+    bridge = "$system:network.bridge"
+    tag    = $system:network.dmz.vlan
+  }
+
+  # cloud-init: static IP+gw, deploy user, fleet key. `nameserver` is injected.
+  ipconfig0 = "ip=$infra:main.cidr,gw=$system:network.dmz.gateway"
+  ciuser    = "root"
+  sshkeys   = <<-EOT
+    $system:ssh.public_key
+  EOT
+}
+```
 
 ### 3. DNS injection
 
@@ -67,16 +111,19 @@ builder.
 
 ## Implementation plan
 
-1. **Manifest** — `requires.system.type` discriminator (schema + types; default `lxc`).
-2. **Generator** — `injectProxmoxLxcDns` → handle `proxmox_vm_qemu` (cloud-init DNS +
-   VM `ignore_changes`).
-3. **VM terraform template pattern** — the forgejo-runner `builder` `main.tf.tpl`
-   VM variant (cloud-init), as the worked example.
-4. **Variable resolution** — confirm `$infra:main.cidr` / gateway / fleet-key resolve
-   into the VM cloud-init fields (mostly reused from the LXC path).
+1. **Manifest** — `requires.system.type` discriminator. ✅ committed.
+2. **Generator** — `injectProxmoxLxcDns` → `injectProxmoxDns`; handles
+   `proxmox_vm_qemu` with the VM ForceNew `ignore_changes`. ✅ committed.
+3. **VM terraform template pattern** — the worked example above. Lands as a real
+   `main.tf.tpl` in the first consumer (step 6).
+4. **Variable resolution** — done: everything a VM cloud-init needs already
+   resolved (cidr, zone gateway, fleet key) except the clone source; added
+   `vm_template` to the Proxmox provider config + `extractProxmoxProperties`. ✅ committed.
 5. **Operator doc** — building the cloud-init Ubuntu template once on a node.
-6. **First consumer** — forgejo-runner `builder` profile → VM + Docker (separate
-   effort, FORGEJO_CI_PUBLISH Phase 2).
+6. **First consumer** — a **separate** VM-typed builder module
+   (`requires.system.type: vm`), *not* the light runner — one type per module, per
+   decision 1. VM + Docker + the release / nightly-cele2e jobs (FORGEJO_CI_PUBLISH
+   Phase 2).
 
 ## What's reused (no change)
 
