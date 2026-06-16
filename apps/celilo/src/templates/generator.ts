@@ -133,82 +133,80 @@ export function getOutputFilename(templateFilename: string): string {
 }
 
 /**
- * Inject framework-owned DNS-at-birth into every `proxmox_lxc` resource.
+ * Inject framework-owned DNS-at-birth into every Proxmox compute resource —
+ * `proxmox_lxc` and `proxmox_vm_qemu`.
  *
- * An LXC's nameserver is infrastructure celilo owns — like vmid, target_ip, and
+ * A node's nameserver is infrastructure celilo owns — like vmid, target_ip, and
  * inventory — not something a module author hand-writes. Authors declare zero
- * DNS terraform; this stamps it onto each `proxmox_lxc` block at generate time.
- * For every block it emits:
+ * DNS terraform; this stamps it onto each Proxmox resource block at generate
+ * time. For every block it emits:
  *
  *   - `nameserver = "$self:lxc_nameserver"` — only when a nameserver is
- *     computable (`hasNameserver`). The first LXC, deployed before any
- *     `dns_internal` provider exists, has no value: it inherits the Proxmox
- *     node default and the `dns-client-config` aspect repairs resolv.conf
- *     post-deploy.
- *   - `lifecycle { ignore_changes = [nameserver] }` — always. Existing LXCs
- *     were born without a nameserver, so setting one is an in-place UPDATE the
- *     terraform-safety guard (create-only, see terraform-safety.ts) rejects.
- *     `ignore_changes` makes nameserver birth-only: terraform sets it at create
- *     and never diffs it again, so the guard never trips on a redeploy. The
- *     aspect owns the live resolv.conf from then on (terraform = birth DNS,
- *     aspect = ongoing DNS). See v2/LXC_INTERNAL_DNS.md.
+ *     computable (`hasNameserver`). The attribute is `nameserver` for both an
+ *     LXC and a cloud-init VM. The first system, deployed before any
+ *     `dns_internal` provider exists, has no value: it inherits the node default
+ *     and the `dns-client-config` aspect repairs resolv.conf post-deploy.
+ *   - `lifecycle { ignore_changes = [...] }` — always. The list is the
+ *     resource's create-time / ForceNew attributes, so an unchanged redeploy is
+ *     a no-op and a real change an in-place UPDATE — never the destructive
+ *     REPLACE the terraform-safety guard (create-only, see terraform-safety.ts)
+ *     rejects. terraform = birth DNS, the `dns-client-config` aspect = ongoing
+ *     DNS. The per-type lists are in the callback. See v2/LXC_INTERNAL_DNS.md.
  *
  * Anchored on the resource's opening line — it never brace-matches the nested
- * rootfs/network/features blocks, so it's robust to attribute order/formatting.
+ * disk/network/features blocks, so it's robust to attribute order/formatting.
  * Idempotent at file granularity: a `.tf` that already declares
- * `ignore_changes = [nameserver]` (re-run, or an author who opted in) is
- * returned untouched.
+ * `ignore_changes = [nameserver` (re-run, or an author who opted in) is returned
+ * untouched.
  *
  * Policy function (Rule 10.1) - pure string transformation, no I/O.
  *
  * @param content - Raw terraform template content (pre variable-resolution)
  * @param hasNameserver - Whether `$self:lxc_nameserver` resolves to a value
- * @returns Content with DNS injected into each proxmox_lxc resource
+ * @returns Content with DNS injected into each Proxmox compute resource
  */
-export function injectProxmoxLxcDns(content: string, hasNameserver: boolean): string {
+export function injectProxmoxDns(content: string, hasNameserver: boolean): string {
   // Already injected (idempotent) or author opted into the lifecycle — done.
-  // Match the `[nameserver` prefix (no closing bracket) so this stays true
-  // whether the list is the original `[nameserver]` or the ISS-0055-extended
-  // `[nameserver, network[0].hwaddr, …]` — otherwise re-generate double-injects.
+  // Match the `[nameserver` prefix (no closing bracket) so this stays true for
+  // both the LXC and the VM variant — otherwise re-generate double-injects.
   if (content.includes('ignore_changes = [nameserver')) {
     return content;
   }
 
   // A template that still carries a `nameserver = …` attribute — a stale copied
-  // module from before the per-template lines were reverted, or an author who
-  // set it by hand — already supplies the value. Injecting a second `nameserver`
-  // is a terraform "Attribute redefined" error. So skip the value line when one
-  // exists and just add the lifecycle guard (the load-bearing part). Both cases
-  // converge on exactly one nameserver + ignore_changes.
+  // module, or an author who set it by hand — already supplies the value.
+  // Injecting a second `nameserver` is a terraform "Attribute redefined" error.
+  // So skip the value line when one exists and just add the lifecycle guard.
   const alreadyHasNameserver = /^[ \t]*nameserver[ \t]*=/m.test(content);
 
-  const openLineRe = /^([ \t]*)resource\s+"proxmox_lxc"\s+"[^"]+"\s*\{[ \t]*$/gm;
-  return content.replace(openLineRe, (openLine, indent: string) => {
+  const openLineRe = /^([ \t]*)resource\s+"(proxmox_lxc|proxmox_vm_qemu)"\s+"[^"]+"\s*\{[ \t]*$/gm;
+  return content.replace(openLineRe, (openLine, indent: string, resourceType: string) => {
     const inner = `${indent}  `;
     const injected = [openLine];
     if (hasNameserver && !alreadyHasNameserver) {
       injected.push(`${inner}nameserver = "$self:lxc_nameserver"`);
     }
     injected.push(`${inner}lifecycle {`);
-    // ISS-0055: ignore the ForceNew attributes Proxmox assigns at create time —
-    // the MAC (network hwaddr) and the rootfs volume path. telmate marks these
-    // ForceNew, so leaving them out of the config makes every re-deploy plan a
-    // destructive REPLACE. Ignoring just these two makes an unchanged re-deploy a
-    // no-op (the computed network id/type stay stable once the block is no longer
-    // being replaced) and a real change (e.g. a memory bump) an in-place UPDATE.
-    // We deliberately do NOT list network[0].id / network[0].type — they aren't
-    // schema attributes in telmate ~>2.9 and `terraform validate` rejects them.
-    // `nameserver` stays for the original DNS reason; `rootfs.size` is NOT ignored
-    // so a disk grow still applies in place.
-    // ISS-0089: also ignore `ssh_public_keys` — it's ForceNew, and on a module
-    // deployed before the current fleet key, the LXC's birth keys differ from the
-    // regenerated config, forcing a spurious REPLACE on redeploy. Rotating the
-    // authorized keys must never recreate the container. We do NOT ignore
-    // `target_node` — a node change is real and is handled by migration (ISS-0090),
-    // never silently dropped.
-    injected.push(
-      `${inner}  ignore_changes = [nameserver, network[0].hwaddr, rootfs[0].volume, ssh_public_keys]`,
-    );
+    // The create-time / ForceNew attributes Proxmox assigns, per resource type.
+    // Listing them makes an unchanged redeploy a no-op and a real change an
+    // in-place UPDATE, never a destructive REPLACE. A non-existent attribute
+    // here fails `terraform validate`, so each list is exactly the schema
+    // attributes the resource actually has.
+    //   LXC (ISS-0055/0089): the create-time MAC + rootfs volume, plus
+    //   `ssh_public_keys` (ForceNew — a fleet-key rotation must not REPLACE the
+    //   container). `rootfs.size` is NOT ignored, so a disk grow still applies.
+    //   We do NOT ignore `target_node` — a node change is real (migration,
+    //   ISS-0090), never silently dropped.
+    //   VM (telmate 3.x proxmox_vm_qemu): `clone` (ForceNew clone source),
+    //   `sshkeys` + `nameserver` (ForceNew cloud-init), and the NIC `macaddr`.
+    //   Initial set from the provider schema — extend if a first real VM deploy
+    //   surfaces another spurious-REPLACE attribute, exactly as ISS-0055 did for
+    //   the LXC list.
+    const ignore =
+      resourceType === 'proxmox_vm_qemu'
+        ? 'nameserver, network[0].macaddr, sshkeys, clone'
+        : 'nameserver, network[0].hwaddr, rootfs[0].volume, ssh_public_keys';
+    injected.push(`${inner}  ignore_changes = [${ignore}]`);
     injected.push(`${inner}}`);
     return injected.join('\n');
   });
@@ -1008,7 +1006,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
       // every proxmox_lxc resource before resolution (terraform files only).
       const content =
         !isAnsibleTemplate && template.targetPath.endsWith('.tf')
-          ? injectProxmoxLxcDns(template.content, Boolean(context.selfConfig.lxc_nameserver))
+          ? injectProxmoxDns(template.content, Boolean(context.selfConfig.lxc_nameserver))
           : template.content;
       const result = isAnsibleTemplate
         ? await convertSecretsToJinja(content, context, db)

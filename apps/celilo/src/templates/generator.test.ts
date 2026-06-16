@@ -9,7 +9,7 @@ import {
   discoverTemplateFiles,
   generateTemplates,
   getOutputFilename,
-  injectProxmoxLxcDns,
+  injectProxmoxDns,
   isTemplateFile,
   readTemplateFiles,
   targetNodeFromTfState,
@@ -636,7 +636,7 @@ resource "proxmox_lxc" "container" {
     });
   });
 
-  describe('injectProxmoxLxcDns', () => {
+  describe('injectProxmoxDns', () => {
     const LXC = [
       'resource "proxmox_lxc" "caddy" {',
       '  target_node  = "pve"',
@@ -648,7 +648,7 @@ resource "proxmox_lxc" "container" {
     ].join('\n');
 
     test('injects nameserver + lifecycle when a nameserver is computable', () => {
-      const out = injectProxmoxLxcDns(LXC, true);
+      const out = injectProxmoxDns(LXC, true);
       expect(out).toContain('  nameserver = "$self:lxc_nameserver"');
       expect(out).toContain('  lifecycle {');
       expect(out).toContain(
@@ -665,7 +665,7 @@ resource "proxmox_lxc" "container" {
     });
 
     test('injects lifecycle only (no nameserver) when none is computable', () => {
-      const out = injectProxmoxLxcDns(LXC, false);
+      const out = injectProxmoxDns(LXC, false);
       expect(out).not.toContain('nameserver = "$self:lxc_nameserver"');
       expect(out).toContain('  lifecycle {');
       expect(out).toContain(
@@ -674,8 +674,8 @@ resource "proxmox_lxc" "container" {
     });
 
     test('is idempotent — already-injected content is returned unchanged', () => {
-      const once = injectProxmoxLxcDns(LXC, true);
-      const twice = injectProxmoxLxcDns(once, true);
+      const once = injectProxmoxDns(LXC, true);
+      const twice = injectProxmoxDns(once, true);
       expect(twice).toBe(once);
     });
 
@@ -689,27 +689,77 @@ resource "proxmox_lxc" "container" {
         '  start        = true',
         '}',
       ].join('\n');
-      const out = injectProxmoxLxcDns(stale, true);
+      const out = injectProxmoxDns(stale, true);
       // Exactly one nameserver attribute survives.
       expect(out.match(/nameserver\s*=/g)?.length).toBe(1);
       // The lifecycle guard is still added (ISS-0055 extended the ignore list).
       expect(out).toContain('ignore_changes = [nameserver,');
     });
 
-    test('leaves non-proxmox_lxc resources untouched', () => {
-      const vm = ['resource "proxmox_vm" "build" {', '  cores = 4', '}'].join('\n');
-      expect(injectProxmoxLxcDns(vm, true)).toBe(vm);
+    test('injects cloud-init DNS + the VM ForceNew ignore list into proxmox_vm_qemu', () => {
+      const vm = [
+        'resource "proxmox_vm_qemu" "builder" {',
+        '  target_node = "pve"',
+        '  clone       = "ubuntu-2204-cloudinit"',
+        '  network {',
+        '    bridge = "vmbr0"',
+        '  }',
+        '}',
+      ].join('\n');
+      const out = injectProxmoxDns(vm, true);
+      expect(out).toContain('  nameserver = "$self:lxc_nameserver"');
+      expect(out).toContain('  lifecycle {');
+      // The VM ForceNew list (telmate 3.x), NOT the LXC one.
+      expect(out).toContain(
+        '    ignore_changes = [nameserver, network[0].macaddr, sshkeys, clone]',
+      );
+      const lines = out.split('\n');
+      expect(lines[0]).toBe('resource "proxmox_vm_qemu" "builder" {');
+      expect(lines[1]).toBe('  nameserver = "$self:lxc_nameserver"');
+      expect(out).toContain('  clone       = "ubuntu-2204-cloudinit"');
+    });
+
+    test('branches the ignore list per block in a mixed lxc + vm file', () => {
+      // The forgejo-runner builder pattern: one template with both a count-gated
+      // proxmox_lxc (light) and proxmox_vm_qemu (builder) — each gets its own list.
+      const mixed = [
+        'resource "proxmox_lxc" "light" {',
+        '  target_node = "pve"',
+        '}',
+        '',
+        'resource "proxmox_vm_qemu" "builder" {',
+        '  clone = "ubuntu-2204-cloudinit"',
+        '}',
+      ].join('\n');
+      const out = injectProxmoxDns(mixed, true);
+      expect(out).toContain(
+        'ignore_changes = [nameserver, network[0].hwaddr, rootfs[0].volume, ssh_public_keys]',
+      );
+      expect(out).toContain('ignore_changes = [nameserver, network[0].macaddr, sshkeys, clone]');
+    });
+
+    test('leaves non-Proxmox-compute resources untouched', () => {
+      // Not proxmox_lxc / proxmox_vm_qemu — an external-zone droplet, and the bare
+      // `proxmox_vm` type (which is NOT the cloud-init qemu resource we target).
+      const droplet = [
+        'resource "digitalocean_droplet" "edge" {',
+        '  size = "s-1vcpu-1gb"',
+        '}',
+      ].join('\n');
+      const bareVm = ['resource "proxmox_vm" "x" {', '  cores = 4', '}'].join('\n');
+      expect(injectProxmoxDns(droplet, true)).toBe(droplet);
+      expect(injectProxmoxDns(bareVm, true)).toBe(bareVm);
     });
 
     test('injects into every proxmox_lxc block in a multi-resource file', () => {
       const two = `${LXC}\n\n${LXC.replace('"caddy"', '"forgejo"')}`;
-      const out = injectProxmoxLxcDns(two, true);
+      const out = injectProxmoxDns(two, true);
       expect(out.match(/ignore_changes = \[nameserver,/g)?.length).toBe(2);
     });
 
     test('matches the indentation of the resource opening line', () => {
       const indented = ['  resource "proxmox_lxc" "x" {', '    cores = 1', '  }'].join('\n');
-      const out = injectProxmoxLxcDns(indented, true);
+      const out = injectProxmoxDns(indented, true);
       expect(out).toContain('    nameserver = "$self:lxc_nameserver"');
       expect(out).toContain('    lifecycle {');
       expect(out).toContain(
