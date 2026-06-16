@@ -1,7 +1,13 @@
 {
   "name": "infra",
   "private": true,
-  "workspaces": ["apps/*", "packages/*"],
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "modules/*/e2e",
+    "modules/*/site",
+    "modules/*/server"
+  ],
   "scripts": {
     "setup": "bash scripts/setup-dev.sh",
     "test": "bun run --filter '@celilo/cli' test && bun run --filter '@celilo/registry-server' test",
