@@ -137,6 +137,7 @@ describe('Zero-Configuration Modules', () => {
         requires: {
           capabilities: [],
           system: {
+            type: 'lxc',
             zone: 'dmz',
           },
         },
@@ -202,6 +203,7 @@ describe('Zero-Configuration Modules', () => {
         requires: {
           capabilities: [],
           system: {
+            type: 'lxc',
             zone: 'secure',
           },
         },
@@ -249,6 +251,7 @@ describe('Zero-Configuration Modules', () => {
         requires: {
           capabilities: [],
           system: {
+            type: 'lxc',
             zone: 'dmz',
           },
         },
@@ -311,6 +314,7 @@ describe('Zero-Configuration Modules', () => {
         requires: {
           capabilities: [],
           system: {
+            type: 'lxc',
             zone: 'dmz',
           },
         },
@@ -350,6 +354,7 @@ describe('Zero-Configuration Modules', () => {
         requires: {
           capabilities: [],
           system: {
+            type: 'lxc',
             zone: 'dmz', // Wrong zone! auth requires secure
           },
         },
@@ -387,6 +392,7 @@ describe('Zero-Configuration Modules', () => {
         requires: {
           capabilities: [],
           system: {
+            type: 'lxc',
             zone: 'app',
           },
         },
@@ -430,6 +436,7 @@ describe('Zero-Configuration Modules', () => {
         requires: {
           capabilities: [],
           system: {
+            type: 'lxc',
             zone: 'dmz',
           },
         },
@@ -483,6 +490,7 @@ describe('Zero-Configuration Modules', () => {
         requires: {
           capabilities: [],
           system: {
+            type: 'lxc',
             zone: 'dmz',
           },
         },
@@ -505,6 +513,7 @@ describe('Zero-Configuration Modules', () => {
         requires: {
           capabilities: [],
           system: {
+            type: 'lxc',
             zone: 'dmz',
           },
         },
@@ -565,6 +574,7 @@ describe('Zero-Configuration Modules', () => {
         requires: {
           capabilities: [],
           system: {
+            type: 'lxc',
             zone: 'dmz',
           },
         },
@@ -622,6 +632,7 @@ describe('Zero-Configuration Modules', () => {
         requires: {
           capabilities: [],
           system: {
+            type: 'lxc',
             zone: 'dmz',
           },
         },
@@ -671,6 +682,7 @@ describe('Zero-Configuration Modules', () => {
         requires: {
           capabilities: [],
           system: {
+            type: 'lxc',
             zone: 'external',
           },
         },
@@ -725,6 +737,7 @@ describe('Zero-Configuration Modules', () => {
         requires: {
           capabilities: [],
           system: {
+            type: 'lxc',
             cpu: 2,
             memory: 2048,
             disk: 20,
@@ -771,6 +784,7 @@ describe('Zero-Configuration Modules', () => {
         requires: {
           capabilities: [],
           system: {
+            type: 'lxc',
             cpu: 2,
             memory: 2048,
             disk: 20,
@@ -861,6 +875,7 @@ describe('Zero-Configuration Modules', () => {
         requires: {
           capabilities: [],
           system: {
+            type: 'lxc',
             zone: 'dmz',
           },
         },
@@ -903,6 +918,7 @@ describe('Zero-Configuration Modules', () => {
         requires: {
           capabilities: [],
           system: {
+            type: 'lxc',
             zone: 'app',
           },
         },
@@ -943,6 +959,7 @@ describe('Zero-Configuration Modules', () => {
         requires: {
           capabilities: [],
           system: {
+            type: 'lxc',
             zone: 'secure',
           },
         },
@@ -983,6 +1000,7 @@ describe('Zero-Configuration Modules', () => {
         requires: {
           capabilities: [],
           system: {
+            type: 'lxc',
             zone: 'dmz',
           },
         },
@@ -1029,6 +1047,7 @@ describe('Zero-Configuration Modules', () => {
         requires: {
           capabilities: [],
           system: {
+            type: 'lxc',
             zone: 'external',
           },
         },
@@ -1088,6 +1107,7 @@ describe('Zero-Configuration Modules', () => {
         requires: {
           capabilities: [],
           system: {
+            type: 'lxc',
             cpu: 2,
             memory: 2048,
             disk: 20,
