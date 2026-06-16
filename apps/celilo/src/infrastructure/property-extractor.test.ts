@@ -78,6 +78,21 @@ describe('extractProxmoxProperties', () => {
     });
   });
 
+  test('omits vm_template when the service config has none (LXC services)', () => {
+    const properties = extractProxmoxProperties(100, '10.0.10.5', 'caddy', mockProxmoxConfig);
+    // Omitted, not empty — so a required-infrastructure `vm_template` var fails
+    // loudly rather than resolving to "".
+    expect('vm_template' in properties).toBe(false);
+  });
+
+  test('includes vm_template when the service config provides one (VM services)', () => {
+    const properties = extractProxmoxProperties(100, '10.0.10.5', 'builder', {
+      ...mockProxmoxConfig,
+      vm_template: 'ubuntu-2204-cloudinit',
+    });
+    expect(properties.vm_template).toBe('ubuntu-2204-cloudinit');
+  });
+
   test('converts vmid number to string', () => {
     const properties = extractProxmoxProperties(12345, '10.0.20.15', 'caddy', mockProxmoxConfig);
 
