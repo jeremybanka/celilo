@@ -558,12 +558,11 @@ export async function listAvailableTemplates(
 }
 
 /**
- * Make an authenticated POST request to the Proxmox API.
- * Shares connection/auth handling with makeProxmoxRequest; the only differences
- * are the verb and the form-encoded body.
+ * Make an authenticated form-encoded request (POST or PUT) to the Proxmox API.
  */
-async function makeProxmoxPost<T>(
+async function makeProxmoxFormRequest<T>(
   credentials: ProxmoxCredentials,
+  method: 'POST' | 'PUT',
   path: string,
   params: Record<string, string>,
 ): Promise<ProxmoxResult<T>> {
@@ -576,7 +575,7 @@ async function makeProxmoxPost<T>(
       const postData = new URLSearchParams(params).toString();
 
       if (process.env.DEBUG) {
-        console.log(`[Proxmox] POST: ${fullUrl}`);
+        console.log(`[Proxmox] ${method}: ${fullUrl}`);
         console.log(`[Proxmox] Body: ${postData}`);
       }
 
@@ -587,7 +586,7 @@ async function makeProxmoxPost<T>(
           hostname: url.hostname,
           port: url.port || 443,
           path: url.pathname,
-          method: 'POST',
+          method,
           headers: {
             Authorization: authHeader,
             'Content-Type': 'application/x-www-form-urlencoded',
@@ -605,7 +604,7 @@ async function makeProxmoxPost<T>(
 
             if (statusCode < 200 || statusCode >= 300) {
               if (process.env.DEBUG || statusCode >= 400) {
-                console.error(`[Proxmox] POST ${path} failed (${statusCode}): ${body}`);
+                console.error(`[Proxmox] ${method} ${path} failed (${statusCode}): ${body}`);
               }
               resolve({
                 success: false,
@@ -647,6 +646,14 @@ async function makeProxmoxPost<T>(
       });
     }
   });
+}
+
+async function makeProxmoxPost<T>(
+  credentials: ProxmoxCredentials,
+  path: string,
+  params: Record<string, string>,
+): Promise<ProxmoxResult<T>> {
+  return makeProxmoxFormRequest(credentials, 'POST', path, params);
 }
 
 /**
@@ -741,4 +748,282 @@ export function buildTemplatePath(storageName: string, templateFilename: string)
  */
 export function buildProxmoxApiUrl(ipAddress: string, port = 8006): string {
   return `https://${ipAddress}:${port}/api2/json`;
+}
+
+// ── VM template build API ─────────────────────────────────────────────────────
+// Used by proxmox-vm-template-build.ts to build a cloud-init template via the
+// Proxmox API (no SSH to the node required).
+//
+// Version requirements (the build needs the HIGHER of the two — i.e. PVE 8.0+):
+//   - the storage `download-url` endpoint (downloadCloudImage)      → PVE 7.2+
+//   - `import-from=` on a disk in the VM-create call                → PVE 8.0+
+// On PVE 7.x the create call rejects `import-from`; the older two-step
+// `qm importdisk` flow would be needed there (not implemented — 8.x is current).
+// @psbanka - 2026-06: revisit only if a 7.x node must be supported.
+
+export interface ProxmoxVmTemplate {
+  vmid: number;
+  name: string;
+}
+
+/** Raw `/nodes/{node}/qemu` guest row (only the fields we read). */
+interface ProxmoxQemuGuestRow {
+  vmid: number;
+  name: string;
+  template?: number;
+}
+
+/**
+ * Extract VM templates (guests with `template === 1`) from a `/nodes/{node}/qemu`
+ * listing. Pure filtering logic, split from the network call for testability
+ * (Rule 10) — mirrors findNodeForVmid.
+ */
+export function filterVmTemplates(guests: ProxmoxQemuGuestRow[]): ProxmoxVmTemplate[] {
+  return guests.filter((vm) => vm.template === 1).map((vm) => ({ vmid: vm.vmid, name: vm.name }));
+}
+
+/** List existing VM templates on a node. */
+export async function listVmTemplates(
+  credentials: ProxmoxCredentials,
+  nodeName: string,
+): Promise<ProxmoxResult<ProxmoxVmTemplate[]>> {
+  const result = await makeProxmoxRequest<ProxmoxQemuGuestRow[]>(
+    credentials,
+    `/nodes/${nodeName}/qemu`,
+  );
+  if (!result.success) return result;
+  return { success: true, data: filterVmTemplates(result.data) };
+}
+
+/** Storage row shape (subset) used when picking ISO-capable storage. */
+type ProxmoxStorageRow = { storage: string; content: string; active: number; enabled: number };
+
+/**
+ * Pick the first active, enabled storage that accepts `iso` content. Pure
+ * selection logic, split from the network call for testability (Rule 10).
+ * Returns the storage name, or null when none qualifies.
+ */
+export function selectIsoStorage(storages: ProxmoxStorageRow[]): string | null {
+  const iso = storages.find((s) => s.active && s.enabled && s.content.includes('iso'));
+  return iso?.storage ?? null;
+}
+
+/**
+ * Find a storage on the node that accepts `iso` content (for downloading cloud
+ * images). Returns the storage name, or null if none found.
+ */
+export async function findIsoStorage(
+  credentials: ProxmoxCredentials,
+  nodeName: string,
+): Promise<ProxmoxResult<string | null>> {
+  const result = await listNodeStorage(credentials, nodeName);
+  if (!result.success) return result;
+  return { success: true, data: selectIsoStorage(result.data) };
+}
+
+/**
+ * Pick the first free VMID >= minVmid given the set of in-use VMIDs. Pure
+ * selection logic, split from the network call for testability (Rule 10).
+ * Template VMIDs must stay outside celilo's IPAM range (200+) so they can
+ * never collide with deployed systems — hence minVmid defaults to 9000.
+ */
+export function selectFreeVmid(usedVmids: Iterable<number>, minVmid = 9000): number {
+  const used = new Set(usedVmids);
+  let candidate = minVmid;
+  while (used.has(candidate)) {
+    candidate++;
+  }
+  return candidate;
+}
+
+/**
+ * Find a free VMID >= minVmid (default 9000) across the cluster.
+ * Template VMIDs must stay outside celilo's IPAM range (200+) so they can
+ * never collide with deployed systems.
+ */
+export async function findFreeTemplateVmid(
+  credentials: ProxmoxCredentials,
+  _nodeName: string,
+  minVmid = 9000,
+): Promise<ProxmoxResult<number>> {
+  const result = await makeProxmoxRequest<Array<{ vmid?: number }>>(
+    credentials,
+    '/cluster/resources',
+  );
+  if (!result.success) return result;
+  const usedVmids = result.data
+    .map((r) => r.vmid)
+    .filter((vmid): vmid is number => typeof vmid === 'number');
+  return { success: true, data: selectFreeVmid(usedVmids, minVmid) };
+}
+
+/**
+ * Download a cloud image URL to ISO storage on the node. Returns a UPID for
+ * status polling. Requires PVE 7.2+ (`download-url` endpoint).
+ */
+export async function downloadCloudImage(
+  credentials: ProxmoxCredentials,
+  nodeName: string,
+  isoStorage: string,
+  url: string,
+  filename: string,
+): Promise<ProxmoxResult<string>> {
+  return makeProxmoxPost<string>(
+    credentials,
+    `/nodes/${nodeName}/storage/${isoStorage}/download-url`,
+    { url, filename, content: 'iso' },
+  );
+}
+
+/**
+ * Poll a task UPID until it reaches `stopped` status. Resolves with the
+ * exitstatus string (typically `'OK'` on success). Throws on timeout or a
+ * non-OK exitstatus.
+ *
+ * An empty/missing UPID means the API call completed synchronously (some PVE
+ * endpoints — e.g. converting a diskless VM to a template — return `null` data
+ * instead of a worker UPID). There is nothing to poll, so treat it as an
+ * immediate success rather than encoding the empty string and 404-ing on the
+ * task-status lookup.
+ */
+export async function pollTaskUntilDone(
+  credentials: ProxmoxCredentials,
+  nodeName: string,
+  upid: string,
+  timeoutMs = 600_000,
+): Promise<string> {
+  if (!upid) return 'OK';
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await new Promise<void>((r) => setTimeout(r, 3_000));
+    const status = await checkTaskStatus(credentials, nodeName, upid);
+    if (!status.success) throw new Error(`Task poll failed: ${status.message}`);
+    if (status.data.status === 'stopped') {
+      const exit = status.data.exitstatus ?? 'unknown';
+      if (exit !== 'OK') throw new Error(`Task ${upid} failed with exitstatus: ${exit}`);
+      return exit;
+    }
+  }
+  throw new Error(`Task ${upid} timed out after ${timeoutMs / 1000}s`);
+}
+
+/**
+ * Build the volid for a cloud image downloaded to ISO storage. Pure path
+ * construction, split out for testability (Rule 10) — mirrors buildTemplatePath.
+ * Proxmox's `download-url` with `content=iso` stores the `.img` under the
+ * storage's `iso/` namespace, so the volid is `<storage>:iso/<filename>`.
+ */
+export function buildCloudImageVolid(isoStorage: string, filename: string): string {
+  return `${isoStorage}:iso/${filename}`;
+}
+
+export interface CreateVmFromCloudImageParams {
+  credentials: ProxmoxCredentials;
+  nodeName: string;
+  vmid: number;
+  name: string;
+  /** Volume ID of the downloaded cloud image, e.g. `local:iso/noble-server-cloudimg-amd64.img` */
+  isoVolid: string;
+  /** Storage for the imported VM disk and the cloud-init drive */
+  diskStorage: string;
+}
+
+/**
+ * Create a VM and import the cloud image as its boot disk in one API call.
+ * Also attaches the cloud-init CDROM drive so terraform can inject credentials
+ * at clone time. Returns a UPID — poll with pollTaskUntilDone.
+ *
+ * `import-from=` in the disk spec requires PVE 8.0+ (see the version note at the
+ * top of this section). The `net0` bridge is hardcoded to `vmbr0` (the Proxmox
+ * default); it only governs the template's own NIC, which terraform overrides
+ * with `$system:network.bridge` at clone time — so it never reaches a deployed
+ * guest. @psbanka - 2026-06: parameterize if a non-vmbr0 node ever blocks the
+ * template build itself.
+ */
+export async function createVmFromCloudImage(
+  params: CreateVmFromCloudImageParams,
+): Promise<ProxmoxResult<string>> {
+  const { credentials, nodeName, vmid, name, isoVolid, diskStorage } = params;
+  return makeProxmoxPost<string>(credentials, `/nodes/${nodeName}/qemu`, {
+    vmid: String(vmid),
+    name,
+    memory: '2048',
+    cores: '2',
+    scsihw: 'virtio-scsi-pci',
+    net0: 'virtio,bridge=vmbr0',
+    agent: 'enabled=1',
+    serial0: 'socket',
+    vga: 'serial0',
+    boot: 'order=scsi0',
+    scsi0: `${diskStorage}:0,import-from=${isoVolid}`,
+    ide2: `${diskStorage}:cloudinit`,
+  });
+}
+
+/**
+ * Convert an existing VM to a template. Returns a UPID — the VM must be
+ * powered off. Poll with pollTaskUntilDone.
+ */
+export async function convertVmToTemplate(
+  credentials: ProxmoxCredentials,
+  nodeName: string,
+  vmid: number,
+): Promise<ProxmoxResult<string>> {
+  return makeProxmoxPost<string>(credentials, `/nodes/${nodeName}/qemu/${vmid}/template`, {});
+}
+
+/**
+ * Delete a VM (cleanup on build failure). Returns a UPID.
+ * Passes `purge=1` so storage volumes are also removed.
+ */
+export async function deleteVm(
+  credentials: ProxmoxCredentials,
+  nodeName: string,
+  vmid: number,
+): Promise<ProxmoxResult<string>> {
+  return new Promise((resolve) => {
+    try {
+      const { api_url, api_token_id, api_token_secret } = credentials;
+      const authHeader = `PVEAPIToken=${api_token_id}=${api_token_secret}`;
+      const fullUrl = `${api_url}/nodes/${nodeName}/qemu/${vmid}`;
+      const url = new URL(fullUrl);
+      const agent = new https.Agent({ rejectUnauthorized: false });
+      const req = https.request(
+        {
+          hostname: url.hostname,
+          port: url.port || 443,
+          path: `${url.pathname}?purge=1`,
+          method: 'DELETE',
+          headers: { Authorization: authHeader },
+          agent,
+        },
+        (res) => {
+          let body = '';
+          res.on('data', (chunk) => {
+            body += chunk;
+          });
+          res.on('end', () => {
+            const statusCode = res.statusCode || 0;
+            if (statusCode < 200 || statusCode >= 300) {
+              resolve({
+                success: false,
+                message: `Delete failed with status ${statusCode}: ${body}`,
+              });
+              return;
+            }
+            try {
+              const data = JSON.parse(body) as ProxmoxApiResponse<string>;
+              resolve({ success: true, data: data.data });
+            } catch {
+              resolve({ success: true, data: '' });
+            }
+          });
+        },
+      );
+      req.on('error', (error) => resolve({ success: false, message: error.message }));
+      req.end();
+    } catch (error) {
+      resolve({ success: false, message: error instanceof Error ? error.message : String(error) });
+    }
+  });
 }

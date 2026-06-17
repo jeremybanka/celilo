@@ -23,6 +23,7 @@ import {
   runApplianceDownload,
   selectUbuntuApplianceFromCatalog,
 } from './proxmox-template-selection';
+import { buildCloudInitTemplate, detectExistingVmTemplates } from './proxmox-vm-template-build';
 
 /**
  * Handle service add proxmox command
@@ -122,22 +123,71 @@ export async function handleServiceAddProxmox(
       validate: validateRequired('Storage'),
     });
 
-    // VM template name for `requires.system.type: vm` modules. Optional —
-    // skip if you only deploy LXC modules. See v2/PROXMOX_VM_TEMPLATE.md.
-    const vmTemplateInput = await promptText({
-      message: 'VM template name (optional — for VM-type modules):',
-      placeholder: 'e.g., ubuntu-2404-cloud-init-9000',
-    });
-    const vmTemplate = vmTemplateInput?.trim() || undefined;
-
-    // Find storage that supports vztmpl content. We do this BEFORE prompting
-    // for a template so the user only ever sees one storage in subsequent
-    // messages, and so the saved volid uses the right storage.
+    // Build credentials here — needed for VM template detection below and
+    // for LXC template catalog lookup further down.
     const credentials = {
       api_url: apiUrl,
       api_token_id: apiTokenId,
       api_token_secret: apiTokenSecret,
     };
+
+    // VM template for `requires.system.type: vm` modules.
+    // Auto-detect existing templates on the node; offer to build if none found.
+    // See v2/PROXMOX_VM_TEMPLATE.md.
+    let vmTemplate: string | undefined;
+    const existingTemplates = await detectExistingVmTemplates(credentials, targetNode);
+    if (existingTemplates.length > 0) {
+      const templateChoice = await p.select({
+        message: 'VM template for VM-type modules:',
+        options: [
+          ...existingTemplates.map((t) => ({
+            value: t.name,
+            label: `${t.name} (VMID ${t.vmid})`,
+          })),
+          { value: '__build__', label: 'Build a new Ubuntu 24.04 cloud-init template now' },
+          { value: '__skip__', label: 'Skip — I only need LXC modules' },
+        ],
+      });
+      if (p.isCancel(templateChoice)) {
+        p.cancel('Operation cancelled');
+        return { success: false, error: 'Cancelled by user' };
+      }
+      if (templateChoice === '__build__') {
+        vmTemplate = await buildCloudInitTemplate({
+          credentials,
+          nodeName: targetNode,
+          diskStorage: storage,
+        });
+      } else if (templateChoice !== '__skip__') {
+        vmTemplate = templateChoice;
+      }
+    } else {
+      const shouldBuild = await p.confirm({
+        message: 'No VM templates found. Build a Ubuntu 24.04 cloud-init template now? (~2–10 min)',
+        initialValue: false,
+      });
+      if (p.isCancel(shouldBuild)) {
+        p.cancel('Operation cancelled');
+        return { success: false, error: 'Cancelled by user' };
+      }
+      if (shouldBuild) {
+        vmTemplate = await buildCloudInitTemplate({
+          credentials,
+          nodeName: targetNode,
+          diskStorage: storage,
+        });
+      } else {
+        const manualEntry = await promptText({
+          message: 'VM template name (optional — leave blank to skip):',
+          placeholder: 'e.g., ubuntu-2404-cloudinit',
+        });
+        vmTemplate = manualEntry?.trim() || undefined;
+      }
+    }
+
+    // Find storage that supports vztmpl content. We do this BEFORE prompting
+    // for a template so the user only ever sees one storage in subsequent
+    // messages, and so the saved volid uses the right storage.
     console.log('\nFinding storage for templates...');
     const storageListResult = await listNodeStorage(credentials, targetNode);
 

@@ -1,0 +1,42 @@
+id: ISS-0125
+title: Automate periodic cloud-init VM template refresh on Proxmox
+status: open
+category: feature
+severity: low
+created: 2026-06-17
+tags:
+  - proxmox
+  - vm
+  - templates
+  - automation
+summary: |
+  celilo can build a cloud-init VM template at service-add time, but the template
+  is never automatically refreshed. As Ubuntu releases security patches, the base
+  image ages and new VMs cloned from it require a large apt upgrade on first boot.
+  A periodic refresh mechanism (e.g. a celilo scheduled task or a `service
+  refresh-vm-template` command) should rebuild the template and repoint
+  `vm_template` in the service config so operators get security-updated bases
+  without manual intervention.
+scope:
+  - apps/celilo/src/cli/commands/proxmox-vm-template-build.ts — build logic already
+    exists; needs a "rename old, build new, swap pointer" flow
+  - apps/celilo/src/services/container-service.ts — update service's providerConfig.vm_template
+  - v2/PROXMOX_VM_TEMPLATE.md — runbook updated to reference this issue
+acceptance:
+  - "[ ] `celilo service refresh-vm-template <service-id>` builds a new template with
+    a datestamped name (e.g. ubuntu-2404-cloudinit-2026q3)"
+  - "[ ] On success, updates service providerConfig.vm_template to the new name"
+  - "[ ] Old template is not deleted automatically (operator may have in-flight clones)"
+  - "[ ] A celilo cron / scheduled task can invoke this non-interactively"
+  - "[ ] Recurrence gate: running the command twice in the same quarter is idempotent
+    (detects the timestamped template already exists and skips)"
+related:
+  docs:
+    - v2/PROXMOX_VM_TEMPLATE.md
+    - apps/celilo/designs/VM_INFRA_TYPE.md
+  issues: []
+notes: |
+  Filed from inline comment in v2/PROXMOX_VM_TEMPLATE.md during the forgejo-builder
+  implementation session (2026-06-17). The build-at-service-add flow (ISS per
+  PROXMOX_VM_TEMPLATE.md comment 2) was implemented in the same session; this issue
+  tracks the periodic-refresh follow-on.
