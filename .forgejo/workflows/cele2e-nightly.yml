@@ -1,0 +1,56 @@
+# Nightly cele2e run — full end-to-end simulation suite.
+# Phase 2 of apps/celilo/designs/FORGEJO_CI_PUBLISH.md (D-C).
+#
+# Runs on the builder VM (`native` label = host-mode) because cele2e drives a
+# 15-container Docker-compose topology on the host. The `docker` label runs jobs
+# inside a fresh container — useful for hermetic builds but wrong here (a
+# container can't run Docker-compose inside itself without docker-in-docker).
+#
+# Schedule: 03:00 UTC nightly. Also dispatchable manually.
+name: cele2e-nightly
+
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+jobs:
+  cele2e:
+    runs-on: native
+
+    steps:
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          host="${GITHUB_SERVER_URL#http*://}"
+          git init -q .
+          git remote add origin "https://token:${TOKEN}@${host}/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git checkout -q "${GITHUB_SHA}"
+
+      - name: Materialize toolchain (mise -> bun)
+        run: mise install --yes
+
+      - name: Install dependencies
+        run: mise exec -- bun install --frozen-lockfile
+
+      # Build the e2e Docker images. Always rebuild in CI to avoid stale images
+      # from a prior run on the same builder VM.
+      - name: Build e2e infrastructure
+        run: mise exec -- packages/e2e/bin/cele2e build-infra
+
+      - name: Run full cele2e suite
+        run: mise exec -- packages/e2e/bin/cele2e run --all
+
+      - name: Upload logs on failure
+        if: failure()
+        run: |
+          # The structured result + logs are under infra/results/<timestamp>/.
+          # Surface the most recent run's directory so the operator can inspect it.
+          LATEST=$(ls -td infra/results/*/ 2>/dev/null | head -1)
+          if [ -n "${LATEST}" ]; then
+            echo "cele2e logs: ${LATEST}"
+            ls "${LATEST}"
+          fi

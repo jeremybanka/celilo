@@ -1,0 +1,27 @@
+[Unit]
+Description=Forgejo Actions Builder (managed by celilo)
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+User=forgejo-builder
+Group=forgejo-builder
+WorkingDirectory=/var/lib/forgejo-builder
+ExecStart=/usr/local/bin/forgejo-runner daemon --config /etc/forgejo-builder/config.yaml
+Restart=on-failure
+RestartSec=5s
+Environment=HOME=/var/lib/forgejo-builder
+
+# Hardening: narrowed from the light runner — Docker jobs run in containers so
+# the daemon itself needs only its state dir and access to the Docker socket.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/forgejo-builder
+SupplementaryGroups=docker
+
+[Install]
+WantedBy=multi-user.target
