@@ -121,10 +121,43 @@ builder.
    `vm_template` to the Proxmox provider config + `extractProxmoxProperties`. ✅ committed.
 5. **Operator doc** — `v2/PROXMOX_VM_TEMPLATE.md`, the one-time `qm` recipe for
    the cloud-init template + pointing celilo's `vm_template` at it. ✅ committed.
-6. **First consumer** — a **separate** VM-typed builder module
+6. **First consumer** — `modules/forgejo-builder`, a **separate** VM-typed module
    (`requires.system.type: vm`), *not* the light runner — one type per module, per
-   decision 1. VM + Docker + the release / nightly-cele2e jobs (FORGEJO_CI_PUBLISH
-   Phase 2).
+   decision 1. The **infra foundation** (manifest + `proxmox_vm_qemu` terraform +
+   types) is ✅ committed + CI-validated; the **runtime** is the build plan below.
+
+## Step 6 build plan — the builder runtime (FORGEJO_CI_PUBLISH Phase 2)
+
+The builder is a Docker-capable VM that runs Forgejo Actions jobs: **hermetic
+release/publish builds** (the `docker` label) + **nightly cele2e** (the `native`
+label, driving the host's Docker). Registers via `git_forge`, dmz, outbound-only.
+
+**Done (merged to `main`):** `manifest.yml` (`type: vm`, `vm_template`, git_forge,
+multi-label runner), `terraform/` (the `proxmox_vm_qemu` clone), `celilo/types.d.ts`.
+
+**Remaining — the runtime:**
+
+| Piece | What | Model on |
+|---|---|---|
+| Register scripts | `scripts/setup.ts` (the `/etc/hosts` dmz-pin + `git_forge.issue_runner_token` + `act_runner register`) + `health-check.ts` | a port of forgejo-runner's `setup.ts` |
+| Docker ansible role | `ansible/` — install Docker + act_runner, write the multi-label config | forgejo-runner's role + Docker |
+| e2e tests | `modules/forgejo-builder/e2e/` | forgejo-runner's e2e |
+| Pipeline workflows | `.forgejo/workflows/release.yml` (changesets publish → `.deb` → `apt_publish` → cut release) + `cele2e-nightly.yml` | FORGEJO_CI_PUBLISH D-C |
+
+**Settled / in place:** runner mode = multi-label (baked into the manifest); org
+secrets (`NPM_TOKEN`/`CELILO_PUBLISH_TOKEN`/`APT_UPLOAD_TOKEN`) provisioned on the
+forge org; operator runbook (`v2/PROXMOX_VM_TEMPLATE.md`).
+
+**Before it can deploy:**
+- Wire `vm_template` into the **service-add interview** (`service-add-proxmox.ts`
+  prompts for `lxc_template` but not `vm_template` yet).
+- Operator builds the cloud-init template + sets the service's `vm_template`.
+- Deploying the builder is the **first real `proxmox_vm_qemu` provision** — watch
+  it; the LXC path is battle-tested, this one isn't yet.
+
+**Build order:** 1) `setup.ts` + `health-check.ts` → 2) Docker ansible role → 3)
+wire `vm_template` into service-add → 4) deploy the builder (first VM) → 5) the
+`release.yml` + nightly-cele2e workflows last (they need the builder live).
 
 ## What's reused (no change)
 
