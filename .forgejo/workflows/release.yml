@@ -1,0 +1,151 @@
+# Release pipeline — runs on the builder (Docker VM) on every push to `main`.
+# Phase 2 of apps/celilo/designs/FORGEJO_CI_PUBLISH.md.
+#
+# Two-phase changesets flow:
+#   1. Push to main with no pending "Version Packages" PR → changesets action
+#      creates/updates the "Version Packages" PR (bumps CHANGELOG + package.json).
+#   2. When the "Version Packages" PR merges → changesets action publishes to npm
+#      and the celilo module registry, then this workflow builds the .deb and
+#      calls apt_publish, then cuts a Forgejo release.
+#
+# Every build step runs in a fresh Docker container (hermetic — no state from a
+# prior build bleeds in). Secrets are org-level and never touch the light runner.
+name: release
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  release:
+    runs-on: docker
+    container:
+      image: node:20-bookworm
+
+    steps:
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          host="${GITHUB_SERVER_URL#http*://}"
+          git init -q .
+          git remote add origin "https://token:${TOKEN}@${host}/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git checkout -q "${GITHUB_SHA}"
+          # changesets needs git history to compute version bumps
+          git fetch --unshallow 2>/dev/null || true
+
+      - name: Install Bun
+        run: |
+          curl -fsSL https://bun.sh/install | bash
+          echo "$HOME/.bun/bin" >> "$GITHUB_PATH"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      # Detect whether we're in "publish mode" or "version PR mode".
+      # - Pending .changeset/*.md files → changeset files remain → create/update
+      #   the "Version Packages" PR (human reviews, then merges).
+      # - No .changeset/*.md files → version PR was just merged, packages bumped
+      #   → publish to npm + module registry.
+      - name: Detect release state
+        id: changesets
+        run: |
+          # Count changeset files (exclude README.md which is always present).
+          COUNT=$(find .changeset -name '*.md' ! -name 'README.md' | wc -l | tr -d ' ')
+          if [ "${COUNT}" -gt 0 ]; then
+            echo "pending changeset files (${COUNT}): skipping publish, will open version PR"
+            echo "should_publish=false" >> "$GITHUB_OUTPUT"
+            echo "should_version=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "no pending changesets — version PR merged, ready to publish"
+            echo "should_publish=true" >> "$GITHUB_OUTPUT"
+            echo "should_version=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # When changesets are pending: create/update the "Version Packages" PR.
+      # The PR bumps package.json versions + writes CHANGELOG entries. A human
+      # reviews and merges it; the next push to main then hits the publish path.
+      - name: Create or update Version Packages PR
+        if: steps.changesets.outputs.should_version == 'true'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          git config user.email "ci@celilo.computer"
+          git config user.name "Celilo CI"
+          bunx changeset version
+          # Push the version bump to a branch so it becomes a reviewable PR.
+          git checkout -b changeset-release/main
+          git add -A
+          git commit -m "chore: version packages"
+          git push origin changeset-release/main --force
+          # Create the PR if it doesn't exist yet (idempotent via --recover).
+          curl -fsSL \
+            -X POST "${GITHUB_SERVER_URL}/api/v1/repos/${GITHUB_REPOSITORY}/pulls" \
+            -H "Authorization: token ${GITHUB_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d '{"title":"chore: version packages","head":"changeset-release/main","base":"main","body":"Automated version bump from changesets. Merge to trigger publish."}' \
+            2>/dev/null || true
+
+      # Full publish: npm packages + module registry. Runs only when all
+      # changesets have been consumed (the Version Packages PR was merged).
+      - name: Publish packages + modules
+        if: steps.changesets.outputs.should_publish == 'true'
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          CELILO_PUBLISH_TOKEN: ${{ secrets.CELILO_PUBLISH_TOKEN }}
+          NPM_CONFIG_//registry.npmjs.org/:_authToken: ${{ secrets.NPM_TOKEN }}
+        run: |
+          git config user.email "ci@celilo.computer"
+          git config user.name "Celilo CI"
+          bunx changeset publish
+          # Module registry publish (celilo-specific on top of npm publish).
+          bun run publish --yes --allow-stale
+
+      # Build the .deb for arm64 (celilo-mgr is arm64).
+      # ISS-0119 tracks multi-arch; single-arch ships first.
+      - name: Build .deb (arm64)
+        if: steps.changesets.outputs.should_publish == 'true'
+        run: |
+          set -eu
+          VERSION=$(node -p "require('./apps/celilo/package.json').version")
+          CELILO_VERSION="${VERSION}" CELILO_EPOCH=1 bash packaging/celilo/scripts/build-deb.sh arm64
+          echo "DEB_VERSION=${VERSION}" >> "$GITHUB_ENV"
+
+      # Push the .deb to apt.celilo.computer via the apt_publish capability.
+      - name: Publish .deb to apt repo
+        if: steps.changesets.outputs.should_publish == 'true'
+        env:
+          APT_UPLOAD_TOKEN: ${{ secrets.APT_UPLOAD_TOKEN }}
+        run: |
+          set -eu
+          DEB_FILE="packaging/celilo/dist/celilo_${DEB_VERSION}_arm64.deb"
+          # Filename header must not contain epoch (`:`) or tilde (`~`) — reprepro
+          # reads the real version from the deb control block.
+          SAFE_NAME="celilo_${DEB_VERSION//-alpha./.alpha.}_arm64.deb"
+          curl -fsSL \
+            -X POST "https://apt.celilo.computer/-/publish" \
+            -H "Authorization: Bearer ${APT_UPLOAD_TOKEN}" \
+            -H "X-Filename: ${SAFE_NAME}" \
+            --data-binary "@${DEB_FILE}"
+
+      # Cut a Forgejo release so celilo-mgr's release-poller can discover and
+      # route the deploy (Phase 3 of FORGEJO_CI_PUBLISH.md). The release body
+      # manifests exactly what shipped (generated from CHANGELOG).
+      - name: Create Forgejo release
+        if: steps.changesets.outputs.should_publish == 'true'
+        env:
+          FORGEJO_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          VERSION=$(node -p "require('./apps/celilo/package.json').version")
+          TAG="v${VERSION}"
+          # Extract the top CHANGELOG entry for the release body.
+          BODY=$(awk '/^## / { if (found) exit; found=1; next } found { print }' \
+            apps/celilo/CHANGELOG.md | head -40)
+          curl -fsSL \
+            -X POST "${GITHUB_SERVER_URL}/api/v1/repos/${GITHUB_REPOSITORY}/releases" \
+            -H "Authorization: token ${FORGEJO_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d "{\"tag_name\": \"${TAG}\", \"name\": \"${TAG}\", \"body\": $(echo "${BODY}" | jq -Rs .), \"draft\": false}"
