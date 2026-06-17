@@ -1,0 +1,21 @@
+# forgejo-builder config (managed by celilo).
+#
+# Instance URL, token, runner name, and labels are supplied at `forgejo-runner
+# register` time by the on_install hook (scripts/setup.ts) and persisted in the
+# .runner state file — not duplicated here.
+log:
+  level: info
+
+runner:
+  file: /var/lib/forgejo-builder/.runner
+  capacity: {{ runner_concurrency }}
+  timeout: 3h
+  fetch_timeout: 5s
+  fetch_interval: 2s
+
+cache:
+  enabled: true
+  dir: /var/lib/forgejo-builder/cache
+
+host:
+  workdir_parent: /var/lib/forgejo-builder/work
