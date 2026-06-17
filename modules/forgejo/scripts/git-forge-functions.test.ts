@@ -4,9 +4,8 @@ import type { MockFetchResponse } from '@celilo/capabilities';
 import { createForgejoGitForge } from './git-forge-functions';
 
 const apiUrl = 'http://forgejo:3000';
-const username = 'forgejo-admin';
-const password = 'pw';
-const expectedAuth = `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
+const apiToken = 'glpat-celilo-bot-token-abc123';
+const expectedAuth = `token ${apiToken}`;
 
 function ok(match: string, body: unknown, once = false): MockFetchResponse {
   return { match, body, once };
@@ -14,11 +13,11 @@ function ok(match: string, body: unknown, once = false): MockFetchResponse {
 
 function makeForge(responses: MockFetchResponse[]) {
   const { fetch, calls } = createMockFetcher(responses);
-  return { forge: createForgejoGitForge({ fetchImpl: fetch, apiUrl, username, password }), calls };
+  return { forge: createForgejoGitForge({ fetchImpl: fetch, apiUrl, apiToken }), calls };
 }
 
 describe('createForgejoGitForge.issue_runner_token', () => {
-  test('org scope GETs the org registration token with Basic auth', async () => {
+  test('org scope GETs the org registration token with token auth (ISS-0123)', async () => {
     const { forge, calls } = makeForge([
       ok('/api/v1/orgs/celilo/actions/runners/registration-token', { token: 'REG-TOKEN' }),
     ]);

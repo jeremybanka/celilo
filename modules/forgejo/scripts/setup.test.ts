@@ -634,3 +634,161 @@ describe('forgejo setup hook (Phase 1.5 — SSH + DNS wiring)', () => {
     ).rejects.toThrow(MissingProviderInputError);
   });
 });
+
+describe('forgejo setup hook — celilo-bot bootstrap (ISS-0123)', () => {
+  function makeBootstrapRun(options: {
+    botExists?: boolean;
+    tokenOutput?: string;
+    createFails?: string;
+  } = {}) {
+    const commands: string[] = [];
+    const run = (cmd: string) => {
+      commands.push(cmd);
+      if (cmd.includes('admin user list')) {
+        return {
+          stdout: options.botExists ? 'ID  Username     Email\n1  celilo-bot  celilo-bot@forgejo.lab.example.com\n' : '',
+          stderr: '',
+        };
+      }
+      if (cmd.includes('admin user create')) {
+        return {
+          stdout: '',
+          stderr: options.createFails ?? '',
+        };
+      }
+      if (cmd.includes('generate-access-token')) {
+        return {
+          stdout: options.tokenOutput ?? 'glpat-fresh-bot-token\n',
+          stderr: '',
+        };
+      }
+      // Pass all other commands (auth list, add-oauth, etc.) silently.
+      return { stdout: '', stderr: '' };
+    };
+    return { run, commands };
+  }
+
+  test('creates celilo-bot on first deploy (user not in list)', async () => {
+    const stored: Record<string, string> = {};
+    const setSecret = async (name: string, value: string) => { stored[name] = value; };
+    const { run, commands } = makeBootstrapRun({ botExists: false, tokenOutput: 'glpat-tok\n' });
+
+    await forgejoSetup({
+      config: baseConfig,
+      systems: baseSystems,
+      logger: createSilentLogger(),
+      capabilities: makeAllCaps(),
+      run,
+      secrets: {},
+      setSecret,
+    });
+
+    expect(commands.some((c) => c.includes('admin user create') && c.includes('celilo-bot'))).toBe(true);
+    expect(stored.forge_api_token).toBe('glpat-tok');
+  });
+
+  test('skips user creation when celilo-bot already exists', async () => {
+    const stored: Record<string, string> = {};
+    const setSecret = async (name: string, value: string) => { stored[name] = value; };
+    const { run, commands } = makeBootstrapRun({ botExists: true, tokenOutput: 'glpat-tok2\n' });
+
+    await forgejoSetup({
+      config: baseConfig,
+      systems: baseSystems,
+      logger: createSilentLogger(),
+      capabilities: makeAllCaps(),
+      run,
+      secrets: {},
+      setSecret,
+    });
+
+    expect(commands.some((c) => c.includes('admin user create'))).toBe(false);
+    expect(stored.forge_api_token).toBe('glpat-tok2');
+  });
+
+  test('skips token mint when forge_api_token is already set', async () => {
+    const stored: Record<string, string> = {};
+    const setSecret = async (name: string, value: string) => { stored[name] = value; };
+    const { run, commands } = makeBootstrapRun({ botExists: true });
+
+    await forgejoSetup({
+      config: baseConfig,
+      systems: baseSystems,
+      logger: createSilentLogger(),
+      capabilities: makeAllCaps(),
+      run,
+      secrets: { forge_api_token: 'existing-token' },
+      setSecret,
+    });
+
+    expect(commands.some((c) => c.includes('generate-access-token'))).toBe(false);
+    expect(stored.forge_api_token).toBeUndefined();
+  });
+
+  test('throws when user creation returns a non-Warning stderr', async () => {
+    const { run } = makeBootstrapRun({ botExists: false, createFails: 'Error: duplicate user' });
+
+    await expect(
+      forgejoSetup({
+        config: baseConfig,
+        systems: baseSystems,
+        logger: createSilentLogger(),
+        capabilities: makeAllCaps(),
+        run,
+        secrets: {},
+        setSecret: async () => {},
+      }),
+    ).rejects.toThrow('Failed to create celilo-bot: Error: duplicate user');
+  });
+
+  test('throws when generate-access-token returns empty output', async () => {
+    const { run } = makeBootstrapRun({ botExists: true, tokenOutput: '' });
+
+    await expect(
+      forgejoSetup({
+        config: baseConfig,
+        systems: baseSystems,
+        logger: createSilentLogger(),
+        capabilities: makeAllCaps(),
+        run,
+        secrets: {},
+        setSecret: async () => {},
+      }),
+    ).rejects.toThrow('Token mint failed');
+  });
+
+  test('skips bootstrap entirely when setSecret is not provided (existing tests unaffected)', async () => {
+    const { run, commands } = makeBootstrapRun({ botExists: false });
+
+    await forgejoSetup({
+      config: baseConfig,
+      systems: baseSystems,
+      logger: createSilentLogger(),
+      capabilities: makeAllCaps(),
+      run,
+    });
+
+    // No bootstrap commands should appear.
+    expect(commands.some((c) => c.includes('admin user list'))).toBe(false);
+    expect(commands.some((c) => c.includes('admin user create'))).toBe(false);
+    expect(commands.some((c) => c.includes('generate-access-token'))).toBe(false);
+  });
+
+  test('token stored uses the trimmed output (no trailing newline)', async () => {
+    const stored: Record<string, string> = {};
+    const setSecret = async (name: string, value: string) => { stored[name] = value; };
+    const { run } = makeBootstrapRun({ botExists: true, tokenOutput: '   glpat-trimmed-token   \n' });
+
+    await forgejoSetup({
+      config: baseConfig,
+      systems: baseSystems,
+      logger: createSilentLogger(),
+      capabilities: makeAllCaps(),
+      run,
+      secrets: {},
+      setSecret,
+    });
+
+    expect(stored.forge_api_token).toBe('glpat-trimmed-token');
+  });
+});

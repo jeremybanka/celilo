@@ -61,6 +61,14 @@ export interface ForgejoSetupDeps {
    * needing a live LXC.
    */
   run?: (cmd: string, opts?: { input?: string }) => { stdout: string; stderr: string };
+  /** Module secrets (decrypted). Used by the bot bootstrap to check if forge_api_token is set. */
+  secrets?: Record<string, string>;
+  /**
+   * Stores a secret value for this module. When provided, the celilo-bot bootstrap
+   * step runs (ensures the service account exists + mints the API token if unset).
+   * Omit in tests that don't exercise the bootstrap path.
+   */
+  setSecret?: (name: string, value: string) => Promise<void>;
 }
 
 const FORGEJO_HTTP_PORT = 3000;
@@ -131,6 +139,19 @@ export async function forgejoSetup(deps: ForgejoSetupDeps): Promise<void> {
   }
   const containerIp = self.ipv4_address;
   const fqdn = config.forgejo_fqdn;
+
+  // 0. celilo-bot service account + API token (ISS-0123).
+  // Skipped when setSecret is absent (unit tests that don't exercise bootstrap).
+  if (deps.setSecret) {
+    await bootstrapCeliloBot({
+      containerIp,
+      forgejoFqdn: fqdn,
+      secrets: deps.secrets ?? {},
+      setSecret: deps.setSecret,
+      run,
+      logger,
+    });
+  }
 
   // 1. Reverse-proxy HTTPS via Caddy. (Phase 1.2)
   if (capabilities.public_web) {
@@ -234,6 +255,80 @@ export async function forgejoSetup(deps: ForgejoSetupDeps): Promise<void> {
     `  • Git over SSH:   ssh://git@${sshHost}:${config.ssh_external_port}/<org>/<repo>.git`,
   );
   logger.info(`  • SSO via Authentik (sign in to https://${fqdn}/user/login)`);
+}
+
+interface BotBootstrapDeps {
+  containerIp: string;
+  forgejoFqdn: string;
+  secrets: Record<string, string>;
+  setSecret: (name: string, value: string) => Promise<void>;
+  run: (cmd: string) => { stdout: string; stderr: string };
+  logger: HookLogger;
+}
+
+/**
+ * Ensures the `celilo-bot` service account exists and `forge_api_token` is set (ISS-0123).
+ *
+ * First deploy: creates celilo-bot (site-admin, random password never stored),
+ * mints a scoped API token, and writes it as the `forge_api_token` secret.
+ *
+ * Subsequent deploys: celilo-bot exists (skipped); forge_api_token is set (skipped).
+ *
+ * Token rotation: clear `forge_api_token` via `celilo module secret set forgejo
+ * forge_api_token ""` then redeploy — a new token is minted.
+ */
+async function bootstrapCeliloBot(deps: BotBootstrapDeps): Promise<void> {
+  const { containerIp, forgejoFqdn, secrets, setSecret, run, logger } = deps;
+
+  const FORGEJO_CLI =
+    'sudo -u forgejo GITEA_WORK_DIR=/var/lib/forgejo /opt/forgejo/forgejo --config /etc/forgejo/app.ini';
+  const ssh = (innerCmd: string) =>
+    run(
+      `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=10 root@${containerIp} "${innerCmd}"`,
+    );
+
+  // 1. Ensure celilo-bot exists. `admin user list` output contains the username
+  //    in the Username column; a simple includes() is reliable given the name is
+  //    long enough to be unambiguous.
+  logger.info('Checking celilo-bot service account');
+  const listResult = ssh(`${FORGEJO_CLI} admin user list 2>/dev/null`);
+  if (!listResult.stdout.includes('celilo-bot')) {
+    logger.info('Creating celilo-bot service account (site-admin, random password)');
+    const email = shellQuote(`celilo-bot@${forgejoFqdn}`);
+    const createResult = ssh(
+      `${FORGEJO_CLI} admin user create --username celilo-bot --email ${email} --random-password --must-change-password=false --admin`,
+    );
+    const createError = createResult.stderr
+      .split('\n')
+      .filter((l) => l.trim() && !l.startsWith('Warning:'))
+      .join(' | ');
+    if (createError) {
+      throw new Error(`Failed to create celilo-bot: ${createError}`);
+    }
+    logger.success('celilo-bot service account created');
+  } else {
+    logger.info('celilo-bot already exists — skipping creation');
+  }
+
+  // 2. Mint + store forge_api_token if not already set.
+  if (secrets.forge_api_token) {
+    logger.info('forge_api_token already set — skipping token mint');
+    return;
+  }
+
+  logger.info('Minting scoped API token for celilo-bot');
+  const tokenResult = ssh(
+    `${FORGEJO_CLI} admin user generate-access-token --username celilo-bot --token-name celilo-ops --scopes write:organization --raw`,
+  );
+  const token = tokenResult.stdout.trim();
+  if (!token) {
+    throw new Error(
+      `Token mint failed — empty output from generate-access-token. Stderr: ${tokenResult.stderr}`,
+    );
+  }
+
+  await setSecret('forge_api_token', token);
+  logger.success('celilo-bot API token minted and stored as forge_api_token');
 }
 
 interface WireOidcDeps {
@@ -510,6 +605,14 @@ export default defineHook<
   hook: 'on_install',
   requires: [],
   optional: ['public_web', 'idp', 'firewall', 'dns_registrar', 'dns_internal'],
-  handler: async ({ config, systems, logger, capabilities }) =>
-    forgejoSetup({ config, systems, logger, capabilities }),
+  handler: async ({ config, systems, logger, capabilities, secrets }) => {
+    const { execSync } = await import('node:child_process');
+    const setSecret = async (name: string, value: string): Promise<void> => {
+      execSync(
+        `celilo module secret set forgejo ${shellQuote(name)} ${shellQuote(value)}`,
+        { encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] },
+      );
+    };
+    return forgejoSetup({ config, systems, logger, capabilities, secrets, setSecret });
+  },
 });
