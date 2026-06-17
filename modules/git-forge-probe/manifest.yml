@@ -26,4 +26,4 @@ hooks:
   on_install:
     script: ./scripts/probe.ts
     timeout: 30000
-# released: 2026-06-14T23:46:26Z
+# released: 2026-06-17T18:55:14Z
