@@ -122,6 +122,14 @@ export async function handleServiceAddProxmox(
       validate: validateRequired('Storage'),
     });
 
+    // VM template name for `requires.system.type: vm` modules. Optional —
+    // skip if you only deploy LXC modules. See v2/PROXMOX_VM_TEMPLATE.md.
+    const vmTemplateInput = await promptText({
+      message: 'VM template name (optional — for VM-type modules):',
+      placeholder: 'e.g., ubuntu-2404-cloud-init-9000',
+    });
+    const vmTemplate = vmTemplateInput?.trim() || undefined;
+
     // Find storage that supports vztmpl content. We do this BEFORE prompting
     // for a template so the user only ever sees one storage in subsequent
     // messages, and so the saved volid uses the right storage.
@@ -178,6 +186,7 @@ export async function handleServiceAddProxmox(
         default_target_node: targetNode,
         lxc_template: lxcTemplate,
         storage,
+        ...(vmTemplate ? { vm_template: vmTemplate } : {}),
       },
     });
 
