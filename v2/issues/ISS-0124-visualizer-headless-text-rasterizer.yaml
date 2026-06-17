@@ -1,4 +1,4 @@
-id: ISS-0123
+id: ISS-0124
 title: Abstract the visualizer's text→mask rasterization behind a headless implementation
 status: open
 category: enhancement
