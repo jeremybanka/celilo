@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import { findNodeForVmid } from './proxmox';
+import {
+  buildCloudImageVolid,
+  filterVmTemplates,
+  findNodeForVmid,
+  pollTaskUntilDone,
+  selectFreeVmid,
+  selectIsoStorage,
+} from './proxmox';
 
 describe('findNodeForVmid (ISS-0090 — Proxmox is source of truth for current location)', () => {
   // A trimmed /cluster/resources payload: guest rows carry a vmid; node/storage
@@ -26,5 +33,120 @@ describe('findNodeForVmid (ISS-0090 — Proxmox is source of truth for current l
 
   test('returns null for an empty inventory', () => {
     expect(findNodeForVmid([], 200)).toBeNull();
+  });
+});
+
+describe('filterVmTemplates — extract VM templates from a /nodes/{node}/qemu listing', () => {
+  test('keeps only guests flagged template===1 and projects to {vmid, name}', () => {
+    const guests = [
+      { vmid: 100, name: 'running-vm' }, // no template flag → a live VM
+      { vmid: 9000, name: 'ubuntu-2404-cloudinit', template: 1 },
+      { vmid: 201, name: 'another-vm', template: 0 }, // explicitly not a template
+      { vmid: 9001, name: 'ubuntu-2204-cloudinit', template: 1 },
+    ];
+    expect(filterVmTemplates(guests)).toEqual([
+      { vmid: 9000, name: 'ubuntu-2404-cloudinit' },
+      { vmid: 9001, name: 'ubuntu-2204-cloudinit' },
+    ]);
+  });
+
+  test('returns an empty array when no guests are templates', () => {
+    expect(filterVmTemplates([{ vmid: 100, name: 'vm', template: 0 }])).toEqual([]);
+  });
+
+  test('returns an empty array for an empty listing', () => {
+    expect(filterVmTemplates([])).toEqual([]);
+  });
+});
+
+describe('selectIsoStorage — pick a storage that accepts iso content', () => {
+  test('returns the first active, enabled storage whose content includes iso', () => {
+    const storages = [
+      { storage: 'local-lvm', content: 'images,rootdir', active: 1, enabled: 1 },
+      { storage: 'local', content: 'iso,vztmpl,backup', active: 1, enabled: 1 },
+    ];
+    expect(selectIsoStorage(storages)).toBe('local');
+  });
+
+  test('skips an iso-capable storage that is inactive', () => {
+    const storages = [
+      { storage: 'cold', content: 'iso', active: 0, enabled: 1 },
+      { storage: 'local', content: 'iso', active: 1, enabled: 1 },
+    ];
+    expect(selectIsoStorage(storages)).toBe('local');
+  });
+
+  test('skips an iso-capable storage that is disabled', () => {
+    const storages = [
+      { storage: 'off', content: 'iso', active: 1, enabled: 0 },
+      { storage: 'local', content: 'iso', active: 1, enabled: 1 },
+    ];
+    expect(selectIsoStorage(storages)).toBe('local');
+  });
+
+  test('returns null when no storage accepts iso content', () => {
+    const storages = [{ storage: 'local-lvm', content: 'images,rootdir', active: 1, enabled: 1 }];
+    expect(selectIsoStorage(storages)).toBeNull();
+  });
+
+  test('returns null for an empty storage list', () => {
+    expect(selectIsoStorage([])).toBeNull();
+  });
+});
+
+describe('selectFreeVmid — first free VMID >= minVmid (template hygiene)', () => {
+  test('returns the default minimum (9000) when nothing is in use', () => {
+    expect(selectFreeVmid([])).toBe(9000);
+  });
+
+  test('returns 9000 when only low (IPAM-range) VMIDs are used', () => {
+    expect(selectFreeVmid([200, 201, 202])).toBe(9000);
+  });
+
+  test('skips a contiguous block of used template VMIDs', () => {
+    expect(selectFreeVmid([9000, 9001, 9002])).toBe(9003);
+  });
+
+  test('finds a gap inside the used set', () => {
+    // 9000 used, 9001 free → returns 9001
+    expect(selectFreeVmid([9000, 9002, 9003])).toBe(9001);
+  });
+
+  test('honors a custom minVmid floor', () => {
+    expect(selectFreeVmid([9000], 9500)).toBe(9500);
+  });
+
+  test('never returns a VMID below the floor even if low ones are free', () => {
+    // 100/101 are free but below the 9000 floor — must stay out of the IPAM range
+    expect(selectFreeVmid([9000])).toBe(9001);
+  });
+});
+
+describe('buildCloudImageVolid — volid for a cloud image on iso storage', () => {
+  test('places the filename under the storage iso/ namespace', () => {
+    expect(buildCloudImageVolid('local', 'noble-server-cloudimg-amd64.img')).toBe(
+      'local:iso/noble-server-cloudimg-amd64.img',
+    );
+  });
+
+  test('works with an arbitrary storage name', () => {
+    expect(buildCloudImageVolid('nas-iso', 'jammy.img')).toBe('nas-iso:iso/jammy.img');
+  });
+});
+
+describe('pollTaskUntilDone — synchronous-task guard (null/empty UPID)', () => {
+  const creds = {
+    api_url: 'https://proxmox.invalid:8006/api2/json',
+    api_token_id: 'root@pam!test',
+    api_token_secret: 'unused',
+  };
+
+  test('resolves to OK immediately for an empty UPID without hitting the network', async () => {
+    // An empty UPID means the API call completed synchronously (e.g. converting
+    // a diskless VM to a template returns null data, not a worker UPID). The
+    // guard must short-circuit BEFORE any task-status lookup — proxmox.invalid
+    // would otherwise throw a DNS/connection error, so a clean 'OK' proves it
+    // never tried to poll.
+    expect(await pollTaskUntilDone(creds, 'pve', '')).toBe('OK');
   });
 });

@@ -12,11 +12,14 @@
  *
  * The finished template is a blank cloud-init base — no credentials, IP, or SSH
  * keys baked in. celilo's terraform sets those at clone time (ipconfig0, sshkeys,
- * ciuser, nameserver). Requires PVE 7.2+ for the storage download-url endpoint.
+ * ciuser, nameserver). Requires PVE 8.0+ (the storage download-url endpoint is
+ * 7.2+, but importing the disk via `import-from` in the VM-create call is 8.0+,
+ * so the build as a whole needs 8.0+).
  */
 
 import type { ProxmoxCredentials, ProxmoxVmTemplate } from '../../api-clients/proxmox';
 import {
+  buildCloudImageVolid,
   convertVmToTemplate,
   createVmFromCloudImage,
   deleteVm,
@@ -113,7 +116,7 @@ export async function buildCloudInitTemplate(params: VmTemplateBuildParams): Pro
     gauge.addOutput('Cloud image downloaded');
 
     // Step 4: create VM from cloud image
-    const isoVolid = `${isoStorage}:iso/${UBUNTU_2404_AMD64_FILENAME}`;
+    const isoVolid = buildCloudImageVolid(isoStorage, UBUNTU_2404_AMD64_FILENAME);
     gauge.addOutput(`Creating VM ${vmid} '${DEFAULT_TEMPLATE_NAME}' (importing disk)…`);
     const createResult = await createVmFromCloudImage({
       credentials,

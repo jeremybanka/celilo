@@ -752,12 +752,34 @@ export function buildProxmoxApiUrl(ipAddress: string, port = 8006): string {
 
 // ── VM template build API ─────────────────────────────────────────────────────
 // Used by proxmox-vm-template-build.ts to build a cloud-init template via the
-// Proxmox API (no SSH to the node required). Requires PVE 7.2+ for the
-// storage download-url endpoint.
+// Proxmox API (no SSH to the node required).
+//
+// Version requirements (the build needs the HIGHER of the two — i.e. PVE 8.0+):
+//   - the storage `download-url` endpoint (downloadCloudImage)      → PVE 7.2+
+//   - `import-from=` on a disk in the VM-create call                → PVE 8.0+
+// On PVE 7.x the create call rejects `import-from`; the older two-step
+// `qm importdisk` flow would be needed there (not implemented — 8.x is current).
+// @psbanka - 2026-06: revisit only if a 7.x node must be supported.
 
 export interface ProxmoxVmTemplate {
   vmid: number;
   name: string;
+}
+
+/** Raw `/nodes/{node}/qemu` guest row (only the fields we read). */
+interface ProxmoxQemuGuestRow {
+  vmid: number;
+  name: string;
+  template?: number;
+}
+
+/**
+ * Extract VM templates (guests with `template === 1`) from a `/nodes/{node}/qemu`
+ * listing. Pure filtering logic, split from the network call for testability
+ * (Rule 10) — mirrors findNodeForVmid.
+ */
+export function filterVmTemplates(guests: ProxmoxQemuGuestRow[]): ProxmoxVmTemplate[] {
+  return guests.filter((vm) => vm.template === 1).map((vm) => ({ vmid: vm.vmid, name: vm.name }));
 }
 
 /** List existing VM templates on a node. */
@@ -765,15 +787,25 @@ export async function listVmTemplates(
   credentials: ProxmoxCredentials,
   nodeName: string,
 ): Promise<ProxmoxResult<ProxmoxVmTemplate[]>> {
-  const result = await makeProxmoxRequest<Array<{ vmid: number; name: string; template?: number }>>(
+  const result = await makeProxmoxRequest<ProxmoxQemuGuestRow[]>(
     credentials,
     `/nodes/${nodeName}/qemu`,
   );
   if (!result.success) return result;
-  const templates = result.data
-    .filter((vm) => vm.template === 1)
-    .map((vm) => ({ vmid: vm.vmid, name: vm.name }));
-  return { success: true, data: templates };
+  return { success: true, data: filterVmTemplates(result.data) };
+}
+
+/** Storage row shape (subset) used when picking ISO-capable storage. */
+type ProxmoxStorageRow = { storage: string; content: string; active: number; enabled: number };
+
+/**
+ * Pick the first active, enabled storage that accepts `iso` content. Pure
+ * selection logic, split from the network call for testability (Rule 10).
+ * Returns the storage name, or null when none qualifies.
+ */
+export function selectIsoStorage(storages: ProxmoxStorageRow[]): string | null {
+  const iso = storages.find((s) => s.active && s.enabled && s.content.includes('iso'));
+  return iso?.storage ?? null;
 }
 
 /**
@@ -786,8 +818,22 @@ export async function findIsoStorage(
 ): Promise<ProxmoxResult<string | null>> {
   const result = await listNodeStorage(credentials, nodeName);
   if (!result.success) return result;
-  const iso = result.data.find((s) => s.active && s.enabled && s.content.includes('iso'));
-  return { success: true, data: iso?.storage ?? null };
+  return { success: true, data: selectIsoStorage(result.data) };
+}
+
+/**
+ * Pick the first free VMID >= minVmid given the set of in-use VMIDs. Pure
+ * selection logic, split from the network call for testability (Rule 10).
+ * Template VMIDs must stay outside celilo's IPAM range (200+) so they can
+ * never collide with deployed systems — hence minVmid defaults to 9000.
+ */
+export function selectFreeVmid(usedVmids: Iterable<number>, minVmid = 9000): number {
+  const used = new Set(usedVmids);
+  let candidate = minVmid;
+  while (used.has(candidate)) {
+    candidate++;
+  }
+  return candidate;
 }
 
 /**
@@ -805,12 +851,10 @@ export async function findFreeTemplateVmid(
     '/cluster/resources',
   );
   if (!result.success) return result;
-  const used = new Set(result.data.filter((r) => typeof r.vmid === 'number').map((r) => r.vmid));
-  let candidate = minVmid;
-  while (used.has(candidate)) {
-    candidate++;
-  }
-  return { success: true, data: candidate };
+  const usedVmids = result.data
+    .map((r) => r.vmid)
+    .filter((vmid): vmid is number => typeof vmid === 'number');
+  return { success: true, data: selectFreeVmid(usedVmids, minVmid) };
 }
 
 /**
@@ -833,8 +877,14 @@ export async function downloadCloudImage(
 
 /**
  * Poll a task UPID until it reaches `stopped` status. Resolves with the
- * exitstatus string (typically `'OK'` on success). Rejects on timeout or a
+ * exitstatus string (typically `'OK'` on success). Throws on timeout or a
  * non-OK exitstatus.
+ *
+ * An empty/missing UPID means the API call completed synchronously (some PVE
+ * endpoints — e.g. converting a diskless VM to a template — return `null` data
+ * instead of a worker UPID). There is nothing to poll, so treat it as an
+ * immediate success rather than encoding the empty string and 404-ing on the
+ * task-status lookup.
  */
 export async function pollTaskUntilDone(
   credentials: ProxmoxCredentials,
@@ -842,6 +892,7 @@ export async function pollTaskUntilDone(
   upid: string,
   timeoutMs = 600_000,
 ): Promise<string> {
+  if (!upid) return 'OK';
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     await new Promise<void>((r) => setTimeout(r, 3_000));
@@ -854,6 +905,16 @@ export async function pollTaskUntilDone(
     }
   }
   throw new Error(`Task ${upid} timed out after ${timeoutMs / 1000}s`);
+}
+
+/**
+ * Build the volid for a cloud image downloaded to ISO storage. Pure path
+ * construction, split out for testability (Rule 10) — mirrors buildTemplatePath.
+ * Proxmox's `download-url` with `content=iso` stores the `.img` under the
+ * storage's `iso/` namespace, so the volid is `<storage>:iso/<filename>`.
+ */
+export function buildCloudImageVolid(isoStorage: string, filename: string): string {
+  return `${isoStorage}:iso/${filename}`;
 }
 
 export interface CreateVmFromCloudImageParams {
@@ -871,6 +932,13 @@ export interface CreateVmFromCloudImageParams {
  * Create a VM and import the cloud image as its boot disk in one API call.
  * Also attaches the cloud-init CDROM drive so terraform can inject credentials
  * at clone time. Returns a UPID — poll with pollTaskUntilDone.
+ *
+ * `import-from=` in the disk spec requires PVE 8.0+ (see the version note at the
+ * top of this section). The `net0` bridge is hardcoded to `vmbr0` (the Proxmox
+ * default); it only governs the template's own NIC, which terraform overrides
+ * with `$system:network.bridge` at clone time — so it never reaches a deployed
+ * guest. @psbanka - 2026-06: parameterize if a non-vmbr0 node ever blocks the
+ * template build itself.
  */
 export async function createVmFromCloudImage(
   params: CreateVmFromCloudImageParams,
