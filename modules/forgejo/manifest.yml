@@ -226,6 +226,21 @@ secrets:
         length: 32
         encoding: base64
 
+    # ISS-0123: scoped API token for the celilo-bot service account.
+    # Minted by on_install via `forgejo admin user generate-access-token`
+    # and stored here. NOT operator-generated — never set a generate block.
+    # Rotate via `celilo module secret set forgejo forge_api_token <new>` + redeploy.
+    - name: forge_api_token
+      type: string
+      required: false
+      description: >-
+        Scoped API token for the celilo-bot service account (ISS-0123).
+        Minted automatically by on_install on first deploy. Replaces
+        Basic auth with bootstrap_admin_password for Forgejo API calls so
+        that rotating the operator's password does not break runner
+        registration. Readable (for diagnostics) via `celilo module secret
+        get forgejo forge_api_token`.
+
 hooks:
   # Phase 1.1: on_install is a stub that just logs success. Phase 1.2
   # wires public_web.register_route; Phase 1.4 wires

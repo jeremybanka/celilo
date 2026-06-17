@@ -4,11 +4,11 @@
  * Provides runner-registration-token management for modules that require the
  * `git_forge` capability (the forgejo-actions runner — v2/FORGEJO_RUNNER.md).
  *
- * Uses the Forgejo REST API authenticated as the bootstrap admin via HTTP
- * Basic auth (Forgejo accepts `Authorization: Basic <base64(user:pass)>` on
- * /api/v1). Reusing the existing break-glass admin credentials keeps this
- * self-contained — no new secret, no Ansible token-generation. A dedicated
- * scoped service token is a possible future hardening.
+ * Authenticates as the `celilo-bot` service account via a scoped API token
+ * (ISS-0123). The token is minted by the forgejo `on_install` hook via
+ * `forgejo admin user generate-access-token` and stored as the `forge_api_token`
+ * celilo secret. Token auth decouples celilo from the operator's admin password —
+ * rotating the break-glass account no longer breaks runner registration.
  *
  * The `fetchImpl` seam lets unit tests assert on exact API calls without a
  * live Forgejo server. Exact endpoint response shapes are verified against a
@@ -20,7 +20,7 @@ import type { Fetcher, GitForgeCapability, GitForgeScope } from '@celilo/capabil
 import type { ForgejoConfig } from '../celilo/types';
 
 interface ForgejoSecrets {
-  bootstrap_admin_password: string;
+  forge_api_token: string;
   [key: string]: string;
 }
 
@@ -28,10 +28,8 @@ export interface CreateForgejoGitForgeDeps {
   fetchImpl: Fetcher;
   /** Base URL of the Forgejo instance, e.g. http://10.0.30.5:3000 */
   apiUrl: string;
-  /** Bootstrap admin username (the HTTP Basic principal). */
-  username: string;
-  /** Bootstrap admin password. */
-  password: string;
+  /** Scoped API token for the celilo-bot service account (ISS-0123). */
+  apiToken: string;
 }
 
 /** Just the fields needed to address a scope's runner endpoints. */
@@ -42,8 +40,8 @@ interface ScopeRef {
 }
 
 export function createForgejoGitForge(deps: CreateForgejoGitForgeDeps): GitForgeCapability {
-  const { fetchImpl, apiUrl, username, password } = deps;
-  const authHeader = `Basic ${Buffer.from(`${username}:${password}`).toString('base64')}`;
+  const { fetchImpl, apiUrl, apiToken } = deps;
+  const authHeader = `token ${apiToken}`;
 
   async function forgejoApi(path: string, options: RequestInit = {}): Promise<Response> {
     return fetchImpl(`${apiUrl}${path}`, {
@@ -101,18 +99,17 @@ export function createForgejoGitForge(deps: CreateForgejoGitForgeDeps): GitForge
 
 export default defineCapabilityFunction<'git_forge', ForgejoConfig, ForgejoSecrets>({
   capability: 'git_forge',
-  handler: ({ config, secrets, systems }) => {
+  handler: ({ secrets, systems }) => {
     const containerIp = systems[0]?.ipv4_address ?? '';
     const apiUrl = `http://${containerIp}:3000`;
-    const username = config.admin_username;
-    const password = secrets.bootstrap_admin_password;
+    const apiToken = secrets.forge_api_token;
 
-    if (!containerIp || !username || !password) {
+    if (!containerIp || !apiToken) {
       throw new Error(
-        'git_forge capability requires a deployed system, admin_username, and bootstrap_admin_password',
+        'git_forge capability requires a deployed system and forge_api_token secret (set by on_install)',
       );
     }
 
-    return createForgejoGitForge({ fetchImpl: fetch, apiUrl, username, password });
+    return createForgejoGitForge({ fetchImpl: fetch, apiUrl, apiToken });
   },
 });
