@@ -1,0 +1,7 @@
+{
+  "name": "forgejo-builder-celilo-hooks",
+  "private": true,
+  "dependencies": {
+    "@celilo/capabilities": "^0.4.2"
+  }
+}
