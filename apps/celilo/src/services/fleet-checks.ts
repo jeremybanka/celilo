@@ -40,6 +40,17 @@ import { resolveSubscription } from './module-subscriptions';
  */
 const LAN_REACHABLE_ZONE = 'internal';
 
+/**
+ * Records under the dedicated `.infra.<zone>` label are system-IDENTITY names,
+ * registered by modules/technitium/scripts/on-system-event.ts at the system's
+ * own container IP ON PURPOSE — the zone-side name for in-zone / VPN access,
+ * deliberately kept separate from the natIp records LAN devices use (so a
+ * container-IP identity record doesn't clobber the natIp record public_web
+ * needs). They are NOT LAN-reachability records, so the natIp rule doesn't
+ * apply to them — the service-DNS check skips them.
+ */
+const SYSTEM_IDENTITY_HOST = /\.infra\./;
+
 export type FleetFindingStatus = 'ok' | 'warn' | 'fail';
 
 /**
@@ -600,6 +611,10 @@ export async function checkServiceDns(db: DbClient): Promise<FleetFinding> {
   const atContainer: string[] = [];
   const atOther: string[] = [];
   for (const r of records) {
+    // `.infra.<zone>` system-identity records are intentionally container-IP
+    // (zone-side names, not LAN-reachability records) — not subject to the
+    // natIp rule.
+    if (SYSTEM_IDENTITY_HOST.test(r.host)) continue;
     if (r.ip === natIp) continue;
     const owner = ipZone.get(r.ip);
     if (owner && owner.zone !== LAN_REACHABLE_ZONE) {
