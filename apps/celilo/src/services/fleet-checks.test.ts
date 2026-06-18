@@ -378,6 +378,19 @@ describe('checkSubscribers + checkCapabilityProviders', () => {
       expect(f.remediation).toContain('natIp');
     });
 
+    it('SKIPS `.infra.<zone>` system-identity records (intentionally container-IP)', async () => {
+      seedFirewall('iptables', NAT_IP);
+      insertModule('technitium', baseManifest({ id: 'technitium', name: 'Technitium' }));
+      insertModule('forgejo', baseManifest({ id: 'forgejo', name: 'Forgejo' }));
+      seedSystem('forgejo', '10.0.20.14', 'dmz');
+      // The on-system-event handler registers <host>.infra.<domain> at the
+      // system's own container IP on purpose — a zone-side identity name, not a
+      // LAN-reachability record. The check must NOT flag it.
+      seedRecord('technitium', 'forgejo', 'forgejo.infra.celilo.computer', '10.0.20.14');
+      const f = await checkServiceDns(db);
+      expect(f.status).toBe('ok');
+    });
+
     it('is ok when a record points at an internal-zone (LAN) system IP', async () => {
       seedFirewall('iptables', NAT_IP);
       insertModule('technitium', baseManifest({ id: 'technitium', name: 'Technitium' }));
