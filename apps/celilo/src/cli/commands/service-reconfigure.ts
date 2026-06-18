@@ -6,6 +6,7 @@
 import * as p from '@clack/prompts';
 import {
   type ProxmoxCredentials,
+  type ProxmoxVmTemplate,
   buildTemplatePath,
   extractTemplateFilename,
   listAvailableTemplates,
@@ -23,11 +24,84 @@ import {
   runApplianceDownload,
   selectUbuntuApplianceFromCatalog,
 } from './proxmox-template-selection';
+import { buildCloudInitTemplate, detectExistingVmTemplates } from './proxmox-vm-template-build';
 
-interface ProxmoxProviderConfig {
+// A `type` (not `interface`) so it carries an implicit index signature and is
+// assignable to the loose `Record<string, unknown>` providerConfig column.
+export type ProxmoxProviderConfig = {
   default_target_node: string;
   lxc_template: string;
   storage: string;
+  // VM template to clone for `requires.system.type: vm` modules. Optional —
+  // a service may only ever host LXC modules. MUST be carried through a
+  // reconfigure (ISS-0128): updateServiceProviderConfig replaces the whole
+  // column, so dropping it here silently deletes the operator's template.
+  vm_template?: string;
+};
+
+// Sentinel choices for the VM-template reconfigure step (non-template values
+// returned by the select). Any other value is an existing template name.
+const VM_KEEP = '__keep__';
+const VM_BUILD = '__build__';
+const VM_CLEAR = '__clear__';
+const VM_SKIP = '__skip__';
+
+export interface VmTemplateChoice {
+  value: string;
+  label: string;
+}
+
+/**
+ * Build the select options for the VM-template reconfigure step, given the
+ * current value and the templates detected on the node. Pure — no I/O — so the
+ * menu is unit-testable and a headless caller (ISS-0127) can resolve a choice
+ * without a prompt.
+ */
+export function buildVmTemplateChoices(
+  current: string | undefined,
+  existing: ProxmoxVmTemplate[],
+): VmTemplateChoice[] {
+  const choices: VmTemplateChoice[] = [];
+  if (current) {
+    choices.push({ value: VM_KEEP, label: `Keep current (${current})` });
+  }
+  for (const template of existing) {
+    if (template.name === current) continue;
+    choices.push({ value: template.name, label: `${template.name} (VMID ${template.vmid})` });
+  }
+  choices.push({ value: VM_BUILD, label: 'Build a new Ubuntu 24.04 cloud-init template now' });
+  choices.push(
+    current
+      ? { value: VM_CLEAR, label: 'Clear — remove the VM template' }
+      : { value: VM_SKIP, label: 'Skip — no VM template' },
+  );
+  return choices;
+}
+
+/**
+ * Resolve the full providerConfig to persist from the reconfigure interview's
+ * resolved values. The caller seeds every field from the current config (via the
+ * prompt defaults and the VM-template choice), so the result is a function of
+ * `edits` alone. vm_template is included only when set — a falsy value clears it
+ * rather than persisting an undefined key. This is the guard for the
+ * wholesale-replace drop bug (ISS-0128): vm_template is a first-class edit, not
+ * an afterthought that gets omitted from the written object.
+ */
+export function resolveReconfiguredProviderConfig(edits: {
+  default_target_node: string;
+  lxc_template: string;
+  storage: string;
+  vm_template: string | undefined;
+}): ProxmoxProviderConfig {
+  const config: ProxmoxProviderConfig = {
+    default_target_node: edits.default_target_node,
+    lxc_template: edits.lxc_template,
+    storage: edits.storage,
+  };
+  if (edits.vm_template) {
+    config.vm_template = edits.vm_template;
+  }
+  return config;
 }
 
 export async function handleServiceReconfigure(
@@ -64,7 +138,8 @@ export async function handleServiceReconfigure(
     console.log('Current configuration:');
     console.log(`  Target node: ${currentConfig.default_target_node}`);
     console.log(`  Storage: ${currentConfig.storage}`);
-    console.log(`  Template: ${currentConfig.lxc_template}`);
+    console.log(`  LXC template: ${currentConfig.lxc_template}`);
+    console.log(`  VM template: ${currentConfig.vm_template ?? '(none)'}`);
     console.log('');
 
     // Re-prompt for configurable fields with current values as defaults
@@ -159,18 +234,48 @@ export async function handleServiceReconfigure(
       console.log(`✓ Template '${templateFilename}' found`);
     }
 
-    // Update service configuration
-    await updateServiceProviderConfig(service.id, {
+    // VM template (for `requires.system.type: vm` modules). Keep the current
+    // value, swap to another detected template, build a new one, or clear it.
+    // Without this step a reconfigure would silently drop vm_template (ISS-0128).
+    let vmTemplate = currentConfig.vm_template;
+    const existingTemplates = await detectExistingVmTemplates(credentials, targetNode);
+    const vmChoice = await p.select({
+      message: 'VM template for VM-type modules:',
+      options: buildVmTemplateChoices(currentConfig.vm_template, existingTemplates),
+    });
+    if (p.isCancel(vmChoice)) {
+      p.cancel('Operation cancelled');
+      return { success: false, error: 'Cancelled by user' };
+    }
+    if (vmChoice === VM_BUILD) {
+      vmTemplate = await buildCloudInitTemplate({
+        credentials,
+        nodeName: targetNode,
+        diskStorage: storage,
+      });
+    } else if (vmChoice === VM_CLEAR || vmChoice === VM_SKIP) {
+      vmTemplate = undefined;
+    } else if (vmChoice !== VM_KEEP) {
+      vmTemplate = vmChoice; // an existing template name
+    }
+    // VM_KEEP leaves vmTemplate at currentConfig.vm_template.
+
+    // Update service configuration. resolveReconfiguredProviderConfig preserves
+    // every existing key and carries vm_template forward (ISS-0128 drop guard).
+    const newConfig = resolveReconfiguredProviderConfig({
       default_target_node: targetNode,
       lxc_template: lxcTemplate,
       storage,
+      vm_template: vmTemplate,
     });
+    await updateServiceProviderConfig(service.id, newConfig);
 
     celiloOutro(
       `Service '${serviceId}' reconfigured successfully!\n\n` +
         `  Target node: ${targetNode}\n` +
         `  Storage: ${storage}\n` +
-        `  Template: ${lxcTemplate}\n\n` +
+        `  LXC template: ${lxcTemplate}\n` +
+        `  VM template: ${vmTemplate ?? '(none)'}\n\n` +
         `Next steps:\n  - Verify: celilo service verify ${serviceId}\n  - Deploy: celilo module deploy <module-id>`,
     );
 

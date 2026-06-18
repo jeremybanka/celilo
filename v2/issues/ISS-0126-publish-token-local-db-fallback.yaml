@@ -1,0 +1,65 @@
+id: ISS-0126
+title: Decouple the publish token from the local celilo DB (drop resolveToken fallback #3)
+status: open
+category: tech-debt
+severity: medium
+created: 2026-06-17
+tags: [publish, registry, secrets, ci, migration]
+
+summary: |
+  `module publish`'s token resolution (apps/celilo/src/cli/commands/module-publish.ts
+  `resolveToken`) has a third-tier fallback that reads the celilo-registry
+  module's `publish_tokens` secret from the *local* celilo DB. That fallback is
+  a vestige of the era when the publishing machine was also the fleet
+  controller. Post-migration the controller is celilo-mgr, not the dev laptop —
+  so the laptop has no business being a token authority, yet a bare
+  `bun run publish` silently routes through its DB. When that DB carries the
+  ISS-0100 migration drift, the read crashes mid-publish (Drizzle tries to
+  re-`CREATE TABLE module_systems`), aborting the module-publish step after the
+  npm packages have already gone up — a confusing half-done state.
+
+scope: |
+  - `apps/celilo/src/cli/commands/module-publish.ts` — `resolveToken(flagValue)`,
+    the three-tier fallback: (1) --token flag, (2) CELILO_PUBLISH_TOKEN env,
+    (3) CrossModuleDataManager → getSecret('celilo-registry', 'publish_tokens').
+    Tier 3 is the vestige.
+  - `scripts/publish.ts` — the publish driver that invokes module publish; decide
+    whether it should require an explicit token (env/flag) rather than relying on
+    an ambient local install.
+  - Grep for other publish-path readers of celilo-registry secrets / getDb()
+    that assume a local controller DB.
+
+acceptance:
+  - Publish obtains the registry token from an explicit source only — `--token`
+    or `CELILO_PUBLISH_TOKEN` — with a clear fail-fast error naming both when
+    neither is set (no silent local-DB read).
+  - The celilo-registry-secret DB fallback (tier 3) is removed, OR gated behind
+    an explicit opt-in flag that is never the default path. The old code path is
+    deleted, not left as a `?? localDbRead` shim (Rule 3.9).
+  - Running `bun run publish` on a machine with NO local celilo install (the CI
+    case) never touches a DB and never crashes on a missing/migration-drifted DB.
+  - A unit test exercises resolveToken with tier-3 removed — env/flag present →
+    returns it; neither present → throws the guidance error.
+
+related:
+  docs: [v2/CELILO_APT_PACKAGE.md]
+  issues: [ISS-0100, ISS-0047]
+
+notes: |
+  2026-06-17 — Filed after the ISS-0123 publish. A bare `bun run publish` from
+  the laptop fell through to tier 3, hit the laptop DB's ISS-0100 drift, and
+  crashed the module-publish step (npm packages had already published). Worked
+  around by sourcing the token from celilo-mgr and passing it via
+  CELILO_PUBLISH_TOKEN (tier 2), which short-circuits before any DB access
+  (resolveToken lines 79-80) — confirming tier 2 is the correct canonical path
+  and tier 3 is dead weight.
+
+  CI/CD direction reinforces the fix rather than complicating it: publish is
+  moving onto forgejo Actions (the release pipeline merged in PR #5). In CI the
+  token is a CI secret exposed as CELILO_PUBLISH_TOKEN (tier 2); there is no
+  celilo install or DB on the runner, so tier 3 would always no-op via its
+  try/catch anyway. So the end state is the same in both worlds — explicit token
+  in, no local-DB authority — and CI is the forcing function to make tier 2 the
+  only path. The laptop DB's ISS-0100 drift then stops mattering for publish
+  entirely (the laptop is no longer a publisher). Prefer deleting tier 3 over
+  carrying it as a conditional once CI is the primary publisher.
