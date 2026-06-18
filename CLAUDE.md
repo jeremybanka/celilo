@@ -1875,6 +1875,18 @@ violations as build-breaking defects.
 
 ### 9. Git Workflow & PRs
 
+**⚠️ The canonical git remote is the self-hosted Forgejo, NOT GitHub.**
+`origin` = `https://git.celilo.computer/celilo/celilo.git` (a Forgejo
+instance) — this is where `main` lives and where PRs are opened and merged
+(use the `gitea`/Forgejo MCP tools, e.g. `pull_request_write`, or the
+Forgejo web UI). The `github` remote
+(`git@github.com:psbanka/infra.git`) is a **secondary mirror** — never the
+PR target, and its `github/main` can lag the real `origin/main`. Note there
+are commonly **two local clones of the same repo** (`~/hobby/infra` and
+`~/hobby/celilo`); always `git fetch origin` before reasoning about
+`origin/main`, since a given clone's ref can be stale. Don't re-derive which
+forge to use — it's Forgejo.
+
 **Philosophy**: PRs are reviewable units of work. Each PR should do one thing well.
 Resolve review feedback before merging.
 
