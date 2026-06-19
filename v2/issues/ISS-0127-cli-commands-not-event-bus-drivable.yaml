@@ -1,6 +1,6 @@
 id: ISS-0127
 title: Make every operator CLI operation headlessly drivable (audit interactive-only commands)
-status: open
+status: in-progress
 category: design
 severity: high
 created: 2026-06-17
@@ -69,3 +69,17 @@ notes: |
   recurrence gate. ISS-0128 (reconfigure VM-template gap) is a functional sibling
   surfaced in the same investigation; this issue owns the headless-drivability
   dimension that reconfigure (and the others) must satisfy.
+
+  2026-06-19 — Design approved (v2/HEADLESS_CLI_INTERVIEW.md, D2 = Option C, the
+  generic interview primitive) and implemented in one PR: a new
+  `interview.required.<scope>.<key>` bus family + `askInterview`/`askText`/
+  `askSelect`/`askMultiselect`/`askConfirm` helpers + `withInterviewSession`;
+  the terminal/programmatic/`events reply` responders handle the new family;
+  every interactive command in src/cli/commands/ migrated (service add proxmox +
+  digitalocean, service reconfigure, system init, machine add, storage add
+  local/s3, and the destructive `p.confirm` commands). Service-credential
+  secrets resolve via flag/env (cli/service-credential.ts), never the bus (D7).
+  Recurrence gate: test-integration/cli/headless-drivable.test.ts. Remaining for
+  `resolved`: the live zero-TTY proof of `service add proxmox` + `service
+  reconfigure` on celilo-mgr (acceptance #4), which needs this CLI shipped there
+  (coordinated with the in-flight cli alpha).

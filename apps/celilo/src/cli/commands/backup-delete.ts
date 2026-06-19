@@ -3,9 +3,9 @@
  * Delete a specific backup entry and its storage file.
  */
 
-import * as p from '@clack/prompts';
 import { deleteBackupRecord, formatSize, getBackup } from '../../services/backup-metadata';
 import { createStorageProvider, getBackupStorage } from '../../services/backup-storage';
+import { askConfirm, withInterviewSession } from '../../services/bus-interview';
 import { celiloIntro, celiloOutro } from '../prompts';
 import type { CommandResult } from '../types';
 
@@ -40,13 +40,16 @@ export async function handleBackupDelete(
     console.log(`  → ${storage?.storageId ?? '?'}: ${backup.storagePath}\n`);
 
     if (!flags.force) {
-      const confirmed = await p.confirm({
-        message: 'Delete this backup?',
-        initialValue: false,
-      });
+      const confirmed = await withInterviewSession(() =>
+        askConfirm({
+          scope: `backup:${backupId}`,
+          key: 'delete',
+          message: 'Delete this backup?',
+          defaultValue: false,
+        }),
+      );
 
-      if (p.isCancel(confirmed) || !confirmed) {
-        p.cancel('Operation cancelled');
+      if (!confirmed) {
         return { success: false, error: 'Cancelled by user' };
       }
     }

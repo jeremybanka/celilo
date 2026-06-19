@@ -5,8 +5,8 @@
 
 import { existsSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
-import * as p from '@clack/prompts';
 import { formatSize } from '../../services/backup-metadata';
+import { askConfirm, withInterviewSession } from '../../services/bus-interview';
 import { celiloIntro, celiloOutro } from '../prompts';
 import type { CommandResult } from '../types';
 
@@ -54,13 +54,16 @@ export async function handleBackupImport(
 
     // Confirm unless --yes
     if (!flags.yes) {
-      const confirmed = await p.confirm({
-        message: `Import this file as a backup for ${moduleId}?`,
-        initialValue: true,
-      });
+      const confirmed = await withInterviewSession(() =>
+        askConfirm({
+          scope: `backup-import:${moduleId}`,
+          key: 'import',
+          message: `Import this file as a backup for ${moduleId}?`,
+          defaultValue: true,
+        }),
+      );
 
-      if (p.isCancel(confirmed) || !confirmed) {
-        p.cancel('Import cancelled');
+      if (!confirmed) {
         return { success: false, error: 'Cancelled by user' };
       }
     }

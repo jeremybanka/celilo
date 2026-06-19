@@ -3,8 +3,8 @@
  * Re-verify a container service connection
  */
 
-import * as p from '@clack/prompts';
 import { extractTemplateFilename } from '../../api-clients/proxmox';
+import { askConfirm, withInterviewSession } from '../../services/bus-interview';
 import {
   type ProxmoxCredentials,
   getContainerServiceByServiceId,
@@ -91,15 +91,14 @@ export async function handleServiceVerify(
       testResult.message.includes('Template') &&
       testResult.message.includes('not found')
     ) {
-      const shouldDownload = await p.confirm({
-        message: 'Download missing template now?',
-        initialValue: true,
-      });
-
-      if (p.isCancel(shouldDownload)) {
-        celiloOutro('Verification cancelled');
-        return { success: false, error: 'Cancelled by user' };
-      }
+      const shouldDownload = await withInterviewSession(() =>
+        askConfirm({
+          scope: `service:${service.serviceId}`,
+          key: 'download_template',
+          message: 'Download missing template now?',
+          defaultValue: true,
+        }),
+      );
 
       if (shouldDownload) {
         try {

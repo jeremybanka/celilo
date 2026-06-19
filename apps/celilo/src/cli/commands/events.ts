@@ -389,7 +389,7 @@ export async function handleEventsRepair(): Promise<CommandResult> {
   }
 }
 
-const INTERVIEW_FAMILIES = ['config', 'secret', 'ensure', 'aspect'] as const;
+const INTERVIEW_FAMILIES = ['config', 'secret', 'ensure', 'aspect', 'interview'] as const;
 type InterviewFamily = (typeof INTERVIEW_FAMILIES)[number];
 
 /** Classify a query event type into its interview family, or null if it isn't one. */
@@ -398,6 +398,7 @@ function interviewFamily(type: string): InterviewFamily | null {
   if (type.startsWith('secret.required.')) return 'secret';
   if (type.startsWith('ensure.required.')) return 'ensure';
   if (type.startsWith('aspect.required.')) return 'aspect';
+  if (type.startsWith('interview.required.')) return 'interview';
   return null;
 }
 
@@ -428,6 +429,10 @@ function interviewFamily(type: string): InterviewFamily | null {
  *                                base-module aspect, 'false' refuses it (ISS-0027).
  *                                Replies { consented }; the deploy records the
  *                                approval/denial.
+ *   - interview.required.<scope>.<key> → value is the answer itself, shaped per
+ *                                the question's kind ('"node3"', 'true',
+ *                                '["a","b"]'); replies { value }. The generic
+ *                                operator-command interview family (ISS-0127).
  */
 export async function handleEventsReply(
   args: string[],
@@ -476,7 +481,7 @@ export async function handleEventsReply(
       return {
         success: false,
         error: `Event ${queryId} is type '${query.type}', not an interview query.
-  Expected one of: config.required.* / secret.required.* / ensure.required.* / aspect.required.*`,
+  Expected one of: config.required.* / secret.required.* / ensure.required.* / aspect.required.* / interview.required.*`,
       };
     }
 
@@ -496,7 +501,7 @@ export async function handleEventsReply(
       });
     }
 
-    if (family === 'config') {
+    if (family === 'config' || family === 'interview') {
       bus.emitRaw(`${query.type}.reply`, { value }, { replyFor: queryId, emittedBy });
       return jsonResult({ ok: true, status: 'replied', queryId, type: query.type, family, value });
     }

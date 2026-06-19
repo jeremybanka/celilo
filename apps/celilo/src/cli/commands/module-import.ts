@@ -33,8 +33,8 @@ import {
   computeAspectScopeHash,
   recordAspectApproval,
 } from '../../services/aspect-approvals';
+import { askConfirm, withInterviewSession } from '../../services/bus-interview';
 import { getArg, getFlag, hasFlag } from '../parser';
-import { promptConfirm } from '../prompts';
 import type { CommandResult } from '../types';
 import { generateTypesForImportedModule } from './module-types';
 
@@ -148,10 +148,14 @@ export async function handleAspectApprovalAfterImport(args: {
   // mangles multi-line message arguments.
   process.stderr.write(`\n${scopeMsg}\n\n`);
 
-  const accepted = await promptConfirm({
-    message: 'Approve this base-module aspect?',
-    initialValue: false,
-  });
+  const accepted = await withInterviewSession(() =>
+    askConfirm({
+      scope: `module-import:${moduleId}`,
+      key: 'approve_aspect',
+      message: 'Approve this base-module aspect?',
+      defaultValue: false,
+    }),
+  );
 
   if (!accepted) {
     // Roll back the import — DB delete cascades to configs/secrets/etc.

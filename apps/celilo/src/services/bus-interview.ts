@@ -23,6 +23,13 @@ export const EVENT_TYPES = {
   secretRequired: (module: string, key: string) => `secret.required.${module}.${key}`,
   ensureRequired: (provider: string, ensureId: string) => `ensure.required.${provider}.${ensureId}`,
   aspectRequired: (module: string, role: string) => `aspect.required.${module}.${role}`,
+  /**
+   * Generic interview family (ISS-0127). Unlike the module-scoped families
+   * above, this carries a free-form `scope` (e.g. `service:proxmox-home-lab`)
+   * so non-deploy operator commands can ask questions over the same bus the
+   * deploy interview uses — making them headlessly drivable.
+   */
+  interviewRequired: (scope: string, key: string) => `interview.required.${scope}.${key}`,
 } as const;
 
 /**
@@ -183,6 +190,58 @@ export interface EnsureReply {
 }
 
 /**
+ * The four shapes a generic interview question can take. The responder
+ * renders by `kind`: `text` is a free-text prompt (with type coercion +
+ * pattern validation), `confirm` is a yes/no, `select` is a single choice
+ * from `options`, `multiselect` is zero-or-more choices from `options`.
+ */
+export type InterviewKind = 'text' | 'confirm' | 'select' | 'multiselect';
+
+/**
+ * Payload for `interview.required.<scope>.<key>` (ISS-0127). The generic
+ * counterpart to `ConfigRequiredPayload`: it carries everything a responder
+ * needs to render any of the four `kind`s, plus a `scope`/`key` pair that
+ * gives the question a stable identity a headless responder can answer by.
+ *
+ * Storage of the answer is always the emitting command's job (mirroring the
+ * deploy families), so responders never need to know what `scope:key` means —
+ * they just render and reply.
+ */
+export interface InterviewRequiredPayload {
+  /** Stable namespace for the question, e.g. `service:proxmox-home-lab`. */
+  scope: string;
+  /** Stable identifier within the scope, e.g. `default_target_node`. */
+  key: string;
+  kind: InterviewKind;
+  message: string;
+  required: boolean;
+  description?: string;
+  /** For `text`/`select`: the value used if the operator just hits Enter. For `confirm`: `'true'` | `'false'`. */
+  defaultValue?: string;
+  /** `text` only — grayed-out hint shown in the input field. */
+  placeholder?: string;
+  /** `select`/`multiselect` only — the choices. */
+  options?: Array<{ value: string; label: string; hint?: string }>;
+  /** `text` only — how to coerce the typed value. Defaults to `'string'`. */
+  type?: 'string' | 'integer' | 'number' | 'boolean';
+  /** `text` only — regex the typed value must match. */
+  pattern?: string;
+  /** Set on re-emits after a previous reply failed validation. */
+  previousError?: string;
+  /** 1-indexed attempt counter. Bounds prevent infinite re-emit loops. */
+  attempt?: number;
+}
+
+/**
+ * Reply to an `interview.required.*` query. `value`'s runtime shape follows
+ * the payload's `kind`: `string` (text/select), `string[]` (multiselect),
+ * `boolean` (confirm), or `number` (text with `type: integer|number`).
+ */
+export interface InterviewReply {
+  value: unknown;
+}
+
+/**
  * Emit a query event on the bus and wait for a responder to reply.
  *
  * No timeout — the deploy hangs until someone answers. The terminal-
@@ -236,4 +295,177 @@ export async function busInterviewGuarded<TReply>(
 ): Promise<TReply> {
   await ensureResponderForInterview(type);
   return busInterview<TReply>(type, payload, ownerBus);
+}
+
+/**
+ * Ask a single generic interview question over the bus and return the
+ * responder's answer (ISS-0127). The generic counterpart to the deploy's
+ * config/secret/ensure interview: any operator command can call this to make
+ * its prompts headlessly drivable instead of calling clack directly.
+ *
+ * The return type is `unknown` because the runtime shape depends on
+ * `payload.kind`; prefer the typed wrappers (`askText`, `askSelect`,
+ * `askMultiselect`, `askConfirm`) at call sites — they narrow it for you.
+ *
+ * Guarded like the deploy families: a non-TTY caller with no responder
+ * listening fails fast instead of hanging forever.
+ */
+export async function askInterview(
+  payload: InterviewRequiredPayload,
+  ownerBus?: Bus,
+): Promise<unknown> {
+  const reply = await busInterviewGuarded<InterviewReply>(
+    EVENT_TYPES.interviewRequired(payload.scope, payload.key),
+    payload,
+    ownerBus,
+  );
+  return reply.value;
+}
+
+/**
+ * Run `fn` with a terminal-responder active when stdin is a TTY (ISS-0127).
+ *
+ * Every operator command that asks questions over the bus must, on a TTY,
+ * run a responder itself to render those questions — `askInterview`'s guard
+ * (`ensureResponderForInterview`) assumes one is already up when stdin is a
+ * TTY (it skips the no-responder check). On a non-TTY run no responder is
+ * started; the headless responder (`events respond --values` / `events
+ * reply`) answers instead, and the guard fails fast if none is listening.
+ *
+ * This is the shared lifecycle every migrated command wraps its interview in,
+ * so the start/close boilerplate lives in exactly one place. The dynamic
+ * import keeps clack out of the non-TTY path's module graph.
+ */
+export async function withInterviewSession<T>(fn: () => Promise<T>): Promise<T> {
+  const responder = process.stdin.isTTY
+    ? (await import('./terminal-responder')).startTerminalResponder()
+    : null;
+  try {
+    return await fn();
+  } finally {
+    responder?.close();
+  }
+}
+
+/**
+ * Ask for a free-text value over the bus. Returns the coerced answer as a
+ * string (the responder coerces `integer`/`number`/`boolean` per `type`, but
+ * the value still arrives as a JSON scalar; callers that want a number should
+ * pass `type` and read it as such — here we narrow to the string form that
+ * the existing `promptText` call sites expect).
+ */
+export async function askText(opts: {
+  scope: string;
+  key: string;
+  message: string;
+  description?: string;
+  defaultValue?: string;
+  placeholder?: string;
+  required?: boolean;
+  type?: 'string' | 'integer' | 'number' | 'boolean';
+  pattern?: string;
+}): Promise<string> {
+  const value = await askInterview({
+    scope: opts.scope,
+    key: opts.key,
+    kind: 'text',
+    message: opts.message,
+    required: opts.required ?? false,
+    description: opts.description,
+    defaultValue: opts.defaultValue,
+    placeholder: opts.placeholder,
+    type: opts.type,
+    pattern: opts.pattern,
+  });
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  throw new Error(
+    `askText(${opts.scope}.${opts.key}): expected a string/number/boolean reply, got ${typeof value}`,
+  );
+}
+
+/**
+ * Ask the operator to pick one of `options` over the bus. Returns the chosen
+ * option's `value`.
+ */
+export async function askSelect(opts: {
+  scope: string;
+  key: string;
+  message: string;
+  options: Array<{ value: string; label: string; hint?: string }>;
+  defaultValue?: string;
+  description?: string;
+}): Promise<string> {
+  const value = await askInterview({
+    scope: opts.scope,
+    key: opts.key,
+    kind: 'select',
+    message: opts.message,
+    required: true,
+    options: opts.options,
+    defaultValue: opts.defaultValue,
+    description: opts.description,
+  });
+  if (typeof value !== 'string') {
+    throw new Error(
+      `askSelect(${opts.scope}.${opts.key}): expected a string reply, got ${typeof value}`,
+    );
+  }
+  return value;
+}
+
+/**
+ * Ask the operator to pick zero-or-more of `options` over the bus. Returns the
+ * chosen options' `value`s.
+ */
+export async function askMultiselect(opts: {
+  scope: string;
+  key: string;
+  message: string;
+  options: Array<{ value: string; label: string; hint?: string }>;
+  required?: boolean;
+  description?: string;
+}): Promise<string[]> {
+  const value = await askInterview({
+    scope: opts.scope,
+    key: opts.key,
+    kind: 'multiselect',
+    message: opts.message,
+    required: opts.required ?? false,
+    options: opts.options,
+    description: opts.description,
+  });
+  if (!Array.isArray(value) || value.some((v) => typeof v !== 'string')) {
+    throw new Error(
+      `askMultiselect(${opts.scope}.${opts.key}): expected a string[] reply, got ${typeof value}`,
+    );
+  }
+  return value as string[];
+}
+
+/**
+ * Ask a yes/no question over the bus. Returns the operator's boolean answer.
+ */
+export async function askConfirm(opts: {
+  scope: string;
+  key: string;
+  message: string;
+  defaultValue?: boolean;
+  description?: string;
+}): Promise<boolean> {
+  const value = await askInterview({
+    scope: opts.scope,
+    key: opts.key,
+    kind: 'confirm',
+    message: opts.message,
+    required: true,
+    defaultValue: opts.defaultValue === undefined ? undefined : String(opts.defaultValue),
+    description: opts.description,
+  });
+  if (typeof value !== 'boolean') {
+    throw new Error(
+      `askConfirm(${opts.scope}.${opts.key}): expected a boolean reply, got ${typeof value}`,
+    );
+  }
+  return value;
 }

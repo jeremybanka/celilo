@@ -5,8 +5,8 @@
  * or applies defaults for non-interactive use.
  */
 
-import * as p from '@clack/prompts';
 import { getDb } from '../../db/client';
+import { askConfirm, askSelect, askText, withInterviewSession } from '../../services/bus-interview';
 import {
   autoDetectSSHKeys,
   getDefaultConfiguration,
@@ -14,9 +14,8 @@ import {
   isSystemInitialized,
   loadExistingConfiguration,
 } from '../../services/system-init';
-import { celiloIntro, celiloOutro, promptConfirm, promptText } from '../prompts';
+import { celiloIntro, celiloOutro } from '../prompts';
 import type { CommandResult } from '../types';
-import { validateRequired } from '../validators';
 
 /**
  * Parse key=value pairs from positional arguments
@@ -163,139 +162,131 @@ async function initInteractive(cliOverrides: Record<string, string> = {}): Promi
   // Helper: skip prompt if value already provided via CLI
   const has = (key: string) => key in cliOverrides;
 
-  await celiloIntro('🎛️  Welcome to Celilo System Setup');
+  // Every prompt below is a bus interview (ISS-0127), so `system init` is
+  // drivable headlessly via `celilo events respond --values` / `events reply`.
+  // `withInterviewSession` renders bus questions locally when stdin is a TTY.
+  const scope = 'system-init';
 
-  // Network and DNS addressing are intentionally NOT prompted here.
-  // Network topology is no longer owned by `system init`
-  // (v2/NETWORK_CONFIG_TO_FIREWALL.md): the `internal` zone and DNS are
-  // discovered when celilo-mgmt is deployed, and `dmz`/`app`/`secure`
-  // come from a firewall module. The only thing left to capture
-  // interactively is the SSH key celilo uses to reach managed machines.
+  return withInterviewSession(async () => {
+    await celiloIntro('🎛️  Welcome to Celilo System Setup');
 
-  // SSH Key — skip if provided via CLI
-  if (!has('ssh.public_key')) {
-    const detectedKeys = autoDetectSSHKeys();
-    const existingSshKey = defaults['ssh.public_key'];
+    // Network and DNS addressing are intentionally NOT prompted here.
+    // Network topology is no longer owned by `system init`
+    // (v2/NETWORK_CONFIG_TO_FIREWALL.md): the `internal` zone and DNS are
+    // discovered when celilo-mgmt is deployed, and `dmz`/`app`/`secure`
+    // come from a firewall module. The only thing left to capture
+    // interactively is the SSH key celilo uses to reach managed machines.
 
-    // Fresh box, no key in ~/.ssh and no previously-saved key — point the
-    // user at ssh-keygen rather than making them paste at a blank prompt.
-    // They can also skip this branch by passing ssh.public_key=... on the CLI.
-    if (detectedKeys.length === 0 && !existingSshKey) {
-      p.cancel('No SSH key found in ~/.ssh/');
-      console.log();
-      console.log('Celilo uses an SSH key to reach managed machines');
-      console.log('(Proxmox hosts, VPS, Raspberry Pi, etc.). Generate one:');
-      console.log();
-      console.log('    ssh-keygen -t ed25519 -C "<your-email>"');
-      console.log();
-      console.log('Then re-run:  celilo system init');
-      console.log();
-      console.log('Or, to paste a key from elsewhere without generating one:');
-      console.log('    celilo system init ssh.public_key="ssh-ed25519 AAAA..."');
-      return { success: false, error: 'No SSH key available — run ssh-keygen first' };
+    // SSH Key — skip if provided via CLI
+    if (!has('ssh.public_key')) {
+      const detectedKeys = autoDetectSSHKeys();
+      const existingSshKey = defaults['ssh.public_key'];
+
+      // Fresh box, no key in ~/.ssh and no previously-saved key — point the
+      // user at ssh-keygen rather than making them paste at a blank prompt.
+      // They can also skip this branch by passing ssh.public_key=... on the CLI.
+      if (detectedKeys.length === 0 && !existingSshKey) {
+        console.log('No SSH key found in ~/.ssh/');
+        console.log();
+        console.log('Celilo uses an SSH key to reach managed machines');
+        console.log('(Proxmox hosts, VPS, Raspberry Pi, etc.). Generate one:');
+        console.log();
+        console.log('    ssh-keygen -t ed25519 -C "<your-email>"');
+        console.log();
+        console.log('Then re-run:  celilo system init');
+        console.log();
+        console.log('Or, to paste a key from elsewhere without generating one:');
+        console.log('    celilo system init ssh.public_key="ssh-ed25519 AAAA..."');
+        return { success: false, error: 'No SSH key available — run ssh-keygen first' };
+      }
+
+      let keySelected = false;
+
+      if (detectedKeys.length === 1) {
+        // Single key: confirm
+        const key = detectedKeys[0];
+        const keyPreview = `${key.keyType} ...${key.content.slice(-20)}`;
+        const useDetected = await askConfirm({
+          scope,
+          key: 'ssh_use_detected',
+          message: `Auto-detected SSH key (${key.filename}: ${keyPreview}) - Use it?`,
+          defaultValue: true,
+        });
+
+        if (useDetected) {
+          overrides['ssh.public_key'] = key.content;
+          keySelected = true;
+        }
+      } else if (detectedKeys.length > 1) {
+        // Multiple keys: selection menu
+        const PASTE_OPTION = '__paste__';
+        const selected = await askSelect({
+          scope,
+          key: 'ssh_key_choice',
+          message: `Found ${detectedKeys.length} SSH keys in ~/.ssh/`,
+          options: [
+            ...detectedKeys.map((key) => ({
+              value: key.content,
+              label: key.filename,
+              hint: `${key.keyType} ...${key.content.slice(-20)}`,
+            })),
+            { value: PASTE_OPTION, label: 'Paste a different key' },
+          ],
+        });
+
+        if (selected !== PASTE_OPTION) {
+          overrides['ssh.public_key'] = selected;
+          keySelected = true;
+        }
+      }
+
+      // Manual prompt if no key selected from detection
+      if (!keySelected) {
+        const entered = await askText({
+          scope,
+          key: 'ssh_public_key',
+          message: existingSshKey
+            ? 'SSH public key (press Enter to keep existing)'
+            : 'SSH public key',
+          defaultValue: existingSshKey ? String(existingSshKey) : undefined,
+          // String(undefined) === 'undefined' (truthy), so guard explicitly —
+          // otherwise the prompt shows "undefined" as the placeholder text.
+          placeholder: existingSshKey ? String(existingSshKey) : 'ssh-ed25519 AAAA...',
+          required: !existingSshKey,
+        });
+        overrides['ssh.public_key'] = entered || existingSshKey;
+      } else if (existingSshKey) {
+        const entered = await askText({
+          scope,
+          key: 'ssh_public_key',
+          message: 'SSH public key (press Enter to keep existing)',
+          defaultValue: String(existingSshKey),
+          placeholder: String(existingSshKey),
+        });
+        overrides['ssh.public_key'] = entered || existingSshKey;
+      }
     }
 
-    let keySelected = false;
+    // Apply configuration (called for its DB side effects).
+    initializeSystem(db, overrides);
 
-    if (detectedKeys.length === 1) {
-      // Single key: confirm
-      const key = detectedKeys[0];
-      const keyPreview = `${key.keyType} ...${key.content.slice(-20)}`;
-      const useDetected = await promptConfirm({
-        message: `Auto-detected SSH key (${key.filename}: ${keyPreview}) - Use it?`,
-        initialValue: true,
-      });
+    await celiloOutro('✅ System initialization complete!');
 
-      if (useDetected) {
-        overrides['ssh.public_key'] = key.content;
-        keySelected = true;
-      }
-    } else if (detectedKeys.length > 1) {
-      // Multiple keys: selection menu
-      const PASTE_OPTION = '__paste__';
-      const selected = await p.select({
-        message: `Found ${detectedKeys.length} SSH keys in ~/.ssh/`,
-        options: [
-          ...detectedKeys.map((key) => ({
-            value: key.content,
-            label: key.filename,
-            hint: `${key.keyType} ...${key.content.slice(-20)}`,
-          })),
-          { value: PASTE_OPTION, label: 'Paste a different key' },
-        ],
-      });
+    console.log('\nNext steps:');
+    console.log('  1. Configure infrastructure:');
+    console.log('     Container services:');
+    console.log('       - celilo service add proxmox');
+    console.log('       - celilo service add digitalocean');
+    console.log('     Existing hardware:');
+    console.log('       - celilo machine add');
+    console.log('');
+    console.log('  2. Import a module:    celilo module import <path>');
+    console.log('  3. Configure module:   celilo module config set <module-id> <key> <value>');
+    console.log('  4. Generate infra:     celilo module generate <module-id>');
 
-      if (p.isCancel(selected)) {
-        p.cancel('Operation cancelled');
-        return { success: false, error: 'Cancelled by user' };
-      }
-
-      if (selected !== PASTE_OPTION) {
-        overrides['ssh.public_key'] = selected as string;
-        keySelected = true;
-      }
-    }
-
-    // Manual prompt if no key selected from detection
-    if (!keySelected) {
-      overrides['ssh.public_key'] = await promptText({
-        message: existingSshKey
-          ? 'SSH public key (press Enter to keep existing)'
-          : 'SSH public key',
-        defaultValue: String(existingSshKey || ''),
-        // String(undefined) === 'undefined' (truthy), so guard explicitly —
-        // otherwise the prompt shows "undefined" as the placeholder text.
-        placeholder: existingSshKey ? String(existingSshKey) : 'ssh-ed25519 AAAA...',
-        validate: (value) => {
-          if (existingSshKey && !value) {
-            return;
-          }
-          if (!value) {
-            return 'SSH public key is required';
-          }
-        },
-      });
-      if (!overrides['ssh.public_key'] && existingSshKey) {
-        overrides['ssh.public_key'] = existingSshKey;
-      }
-    } else if (existingSshKey) {
-      overrides['ssh.public_key'] = await promptText({
-        message: 'SSH public key (press Enter to keep existing)',
-        defaultValue: String(existingSshKey),
-        placeholder: String(existingSshKey),
-        validate: () => undefined,
-      });
-      if (!overrides['ssh.public_key']) {
-        overrides['ssh.public_key'] = existingSshKey;
-      }
-    } else {
-      overrides['ssh.public_key'] = await promptText({
-        message: 'SSH public key',
-        placeholder: 'ssh-ed25519 AAAA...',
-        validate: validateRequired('SSH public key'),
-      });
-    }
-  }
-
-  // Apply configuration (called for its DB side effects).
-  initializeSystem(db, overrides);
-
-  await celiloOutro('✅ System initialization complete!');
-
-  console.log('\nNext steps:');
-  console.log('  1. Configure infrastructure:');
-  console.log('     Container services:');
-  console.log('       - celilo service add proxmox');
-  console.log('       - celilo service add digitalocean');
-  console.log('     Existing hardware:');
-  console.log('       - celilo machine add');
-  console.log('');
-  console.log('  2. Import a module:    celilo module import <path>');
-  console.log('  3. Configure module:   celilo module config set <module-id> <key> <value>');
-  console.log('  4. Generate infra:     celilo module generate <module-id>');
-
-  return {
-    success: true,
-    message: 'System initialized successfully',
-  };
+    return {
+      success: true,
+      message: 'System initialized successfully',
+    };
+  });
 }

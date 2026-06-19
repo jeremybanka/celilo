@@ -16,6 +16,7 @@ import { runNamedHook } from '../../hooks/run-named-hook';
 import { deallocateForModule } from '../../ipam/auto-allocator';
 import { ModuleManifestSchema } from '../../manifest/schema';
 import { executeBuildWithProgress } from '../../services/build-stream';
+import { askConfirm, withInterviewSession } from '../../services/bus-interview';
 import {
   emitUninstallCompleted,
   emitUninstallFailed,
@@ -24,7 +25,7 @@ import {
 import { getContainerService, getServiceCredentials } from '../../services/container-service';
 import { completeOperation, failOperation, startOperation } from '../../services/module-operations';
 import { getArg, hasFlag, validateRequiredArgs } from '../parser';
-import { log, promptConfirm } from '../prompts';
+import { log } from '../prompts';
 import type { CommandResult } from '../types';
 
 /**
@@ -186,11 +187,16 @@ async function performModuleRemove(
         // re-run `celilo module run-hook <id> on_uninstall` manually.
         log.warn('Non-interactive context detected; continuing removal despite hook failure');
       } else {
-        const proceed = await promptConfirm({
-          message:
-            'on_uninstall hook failed. Continue removing the module anyway? ' +
-            '(some external state may not be cleaned up)',
-        });
+        const proceed = await withInterviewSession(() =>
+          askConfirm({
+            scope: `module-remove:${moduleId}`,
+            key: 'continue_after_hook_failure',
+            message:
+              'on_uninstall hook failed. Continue removing the module anyway? ' +
+              '(some external state may not be cleaned up)',
+            defaultValue: false,
+          }),
+        );
         if (!proceed) {
           return { success: false, error: 'Removal cancelled after on_uninstall failure' };
         }
@@ -211,9 +217,14 @@ async function performModuleRemove(
   if (infra && hasTerraformState) {
     // Module has infrastructure — need to destroy it
     if (!force) {
-      const confirmed = await promptConfirm({
-        message: `Module '${moduleId}' has deployed infrastructure. This will run terraform destroy to remove it. Continue?`,
-      });
+      const confirmed = await withInterviewSession(() =>
+        askConfirm({
+          scope: `module-remove:${moduleId}`,
+          key: 'destroy_infrastructure',
+          message: `Module '${moduleId}' has deployed infrastructure. This will run terraform destroy to remove it. Continue?`,
+          defaultValue: false,
+        }),
+      );
 
       if (!confirmed) {
         return {
