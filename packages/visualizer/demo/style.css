@@ -1,0 +1,159 @@
+:root {
+  --board: #04282e;
+  --trace: #46c8dc;
+  --pad: #96ebf5;
+  --panel: #07191d;
+  --ink: #bfe9f0;
+  --muted: #5f8b92;
+  --field-bg: #0a2128;
+  --field-border: #14323a;
+}
+
+/* Light theme: dark traces on a pale board. Mirrors LIGHT_PALETTE. */
+body.light {
+  --board: #e0e7ea;
+  --trace: #287891;
+  --pad: #0c4662;
+  --panel: #eef2f4;
+  --ink: #1d3540;
+  --muted: #5f7e88;
+  --field-bg: #f6f9fa;
+  --field-border: #c3d0d6;
+}
+body.light {
+  background: #d4dde1;
+}
+body.light #panel {
+  border-right: 1px solid #c3d0d6;
+}
+body.light button {
+  color: #eef2f4;
+}
+body.light button.ghost {
+  color: var(--trace);
+  border-color: #b3c4cc;
+}
+body.light #stage {
+  background: radial-gradient(circle at 50% 40%, #eef3f5, #d4dde1 75%);
+}
+body.light .canvas-wrap {
+  box-shadow: 0 0 60px #9fb3bd66;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: #02151a;
+  color: var(--ink);
+  font: 13px / 1.4 ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+#app {
+  display: grid;
+  grid-template-columns: 264px 1fr;
+  height: 100vh;
+}
+
+#panel {
+  background: var(--panel);
+  border-right: 1px solid #0e2b32;
+  padding: 14px;
+  overflow-y: auto;
+}
+
+#panel h1 {
+  font-size: 15px;
+  letter-spacing: 0.08em;
+  margin: 0 0 2px;
+  color: var(--trace);
+}
+#panel .sub {
+  color: var(--muted);
+  margin: 0 0 14px;
+  font-size: 11px;
+}
+
+.ctl {
+  margin: 0 0 11px;
+}
+.ctl label {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  margin-bottom: 3px;
+}
+.ctl label .val {
+  color: var(--ink);
+}
+.ctl input[type="range"] {
+  width: 100%;
+  accent-color: var(--trace);
+}
+.ctl select {
+  width: 100%;
+  background: var(--field-bg);
+  color: var(--ink);
+  border: 1px solid var(--field-border);
+  padding: 4px;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+button {
+  flex: 1;
+  background: var(--trace);
+  color: #04282e;
+  border: 0;
+  padding: 9px;
+  font: inherit;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  border-radius: 3px;
+}
+button.ghost {
+  background: transparent;
+  color: var(--trace);
+  border: 1px solid #1c4a54;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+#stats {
+  color: var(--muted);
+  margin-top: 14px;
+  font-size: 11px;
+  white-space: pre-line;
+}
+
+#stage {
+  display: grid;
+  place-items: center;
+  position: relative;
+  background: radial-gradient(circle at 50% 40%, #06222a, #02151a 75%);
+  overflow: hidden;
+}
+.canvas-wrap {
+  position: relative;
+  line-height: 0;
+  box-shadow: 0 0 60px #001a2288;
+}
+canvas {
+  display: block;
+  image-rendering: auto;
+}
+#overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}

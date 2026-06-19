@@ -23,3 +23,8 @@ export * from './sim/runner';
 
 // render — pure drawing onto ImageLike buffers (no DOM)
 export * from './render/raster';
+
+// widget — the DOM-aware embeddable mark (renderCeliloMark + preset). DOM
+// globals are only touched at call time, so importing this in Node is safe;
+// it just won't run without a document.
+export * from './widget';
