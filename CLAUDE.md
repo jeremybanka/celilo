@@ -107,6 +107,30 @@ Distinguishing between "new" and "existing" errors creates a culture where error
 
 The only time to mention error origins is when asking the user "Should I fix these N errors now?" - but never as a justification for moving forward without fixing them.
 
+### Local gates vs CI (proper procedure)
+
+Every PR runs the full validation suite in CI (the Forgejo `ci.yml` validate
+workflow: biome + tsc + the full `bun test`). So **you do not need to block
+locally on the full `bun test` suite before opening a PR** — it's several
+minutes and CI re-runs it anyway.
+
+**Before opening a PR, run locally (fast):** `bunx tsc --noEmit` + `bunx biome
+check` (the pre-commit hook already runs these) and the test files **directly
+affected** by your change. Then push and let CI run the full pass.
+
+**This does NOT relax zero-tolerance.** A red CI is a blocker (Rule 7.4 / 9.4):
+watch the PR's CI and fix every failure before merge — never merge red, never
+wave a failure off as "unrelated."
+
+**Judgment — run the affected suites locally FIRST** when a change touches broad
+or shared code that can shift many outputs: the template/Ansible **generator**,
+the **deploy pipeline**, capability/manifest schemas, or anything that can
+change **golden files** (`apps/celilo/test-fixtures/golden/`; regenerate with
+`UPDATE_GOLDEN=true bun test test-integration/golden/comparison.test.ts`).
+Catching those locally saves a red-CI round-trip — e.g. an ISS-0090 generator
+change that dropped a field from the generated host_vars only surfaced in the
+golden comparison, not in the directly-edited unit tests.
+
 ## Project Context
 
 **Celilo** is a home lab orchestration system built with TypeScript, tRPC, and Bun.
