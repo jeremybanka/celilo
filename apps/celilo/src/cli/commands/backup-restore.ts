@@ -3,10 +3,10 @@
  * Restores from a backup archive, executing the module's on_restore hook.
  */
 
-import * as p from '@clack/prompts';
 import { formatSize, getBackup } from '../../services/backup-metadata';
 import { restoreModuleBackup, restoreSystemStateBackup } from '../../services/backup-restore';
 import { getBackupStorage } from '../../services/backup-storage';
+import { askConfirm, withInterviewSession } from '../../services/bus-interview';
 import { celiloIntro, celiloOutro } from '../prompts';
 import type { CommandResult } from '../types';
 
@@ -66,13 +66,16 @@ export async function handleBackupRestore(
 
     // Confirm unless --yes
     if (!flags.yes) {
-      const confirmed = await p.confirm({
-        message: 'Proceed with restore?',
-        initialValue: false,
-      });
+      const confirmed = await withInterviewSession(() =>
+        askConfirm({
+          scope: `backup-restore:${backupId}`,
+          key: 'proceed',
+          message: 'Proceed with restore?',
+          defaultValue: false,
+        }),
+      );
 
-      if (p.isCancel(confirmed) || !confirmed) {
-        p.cancel('Restore cancelled');
+      if (!confirmed) {
         return { success: false, error: 'Cancelled by user' };
       }
     }

@@ -3,8 +3,8 @@
  * Remove a backup storage destination
  */
 
-import * as p from '@clack/prompts';
 import { getBackupStorageByStorageId, removeBackupStorage } from '../../services/backup-storage';
+import { askConfirm, withInterviewSession } from '../../services/bus-interview';
 import { celiloIntro, celiloOutro } from '../prompts';
 import type { CommandResult } from '../types';
 
@@ -29,13 +29,16 @@ export async function handleStorageRemove(
     }
 
     if (!flags.force) {
-      const confirmed = await p.confirm({
-        message: `Remove storage '${storage.storageId}' (${storage.name})?`,
-        initialValue: false,
-      });
+      const confirmed = await withInterviewSession(() =>
+        askConfirm({
+          scope: `storage:${storage.storageId}`,
+          key: 'remove',
+          message: `Remove storage '${storage.storageId}' (${storage.name})?`,
+          defaultValue: false,
+        }),
+      );
 
-      if (p.isCancel(confirmed) || !confirmed) {
-        p.cancel('Operation cancelled');
+      if (!confirmed) {
         return { success: false, error: 'Cancelled by user' };
       }
     }

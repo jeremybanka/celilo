@@ -12,9 +12,9 @@ import {
   setDefaultBackupStorage,
   verifyBackupStorage,
 } from '../../services/backup-storage';
-import { celiloIntro, celiloOutro, promptConfirm, promptText } from '../prompts';
+import { askConfirm, askText, withInterviewSession } from '../../services/bus-interview';
+import { celiloIntro, celiloOutro } from '../prompts';
 import type { CommandResult } from '../types';
-import { validateRequired } from '../validators';
 
 /**
  * Best-effort write probe. Attempts to mkdir -p a `.celilo-write-probe`
@@ -52,122 +52,135 @@ export async function handleStorageAddLocal(
   _args: string[],
   flags: Record<string, boolean | string> = {},
 ): Promise<CommandResult> {
-  try {
-    celiloIntro('Add Local Backup Storage');
+  // Non-secret prompts route through the bus interview (ISS-0127). Local
+  // storage has no secret credentials. `withInterviewSession` renders bus
+  // questions locally when stdin is a TTY.
+  const scope = 'storage-add:local';
 
-    // Support non-interactive mode via flags
-    const flagName = typeof flags.name === 'string' ? flags.name : undefined;
-    const flagPath = typeof flags.path === 'string' ? flags.path : undefined;
+  return withInterviewSession(async () => {
+    try {
+      celiloIntro('Add Local Backup Storage');
 
-    const name =
-      flagName ??
-      (await promptText({
-        message: 'Human-readable name:',
-        defaultValue: 'Local Backups',
-        placeholder: 'Local Backups',
-        validate: validateRequired('Storage name'),
-      }));
+      // Support non-interactive mode via flags
+      const flagName = typeof flags.name === 'string' ? flags.name : undefined;
+      const flagPath = typeof flags.path === 'string' ? flags.path : undefined;
 
-    // Default path lives under celilo's own data dir
-    // (~/.local/share/celilo/backups on Linux, ~/Library/Application
-    // Support/celilo/backups on macOS). The directory is owned by the
-    // running user, mkdir -p succeeds without sudo, and operators who
-    // want NAS / external paths can override at the prompt. This
-    // replaces the prior placeholder of "/var/backups/celilo" which
-    // looked authoritative but required root to write.
-    const defaultPath = join(getDataDir(), 'backups');
+      const name =
+        flagName ??
+        (await askText({
+          scope,
+          key: 'name',
+          message: 'Human-readable name',
+          defaultValue: 'Local Backups',
+          placeholder: 'Local Backups',
+          required: true,
+        }));
 
-    // Probe writability BEFORE saving the storage row. The previous
-    // flow (save → verify → fail with EACCES → leave dangling
-    // unverified row) was confusing and required the operator to know
-    // about `storage verify` to recover. Probing here means an
-    // unwriteable path never produces persistent state.
-    //
-    // Non-interactive (--name + --path): probe once, fail loud.
-    // Interactive: re-prompt until a writeable path is supplied.
-    let resolvedPath: string;
-    if (flagPath !== undefined) {
-      resolvedPath = resolve(expandTilde(flagPath));
-      const writeError = probePathWriteable(resolvedPath);
-      if (writeError !== null) {
-        return {
-          success: false,
-          error: `Path '${resolvedPath}' is not writeable: ${writeError}\n\nTry a path under your home directory (e.g. '${defaultPath}') or run with elevated permissions.`,
-        };
-      }
-    } else {
-      let candidate: string | undefined;
-      while (candidate === undefined) {
-        const typed = await promptText({
-          message: 'Storage directory path:',
-          defaultValue: defaultPath,
-          placeholder: defaultPath,
-          validate: validateRequired('Storage path'),
-        });
-        const resolved = resolve(expandTilde(typed));
-        const writeError = probePathWriteable(resolved);
-        if (writeError === null) {
-          candidate = resolved;
-          break;
+      // Default path lives under celilo's own data dir
+      // (~/.local/share/celilo/backups on Linux, ~/Library/Application
+      // Support/celilo/backups on macOS). The directory is owned by the
+      // running user, mkdir -p succeeds without sudo, and operators who
+      // want NAS / external paths can override at the prompt. This
+      // replaces the prior placeholder of "/var/backups/celilo" which
+      // looked authoritative but required root to write.
+      const defaultPath = join(getDataDir(), 'backups');
+
+      // Probe writability BEFORE saving the storage row. The previous
+      // flow (save → verify → fail with EACCES → leave dangling
+      // unverified row) was confusing and required the operator to know
+      // about `storage verify` to recover. Probing here means an
+      // unwriteable path never produces persistent state.
+      //
+      // Non-interactive (--name + --path): probe once, fail loud.
+      // Interactive: re-prompt until a writeable path is supplied.
+      let resolvedPath: string;
+      if (flagPath !== undefined) {
+        resolvedPath = resolve(expandTilde(flagPath));
+        const writeError = probePathWriteable(resolvedPath);
+        if (writeError !== null) {
+          return {
+            success: false,
+            error: `Path '${resolvedPath}' is not writeable: ${writeError}\n\nTry a path under your home directory (e.g. '${defaultPath}') or run with elevated permissions.`,
+          };
         }
-        console.log(
-          `\n✗ Path '${resolved}' is not writeable: ${writeError}\nTry a path under your home directory (default '${defaultPath}' works without sudo).\n`,
-        );
-        // Loop continues — re-prompt with the same default suggestion.
+      } else {
+        let candidate: string | undefined;
+        while (candidate === undefined) {
+          const typed = await askText({
+            scope,
+            key: 'path',
+            message: 'Storage directory path',
+            defaultValue: defaultPath,
+            placeholder: defaultPath,
+            required: true,
+          });
+          const resolved = resolve(expandTilde(typed));
+          const writeError = probePathWriteable(resolved);
+          if (writeError === null) {
+            candidate = resolved;
+            break;
+          }
+          console.log(
+            `\n✗ Path '${resolved}' is not writeable: ${writeError}\nTry a path under your home directory (default '${defaultPath}' works without sudo).\n`,
+          );
+          // Loop continues — re-prompt with the same default suggestion.
+        }
+        resolvedPath = candidate;
       }
-      resolvedPath = candidate;
-    }
 
-    const storage = await addBackupStorage({
-      name,
-      providerName: 'local',
-      credentials: { path: resolvedPath },
-    });
-
-    console.log(`\nStorage '${storage.storageId}' saved`);
-    console.log('Testing storage access...');
-
-    const { result } = await verifyBackupStorage(storage.id);
-
-    if (!result.success) {
-      // Should be unreachable in interactive mode (the pre-save probe
-      // covers the EACCES path); could still fire for less-common
-      // verify failures (full disk, etc.). Keep the dangling-row
-      // recovery hint as a safety net.
-      console.log(`\n✗ Verification failed: ${result.message}`);
-      celiloOutro(
-        `Storage '${storage.storageId}' added but not verified.\n\nFix the path and re-verify: celilo storage verify ${storage.storageId}`,
-      );
-      return { success: true, message: `Added storage: ${storage.storageId} (not verified)` };
-    }
-
-    console.log(`✓ ${result.message}`);
-
-    if (flagName && flagPath) {
-      // Non-interactive: auto-set as default
-      setDefaultBackupStorage(storage.id);
-      console.log('✓ Set as default');
-    } else {
-      const makeDefault = await promptConfirm({
-        message: 'Set as default backup destination?',
-        initialValue: true,
+      const storage = await addBackupStorage({
+        name,
+        providerName: 'local',
+        credentials: { path: resolvedPath },
       });
 
-      if (makeDefault) {
+      console.log(`\nStorage '${storage.storageId}' saved`);
+      console.log('Testing storage access...');
+
+      const { result } = await verifyBackupStorage(storage.id);
+
+      if (!result.success) {
+        // Should be unreachable in interactive mode (the pre-save probe
+        // covers the EACCES path); could still fire for less-common
+        // verify failures (full disk, etc.). Keep the dangling-row
+        // recovery hint as a safety net.
+        console.log(`\n✗ Verification failed: ${result.message}`);
+        celiloOutro(
+          `Storage '${storage.storageId}' added but not verified.\n\nFix the path and re-verify: celilo storage verify ${storage.storageId}`,
+        );
+        return { success: true, message: `Added storage: ${storage.storageId} (not verified)` };
+      }
+
+      console.log(`✓ ${result.message}`);
+
+      if (flagName && flagPath) {
+        // Non-interactive: auto-set as default
         setDefaultBackupStorage(storage.id);
         console.log('✓ Set as default');
+      } else {
+        const makeDefault = await askConfirm({
+          scope,
+          key: 'make_default',
+          message: 'Set as default backup destination?',
+          defaultValue: true,
+        });
+
+        if (makeDefault) {
+          setDefaultBackupStorage(storage.id);
+          console.log('✓ Set as default');
+        }
       }
+
+      celiloOutro(
+        `Storage '${storage.storageId}' (${name}) added and verified!\n\nStorage ID: ${storage.storageId}\nPath: ${resolvedPath}\n\nNext steps:\n  celilo module backup <module-id>  Create a backup\n  celilo storage list               List storage destinations`,
+      );
+
+      return { success: true, message: `Added local storage: ${storage.storageId}` };
+    } catch (error) {
+      return {
+        success: false,
+        error: `Failed to add local storage: ${error instanceof Error ? error.message : String(error)}`,
+      };
     }
-
-    celiloOutro(
-      `Storage '${storage.storageId}' (${name}) added and verified!\n\nStorage ID: ${storage.storageId}\nPath: ${resolvedPath}\n\nNext steps:\n  celilo module backup <module-id>  Create a backup\n  celilo storage list               List storage destinations`,
-    );
-
-    return { success: true, message: `Added local storage: ${storage.storageId}` };
-  } catch (error) {
-    return {
-      success: false,
-      error: `Failed to add local storage: ${error instanceof Error ? error.message : String(error)}`,
-    };
-  }
+  });
 }

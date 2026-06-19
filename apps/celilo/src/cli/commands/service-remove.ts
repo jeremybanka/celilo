@@ -3,10 +3,10 @@
  * Remove a container service
  */
 
-import * as p from '@clack/prompts';
 import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
 import { moduleInfrastructure } from '../../db/schema';
+import { askConfirm, withInterviewSession } from '../../services/bus-interview';
 import {
   getContainerServiceByServiceId,
   removeContainerService,
@@ -60,13 +60,16 @@ export async function handleServiceRemove(
       console.log('');
 
       if (!flags.force) {
-        const confirmed = await p.confirm({
-          message: 'Remove service and unassign modules?',
-          initialValue: false,
-        });
+        const confirmed = await withInterviewSession(() =>
+          askConfirm({
+            scope: `service:${service.serviceId}`,
+            key: 'remove_unassign_modules',
+            message: 'Remove service and unassign modules?',
+            defaultValue: false,
+          }),
+        );
 
-        if (p.isCancel(confirmed) || !confirmed) {
-          p.cancel('Operation cancelled');
+        if (!confirmed) {
           return { success: false, error: 'Cancelled by user' };
         }
       }
@@ -74,13 +77,16 @@ export async function handleServiceRemove(
 
     // Confirm deletion
     if (!flags.force) {
-      const confirmed = await p.confirm({
-        message: `Remove service '${service.serviceId}' (${service.name})?`,
-        initialValue: false,
-      });
+      const confirmed = await withInterviewSession(() =>
+        askConfirm({
+          scope: `service:${service.serviceId}`,
+          key: 'remove',
+          message: `Remove service '${service.serviceId}' (${service.name})?`,
+          defaultValue: false,
+        }),
+      );
 
-      if (p.isCancel(confirmed) || !confirmed) {
-        p.cancel('Operation cancelled');
+      if (!confirmed) {
         return { success: false, error: 'Cancelled by user' };
       }
     }

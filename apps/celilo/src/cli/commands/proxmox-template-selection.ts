@@ -10,7 +10,6 @@
  * means the canonical filename always matches what `pveam download` accepts.
  */
 
-import * as p from '@clack/prompts';
 import {
   type ProxmoxAppliance,
   type ProxmoxCredentials,
@@ -18,9 +17,8 @@ import {
   downloadAppliance,
   listAvailableAppliances,
 } from '../../api-clients/proxmox';
+import { askSelect, askText } from '../../services/bus-interview';
 import { FuelGauge } from '../fuel-gauge';
-import { promptText } from '../prompts';
-import { validateRequired } from '../validators';
 
 export interface UbuntuTemplateChoice {
   /** Canonical filename, e.g. "ubuntu-24.04-standard_24.04-2_amd64.tar.zst" */
@@ -103,7 +101,7 @@ export function pickInitialTemplate(
 export async function selectUbuntuApplianceFromCatalog(
   credentials: ProxmoxCredentials,
   nodeName: string,
-  opts: { currentTemplate?: string } = {},
+  opts: { scope: string; currentTemplate?: string },
 ): Promise<TemplateSelectionResult> {
   console.log('\nFetching Proxmox template catalog...');
   const result = await listAvailableAppliances(credentials, nodeName);
@@ -115,13 +113,17 @@ export async function selectUbuntuApplianceFromCatalog(
       '  After saving, run `pveam download <storage> <template>` on the Proxmox host before deploying.',
     );
 
-    const manual = await promptText({
-      message: 'Template filename:',
+    // Manual fallback over the bus (ISS-0127) — drivable headlessly by
+    // answering `interview.required.<scope>.lxc_template_manual`.
+    const manual = await askText({
+      scope: opts.scope,
+      key: 'lxc_template_manual',
+      message: 'Template filename',
       placeholder: 'ubuntu-24.04-standard_24.04-2_amd64.tar.zst',
-      validate: validateRequired('Template filename'),
+      required: true,
     });
 
-    if (typeof manual !== 'string' || manual.trim() === '') {
+    if (manual.trim() === '') {
       return { kind: 'cancelled' };
     }
 
@@ -140,8 +142,11 @@ export async function selectUbuntuApplianceFromCatalog(
 
   const initialValue = pickInitialTemplate(options, opts.currentTemplate);
 
-  const selection = await p.select<string>({
-    message: 'Default Ubuntu template:',
+  // Template choice over the bus (ISS-0127), keyed `lxc_template` within scope.
+  const selection = await askSelect({
+    scope: opts.scope,
+    key: 'lxc_template',
+    message: 'Default Ubuntu template',
     options: options.map((e) => ({
       value: e.appliance.template,
       label: `Ubuntu ${e.major}.${String(e.minor).padStart(2, '0')}${e.isLts ? ' LTS' : ''}`,
@@ -149,12 +154,8 @@ export async function selectUbuntuApplianceFromCatalog(
         ? `revision ${e.appliance.version}`
         : `revision ${e.appliance.version} · non-LTS`,
     })),
-    initialValue,
+    defaultValue: initialValue,
   });
-
-  if (p.isCancel(selection)) {
-    return { kind: 'cancelled' };
-  }
 
   return { kind: 'selected', choice: { template: selection, source: 'catalog' } };
 }

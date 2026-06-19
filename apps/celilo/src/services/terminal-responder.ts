@@ -37,6 +37,7 @@ import { getOrCreateMasterKey } from '../secrets/master-key';
 import type {
   ConfigRequiredPayload,
   EnsureRequiredPayload,
+  InterviewRequiredPayload,
   SecretRequiredPayload,
 } from './bus-interview';
 import { readModuleSecretKey, writeModuleSecretKey } from './config-interview';
@@ -283,6 +284,117 @@ export function startTerminalResponder(): TerminalResponderHandle {
     });
   });
 
+  // Generic interview family (ISS-0127). Non-deploy commands (e.g.
+  // `service reconfigure`) ask their questions here so they're driveable
+  // over the bus like a deploy. Renders by `kind`. Like the other watches,
+  // we ignore reply events (replyFor !== null) and de-dupe by event id.
+  const interviewWatch = bus.watch('interview.required.*.*', async (event) => {
+    if (event.replyFor !== null) return;
+    if (handled.has(event.id)) return;
+    handled.add(event.id);
+
+    const payload = event.payload as InterviewRequiredPayload;
+    if (!payload || typeof payload.scope !== 'string' || typeof payload.key !== 'string') {
+      log.warn(
+        `Terminal responder skipped malformed interview event ${event.type} (id ${event.id}): missing scope/key`,
+      );
+      return;
+    }
+
+    const message = payload.description
+      ? `${payload.message} — ${payload.description}`
+      : payload.message;
+
+    let value: unknown;
+
+    if (payload.kind === 'confirm') {
+      const answer = await p.confirm({
+        message,
+        initialValue: payload.defaultValue === 'true',
+      });
+      if (p.isCancel(answer)) {
+        log.warn(
+          `Terminal responder: cancelled prompt for ${payload.scope}.${payload.key}; no reply emitted`,
+        );
+        return;
+      }
+      value = answer;
+    } else if (payload.kind === 'select') {
+      const answer = await p.select({
+        message,
+        options: (payload.options ?? []).map((opt) => ({
+          value: opt.value,
+          label: opt.label,
+          hint: opt.hint,
+        })),
+        initialValue: payload.defaultValue,
+      });
+      if (p.isCancel(answer)) {
+        log.warn(
+          `Terminal responder: cancelled prompt for ${payload.scope}.${payload.key}; no reply emitted`,
+        );
+        return;
+      }
+      value = answer;
+    } else if (payload.kind === 'multiselect') {
+      const answer = await p.multiselect({
+        message,
+        options: (payload.options ?? []).map((opt) => ({
+          value: opt.value,
+          label: opt.label,
+          hint: opt.hint,
+        })),
+        required: payload.required,
+      });
+      if (p.isCancel(answer)) {
+        log.warn(
+          `Terminal responder: cancelled prompt for ${payload.scope}.${payload.key}; no reply emitted`,
+        );
+        return;
+      }
+      value = answer;
+    } else {
+      // kind === 'text'
+      const type = payload.type ?? 'string';
+      const typeHint = describeTypeHint(type);
+      const answer = await promptText({
+        message: typeHint ? `${message}  (${typeHint})` : message,
+        defaultValue: payload.defaultValue,
+        placeholder: payload.placeholder,
+        validate: (val) => {
+          if (payload.required && (!val || val.trim() === '')) {
+            return 'This field is required';
+          }
+          if (payload.pattern && val) {
+            const re = new RegExp(payload.pattern);
+            if (!re.test(val)) return `Value must match: ${payload.pattern}`;
+          }
+          try {
+            coerceValue(val, type);
+          } catch (err) {
+            return err instanceof Error ? err.message : String(err);
+          }
+        },
+      });
+      if (answer === undefined) {
+        log.warn(
+          `Terminal responder: cancelled prompt for ${payload.scope}.${payload.key}; no reply emitted`,
+        );
+        return;
+      }
+      value = coerceValue(answer, type);
+    }
+
+    bus.emitRaw(
+      `${event.type}.reply`,
+      { value },
+      {
+        replyFor: event.id,
+        emittedBy: me,
+      },
+    );
+  });
+
   // Liveness probe: lets a non-interactive caller in another shell
   // (e.g. `module generate`) detect that a terminal-responder is
   // running here and that calling busInterview is safe.
@@ -300,6 +412,7 @@ export function startTerminalResponder(): TerminalResponderHandle {
       configWatch.close();
       secretWatch.close();
       ensureWatch.close();
+      interviewWatch.close();
       probeWatch.close();
       bus.close();
     },

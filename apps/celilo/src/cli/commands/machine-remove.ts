@@ -3,7 +3,7 @@
  * Remove a machine from the machine pool
  */
 
-import * as p from '@clack/prompts';
+import { askConfirm, withInterviewSession } from '../../services/bus-interview';
 import { getMachineByHostname, getMachineByIp, removeMachine } from '../../services/machine-pool';
 import { celiloIntro, celiloOutro } from '../prompts';
 import type { CommandResult } from '../types';
@@ -61,13 +61,16 @@ export async function handleMachineRemove(
 
     // Confirm deletion
     if (!flags.force) {
-      const confirmed = await p.confirm({
-        message: `Remove machine '${hostname}' (${machine.ipAddress})?`,
-        initialValue: false,
-      });
+      const confirmed = await withInterviewSession(() =>
+        askConfirm({
+          scope: `machine:${hostname}`,
+          key: 'remove',
+          message: `Remove machine '${hostname}' (${machine.ipAddress})?`,
+          defaultValue: false,
+        }),
+      );
 
-      if (p.isCancel(confirmed) || !confirmed) {
-        p.cancel('Operation cancelled');
+      if (!confirmed) {
         return { success: false, error: 'Cancelled by user' };
       }
     }
