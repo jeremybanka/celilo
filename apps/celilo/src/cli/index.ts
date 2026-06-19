@@ -66,6 +66,7 @@ import { handleModuleTypesCheck, handleModuleTypesGenerate } from './commands/mo
 import { handleModuleUpgrade } from './commands/module-upgrade';
 import { moduleVerify } from './commands/module-verify';
 import { handlePackage } from './commands/package';
+import { handleProxmoxNodeList } from './commands/proxmox-node-list';
 import { main as runPublish } from './commands/publish';
 import { handleSecretList } from './commands/secret-list';
 import { handleSecretSet } from './commands/secret-set';
@@ -175,6 +176,7 @@ Commands:
   machine                  Manage machine pool (bring-your-own-hardware)
   system                   Manage system configuration
   ipam                     Manage IP address and VMID allocations and reservations
+  proxmox                  Proxmox cluster introspection (proxmox node list)
   publish                  Publish workspace packages to npm and modules to celilo.computer
   subscribers              Manage build-bus subscribers (cross-machine publish-event delivery)
   completion               Generate shell completion scripts (bash/zsh)
@@ -1791,6 +1793,29 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     return {
       success: false,
       error: `Unknown system subcommand: ${parsed.subcommand}\n\nRun "celilo system --help" for usage`,
+    };
+  }
+
+  if (parsed.command === 'proxmox') {
+    if (!parsed.subcommand) {
+      return {
+        success: false,
+        error: 'Proxmox subcommand required (node)\n\nRun "celilo proxmox --help" for usage',
+      };
+    }
+    if (parsed.subcommand === 'node') {
+      const nodeSubcommand = parsed.args[0];
+      if (nodeSubcommand === 'list') {
+        return handleProxmoxNodeList(parsed.args.slice(1), parsed.flags);
+      }
+      return {
+        success: false,
+        error: 'Proxmox node action required (list)\n\nRun "celilo proxmox --help" for usage',
+      };
+    }
+    return {
+      success: false,
+      error: `Unknown proxmox subcommand: ${parsed.subcommand}\n\nRun "celilo proxmox --help" for usage`,
     };
   }
 

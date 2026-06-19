@@ -40,6 +40,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'machine',
       'module',
       'package',
+      'proxmox',
       'publish',
       'restore',
       'service',
@@ -244,6 +245,20 @@ export async function getCompletions(words: string[], current: number): Promise<
   }
 
   // Service subcommands
+  // Proxmox subcommands
+  if (command === 'proxmox' && currentIndex === 1) {
+    return filterSuggestions(['node'], args[1] || '');
+  }
+  if (command === 'proxmox' && args[1] === 'node' && currentIndex === 2) {
+    return filterSuggestions(['list'], args[2] || '');
+  }
+  // proxmox node list <service-id> — proxmox services only
+  if (command === 'proxmox' && args[1] === 'node' && args[2] === 'list' && currentIndex === 3) {
+    const services = await listContainerServices();
+    const serviceIds = services.filter((s) => s.providerName === 'proxmox').map((s) => s.serviceId);
+    return filterSuggestions(serviceIds, args[3] || '');
+  }
+
   if (command === 'service' && currentIndex === 1) {
     const subcommands = ['add', 'list', 'verify', 'reconfigure', 'remove', 'config'];
     return filterSuggestions(subcommands, args[1] || '');

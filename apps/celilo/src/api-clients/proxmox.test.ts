@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  type ProxmoxClusterResource,
   buildCloudImageVolid,
   filterVmTemplates,
   findNodeForVmid,
   pollTaskUntilDone,
   selectFreeVmid,
   selectIsoStorage,
+  summarizeNodeCapacities,
 } from './proxmox';
 
 describe('findNodeForVmid (ISS-0090 — Proxmox is source of truth for current location)', () => {
@@ -33,6 +35,82 @@ describe('findNodeForVmid (ISS-0090 — Proxmox is source of truth for current l
 
   test('returns null for an empty inventory', () => {
     expect(findNodeForVmid([], 200)).toBeNull();
+  });
+});
+
+describe('summarizeNodeCapacities (ISS-0060 — per-node capacity reconciled from Proxmox)', () => {
+  const GB = 1024 * 1024 * 1024;
+  const resources: ProxmoxClusterResource[] = [
+    {
+      type: 'node',
+      node: 'node3',
+      status: 'online',
+      maxmem: 16 * GB,
+      mem: 4 * GB,
+      maxcpu: 8,
+      cpu: 0.25,
+      maxdisk: 200 * GB,
+      disk: 50 * GB,
+      uptime: 3600,
+    },
+    {
+      type: 'node',
+      node: 'node2',
+      status: 'offline',
+      maxmem: 8 * GB,
+      mem: 7 * GB,
+      maxcpu: 4,
+      cpu: 0.9,
+      maxdisk: 100 * GB,
+      disk: 90 * GB,
+      uptime: 0,
+    },
+    // Guest + storage rows must be ignored.
+    { type: 'lxc', vmid: 200, node: 'node2', status: 'running' },
+    { type: 'storage', node: 'node3', status: 'available' },
+  ];
+
+  test('derives free RAM/CPU/disk and online state from node rows only', () => {
+    const caps = summarizeNodeCapacities(resources);
+    expect(caps).toHaveLength(2); // guest + storage rows dropped
+    // Sorted by node name → node2 first.
+    expect(caps[0]).toEqual({
+      node: 'node2',
+      online: false,
+      memTotalMb: 8192,
+      memFreeMb: 1024,
+      cpuCores: 4,
+      cpuUsedPct: 90,
+      diskTotalGb: 100,
+      diskFreeGb: 10,
+      uptimeSec: 0,
+    });
+    expect(caps[1]).toMatchObject({
+      node: 'node3',
+      online: true,
+      memFreeMb: 12288,
+      cpuUsedPct: 25,
+      diskFreeGb: 150,
+    });
+  });
+
+  test('tolerates missing fields (treats absent capacity as 0, offline unless status==online)', () => {
+    const caps = summarizeNodeCapacities([{ type: 'node', node: 'bare' }]);
+    expect(caps[0]).toEqual({
+      node: 'bare',
+      online: false,
+      memTotalMb: 0,
+      memFreeMb: 0,
+      cpuCores: 0,
+      cpuUsedPct: 0,
+      diskTotalGb: 0,
+      diskFreeGb: 0,
+      uptimeSec: 0,
+    });
+  });
+
+  test('empty inventory → no nodes', () => {
+    expect(summarizeNodeCapacities([])).toEqual([]);
   });
 });
 
