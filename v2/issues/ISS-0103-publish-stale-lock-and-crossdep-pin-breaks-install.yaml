@@ -84,3 +84,22 @@ notes: |
   publish protocol in CLAUDE.md (stale-version preflight) and [[ISS-0100]] (apt
   pipeline didn't apply migrations) — both delivery-chain gaps surfaced in the
   same prod-rollout effort.
+
+  2026-06-19: Resolved the residual gap. The `celilo publish` migration (since
+  this was filed) already addresses the publish side: `rewriteWorkspaceDeps`
+  rewrites `workspace:^ → ^<version>` from package.json versions (NOT the lock —
+  its comment calls bun's lock-based expansion "unreliable"); `check-publishable.ts`
+  refuses to publish if a rewritten @celilo/* dep isn't on npm; `verifyPublishedDeps`
+  post-checks the pins. @celilo/cli@0.5.0-alpha.8 was republished this session with
+  the correct ^0.4.2 pin. The ONE remaining stale-lock path was the e2e packer
+  `packages/e2e/scripts/pack-celilo-packages.ts`, which still trusted `bun pm pack`
+  to expand workspace:^ from the lock — the exact path that originally broke
+  build-infra. Fixed it to rewrite workspace:^ explicitly (new exported
+  `rewriteWorkspacePins`) before packing, restoring package.json after; added a
+  recurrence-gate unit test (packages/e2e/tests/pack-celilo-packages.test.ts) that
+  asserts the rewritten range resolves against the co-packed version and a stale
+  ^0.3.0 would not. Smoke-verified: a real pack now pins the cli tarball's
+  @celilo/capabilities at ^0.4.2 (matching the co-packed 0.4.2), lock-independent.
+  NOTE: this is baked into the npm-registry-sim at `cele2e build-infra` time, so
+  end-to-end e2e re-verification requires a build-infra run (deferred — another
+  workstream owns e2e; no cele2e run this session).
