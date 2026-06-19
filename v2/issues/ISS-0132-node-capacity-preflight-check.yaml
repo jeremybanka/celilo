@@ -1,0 +1,71 @@
+id: ISS-0132
+title: Add a node-capacity preflight check so celilo verifies a target node can host a deploy before provisioning
+status: open
+category: design
+severity: medium
+created: 2026-06-19
+tags: [
+  proxmox,
+  placement,
+  preflight,
+  doctor,
+  vm-infra-type,
+  capacity,
+  ux,
+]
+
+summary: |
+  Before celilo provisions a module onto a Proxmox node it has no idea whether
+  that node can actually host it: free RAM/disk, free CPU headroom, and — for
+  `type: vm` deploys — whether a cloud-init VM template even exists on that node
+  (templates are per-node). Today an operator (or Claude) discovers a too-small
+  or template-less node only by SSHing each node and eyeballing `pvesh get
+  /nodes/<n>/status`, `free -h`, `df -h`, and `qm list`. That manual check is
+  exactly what the Phase-D builder-VM work (ISS-0129) had to do by hand against
+  node3, and it's the kind of placement-time guard celilo should own. A deploy
+  to an overcommitted or template-less node fails late (Terraform error, or a VM
+  that never boots) instead of failing fast with an actionable message.
+
+scope: |
+  A "node check" capability with two faces:
+  - A preflight gate inside the placement / `module generate` path: given the
+    chosen `target_node` and the module's `requires.system` (cpu/memory/disk,
+    and type: lxc|vm), query the Proxmox REST API and refuse (or warn) when the
+    node lacks headroom or — for type: vm — has no cloud-init VM template. The
+    proxmox client already has node-status and VM-template detect helpers
+    (api-clients/proxmox.ts, used by the PR #8 service-add detect/build path);
+    this reuses them at deploy time rather than only at service-add time.
+  - An operator-facing surface, e.g. `celilo node check [<node>]` (or folding
+    node capacity into `celilo doctor`), that reports per-node cores / free RAM /
+    free disk by storage / running guests / whether a usable VM template exists —
+    the same facts ISS-0129 gathered by hand. Decide whether this is its own
+    `celilo node` command group or a `doctor` check; capture in a short design
+    note.
+  Key files: apps/celilo/src/api-clients/proxmox.ts (node status + template
+  helpers), the placement / generate path (apps/celilo/src/templates/generator.ts
+  and the service-selection code), apps/celilo/src/services/fleet-checks.ts /
+  the doctor surface.
+
+acceptance:
+  - "`celilo` can report, for a given Proxmox node, its cores, free RAM, free disk per storage, running guests, and whether a cloud-init VM template exists — without the operator SSHing the node."
+  - "A `module generate`/deploy whose `requires.system` exceeds the target node's headroom, or that is `type: vm` against a node with no VM template, fails fast at preflight with an actionable message naming the shortfall (not a late Terraform/boot failure)."
+  - "The check reuses the existing proxmox client helpers rather than re-implementing node/template queries."
+  - "A test exercises the preflight against a mocked Proxmox node-status response so the headroom/template gates cannot silently regress."
+
+related:
+  docs: [
+    v2/PROXMOX_VM_TEMPLATE.md,
+    apps/celilo/designs/FORGEJO_BUILDER_VM.md,
+    v2/FORGEJO_RUNNER.md,
+  ]
+  issues: [ISS-0129, ISS-0128, ISS-0113]
+
+notes: |
+  2026-06-19: Filed at psbanka's request during the Phase-D builder-VM work
+  (ISS-0129). Motivated directly by having to SSH node3 (root@10.0.30.103) and
+  run pvesh/free/df/qm-list by hand to confirm it could host the builder VM and
+  to discover it has NO cloud-init VM template yet (a hard prereq for any
+  type: vm deploy). node3 at the time: 6 cores / 31 GiB RAM (~27 GiB available),
+  hosting the forge, light forgejo-runner, registry, authentik, and iot LXCs —
+  i.e. the kind of headroom math celilo should do for the operator. Relates to
+  the doctor/fleet-drift work (ISS-0113) as another fleet-health check.
