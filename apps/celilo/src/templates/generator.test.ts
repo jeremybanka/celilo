@@ -6,6 +6,7 @@ import { type DbClient, createDbClient } from '../db/client';
 import { capabilities } from '../db/schema';
 import { upsertModuleConfig } from '../services/module-config';
 import {
+  decideTargetNode,
   discoverTemplateFiles,
   generateTemplates,
   getOutputFilename,
@@ -792,5 +793,34 @@ describe("targetNodeFromTfState (ISS-0090 — terraform state is celilo's placem
   test('returns null when there is no proxmox_lxc resource (fresh/empty state)', () => {
     expect(targetNodeFromTfState({ resources: [] })).toBeNull();
     expect(targetNodeFromTfState({})).toBeNull();
+  });
+});
+
+describe('decideTargetNode (ISS-0090 — deploy follows reality: Proxmox > state > default)', () => {
+  test('Proxmox reality wins — adopts a hand-migration tf-state would miss', () => {
+    expect(
+      decideTargetNode({ proxmoxNode: 'node2', stateNode: 'node3', defaultNode: 'node3' }),
+    ).toEqual({ node: 'node2', source: 'proxmox' });
+  });
+
+  test('falls back to terraform state when Proxmox is unknown/unreachable', () => {
+    expect(
+      decideTargetNode({ proxmoxNode: null, stateNode: 'node2', defaultNode: 'node3' }),
+    ).toEqual({ node: 'node2', source: 'state' });
+  });
+
+  test('first deploy (no Proxmox, no state) → service default', () => {
+    expect(decideTargetNode({ proxmoxNode: null, stateNode: null, defaultNode: 'node3' })).toEqual({
+      node: 'node3',
+      source: 'default',
+    });
+  });
+
+  test('a changed default never relocates a running container (reality overrides default)', () => {
+    // default flipped node2→node3, but the container actually runs on node2:
+    // resolution stays node2, so the redeploy is an in-place update, not a move.
+    expect(
+      decideTargetNode({ proxmoxNode: 'node2', stateNode: null, defaultNode: 'node3' }),
+    ).toEqual({ node: 'node2', source: 'proxmox' });
   });
 });

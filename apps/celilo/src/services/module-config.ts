@@ -107,6 +107,18 @@ export function upsertModuleConfig(
 }
 
 /**
+ * Delete a module config row if present (no-op if absent). Used to drop a
+ * derived/cached key that should no longer persist — e.g. `__infra_target_node`,
+ * now resolved live from Proxmox each generate rather than cached in the DB
+ * (ISS-0090: "the DB stores intent, Proxmox reports reality").
+ */
+export function deleteModuleConfig(db: DbClient, moduleId: string, key: string): void {
+  db.delete(moduleConfigs)
+    .where(and(eq(moduleConfigs.moduleId, moduleId), eq(moduleConfigs.key, key)))
+    .run();
+}
+
+/**
  * Parse a stored module_configs row into its canonical typed value.
  * Throws if valueJson is null — that's a row written before the
  * always-populate-valueJson invariant, and we no longer support it.
