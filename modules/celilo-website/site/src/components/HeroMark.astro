@@ -1,0 +1,68 @@
+---
+// HeroMark — the animated celilo wordmark for the landing hero.
+// The canvas animation is browser-only; the <script> below is bundled by Astro
+// and mounts @celilo/visualizer's renderCeliloMark into the container. It blends
+// the mark's board into the site --bg and follows the light/dark theme toggle.
+---
+
+<div id="celilo-hero-mark" class="celilo-hero-mark" role="img" aria-label="celilo"></div>
+
+<style>
+  .celilo-hero-mark {
+    width: 100%;
+    max-width: 760px;
+    margin: 0 auto 2.5rem;
+    aspect-ratio: 1024 / 360;
+    line-height: 0;
+  }
+  .celilo-hero-mark canvas {
+    display: block;
+  }
+</style>
+
+<script>
+  import { DARK_PALETTE, LIGHT_PALETTE, renderCeliloMark } from '@celilo/visualizer';
+
+  const el = document.getElementById('celilo-hero-mark');
+  if (el) {
+    const root = document.documentElement;
+
+    // parse a CSS hex color (#rgb or #rrggbb) into an [r,g,b] tuple.
+    const hexToRgb = (hex: string): [number, number, number] => {
+      let h = hex.trim().replace('#', '');
+      if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      const n = Number.parseInt(h || '0a0a13', 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    };
+
+    const isLight = () => root.getAttribute('data-theme') === 'light';
+    const board = () => hexToRgb(getComputedStyle(root).getPropertyValue('--bg'));
+    // pulse hue tracks the site accent so the mark feels native in both themes.
+    const pulseColor = () => (isLight() ? '#4f46e5' : '#818cf8');
+    const palette = () => ({ ...(isLight() ? LIGHT_PALETTE : DARK_PALETTE), board: board() });
+
+    // render to the container's width, preserving the mark's 1024x360 ratio.
+    const size = () => {
+      const w = Math.min(el.clientWidth || 760, 1024);
+      return { width: Math.round(w), height: Math.round((w * 360) / 1024) };
+    };
+
+    const handle = renderCeliloMark(el, {
+      ...size(),
+      seed: 'time',
+      palette: palette(),
+      pulse: { color: pulseColor() },
+    });
+
+    let resizeTimer: ReturnType<typeof setTimeout>;
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => handle.setOptions(size()), 200);
+    });
+
+    // re-skin (not re-seed) when the user flips the theme toggle.
+    new MutationObserver(() => {
+      handle.setOptions({ palette: palette(), pulse: { color: pulseColor() } });
+    }).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+  }
+</script>

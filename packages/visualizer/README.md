@@ -42,9 +42,15 @@ It honors `prefers-reduced-motion` (paints once, no pulse) and pauses its
 animation loop while offscreen or in a hidden tab. The font is awaited before
 rasterizing so the wordmark isn't built against a fallback face.
 
+**Shipped:**
+
+- **Phase 3** — the live hero is wired into the celilo-website Astro landing page
+  (`modules/celilo-website/site/src/components/HeroMark.astro`): a Vite-bundled
+  client script mounts the mark, blends its board to the site `--bg`, and follows
+  the light/dark theme toggle.
+
 **Not yet built:**
 
-- **Phase 3** — wiring the live hero into the celilo-website Astro landing page.
 - Headless text rasterization for build-time static assets — tracked as ISS-0124.
 
 ## Develop

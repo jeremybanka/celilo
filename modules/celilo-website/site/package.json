@@ -8,6 +8,7 @@
     "preview": "astro preview"
   },
   "dependencies": {
+    "@celilo/visualizer": "workspace:^",
     "astro": "^5.7.0"
   }
 }
