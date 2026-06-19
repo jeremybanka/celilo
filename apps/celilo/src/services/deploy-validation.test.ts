@@ -15,14 +15,14 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type DbClient, getDb } from '../db/client';
 import { modules, secrets } from '../db/schema';
 import type { ModuleManifest } from '../manifest/schema';
 import { findMissingSecrets } from './config-interview';
-import { findMissingRequiredVariables } from './deploy-validation';
+import { findMissingBuildArtifacts, findMissingRequiredVariables } from './deploy-validation';
 
 function manifestWithStringMapSecret(): ModuleManifest {
   return {
@@ -291,5 +291,55 @@ describe('findMissingSecrets (shared)', () => {
     expect(missing[0].key_pattern_message).toBe('apex domain only — drop the www.');
     expect(missing[0].value_pattern).toBe('^.{8,}$');
     expect(missing[0].value_pattern_message).toBe('min 8 chars');
+  });
+});
+
+/**
+ * The deploy build-gate: the management server does NOT build modules from
+ * source. A module's declared artifacts must already be present on disk
+ * (shipped in the .netapp at `module package` / `module publish` time). Deploy
+ * verifies them; a missing artifact is a hard error, never a from-source
+ * rebuild on the management box (ISS-0131).
+ */
+describe('findMissingBuildArtifacts (deploy build-gate)', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'build-gate-'));
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  function manifestWithArtifacts(artifacts: string[]): ModuleManifest {
+    return {
+      celilo_contract: '1.0',
+      id: 'buildmod',
+      name: 'Build Module',
+      version: '1.0.0',
+      description: 'fixture',
+      build: { command: 'true', artifacts },
+    } as unknown as ModuleManifest;
+  }
+
+  test('returns [] when the module declares no build section', () => {
+    const manifest = { celilo_contract: '1.0', id: 'm', version: '1.0.0' } as ModuleManifest;
+    expect(findMissingBuildArtifacts(manifest, dir)).toEqual([]);
+  });
+
+  test('returns [] when all declared artifacts exist on disk (prebuilt .netapp)', () => {
+    mkdirSync(join(dir, 'dist'), { recursive: true });
+    writeFileSync(join(dir, 'dist', 'server'), 'binary');
+    writeFileSync(join(dir, 'dist', 'index.html'), '<html>');
+    const manifest = manifestWithArtifacts(['dist/server', 'dist/index.html']);
+    expect(findMissingBuildArtifacts(manifest, dir)).toEqual([]);
+  });
+
+  test('returns the missing artifacts when some are absent (no mgmt-server rebuild)', () => {
+    mkdirSync(join(dir, 'dist'), { recursive: true });
+    writeFileSync(join(dir, 'dist', 'server'), 'binary');
+    const manifest = manifestWithArtifacts(['dist/server', 'dist/index.html', 'dist/db.sqlite']);
+    expect(findMissingBuildArtifacts(manifest, dir)).toEqual(['dist/index.html', 'dist/db.sqlite']);
   });
 });
