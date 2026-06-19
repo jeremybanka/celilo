@@ -1764,7 +1764,7 @@ Every error path should be observable.
 ### 7. Testing
 
 **Philosophy**: Tests should validate real behavior and run in CI. Stale tests
-are worse than no tests. Use Vitest as the test framework.
+are worse than no tests.
 
 **Rules**:
 
