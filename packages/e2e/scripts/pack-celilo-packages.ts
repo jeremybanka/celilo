@@ -13,9 +13,14 @@
  *   @celilo/capabilities → (none)
  *   @celilo/cli-display → (none)
  *
- * So 5 workspace packages need to land in the simulator. We rely on
- * `bun pm pack` to rewrite `workspace:^` deps to concrete versions, so
- * the published tarballs resolve cleanly without real npm.
+ * So 5 workspace packages need to land in the simulator. We rewrite each
+ * package's `workspace:^` deps to concrete `^<workspace-version>` ranges
+ * OURSELVES before `bun pm pack` — we do NOT rely on bun's lock-based
+ * expansion, which goes stale after a cross-caret version bump and pins
+ * dependents to an unresolvable old range (ISS-0103: a `0.3→0.4`
+ * capabilities bump left the lock at 0.3, so packed cli pinned
+ * `^0.3.0-alpha.0`, excluding the 0.4.x the sim served). package.json is
+ * restored after packing so `workspace:^` stays in source.
  *
  * Output directory is typically `packages/e2e/.npm-registry-cache/` —
  * staged into the npm-registry-sim Docker image at build time.
@@ -25,10 +30,72 @@
  */
 
 import { execSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const REPO_ROOT = join(import.meta.dir, '..', '..', '..');
+
+interface PackageJson {
+  name?: string;
+  version?: string;
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+  peerDependencies?: Record<string, string>;
+  optionalDependencies?: Record<string, string>;
+}
+
+export interface WorkspaceRewrite {
+  depName: string;
+  oldSpec: string;
+  newSpec: string;
+}
+
+const DEP_BUCKETS = [
+  'dependencies',
+  'devDependencies',
+  'peerDependencies',
+  'optionalDependencies',
+] as const;
+
+/**
+ * Rewrite `workspace:` deps in `pkg` to concrete ranges using the
+ * name→version map, mutating `pkg`. Mirrors the publish flow's
+ * `rewriteWorkspaceDeps`:
+ *   workspace:^      → ^<version>
+ *   workspace:~      → ~<version>
+ *   workspace:*  / workspace:  → *           (any version)
+ *   workspace:X.Y.Z  → X.Y.Z                 (explicit, passes through)
+ *
+ * We do this ourselves rather than trust `bun pm pack`'s lock-based
+ * expansion, which goes stale after a cross-caret version bump (ISS-0103).
+ * Only deps present in `versions` (our own @celilo/* set) are touched.
+ * Returns the rewrites applied.
+ */
+export function rewriteWorkspacePins(
+  pkg: PackageJson,
+  versions: Map<string, string>,
+): WorkspaceRewrite[] {
+  const rewrites: WorkspaceRewrite[] = [];
+  for (const bucket of DEP_BUCKETS) {
+    const deps = pkg[bucket];
+    if (!deps) continue;
+    for (const [name, spec] of Object.entries(deps)) {
+      if (!spec.startsWith('workspace:')) continue;
+      const version = versions.get(name);
+      if (!version) continue;
+      const range = spec.slice('workspace:'.length);
+      let newSpec: string;
+      if (range === '*' || range === '') newSpec = '*';
+      else if (range === '^') newSpec = `^${version}`;
+      else if (range === '~') newSpec = `~${version}`;
+      else newSpec = range;
+      if (newSpec === spec) continue;
+      deps[name] = newSpec;
+      rewrites.push({ depName: name, oldSpec: spec, newSpec });
+    }
+  }
+  return rewrites;
+}
 
 /**
  * Workspace packages that install.sh's transitive @celilo/* closure depends
@@ -63,27 +130,46 @@ function parseArgs(): CliArgs {
   return { destination };
 }
 
-function pack(pkgPath: string, destination: string): string {
+function pack(pkgPath: string, destination: string, versions: Map<string, string>): string {
   const fullPath = join(REPO_ROOT, pkgPath);
-  if (!existsSync(join(fullPath, 'package.json'))) {
+  const pkgJsonPath = join(fullPath, 'package.json');
+  if (!existsSync(pkgJsonPath)) {
     throw new Error(`No package.json in ${fullPath}`);
   }
-  // Capture filenames before/after so we can identify the tarball this
-  // pack call produced even when the destination already contains tarballs
-  // from earlier packages in the loop.
-  const before = new Set(readdirSync(destination).filter((f) => f.endsWith('.tgz')));
-  execSync(`bun pm pack --destination=${destination}`, {
-    cwd: fullPath,
-    stdio: 'inherit',
-  });
-  const after = readdirSync(destination).filter((f) => f.endsWith('.tgz'));
-  const produced = after.filter((f) => !before.has(f));
-  if (produced.length !== 1) {
-    throw new Error(
-      `Expected exactly one new tarball from packing ${pkgPath}, got ${produced.length}: ${produced.join(', ')}`,
-    );
+
+  // Rewrite workspace:^ deps to concrete ranges ourselves (see header /
+  // ISS-0103), then restore the original so workspace:^ stays in source.
+  const originalPkgJson = readFileSync(pkgJsonPath, 'utf-8');
+  const parsed = JSON.parse(originalPkgJson) as PackageJson;
+  const rewrites = rewriteWorkspacePins(parsed, versions);
+  if (rewrites.length > 0) {
+    const trailingNl = originalPkgJson.endsWith('\n') ? '\n' : '';
+    writeFileSync(pkgJsonPath, JSON.stringify(parsed, null, 2) + trailingNl);
+    for (const r of rewrites) {
+      console.log(`  rewrote ${r.depName}: ${r.oldSpec} → ${r.newSpec}`);
+    }
   }
-  return produced[0];
+
+  try {
+    // Capture filenames before/after so we can identify the tarball this
+    // pack call produced even when the destination already contains tarballs
+    // from earlier packages in the loop.
+    const before = new Set(readdirSync(destination).filter((f) => f.endsWith('.tgz')));
+    execSync(`bun pm pack --destination=${destination}`, {
+      cwd: fullPath,
+      stdio: 'inherit',
+    });
+    const after = readdirSync(destination).filter((f) => f.endsWith('.tgz'));
+    const produced = after.filter((f) => !before.has(f));
+    if (produced.length !== 1) {
+      throw new Error(
+        `Expected exactly one new tarball from packing ${pkgPath}, got ${produced.length}: ${produced.join(', ')}`,
+      );
+    }
+    return produced[0];
+  } finally {
+    writeFileSync(pkgJsonPath, originalPkgJson);
+  }
 }
 
 function workspaceVersion(pkgPath: string): string {
@@ -104,11 +190,17 @@ function main(): void {
   console.log(`Packing @celilo/* packages → ${destination}`);
   console.log('');
 
+  // The name→version map used to rewrite each package's workspace:^ deps to
+  // concrete ranges that resolve against the co-packed versions (ISS-0103).
+  const versions = new Map<string, string>(
+    PACKAGES_TO_PACK.map(({ name, path }) => [name, workspaceVersion(path)]),
+  );
+
   const results: Array<{ name: string; version: string; tarball: string }> = [];
   for (const { name, path } of PACKAGES_TO_PACK) {
     const version = workspaceVersion(path);
     console.log(`▸ ${name}@${version}  (${path})`);
-    const tarball = pack(path, destination);
+    const tarball = pack(path, destination, versions);
     results.push({ name, version, tarball });
     console.log(`  → ${tarball}`);
     console.log('');
