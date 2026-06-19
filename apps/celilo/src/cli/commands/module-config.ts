@@ -57,17 +57,32 @@ export async function handleModuleConfigSet(args: string[]): Promise<CommandResu
   // Validate key against manifest
   const manifest = module.manifestData as Record<string, unknown>;
   const variables = manifest.variables as
-    | { owns?: Array<{ name: string; required?: boolean; default?: string }> }
+    | { owns?: Array<{ name: string; required?: boolean; default?: string; source?: string }> }
     | undefined;
   const declaredVars = variables?.owns || [];
 
   // Check if key is declared in manifest
   const declaredVar = declaredVars.find((v) => v.name === key);
   if (!declaredVar) {
-    const validKeys = declaredVars.map((v) => v.name).join(', ');
+    const settableKeys = declaredVars
+      .filter((v) => v.source !== 'infrastructure')
+      .map((v) => v.name)
+      .join(', ');
     return {
       success: false,
-      error: `Invalid config key '${key}' for module ${moduleId}.\n\nValid keys: ${validKeys || '(none declared)'}`,
+      error: `Invalid config key '${key}' for module ${moduleId}.\n\nValid keys: ${settableKeys || '(none declared)'}`,
+    };
+  }
+
+  // ISS-0069: reject infrastructure-managed keys at SET time rather than
+  // accepting-then-silently-overriding them at deploy. `source: infrastructure`
+  // variables (vmid, target_ip, target_node, gateway, vlan, lxc_template) are
+  // derived by the deploy (IPAM allocates vmid/IP; the container service supplies
+  // node/template/gateway/vlan), so a value set here would be ignored.
+  if (declaredVar.source === 'infrastructure') {
+    return {
+      success: false,
+      error: `'${key}' is infrastructure-managed by celilo (source: infrastructure) — not operator-settable.\nThe deploy derives it automatically, so a value set here would be silently ignored.\n  • node placement: set the service default for NEW deploys (celilo service reconfigure); move an existing container with 'celilo proxmox migrate' (ISS-0062).\n  • vmid / IP: auto-allocated by IPAM.`,
     };
   }
 

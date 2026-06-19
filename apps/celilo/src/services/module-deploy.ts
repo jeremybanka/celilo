@@ -907,7 +907,12 @@ async function deployModuleImpl(
         lines.push(`  ${key} = ${value}`);
       }
       if (resolution.skipped.length > 0) {
-        lines.push(`  (skipped user-configured: ${resolution.skipped.join(', ')})`);
+        // These are infrastructure-managed vars with no value this deploy (e.g.
+        // vmid/target_node on a machine deploy). NOT honored operator overrides —
+        // such keys are rejected at `config set` (ISS-0069); don't imply otherwise.
+        lines.push(
+          `  (auto-managed, not applicable this deploy: ${resolution.skipped.join(', ')})`,
+        );
       }
       log.success(lines.join('\n'));
 
