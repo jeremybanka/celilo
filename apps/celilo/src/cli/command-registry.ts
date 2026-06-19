@@ -1058,6 +1058,23 @@ export const COMMANDS: CommandDef[] = [
     ],
   },
   {
+    name: 'proxmox',
+    description: 'Proxmox cluster introspection (nodes, capacity)',
+    subcommands: [
+      {
+        name: 'node',
+        description: 'Proxmox node operations',
+        subcommands: [
+          {
+            name: 'list',
+            description: 'List cluster nodes with live capacity (RAM/CPU/disk)',
+            args: [{ name: 'service-id', description: 'Proxmox service (optional if only one)' }],
+          },
+        ],
+      },
+    ],
+  },
+  {
     name: 'subscribers',
     description: 'Manage build-bus subscribers (cross-machine publish-event delivery)',
     subcommands: [
