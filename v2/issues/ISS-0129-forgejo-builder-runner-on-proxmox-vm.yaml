@@ -1,0 +1,72 @@
+id: ISS-0129
+title: Stand up the Docker `builder` forgejo-runner on a Proxmox VM (Phase D) to unblock CI publish + nightly cele2e
+status: open
+category: design
+severity: medium
+created: 2026-06-18
+tags: [
+  forgejo-runner,
+  ci,
+  proxmox,
+  vm,
+  vm-infra-type,
+  cele2e,
+  builder,
+  node3,
+]
+
+summary: |
+  Phase C (the `ci.yml` validate workflow) is shipped and green on the `light`
+  host-mode runner, but the two remaining CI workflows are written-but-stranded:
+  `release.yml` (changesets auto-publish to npm + module registry + apt + cut a
+  Forgejo release; `runs-on: docker`) and `cele2e-nightly.yml` (full `cele2e
+  build-infra && run --all`; needs a Docker host for its ~15-container compose).
+  Both need a Docker-capable runner, and Docker needs a real VM, not an
+  unprivileged LXC — which is what the `type: vm` infra-type (landed this
+  session) was approved for. This issue tracks standing up a `builder`-profile
+  forgejo-runner on a Proxmox VM on node3, advertising a distinct `celilo-builder`
+  label so the heavy + publish jobs pin to it.
+
+scope: |
+  Full scope + decisions in apps/celilo/designs/FORGEJO_BUILDER_VM.md. Key work:
+  - De-risk FIRST with a throwaway `vm-smoke` module: a minimal `type: vm`
+    module (tiny VM + one-task role) deployed to node3 to prove the GENERIC
+    celilo VM-deploy path (template clone → cloud-init SSH/network → Ansible
+    reach → VERIFIED) in isolation — the `type: vm` module-deploy path is
+    currently unproven end-to-end. Then `module remove`.
+  - forgejo-runner: add a `type: vm` `requires.system` (builder-sized:
+    ~8 vCPU / 16 GB / ~100 GB, tuned against a real cele2e run) + a
+    `proxmox_vm_qemu` Terraform template + a builder role (install Docker +
+    compose; register act_runner host-mode with the `celilo-builder` label).
+    The module already declares the `profile` (light|builder) + `labels` vars;
+    the builder role itself is not yet implemented (setup.ts is light-only).
+  - Repoint `.forgejo/workflows/cele2e-nightly.yml` + `release.yml` heavy/docker
+    jobs at `runs-on: celilo-builder` (not bare `native`/`docker`, which the
+    light runner also satisfies — the suspected cause of nightly failures).
+  - Prereqs on node3: a cloud-init VM template (per-node in Proxmox), RAM/disk
+    headroom alongside the authentik LXC, and dmz egress opened for Docker image
+    pulls (Docker Hub, code.forgejo.org).
+
+acceptance:
+  - "A throwaway `type: vm` deploy reaches VERIFIED on node3 and tears down cleanly (the generic VM path is proven; `vm-smoke` seeds a regression test)."
+  - "forgejo-runner (profile=builder) deploys to node3 as a qemu VM, registers in the forge with the `celilo-builder` label, and `docker run hello-world` succeeds on it."
+  - "A `workflow_dispatch` `cele2e` run goes green end-to-end on the builder VM (the suite's pass/fail summary, not \"it started\")."
+  - "`release.yml` + `cele2e-nightly.yml` pin `celilo-builder` and run on it; the nightly cele2e no longer fails on the light runner."
+
+related:
+  docs: [
+    apps/celilo/designs/FORGEJO_BUILDER_VM.md,
+    v2/FORGEJO_RUNNER.md,
+    v2/CI_PIPELINE.md,
+    v2/PROXMOX_VM_TEMPLATE.md,
+  ]
+  issues: [ISS-0128, ISS-0125]
+
+notes: |
+  2026-06-18: Filed after the Phase-C assessment (ci.yml validate confirmed
+  green live on PR #12, ~2.5 min on the light runner). The infra substrate for
+  this just landed: the `type: vm` schema (vm-runner / ISS-0128), VM-template
+  detect/build (PR #8), and the generator/terraform-safety handling of
+  proxmox_vm_qemu. Phase D is mostly wiring the builder onto that substrate +
+  the workflow label fix, not building VM support from scratch. Design doc
+  written + approved-pending-review (FORGEJO_BUILDER_VM.md, gitignored local).
