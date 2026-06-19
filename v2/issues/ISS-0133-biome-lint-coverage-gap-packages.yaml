@@ -1,0 +1,77 @@
+id: ISS-0133
+title: Extend Biome lint/format coverage to all workspace packages, not just apps/celilo
+status: open
+category: tech-debt
+severity: high
+created: 2026-06-19
+tags: [biome, lint, formatting, validation, ci, monorepo, tech-debt, packages]
+
+summary: |
+  Biome (the project's JS/TS linter + formatter) is wired up in EXACTLY ONE
+  place: `apps/celilo/`. Its config lives at `apps/celilo/biome.json` and the
+  only `biome check` invocations are `apps/celilo/package.json`'s `lint` /
+  `lint:fix` / `format` scripts. Every other workspace package —
+  `packages/cli-display`, `packages/event-bus`, `packages/registry-server`,
+  `packages/e2e`, `packages/capabilities`, and the new `packages/visualizer` —
+  has NO Biome config and NO lint script. They gate only on `tsc` + `bun test`.
+  The repo root has no Biome config either; `dprint.json` is scoped to YAML only
+  (the issue database).
+
+  Net effect: the CLAUDE.md "Zero Tolerance" lint gate ("`bunx biome check` must
+  report zero errors") is enforced for apps/celilo ONLY. All package source is
+  effectively unlinted. This is a real implementation gap — lint rules
+  (no-non-null-assertion, use-number-namespace, no-parameter-assign,
+  no-for-each, optional-chaining, unused imports, etc.) silently do not apply to
+  ~5 packages, so violations accumulate there unchecked. Concretely surfaced
+  2026-06-19: importing pcb-sculptor into `packages/visualizer` produced 34
+  Biome violations that no gate would have caught, because packages/* is outside
+  Biome's reach.
+
+scope: |
+  - Decide the topology: a single ROOT `biome.json` covering `apps/*` +
+    `packages/*` (+ root scripts), versus per-package configs. A root config that
+    `extends` shared rules is the least-duplication option; apps/celilo's existing
+    config would become (or extend) the root one.
+  - Add a root-level `lint` / `lint:fix` / `format` script (package.json) that runs
+    Biome across the whole workspace, so `bun run lint` at the root is the single
+    gate — mirroring how `bun run test` already fans out via `--filter`.
+  - Pin ONE Biome version repo-wide. Today apps/celilo pins `@biomejs/biome@^1.9.4`;
+    a bare `bunx @biomejs/biome` pulls a newer major that rejects the 1.x config
+    and demands `biome migrate` (hit during the visualizer work). The root devDep
+    must pin the version the config targets.
+  - Bring each currently-unlinted package to zero Biome errors as part of adoption
+    (or record a short, time-boxed allowlist per package if a clean sweep is too
+    large in one pass — but prefer fixing).
+  - Wire the gate into CI (the forgejo CI workflow) so lint runs on every package,
+    not just apps/celilo.
+
+acceptance:
+  - "`bun run lint` at the repo root runs Biome across apps/* AND packages/* and
+    reports zero errors."
+  - "Exactly one Biome version is pinned as a root devDependency, matching the
+    config schema version (no `biome migrate` prompt from the canonical command)."
+  - "Each workspace package is either Biome-clean or has a documented, time-boxed
+    exception list — none are silently unlinted."
+  - "CI fails on a Biome violation in ANY package, not only apps/celilo."
+  - "Recurrence gate: a new package added under packages/* is covered by the root
+    Biome config automatically (glob-based includes), so this gap cannot silently
+    reopen."
+
+related:
+  docs:
+    - CLAUDE.md
+    - apps/celilo/biome.json
+    - dprint.json
+  issues:
+    - ISS-0124
+
+notes: |
+  2026-06-19 — Filed at the operator's request ("this seems like quite an
+  implementation gap. can you file this high-priority to fix please?") during the
+  CELILO_VISUALIZER Phase 1 work, on discovering that Biome is wired only to
+  apps/celilo while every package under packages/* is unlinted. The peer-package
+  convention (cli-display, event-bus, registry-server gate on tsc + bun test, no
+  Biome) is exactly the symptom: linting was never extended past the app. The new
+  packages/visualizer was formatted to the repo Biome style by hand
+  (--config-path apps/celilo/biome.json) as a stopgap, but that is not a gate —
+  it relies on remembering to run it.
