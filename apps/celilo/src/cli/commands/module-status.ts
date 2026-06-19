@@ -5,6 +5,8 @@
 import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
 import { capabilities, moduleConfigs, modules, secrets } from '../../db/schema';
+import { getModuleSystems } from '../../services/deployed-systems';
+import { formatPlacementLine, reconcilePlacement } from '../../services/placement-reconcile';
 import { getArg, validateRequiredArgs } from '../parser';
 import type { CommandResult } from '../types';
 
@@ -83,6 +85,19 @@ export async function handleModuleStatus(args: string[]): Promise<CommandResult>
     metadataLines.push(`Error: ${module.errorMessage}`);
   }
   sections.push(metadataLines.join('\n'));
+
+  // Section 1b: Placement (real node reconciled live from Proxmox — ISS-0060).
+  // Shows where each deployed system ACTUALLY lives, not the cached
+  // __infra_target_node config (which drifts). API-only modules (no deployed
+  // systems) skip this section; a Proxmox outage degrades to "node unknown".
+  const placements = await reconcilePlacement(getModuleSystems(moduleId, db));
+  if (placements.length > 0) {
+    const placementLines = ['Placement (live from Proxmox):'];
+    for (const p of placements) {
+      placementLines.push(`  ${formatPlacementLine(p.system, p.resolution)}`);
+    }
+    sections.push(placementLines.join('\n'));
+  }
 
   // Section 2: Configuration
   if (configs.length > 0) {
