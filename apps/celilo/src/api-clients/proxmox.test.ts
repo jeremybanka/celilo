@@ -6,7 +6,7 @@ import {
   findNodeForVmid,
   pollTaskUntilDone,
   selectFreeVmid,
-  selectIsoStorage,
+  selectImportStorage,
   summarizeNodeCapacities,
 } from './proxmox';
 
@@ -137,38 +137,48 @@ describe('filterVmTemplates — extract VM templates from a /nodes/{node}/qemu l
   });
 });
 
-describe('selectIsoStorage — pick a storage that accepts iso content', () => {
-  test('returns the first active, enabled storage whose content includes iso', () => {
+describe('selectImportStorage — pick a storage that accepts import content', () => {
+  test('returns the first active, enabled storage whose content includes import', () => {
     const storages = [
       { storage: 'local-lvm', content: 'images,rootdir', active: 1, enabled: 1 },
-      { storage: 'local', content: 'iso,vztmpl,backup', active: 1, enabled: 1 },
+      { storage: 'local', content: 'import,vztmpl,backup', active: 1, enabled: 1 },
     ];
-    expect(selectIsoStorage(storages)).toBe('local');
+    expect(selectImportStorage(storages)).toBe('local');
   });
 
-  test('skips an iso-capable storage that is inactive', () => {
+  test('does NOT pick an iso-only storage (import-from rejects iso content)', () => {
+    // Regression guard: the cloud image must land in the import namespace, not
+    // iso/, or the VM-create `import-from=` fails with `has wrong type 'iso'`.
     const storages = [
-      { storage: 'cold', content: 'iso', active: 0, enabled: 1 },
-      { storage: 'local', content: 'iso', active: 1, enabled: 1 },
+      { storage: 'iso-only', content: 'iso,vztmpl,backup', active: 1, enabled: 1 },
+      { storage: 'data', content: 'import,images', active: 1, enabled: 1 },
     ];
-    expect(selectIsoStorage(storages)).toBe('local');
+    expect(selectImportStorage(storages)).toBe('data');
   });
 
-  test('skips an iso-capable storage that is disabled', () => {
+  test('skips an import-capable storage that is inactive', () => {
     const storages = [
-      { storage: 'off', content: 'iso', active: 1, enabled: 0 },
-      { storage: 'local', content: 'iso', active: 1, enabled: 1 },
+      { storage: 'cold', content: 'import', active: 0, enabled: 1 },
+      { storage: 'local', content: 'import', active: 1, enabled: 1 },
     ];
-    expect(selectIsoStorage(storages)).toBe('local');
+    expect(selectImportStorage(storages)).toBe('local');
   });
 
-  test('returns null when no storage accepts iso content', () => {
+  test('skips an import-capable storage that is disabled', () => {
+    const storages = [
+      { storage: 'off', content: 'import', active: 1, enabled: 0 },
+      { storage: 'local', content: 'import', active: 1, enabled: 1 },
+    ];
+    expect(selectImportStorage(storages)).toBe('local');
+  });
+
+  test('returns null when no storage accepts import content', () => {
     const storages = [{ storage: 'local-lvm', content: 'images,rootdir', active: 1, enabled: 1 }];
-    expect(selectIsoStorage(storages)).toBeNull();
+    expect(selectImportStorage(storages)).toBeNull();
   });
 
   test('returns null for an empty storage list', () => {
-    expect(selectIsoStorage([])).toBeNull();
+    expect(selectImportStorage([])).toBeNull();
   });
 });
 
@@ -200,15 +210,15 @@ describe('selectFreeVmid — first free VMID >= minVmid (template hygiene)', () 
   });
 });
 
-describe('buildCloudImageVolid — volid for a cloud image on iso storage', () => {
-  test('places the filename under the storage iso/ namespace', () => {
+describe('buildCloudImageVolid — volid for a cloud image on import storage', () => {
+  test('places the filename under the storage import/ namespace', () => {
     expect(buildCloudImageVolid('local', 'noble-server-cloudimg-amd64.img')).toBe(
-      'local:iso/noble-server-cloudimg-amd64.img',
+      'local:import/noble-server-cloudimg-amd64.img',
     );
   });
 
   test('works with an arbitrary storage name', () => {
-    expect(buildCloudImageVolid('nas-iso', 'jammy.img')).toBe('nas-iso:iso/jammy.img');
+    expect(buildCloudImageVolid('nas', 'jammy.img')).toBe('nas:import/jammy.img');
   });
 });
 
