@@ -34,8 +34,6 @@
 
     const isLight = () => root.getAttribute('data-theme') === 'light';
     const board = () => hexToRgb(getComputedStyle(root).getPropertyValue('--bg'));
-    // pulse hue tracks the site accent so the mark feels native in both themes.
-    const pulseColor = () => (isLight() ? '#4f46e5' : '#818cf8');
     const palette = () => ({ ...(isLight() ? LIGHT_PALETTE : DARK_PALETTE), board: board() });
 
     // render at the full viewport width, preserving the 1024x360 ratio, and
@@ -53,7 +51,17 @@
       ...size(),
       seed: 'time',
       palette: palette(),
-      pulse: { color: pulseColor() },
+      "streams": 700,
+      "flowDir": "river",
+      "clearance": 5,
+      "connectAtObstacle": 1,
+      "pooling": 0,
+      "turbulence": 0.44,
+      "brightPct": 0.04,
+      "obstacleOpacity": 0,
+      "paintSpeed": 5,
+      "pulse": false,
+      "flicker": false,
     });
 
     let resizeTimer: ReturnType<typeof setTimeout>;
@@ -62,9 +70,11 @@
       resizeTimer = setTimeout(() => handle.setOptions(size()), 200);
     });
 
-    // re-skin (not re-seed) when the user flips the theme toggle.
+    // re-skin (not re-seed) when the user flips the theme toggle. The mark is
+    // static (pulse/flicker off) — re-paint with the new palette only; do NOT
+    // pass pulse/flicker here or the steady-state loop would switch back on.
     new MutationObserver(() => {
-      handle.setOptions({ palette: palette(), pulse: { color: pulseColor() } });
+      handle.setOptions({ palette: palette() });
     }).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
   }
 </script>
