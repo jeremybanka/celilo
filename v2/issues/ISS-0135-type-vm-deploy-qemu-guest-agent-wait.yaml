@@ -1,0 +1,48 @@
+id: ISS-0135
+title: type:vm deploys waste ~8 min on a qemu-guest-agent wait the cloud image can never satisfy
+status: open
+category: tech-debt
+severity: medium
+created: 2026-06-20
+tags: [proxmox, vm-infra-type, performance, terraform, cloud-init, deploy]
+
+summary: |
+  Every `type: vm` deploy stalls ~8 minutes at `proxmox_vm_qemu.<x>: Still
+  creating...` before Terraform reports the VM created. Root cause: celilo's
+  proxmox_vm_qemu template sets `agent = 1`, so the telmate provider waits for
+  the QEMU guest agent to report ready — but the Ubuntu noble cloud image used by
+  the VM template does NOT ship qemu-guest-agent, so the agent never comes up and
+  the provider waits out its full timeout, then proceeds anyway. celilo doesn't
+  even need the agent for the deploy (it SSHes the static cloud-init IP, not the
+  agent-reported IP), so the entire wait is dead time on every VM deploy
+  (vm-smoke, forgejo-builder, and the future builder fleet).
+
+scope: |
+  Two viable fixes (pick one, or both):
+  - Install qemu-guest-agent in the VM TEMPLATE so the agent responds at first
+    boot (the wait then resolves in seconds AND Proxmox gains agent features:
+    reported IP, graceful shutdown). Bake it into proxmox-vm-template-build.ts's
+    cloud-init template (e.g. via a cloud-init/packages step or virt-customize),
+    since installing it via the module's Ansible role is too late — the
+    create-time wait happens before Ansible runs.
+  - OR set `agent = 0` in the proxmox_vm_qemu templates (modules/vm-smoke,
+    modules/forgejo-builder, and any future type:vm module) — removes the wait
+    immediately; celilo uses the static IP regardless. Trade-off: no agent
+    features.
+  Key files: apps/celilo/src/cli/commands/proxmox-vm-template-build.ts (template
+  build), modules/*/terraform/main.tf.tpl (the `agent = 1` line).
+
+acceptance:
+  - "A type:vm deploy no longer incurs the multi-minute guest-agent wait at VM-create time."
+  - "If keeping agent=1: the VM template ships qemu-guest-agent so the agent reports ready at first boot; if agent=0: documented why and applied to all proxmox_vm_qemu templates consistently."
+
+related:
+  docs: [v2/PROXMOX_VM_TEMPLATE.md, apps/celilo/designs/FORGEJO_BUILDER_VM.md]
+  issues: [ISS-0129]
+
+notes: |
+  2026-06-20: Observed during ISS-0129 — vm-smoke and forgejo-builder deploys
+  each showed ~8 min of "Still creating" before terraform-apply completed; the
+  guest VM has no qemu-guest-agent (confirmed by disk inspection on node3's
+  VM 208). Deploys still SUCCEED (terraform proceeds after the timeout); this is
+  purely a latency/UX cost.
