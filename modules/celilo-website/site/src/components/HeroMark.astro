@@ -65,16 +65,29 @@
     });
 
     let resizeTimer: ReturnType<typeof setTimeout>;
-    window.addEventListener('resize', () => {
+    const onResize = () => {
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => handle.setOptions(size()), 200);
-    });
+    };
+    window.addEventListener('resize', onResize);
 
     // re-skin (not re-seed) when the user flips the theme toggle. The mark is
     // static (pulse/flicker off) — re-paint with the new palette only; do NOT
     // pass pulse/flicker here or the steady-state loop would switch back on.
-    new MutationObserver(() => {
+    const themeObserver = new MutationObserver(() => {
       handle.setOptions({ palette: palette() });
-    }).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+    });
+    themeObserver.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+
+    // Dev-only: tear down on Vite HMR so repeated edits don't stack live
+    // instances (each a mounted canvas pair) in the open tab. Without this the
+    // old instances — and any that were animating before an edit — keep running.
+    if (import.meta.hot) {
+      import.meta.hot.dispose(() => {
+        window.removeEventListener('resize', onResize);
+        themeObserver.disconnect();
+        handle.destroy();
+      });
+    }
   }
 </script>
