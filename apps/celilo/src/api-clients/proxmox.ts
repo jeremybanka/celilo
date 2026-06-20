@@ -890,30 +890,38 @@ export async function listVmTemplates(
   return { success: true, data: filterVmTemplates(result.data) };
 }
 
-/** Storage row shape (subset) used when picking ISO-capable storage. */
+/** Storage row shape (subset) used when picking import-capable storage. */
 type ProxmoxStorageRow = { storage: string; content: string; active: number; enabled: number };
 
 /**
- * Pick the first active, enabled storage that accepts `iso` content. Pure
+ * Pick the first active, enabled storage that accepts `import` content. Pure
  * selection logic, split from the network call for testability (Rule 10).
  * Returns the storage name, or null when none qualifies.
+ *
+ * Must be `import`, NOT `iso`: the cloud image is consumed via the VM-create
+ * `import-from=` parameter, which Proxmox only accepts from a source on a
+ * storage whose content type is `images` or `import`. A `.img` downloaded to
+ * the `iso/` namespace is rejected with `has wrong type 'iso'`. The
+ * `download-url` endpoint accepts `content=import` on PVE 8.2+, so we download
+ * straight into the import namespace. (PVE 8.2+; node fleet is 9.x.)
  */
-export function selectIsoStorage(storages: ProxmoxStorageRow[]): string | null {
-  const iso = storages.find((s) => s.active && s.enabled && s.content.includes('iso'));
-  return iso?.storage ?? null;
+export function selectImportStorage(storages: ProxmoxStorageRow[]): string | null {
+  const match = storages.find((s) => s.active && s.enabled && s.content.includes('import'));
+  return match?.storage ?? null;
 }
 
 /**
- * Find a storage on the node that accepts `iso` content (for downloading cloud
- * images). Returns the storage name, or null if none found.
+ * Find a storage on the node that accepts `import` content (for downloading
+ * cloud images that will be imported as a VM disk). Returns the storage name,
+ * or null if none found.
  */
-export async function findIsoStorage(
+export async function findImportStorage(
   credentials: ProxmoxCredentials,
   nodeName: string,
 ): Promise<ProxmoxResult<string | null>> {
   const result = await listNodeStorage(credentials, nodeName);
   if (!result.success) return result;
-  return { success: true, data: selectIsoStorage(result.data) };
+  return { success: true, data: selectImportStorage(result.data) };
 }
 
 /**
@@ -953,20 +961,22 @@ export async function findFreeTemplateVmid(
 }
 
 /**
- * Download a cloud image URL to ISO storage on the node. Returns a UPID for
- * status polling. Requires PVE 7.2+ (`download-url` endpoint).
+ * Download a cloud image URL to `import` storage on the node. Returns a UPID
+ * for status polling. Requires PVE 8.2+ (`download-url` with `content=import`).
+ * The image MUST land in the import namespace (not iso) so the VM-create
+ * `import-from=` accepts it — see selectImportStorage.
  */
 export async function downloadCloudImage(
   credentials: ProxmoxCredentials,
   nodeName: string,
-  isoStorage: string,
+  importStorage: string,
   url: string,
   filename: string,
 ): Promise<ProxmoxResult<string>> {
   return makeProxmoxPost<string>(
     credentials,
-    `/nodes/${nodeName}/storage/${isoStorage}/download-url`,
-    { url, filename, content: 'iso' },
+    `/nodes/${nodeName}/storage/${importStorage}/download-url`,
+    { url, filename, content: 'import' },
   );
 }
 
@@ -1003,13 +1013,14 @@ export async function pollTaskUntilDone(
 }
 
 /**
- * Build the volid for a cloud image downloaded to ISO storage. Pure path
+ * Build the volid for a cloud image downloaded to `import` storage. Pure path
  * construction, split out for testability (Rule 10) — mirrors buildTemplatePath.
- * Proxmox's `download-url` with `content=iso` stores the `.img` under the
- * storage's `iso/` namespace, so the volid is `<storage>:iso/<filename>`.
+ * Proxmox's `download-url` with `content=import` stores the `.img` under the
+ * storage's `import/` namespace, so the volid is `<storage>:import/<filename>`.
+ * This is the namespace the VM-create `import-from=` accepts (iso/ is rejected).
  */
-export function buildCloudImageVolid(isoStorage: string, filename: string): string {
-  return `${isoStorage}:iso/${filename}`;
+export function buildCloudImageVolid(importStorage: string, filename: string): string {
+  return `${importStorage}:import/${filename}`;
 }
 
 export interface CreateVmFromCloudImageParams {
@@ -1017,8 +1028,8 @@ export interface CreateVmFromCloudImageParams {
   nodeName: string;
   vmid: number;
   name: string;
-  /** Volume ID of the downloaded cloud image, e.g. `local:iso/noble-server-cloudimg-amd64.img` */
-  isoVolid: string;
+  /** Volume ID of the downloaded cloud image, e.g. `local:import/noble-server-cloudimg-amd64.img` */
+  imageVolid: string;
   /** Storage for the imported VM disk and the cloud-init drive */
   diskStorage: string;
 }
@@ -1038,7 +1049,7 @@ export interface CreateVmFromCloudImageParams {
 export async function createVmFromCloudImage(
   params: CreateVmFromCloudImageParams,
 ): Promise<ProxmoxResult<string>> {
-  const { credentials, nodeName, vmid, name, isoVolid, diskStorage } = params;
+  const { credentials, nodeName, vmid, name, imageVolid, diskStorage } = params;
   return makeProxmoxPost<string>(credentials, `/nodes/${nodeName}/qemu`, {
     vmid: String(vmid),
     name,
@@ -1050,7 +1061,7 @@ export async function createVmFromCloudImage(
     serial0: 'socket',
     vga: 'serial0',
     boot: 'order=scsi0',
-    scsi0: `${diskStorage}:0,import-from=${isoVolid}`,
+    scsi0: `${diskStorage}:0,import-from=${imageVolid}`,
     ide2: `${diskStorage}:cloudinit`,
   });
 }

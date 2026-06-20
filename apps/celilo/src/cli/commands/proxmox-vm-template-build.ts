@@ -25,7 +25,7 @@ import {
   deleteVm,
   downloadCloudImage,
   findFreeTemplateVmid,
-  findIsoStorage,
+  findImportStorage,
   listVmTemplates,
   pollTaskUntilDone,
 } from '../../api-clients/proxmox';
@@ -69,21 +69,23 @@ export async function buildCloudInitTemplate(params: VmTemplateBuildParams): Pro
   let vmid: number | null = null;
 
   try {
-    // Step 1: find ISO storage
-    gauge.addOutput('Finding ISO-capable storage on the node…');
-    const isoStorageResult = await findIsoStorage(credentials, nodeName);
-    if (!isoStorageResult.success) {
-      throw new Error(`Could not list node storage: ${isoStorageResult.message}`);
+    // Step 1: find import-capable storage. The cloud image is consumed via the
+    // VM-create `import-from=`, which requires an `import`/`images` source — a
+    // `.img` in the `iso/` namespace is rejected (`has wrong type 'iso'`).
+    gauge.addOutput('Finding import-capable storage on the node…');
+    const importStorageResult = await findImportStorage(credentials, nodeName);
+    if (!importStorageResult.success) {
+      throw new Error(`Could not list node storage: ${importStorageResult.message}`);
     }
-    const isoStorage = isoStorageResult.data;
-    if (!isoStorage) {
+    const importStorage = importStorageResult.data;
+    if (!importStorage) {
       throw new Error(
-        'No ISO-capable storage found on the node. ' +
-          "Enable 'iso' content on a storage (typically 'local') in the Proxmox UI: " +
+        'No import-capable storage found on the node. ' +
+          "Enable 'import' content on a storage (typically 'local') in the Proxmox UI: " +
           'Datacenter → Storage → Edit → Content.',
       );
     }
-    gauge.addOutput(`ISO storage: ${isoStorage}`);
+    gauge.addOutput(`Import storage: ${importStorage}`);
 
     // Step 2: find a free template VMID
     gauge.addOutput('Finding a free template VMID (>= 9000)…');
@@ -92,21 +94,21 @@ export async function buildCloudInitTemplate(params: VmTemplateBuildParams): Pro
     vmid = vmidResult.data;
     gauge.addOutput(`Using VMID ${vmid}`);
 
-    // Step 3: download cloud image to ISO storage
+    // Step 3: download cloud image to import storage
     gauge.addOutput(
-      `Downloading Ubuntu 24.04 cloud image to '${isoStorage}' (~600 MB, may take several minutes)…`,
+      `Downloading Ubuntu 24.04 cloud image to '${importStorage}' (~600 MB, may take several minutes)…`,
     );
     const downloadResult = await downloadCloudImage(
       credentials,
       nodeName,
-      isoStorage,
+      importStorage,
       UBUNTU_2404_AMD64_URL,
       UBUNTU_2404_AMD64_FILENAME,
     );
     if (!downloadResult.success) {
       if (downloadResult.message.includes('403') || downloadResult.message.includes('not found')) {
         throw new Error(
-          `Proxmox storage download-url endpoint rejected the request. This endpoint requires Proxmox VE 7.2+. Error: ${downloadResult.message}`,
+          `Proxmox storage download-url endpoint rejected the request. Downloading to 'import' content requires Proxmox VE 8.2+. Error: ${downloadResult.message}`,
         );
       }
       throw new Error(`Cloud image download failed: ${downloadResult.message}`);
@@ -116,14 +118,14 @@ export async function buildCloudInitTemplate(params: VmTemplateBuildParams): Pro
     gauge.addOutput('Cloud image downloaded');
 
     // Step 4: create VM from cloud image
-    const isoVolid = buildCloudImageVolid(isoStorage, UBUNTU_2404_AMD64_FILENAME);
+    const imageVolid = buildCloudImageVolid(importStorage, UBUNTU_2404_AMD64_FILENAME);
     gauge.addOutput(`Creating VM ${vmid} '${DEFAULT_TEMPLATE_NAME}' (importing disk)…`);
     const createResult = await createVmFromCloudImage({
       credentials,
       nodeName,
       vmid,
       name: DEFAULT_TEMPLATE_NAME,
-      isoVolid,
+      imageVolid,
       diskStorage,
     });
     if (!createResult.success) {
