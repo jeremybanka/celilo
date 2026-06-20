@@ -53,7 +53,7 @@
   ansible.builtin.shell:
     cmd: >
       set -o pipefail &&
-      curl -fsSL https://download.docker.com/linux/debian/gpg |
+      curl -fsSL https://download.docker.com/linux/{{ ansible_distribution | lower }}/gpg |
       gpg --dearmor -o /etc/apt/keyrings/docker.gpg
     creates: /etc/apt/keyrings/docker.gpg
   args:
@@ -73,7 +73,7 @@
   ansible.builtin.apt_repository:
     repo: >-
       deb [arch={{ dpkg_arch.stdout }} signed-by=/etc/apt/keyrings/docker.gpg]
-      https://download.docker.com/linux/debian {{ os_codename.stdout }} stable
+      https://download.docker.com/linux/{{ ansible_distribution | lower }} {{ os_codename.stdout }} stable
     filename: docker
     state: present
 
