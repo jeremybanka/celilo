@@ -745,6 +745,10 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
         default_target_node: string;
         lxc_template: string;
         storage: string;
+        // Optional: only set once a cloud-init VM template has been built/selected
+        // for the service (see service reconfigure). Required by `type: vm` modules;
+        // absent for services that only deploy LXCs.
+        vm_template?: string;
       };
 
       // ISS-0090: deploy follows REALITY. Resolve the node from Proxmox (it sees
@@ -774,6 +778,13 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
       // any stale __infra_target_node a prior generate left behind.
       upsertModuleConfig(db, moduleId, '__infra_lxc_template', providerConfig.lxc_template);
       upsertModuleConfig(db, moduleId, '__infra_storage', providerConfig.storage);
+      // vm_template is only present once a VM template exists for the service.
+      // Persist it when set so `type: vm` modules can resolve $self:vm_template;
+      // a `type: vm` deploy against a service without one then fails loudly at
+      // variable resolution (the intended "no VM template configured" error).
+      if (providerConfig.vm_template) {
+        upsertModuleConfig(db, moduleId, '__infra_vm_template', providerConfig.vm_template);
+      }
       deleteModuleConfig(db, moduleId, '__infra_target_node');
 
       log.success(`Infrastructure resolved: target_node=${decision.node} (${decision.source})`);
@@ -816,7 +827,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
 
     // lxc_template / storage are provider config (intent, not drift-prone) — read
     // them back from the __infra_* rows persisted above.
-    const infraKeys = ['lxc_template', 'storage'];
+    const infraKeys = ['lxc_template', 'storage', 'vm_template'];
     for (const key of infraKeys) {
       const infraConfig = db
         .select()
