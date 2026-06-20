@@ -1,20 +1,28 @@
-# Release pipeline — runs on the builder (Docker VM) on every push to `main`.
-# Phase 2 of apps/celilo/designs/FORGEJO_CI_PUBLISH.md.
+# Release pipeline — runs on the builder (Docker VM). Phase 2 of
+# apps/celilo/designs/FORGEJO_CI_PUBLISH.md.
 #
 # Two-phase changesets flow:
-#   1. Push to main with no pending "Version Packages" PR → changesets action
-#      creates/updates the "Version Packages" PR (bumps CHANGELOG + package.json).
+#   1. No pending "Version Packages" PR → changesets action creates/updates it
+#      (bumps CHANGELOG + package.json).
 #   2. When the "Version Packages" PR merges → changesets action publishes to npm
 #      and the celilo module registry, then this workflow builds the .deb and
 #      calls apt_publish, then cuts a Forgejo release.
 #
-# Every build step runs in a fresh Docker container (hermetic — no state from a
-# prior build bleeds in). Secrets are org-level and never touch the light runner.
+# Every build step runs in a fresh Docker container (hermetic). Secrets are
+# org-level and never touch the light runner.
+#
+# TRIGGER: manual (workflow_dispatch) only, for now. The push-to-main trigger is
+# intentionally disabled: bring-up published @celilo/cli 0.5.0 (and the alphas)
+# MANUALLY, bypassing changesets, so an auto-run would see no changesets and
+# attempt a publish out of sync with the manual state. Re-enable the push
+# trigger once the changesets flow is reconciled with the manual releases
+# (ISS-0134).
 name: release
 
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:
+  # push:
+  #   branches: [main]
 
 jobs:
   release:

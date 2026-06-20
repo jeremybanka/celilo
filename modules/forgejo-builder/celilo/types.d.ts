@@ -32,7 +32,7 @@ export type ForgejoBuilderConfig = {
   runner_org: string;
   /** Stable name shown in Forgejo's runner list (e.g. celilo-builder-1). */
   runner_name: string;
-  /** act_runner labels. Multi-label by default: `docker` runs jobs in a fresh container (hermetic release/publish builds); `native:host` runs jobs on the VM itself (cele2e, which drives the host's Docker). Refined alongside the release/cele2e workflows. */
+  /** act_runner labels. Multi-label by default: `docker` runs jobs in a fresh container (hermetic release/publish builds — release.yml pins this); `celilo-builder:host` runs jobs on the VM itself (cele2e, which drives the host's Docker — cele2e-nightly.yml pins this). A DISTINCT host-mode label (not bare `native`, which the light forgejo-runner also advertises) so the light runner never grabs heavy cele2e jobs it can't run (ISS-0129 D4). */
   labels: string;
   /** Max concurrent jobs this builder accepts. */
   concurrency: number;
