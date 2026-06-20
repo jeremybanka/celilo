@@ -73,14 +73,19 @@ const { title, description = 'Home lab orchestration — deploy infrastructure t
         --border: #252b3b;
         --text: #e2e8f0;
         --muted: #8892a4;
-        --accent: #6366f1;
-        --accent-light: #818cf8;
-        --link: #a5b4fc;
+        /* Accent = the hero mark's teal, for brand coherence with the
+           visualizer (DARK_PALETTE trace is rgb(70,200,220) = #46c8dc).
+           --accent is a deep teal that meets WCAG AA (4.59:1) for white
+           .btn-primary text; --accent-light is the exact hero trace for
+           headings/hover/nav. */
+        --accent: #148098;
+        --accent-light: #46c8dc;
+        --link: #7fdcee;
         --green: #34d399;
         /* Background pattern (the static inline <svg class="bg-pattern"> in
            <body>). Strokes use currentColor and pick up these vars, so you
            can tweak intensity/color here without touching the SVG. */
-        --bg-pattern-color: #a5b4fc;
+        --bg-pattern-color: #7fdcee;
         --bg-pattern-opacity: 0.1;
         --font-mono: 'Theia', 'Fira Code', 'Cascadia Code', 'JetBrains Mono', ui-monospace, monospace;
         --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
@@ -94,12 +99,14 @@ const { title, description = 'Home lab orchestration — deploy infrastructure t
         --border: #e2e8f0;
         --text: #0f172a;
         --muted: #475569;
-        --accent: #4f46e5;
-        --accent-light: #6366f1;
-        --link: #4338ca;
+        /* Teal accent, dark enough for contrast on the light bg (mirrors the
+           visualizer LIGHT_PALETTE trace rgb(40,120,145) = #287891). */
+        --accent: #0e7490;
+        --accent-light: #0e8caa;
+        --link: #155e75;
         --green: #047857;
         /* Pattern was designed for the dark palette — hidden on light. */
-        --bg-pattern-color: #4f46e5;
+        --bg-pattern-color: #0e8caa;
         --bg-pattern-opacity: 0;
       }
 
