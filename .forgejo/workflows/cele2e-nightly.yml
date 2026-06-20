@@ -1,10 +1,12 @@
 # Nightly cele2e run — full end-to-end simulation suite.
 # Phase 2 of apps/celilo/designs/FORGEJO_CI_PUBLISH.md (D-C).
 #
-# Runs on the builder VM (`native` label = host-mode) because cele2e drives a
-# 15-container Docker-compose topology on the host. The `docker` label runs jobs
-# inside a fresh container — useful for hermetic builds but wrong here (a
-# container can't run Docker-compose inside itself without docker-in-docker).
+# Runs on the builder VM, pinned to the distinct `celilo-builder` label (the
+# builder's host mode). cele2e drives a 15-container Docker-compose topology on
+# the host, so it needs host mode — NOT the `docker` label (which runs the job
+# inside a fresh container). A distinct label, not bare `native` (which the light
+# runner also advertises), keeps the light runner from grabbing this job and
+# failing it (it has no Docker).
 #
 # Schedule: 03:00 UTC nightly. Also dispatchable manually.
 name: cele2e-nightly
@@ -16,7 +18,7 @@ on:
 
 jobs:
   cele2e:
-    runs-on: native
+    runs-on: celilo-builder
 
     steps:
       - name: Checkout

@@ -99,11 +99,13 @@ variables:
       required: false
       description: >-
         act_runner labels. Multi-label by default: `docker` runs jobs in a fresh
-        container (hermetic release/publish builds); `native:host` runs jobs on the
-        VM itself (cele2e, which drives the host's Docker). Refined alongside the
-        release/cele2e workflows.
+        container (hermetic release/publish builds — release.yml pins this);
+        `celilo-builder:host` runs jobs on the VM itself (cele2e, which drives the
+        host's Docker — cele2e-nightly.yml pins this). A DISTINCT host-mode label
+        (not bare `native`, which the light forgejo-runner also advertises) so the
+        light runner never grabs heavy cele2e jobs it can't run (ISS-0129 D4).
       source: user
-      default: "docker:docker://node:20-bookworm,native:host"
+      default: "docker:docker://node:20-bookworm,celilo-builder:host"
 
     - name: concurrency
       type: integer
