@@ -790,7 +790,28 @@ describe("targetNodeFromTfState (ISS-0090 — terraform state is celilo's placem
     expect(targetNodeFromTfState(state)).toBe('node3');
   });
 
-  test('returns null when there is no proxmox_lxc resource (fresh/empty state)', () => {
+  test('reads the node from a proxmox_vm_qemu target_node attribute (type:vm)', () => {
+    const state = {
+      resources: [
+        {
+          type: 'proxmox_vm_qemu',
+          instances: [{ attributes: { target_node: 'node3', id: 'node3/qemu/208' } }],
+        },
+      ],
+    };
+    expect(targetNodeFromTfState(state)).toBe('node3');
+  });
+
+  test('parses the qemu resource id when target_node is absent (type:vm)', () => {
+    const state = {
+      resources: [
+        { type: 'proxmox_vm_qemu', instances: [{ attributes: { id: 'node3/qemu/208' } }] },
+      ],
+    };
+    expect(targetNodeFromTfState(state)).toBe('node3');
+  });
+
+  test('returns null when there is no proxmox_lxc/proxmox_vm_qemu resource (fresh/empty state)', () => {
     expect(targetNodeFromTfState({ resources: [] })).toBeNull();
     expect(targetNodeFromTfState({})).toBeNull();
   });

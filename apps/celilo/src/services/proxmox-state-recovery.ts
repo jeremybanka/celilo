@@ -23,12 +23,27 @@ interface TerraformState {
     instances?: Array<{
       attributes?: {
         vmid?: number;
+        // proxmox_lxc carries the IP here ("10.0.10.12/24" or "dhcp").
         network?: Array<{
           ip?: string;
         }>;
+        // proxmox_vm_qemu carries the cloud-init IP here ("ip=10.0.10.12/24,gw=…").
+        ipconfig0?: string;
       };
     }>;
   }>;
+}
+
+/**
+ * Extract the CIDR from a qemu cloud-init `ipconfig0` string
+ * ("ip=10.0.10.12/24,gw=10.0.10.1" → "10.0.10.12/24"). Returns undefined for a
+ * DHCP config or anything without an explicit `ip=`.
+ */
+function extractIpFromIpconfig(ipconfig0: string | undefined): string | undefined {
+  if (!ipconfig0) return undefined;
+  const match = ipconfig0.match(/(?:^|,)ip=([^,]+)/);
+  const value = match?.[1];
+  return value && value !== 'dhcp' ? value : undefined;
 }
 
 /**
@@ -82,19 +97,23 @@ export async function ensureProxmoxConfigFromState(
     );
   }
 
-  // Find proxmox_lxc resource
-  const lxcResource = state.resources?.find((r) => r.type === 'proxmox_lxc');
-  if (!lxcResource || !lxcResource.instances || lxcResource.instances.length === 0) {
-    throw new Error('No proxmox_lxc resource found in Terraform state');
+  // Find the provisioned guest: an LXC (proxmox_lxc) or a VM (proxmox_vm_qemu).
+  const guest = state.resources?.find(
+    (r) => r.type === 'proxmox_lxc' || r.type === 'proxmox_vm_qemu',
+  );
+  if (!guest || !guest.instances || guest.instances.length === 0) {
+    throw new Error('No proxmox_lxc or proxmox_vm_qemu resource found in Terraform state');
   }
 
-  const attributes = lxcResource.instances[0].attributes;
+  const attributes = guest.instances[0].attributes;
   if (!attributes) {
-    throw new Error('No attributes found in proxmox_lxc resource');
+    throw new Error(`No attributes found in ${guest.type} resource`);
   }
 
   const vmid = attributes.vmid;
-  const containerIp = attributes.network?.[0]?.ip;
+  // LXC exposes the IP at network[0].ip; a qemu VM exposes it via the cloud-init
+  // ipconfig0 ("ip=<cidr>,gw=<gw>"). Use whichever the guest type provides.
+  const containerIp = attributes.network?.[0]?.ip ?? extractIpFromIpconfig(attributes.ipconfig0);
 
   if (!vmid) {
     throw new Error('vmid not found in Terraform state');
