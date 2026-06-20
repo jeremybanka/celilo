@@ -26,6 +26,12 @@ resource "proxmox_vm_qemu" "forgejo_builder" {
   onboot      = true
   agent       = 1
 
+  # Cloud images boot only off virtio-scsi (their initramfs/UEFI lack an LSI
+  # driver). Without this the clone defaults to scsihw=lsi and never boots —
+  # firmware skips the disk and falls through to PXE (ISS-0129 bug #5, proven on
+  # node3 with vm-smoke).
+  scsihw = "virtio-scsi-pci"
+
   vmid   = $infra:main.vmid
   memory = $self:requires.system.memory
 
