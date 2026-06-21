@@ -97,6 +97,23 @@
     - { path: /var/lib/forgejo-runner/work,  owner: forgejo-runner, group: forgejo-runner, mode: "0750" }
     - { path: /var/lib/forgejo-runner/cache, owner: forgejo-runner, group: forgejo-runner, mode: "0750" }
 
+# Baseline Node.js for act_runner's JS-action runtime. act_runner executes JS
+# actions (e.g. `uses: actions/checkout@v4`) by running `node` ITSELF, before any
+# of a repo's workflow steps — so the runtime node can't come from the repo's
+# `mise install`; it must already be on the runner ("Cannot find: node in PATH"
+# otherwise). Provide node via mise (node@lts is 20+, which checkout@v4 requires)
+# for the runner user; the systemd unit prepends mise's shim dir to PATH. This is
+# the runner's action-runtime node, NOT a repo toolchain pin — repos still select
+# their own node in .mise.toml and `mise install`, which wins over this baseline.
+- name: Provide a baseline Node.js for act_runner JS actions (via mise)
+  ansible.builtin.command:
+    cmd: mise use -g node@lts
+    creates: /var/lib/forgejo-runner/.local/share/mise/shims/node
+  become: true
+  become_user: forgejo-runner
+  environment:
+    HOME: /var/lib/forgejo-runner
+
 # Arch mapping: ansible_architecture is "x86_64" / "aarch64";
 # the runner's release naming is "amd64" / "arm64".
 - name: Determine forgejo-runner binary arch
