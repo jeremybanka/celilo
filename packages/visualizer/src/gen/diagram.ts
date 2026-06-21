@@ -90,7 +90,7 @@ export function generateDiagram(
   spec: DiagramSpec,
   opts: DiagramOptions = {},
 ): DiagramResult {
-  const { clearance = 5, step = 2, margin = 0.06, charW = 8.5, chipScale = 1 } = opts;
+  const { clearance = 5, step = 2, margin = 0.04, charW = 8.5, chipScale = 1 } = opts;
 
   const byId = new Map(spec.nodes.map((n) => [n.id, n]));
 
@@ -104,10 +104,16 @@ export function generateDiagram(
   const mx = Math.round(W * margin);
   const my = Math.round(H * margin);
   const cellW = (W - 2 * mx) / (maxCol - minCol + 1);
-  const cellH = (H - 2 * my) / (maxRow - minRow + 1);
+  const spanRow = maxRow - minRow;
+  // Columns are centered in their cells; rows are EDGE-ANCHORED — the top row
+  // hugs the top margin and the bottom row the bottom, with the rest evenly
+  // between. This avoids a half-cell of empty board above/below the outer rows
+  // (e.g. the sparse user-crowd rows) padding out the canvas height.
   const centerOf = (n: DiagramNode): Point => [
     Math.round(mx + (n.col - minCol + 0.5) * cellW),
-    Math.round(my + (n.row - minRow + 0.5) * cellH),
+    spanRow === 0
+      ? Math.round(H / 2)
+      : Math.round(my + ((n.row - minRow) / spanRow) * (H - 2 * my)),
   ];
 
   // --- group each node's edges by side, sorted along the side so traces don't cross ---
