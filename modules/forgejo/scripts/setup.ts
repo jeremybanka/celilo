@@ -317,8 +317,11 @@ async function bootstrapCeliloBot(deps: BotBootstrapDeps): Promise<void> {
   }
 
   logger.info('Minting scoped API token for celilo-bot');
+  // write:organization → org runner registration tokens (source_forge.issue_runner_token).
+  // write:repository   → set a repo's CELILO_PUBLISH_TOKEN Actions secret + branch
+  //                      protection (source_forge.registerRepo, build-bus Phase 3).
   const tokenResult = ssh(
-    `${FORGEJO_CLI} admin user generate-access-token --username celilo-bot --token-name celilo-ops --scopes write:organization --raw`,
+    `${FORGEJO_CLI} admin user generate-access-token --username celilo-bot --token-name celilo-ops --scopes write:organization,write:repository --raw`,
   );
   const token = tokenResult.stdout.trim();
   if (!token) {
