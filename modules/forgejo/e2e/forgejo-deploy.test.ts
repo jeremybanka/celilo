@@ -139,9 +139,7 @@ describe('forgejo deploy', () => {
       await net.celilo(`machine add ${AUTHENTIK_IP} --ssh-user root --earmark authentik`);
       await net.celilo(`machine add ${FORGEJO_IP} --ssh-user root --earmark forgejo`);
       await net.celilo(`machine add ${RUNNER_IP} --ssh-user root --earmark forgejo-runner`);
-      await net.celilo(
-        `machine add ${DNS_INT_IP} --ssh-user root --earmark knot-unbound-internal`,
-      );
+      await net.celilo(`machine add ${DNS_INT_IP} --ssh-user root --earmark knot-unbound-internal`);
 
       progress('importing modules', 'modules imported');
       // namecheap first — knot requires dns_registrar at import time
@@ -159,7 +157,9 @@ describe('forgejo deploy', () => {
 
       progress('configuring modules', 'modules configured');
       await net.celilo(`module secret set knot-unbound-internal tsig_key ${TSIG_KEY}`);
-      await net.celilo(`module config set knot-unbound-internal upstream_dns ${publicResolverIp()}`);
+      await net.celilo(
+        `module config set knot-unbound-internal upstream_dns ${publicResolverIp()}`,
+      );
       await net.celilo(`module config set knot-unbound-internal domain ${DOMAIN}`);
       await net.celilo(
         `module secret set namecheap ddns_passwords '${JSON.stringify({ [DOMAIN]: 'test123' })}'`,
@@ -355,10 +355,7 @@ describe('forgejo deploy', () => {
       pressSequentially(text: string, opts?: { delay?: number }): Promise<void>;
       focus(): Promise<void>;
       click(opts?: { timeout?: number }): Promise<void>;
-      evaluate<R, A>(
-        fn: (el: HTMLInputElement, arg: A) => R,
-        arg: A,
-      ): Promise<R>;
+      evaluate<R, A>(fn: (el: HTMLInputElement, arg: A) => R, arg: A): Promise<R>;
     };
     type MinimalPage = {
       goto(url: string, opts?: { waitUntil?: string; timeout?: number }): Promise<unknown>;
@@ -645,7 +642,7 @@ describe('forgejo deploy', () => {
       '{\n  "name": "scratch",\n  "version": "0.1.0",\n  "type": "module",\n  "scripts": {\n    "start": "bun run src/index.ts"\n  }\n}\n',
     );
     const README = b64(
-      '# scratch\n\nA trivial bun project the forgejo e2e suite pushes to confirm\nreal-code push/clone works end-to-end. Hand-rolled to avoid the\nnon-determinism of `bun init`\'s actual scaffold.\n',
+      "# scratch\n\nA trivial bun project the forgejo e2e suite pushes to confirm\nreal-code push/clone works end-to-end. Hand-rolled to avoid the\nnon-determinism of `bun init`'s actual scaffold.\n",
     );
     const INDEX_TS = b64(
       "export function greet(name: string): string {\n  return `Hello, ${name}!`;\n}\n\nif (import.meta.main) {\n  console.log(greet('forgejo'));\n}\n",
@@ -872,7 +869,85 @@ describe('forgejo deploy', () => {
     progress('removing source-forge-probe', 'probe removed');
     await net.celilo('module remove source-forge-probe --force', 60_000);
 
-    progress.done(`source_forge issued a real ${token.length}-char registration token from Forgejo`);
+    progress.done(
+      `source_forge issued a real ${token.length}-char registration token from Forgejo`,
+    );
+  }, 180_000);
+
+  // ── Stage 7a: source_forge.registerRepo (build-bus Phase 3, ISS-0140) ───────
+  //
+  // Verifies registerRepo against the REAL deployed Forgejo — the Forgejo
+  // Actions-secret + branch-protection API shapes that the unit tests can only
+  // mock. Creates a repo under the `celilo` org, then deploys the probe with
+  // `register_repo` config set so its on_install hook runs the REAL capability
+  // code path (createForgejoSourceForge.registerRepo). Asserts via the Forgejo
+  // API that (a) the repo now has a CELILO_PUBLISH_TOKEN Actions secret and
+  // (b) branch protection exists on `main`.
+  test('stage 7a: source_forge.registerRepo sets the Actions secret + branch protection', async () => {
+    requireStage('forgejo deploy');
+
+    progress('fetching the bootstrap admin password', 'admin password fetched');
+    const pwResult = await net.celilo('module secret get forgejo bootstrap_admin_password');
+    const adminPassword = pwResult.stdout
+      .split('\n')
+      .map((l: string) => l.trim())
+      .filter(Boolean)
+      .pop() as string;
+    expect(adminPassword.length).toBeGreaterThan(0);
+    const auth = `${FORGEJO_ADMIN_USERNAME}:${adminPassword}`;
+    const api = (path: string, args = '') =>
+      `curl -s --max-time 10 --cacert ${PEBBLE_CERT} -u '${auth}' ${args} https://${FORGEJO_FQDN}/api/v1${path}`;
+
+    // Ensure the `celilo` org exists (201 created / 422 exists — both fine).
+    progress('ensuring celilo org', 'celilo org ready');
+    const orgResp = await net.exec(
+      'management',
+      `${api('/orgs', `-o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"celilo"}'`)}`,
+    );
+    expect(['201', '422']).toContain(orgResp.stdout.trim());
+
+    // Create the target repo celilo/probe-app (201 created / 409 exists).
+    progress('creating celilo/probe-app', 'probe-app repo ready');
+    const repoResp = await net.exec(
+      'management',
+      `${api('/orgs/celilo/repos', `-o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"name":"probe-app","auto_init":true}'`)}`,
+    );
+    expect(['201', '409']).toContain(repoResp.stdout.trim());
+
+    // Deploy the probe with registerRepo configured → runs the real capability.
+    progress('importing + configuring source-forge-probe', 'probe configured');
+    await net.publishModule(PROBE_MODULE_DIR);
+    await net.celilo('module import source-forge-probe');
+    await net.celilo('module config set source-forge-probe register_repo celilo/probe-app');
+    await net.celilo('module config set source-forge-probe register_token cpt-e2e-dummy-token');
+
+    progress('deploying probe (runs registerRepo)', 'registerRepo ran');
+    await net.celilo('module deploy source-forge-probe --debug', 120_000);
+
+    const marker = (
+      await net.exec('management', 'cat /tmp/source-forge-register.json')
+    ).stdout.trim();
+    const result = JSON.parse(marker) as { repo: string; protectedBranch: string };
+    expect(result.repo).toBe('celilo/probe-app');
+    expect(result.protectedBranch).toBe('main');
+
+    // Verify via the Forgejo API: the Actions secret NAME is now present
+    // (Forgejo never returns secret values — listing the name proves the PUT
+    // landed) and branch protection exists on main.
+    progress('verifying CELILO_PUBLISH_TOKEN secret via Forgejo API', 'secret verified');
+    const secrets = await net.exec('management', api('/repos/celilo/probe-app/actions/secrets'));
+    expect(secrets.stdout).toContain('CELILO_PUBLISH_TOKEN');
+
+    progress('verifying branch protection via Forgejo API', 'branch protection verified');
+    const bp = await net.exec('management', api('/repos/celilo/probe-app/branch_protections'));
+    const rules = JSON.parse(bp.stdout) as Array<{ rule_name?: string; branch_name?: string }>;
+    expect(rules.some((r) => (r.rule_name ?? r.branch_name) === 'main')).toBe(true);
+
+    // Clean up so a consumer of source_forge doesn't block stage 8's uninstall.
+    progress('removing source-forge-probe', 'probe removed');
+    await net.celilo('module remove source-forge-probe --force', 60_000);
+
+    progress.done('registerRepo set the secret + branch protection on the real Forgejo');
   }, 180_000);
 
   // ── Stage 7b: forgejo-runner deploys + registers ─────────────────────────

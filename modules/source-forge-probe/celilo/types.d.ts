@@ -17,5 +17,9 @@
  * interfaces (which can be declaration-merged). See v2/issues.
  */
 export type SourceForgeProbeConfig = {
-  // (No variables declared — module has no typed config surface)
+  // Module-owned variables (from variables.owns)
+  /** owner/name repo to register (e2e only); unset skips registerRepo */
+  register_repo?: string;
+  /** Dummy publish token registerRepo sets as the repo secret (e2e only) */
+  register_token?: string;
 };
