@@ -1,14 +1,22 @@
 # Reference: celilo app release workflow (build-bus Phase 4, ISS-0141).
 #
 # Copy into your app repo as `.forgejo/workflows/release.yml`. On merge to main:
-# e2e (on the Docker builder runner) → version → package → publish the .netapp to
-# celilo-registry. The publish uses the per-repo SCOPED token that
+# e2e (on the Docker builder runner) → build → package → publish the .netapp to
+# celilo-registry. Publishes with the per-repo SCOPED token that
 # source_forge.registerRepo provisioned as this repo's CELILO_PUBLISH_TOKEN
 # Actions secret (ISS-0140) — it can publish only THIS app's package.
 #
-# celilo-mgr's registry-poll CD (ISS-0138/0139) picks up the new version and runs
-# `module upgrade`, applying fast/safe posture by the semver delta — so a merged
-# PR reaches the fleet with no manual step.
+# celilo-mgr's registry-poll CD (ISS-0138/0139) then picks up the new version and
+# runs `module upgrade` (fast/safe by semver delta) — so a merged PR reaches the
+# fleet with no manual step.
+#
+# Runner is minimal (mise + build-essential, no node): git-native checkout +
+# materialize the toolchain from .mise.toml. See pr-validate.yml for the rationale.
+#
+# ⚠️ The `e2e` job needs the Docker BUILDER runner (label `celilo-builder`,
+# ISS-0129). Until that's deployed it has no runner and `publish` (which
+# `needs: e2e`) stays blocked — deploy the builder to activate the full loop, or
+# temporarily drop the `needs: [e2e]` to publish on the light runner alone.
 
 name: release
 
@@ -17,51 +25,56 @@ on:
     branches: [main]
 
 jobs:
-  # Heavy end-to-end suite on the builder runner. Pinned to the builder's
-  # host-mode label (`celilo-builder`) — cele2e drives the host's Docker, so it
-  # cannot run in a hermetic container. The light runner never grabs this job.
   e2e:
     runs-on: celilo-builder
     steps:
-      - uses: actions/checkout@v4
-      - name: Run e2e
-        run: ./scripts/e2e.sh # your app's e2e entrypoint
+      - name: Checkout (git-native, token auth)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          host="${GITHUB_SERVER_URL#http*://}"
+          git init -q .
+          git remote add origin "https://token:${TOKEN}@${host}/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git checkout -q "${GITHUB_SHA}"
+      - name: Materialize toolchain (mise from .mise.toml)
+        run: mise install --yes
+      - name: Install deps
+        run: mise exec -- bun install --frozen-lockfile --ignore-scripts
+      - name: e2e
+        run: mise exec -- bun run test:e2e # your app's e2e entrypoint
 
-  # Version, package, and publish. Runs hermetically in a container on the
-  # builder (`docker` label) so the release build is reproducible.
   publish:
     needs: [e2e]
-    runs-on: docker
+    runs-on: native
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0 # full history for changelog/versioning
-
-      - name: Install toolchain
+      - name: Checkout (git-native, token auth — full history for versioning)
+        env:
+          TOKEN: ${{ github.token }}
         run: |
-          curl -fsSL https://bun.sh/install | bash
-          echo "$HOME/.bun/bin" >> "$GITHUB_PATH"
+          set -eu
+          host="${GITHUB_SERVER_URL#http*://}"
+          git init -q .
+          git remote add origin "https://token:${TOKEN}@${host}/${GITHUB_REPOSITORY}.git"
+          git fetch -q origin "${GITHUB_SHA}"
+          git checkout -q "${GITHUB_SHA}"
+
+      - name: Materialize toolchain (mise from .mise.toml)
+        run: mise install --yes
 
       - name: Install deps
-        run: bun install --frozen-lockfile
+        run: mise exec -- bun install --frozen-lockfile --ignore-scripts
 
       # Versioning + changelog is YOUR app's concern — celilo never parses
-      # changesets. If you use changesets, this is where you `changeset version`
-      # and embed the changelog into the built app (it rides inside the .netapp).
-      - name: Version + build app
-        run: |
-          bun run version   # e.g. `changeset version` + commit/tag, your choice
-          bun run build     # produce the built app the module ships
+      # changesets. Build the app the module ships, then package + publish.
+      - name: Build
+        run: mise exec -- bun run build
 
-      # Build the .netapp from this repo's module manifest.
-      - name: Package the module
-        run: celilo module package .
-
-      # Publish to celilo-registry. `celilo module publish` reads the token from
-      # the CELILO_PUBLISH_TOKEN env var — the scoped secret registerRepo set.
-      # The registry rejects any attempt to publish a package outside this
-      # token's scope, so a compromised runner can ship only this app.
+      # `celilo module publish` reads the token from CELILO_PUBLISH_TOKEN — the
+      # scoped secret registerRepo set. The registry rejects any package outside
+      # the token's scope, so a compromised runner can ship only this app.
       - name: Publish to celilo-registry
         env:
           CELILO_PUBLISH_TOKEN: ${{ secrets.CELILO_PUBLISH_TOKEN }}
-        run: celilo module publish .
+        run: mise exec -- bunx @celilo/cli module publish .

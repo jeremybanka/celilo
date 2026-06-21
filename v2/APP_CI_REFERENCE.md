@@ -92,9 +92,23 @@ export default defineHook<
 ## 3. The workflows (in YOUR repo)
 
 Copy the two references in [`reference/forgejo-workflows/`](./reference/forgejo-workflows/)
-into your app repo's `.forgejo/workflows/`:
+into your app repo's `.forgejo/workflows/`, and add a **`.mise.toml`** pinning your
+toolchain (at least `bun`; add `node` if you use nx or native node deps):
 
-- **`pr-validate.yml`** — every PR: biome + typecheck + unit tests, on the light
+```toml
+# .mise.toml
+[tools]
+bun = "1.3.3"
+node = "20"   # only if nx / native node deps need it
+```
+
+The celilo runner is **deliberately minimal** (mise + build-essential, no node),
+so the workflows use **git-native checkout** (not `actions/checkout`, a JS action
+that needs node) and `mise install` to materialize your toolchain. If you have
+native deps without prebuilts that CI doesn't exercise (e.g. better-sqlite3 when
+your runtime is bun:sqlite), `bun install --ignore-scripts` skips their build.
+
+- **`pr-validate.yml`** — every PR: lint + typecheck + unit tests, on the light
   runner (`runs-on: native`).
 - **`release.yml`** — on merge to `main`: e2e on the builder runner
   (`runs-on: celilo-builder` for cele2e; `docker` for the hermetic build) →
