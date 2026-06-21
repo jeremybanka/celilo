@@ -9,9 +9,9 @@
 import { type ImageLike, makeImage } from '../core/image';
 import { type DiagramResult, type DiagramSpec, generateDiagram } from '../gen/diagram';
 import { DARK_PALETTE, type Palette, type RGB } from '../core/types';
-import { drawComponent } from '../render/raster';
+import { drawComponent, drawGroundFill } from '../render/raster';
 import { Animator } from './animator';
-import type { PulseOptions } from './preset';
+import type { FlickerOptions, PulseOptions } from './preset';
 import { ensureFontLoaded } from './text-mask';
 
 export interface NetworkDiagramOptions {
@@ -24,6 +24,10 @@ export interface NetworkDiagramOptions {
   labelScale: number;
   /** ride pulses along the traces after the paint-in, or false for a static diagram */
   pulse: PulseOptions | false;
+  /** neon-flicker: sparsely dim traces like a flaky neon sign, or false */
+  flicker: FlickerOptions | false;
+  /** draw a PCB-style ground-fill hatch in the empty board area */
+  groundFill: boolean;
   respectReducedMotion: boolean;
   startWhenVisible: boolean; // defer the paint until scrolled into view
   clearance: number;
@@ -38,6 +42,8 @@ export const NETWORK_DIAGRAM_DEFAULTS: NetworkDiagramOptions = {
   labelFont: 'Theia',
   labelScale: 1,
   pulse: false,
+  flicker: false,
+  groundFill: false,
   respectReducedMotion: true,
   startWhenVisible: true,
   clearance: 5,
@@ -140,39 +146,43 @@ export function renderNetworkDiagram(
     }
   }
 
-  function startPulse(): void {
+  // the steady-state "alive" loop drives pulses AND/OR neon flicker (both ride on
+  // the head overlay via Animator.pulse). Runs only when wanted + on-screen.
+  function startAlive(): void {
     if (pulsing || !painted || !lastBase || !lastResult) return;
     const p = opts.pulse;
-    if (!p) return;
+    const f = opts.flicker;
+    if (!p && !f) return;
     pulsing = true;
     animator.pulse(lastBase, lastResult.traces, {
       palette: opts.palette,
-      speed: () => p.speed,
-      intensity: () => p.intensity,
-      density: () => p.density,
-      color: () => p.color,
-      flicker: () => 0,
+      speed: () => (p ? p.speed : 0),
+      intensity: () => (p ? p.intensity : 0),
+      density: () => (p ? p.density : 0),
+      color: () => (p ? p.color : '#ffffff'),
+      flicker: () => (f ? f.amount : 0),
+      flickerSpeed: () => (f ? f.speed : 1),
     });
   }
 
-  function stopPulse(): void {
+  function stopAlive(): void {
     if (!pulsing) return;
-    animator.stop(); // cancels the pulse rAF + clears the head overlay
+    animator.stop(); // cancels the rAF loop + clears the head overlay
     pulsing = false;
   }
 
-  // run the pulse loop only when it's wanted AND the diagram is on-screen/visible.
+  // run the alive loop only when pulse/flicker is wanted AND the diagram is visible.
   function reconcile(): void {
     if (!painted) return;
-    if (opts.pulse && visible && onscreen) startPulse();
-    else stopPulse();
+    if ((opts.pulse || opts.flicker) && visible && onscreen) startAlive();
+    else stopAlive();
   }
 
   // animate=false paints instantly (re-renders from setOptions without replaying
   // the routing animation), so control tweaks (label size, pulse) feel snappy.
   function paint(animate: boolean): void {
     const myGen = ++generation;
-    stopPulse();
+    stopAlive();
     painted = false;
     const { W, H } = sizeCanvases();
     const result = generateDiagram(W, H, spec, {
@@ -181,6 +191,8 @@ export function renderNetworkDiagram(
       chipScale: opts.labelScale,
     });
     const base: ImageLike = makeImage(W, H, opts.palette.board);
+    // ground-fill hatch goes down first (behind chips + traces).
+    if (opts.groundFill) drawGroundFill(base, result.blocked, W, H, opts.palette);
     for (const c of result.components) drawComponent(base, c.body, c.pins, opts.palette);
     lastResult = result;
     lastBase = base;
@@ -229,12 +241,12 @@ export function renderNetworkDiagram(
 
   return {
     stop() {
-      stopPulse();
+      stopAlive();
     },
     destroy() {
       destroyed = true;
       generation++;
-      stopPulse();
+      stopAlive();
       animator.stop();
       observer?.disconnect();
       if (typeof document !== 'undefined')

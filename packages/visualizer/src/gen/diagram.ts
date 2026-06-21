@@ -54,6 +54,7 @@ export interface DiagramResult {
   events: SimEvent[];
   routed: number; // edges successfully routed
   attempted: number; // total edges
+  blocked: Uint8Array; // final obstacle map (chips + pads + traces, dilated) for ground-fill
 }
 
 export interface DiagramOptions {
@@ -154,9 +155,9 @@ export function generateDiagram(
       bw = Math.max(70 * chipScale, labelW, horizPins * PITCH);
       bh = Math.max(38 * chipScale, vertPins * PITCH);
     }
-    // keep chips inside their cell (the widget shrinks the label font to fit).
-    bw = Math.min(bw, cellW * 0.88);
-    bh = Math.min(bh, cellH * 0.82);
+    // NOTE: chips are intentionally NOT clamped to the cell — chipScale is
+    // allowed to grow them past the cell (the widget exposes it as a size knob).
+    // At scale 1 a label-sized chip sits comfortably inside its cell.
     const body: BBox = [
       Math.round(cx - bw / 2),
       Math.round(cy - bh / 2),
@@ -260,5 +261,6 @@ export function generateDiagram(
     events,
     routed,
     attempted: spec.edges.length,
+    blocked,
   };
 }
