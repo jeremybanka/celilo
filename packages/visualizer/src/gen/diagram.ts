@@ -63,6 +63,8 @@ export interface DiagramOptions {
   margin?: number;
   /** estimated px width per label char, for chip sizing (font-fitted by the widget) */
   charW?: number;
+  /** scales labeled chip dimensions so larger type has room (default 1; clamped to the cell) */
+  chipScale?: number;
 }
 
 type Side = 'left' | 'right' | 'top' | 'bottom';
@@ -87,7 +89,7 @@ export function generateDiagram(
   spec: DiagramSpec,
   opts: DiagramOptions = {},
 ): DiagramResult {
-  const { clearance = 5, step = 2, margin = 0.06, charW = 8.5 } = opts;
+  const { clearance = 5, step = 2, margin = 0.06, charW = 8.5, chipScale = 1 } = opts;
 
   const byId = new Map(spec.nodes.map((n) => [n.id, n]));
 
@@ -148,9 +150,9 @@ export function generateDiagram(
       bw = 16;
       bh = 16;
     } else {
-      const labelW = (n.label?.length ?? 4) * charW + 22;
-      bw = Math.max(70, labelW, horizPins * PITCH);
-      bh = Math.max(38, vertPins * PITCH);
+      const labelW = ((n.label?.length ?? 4) * charW + 22) * chipScale;
+      bw = Math.max(70 * chipScale, labelW, horizPins * PITCH);
+      bh = Math.max(38 * chipScale, vertPins * PITCH);
     }
     // keep chips inside their cell (the widget shrinks the label font to fit).
     bw = Math.min(bw, cellW * 0.88);

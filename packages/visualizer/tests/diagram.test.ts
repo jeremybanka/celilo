@@ -90,6 +90,16 @@ describe('generateDiagram', () => {
     expect(r.nodes.filter((n) => n.mini).length).toBe(5);
   });
 
+  it('chipScale grows labeled chips (more room for larger type)', () => {
+    const widthOfApp = (cs: number): number => {
+      const r = generateDiagram(W, H, ECOSYSTEM, { chipScale: cs });
+      const app = r.nodes.find((n) => n.id === 'app');
+      if (!app) throw new Error('app node missing');
+      return app.body[2] - app.body[0];
+    };
+    expect(widthOfApp(1.6)).toBeGreaterThan(widthOfApp(1));
+  });
+
   it('is deterministic (same spec → identical traces)', () => {
     const a = generateDiagram(W, H, ECOSYSTEM);
     const b = generateDiagram(W, H, ECOSYSTEM);
