@@ -12,6 +12,11 @@ ExecStart=/usr/local/bin/forgejo-runner daemon --config /etc/forgejo-runner/conf
 Restart=on-failure
 RestartSec=5s
 Environment=HOME=/var/lib/forgejo-runner
+# Put mise's shim dir first so `node` (the act_runner JS-action runtime — see the
+# baseline-node task in the role) resolves for `uses:` actions, and so it's on
+# PATH for the job steps act_runner spawns. Repos that pin their own toolchain
+# (`mise install` in the workflow) prepend their tools ahead of these shims.
+Environment=PATH=/var/lib/forgejo-runner/.local/share/mise/shims:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # Hardening. Host-mode job steps run as this user inside /var/lib/forgejo-runner.
 NoNewPrivileges=true
