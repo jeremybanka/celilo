@@ -134,7 +134,9 @@ const TRACK = [...STACK, ...STACK];
   .os-track {
     list-style: none;
     margin: 0;
-    padding: 0;
+    /* vertical padding gives the hover lift/scale headroom so it isn't clipped
+       by the marquee's overflow: hidden (which clips the scrolling edges). */
+    padding: 0.85rem 0;
     display: flex;
     align-items: center;
     gap: 4.5rem;
