@@ -1,46 +1,68 @@
 ---
 // Slide 3 — "Open Source software is our greatest technological wealth"
-// The OSS celilo is built on / controls, as silicon-"chip" tiles. Brand logos
-// (simple-icons, monochrome so they tint to the site teal) where they exist;
-// the rest fall back to a name-only chip. simple-icons is build-time only.
-import { siAuthentik, siBun, siCaddy, siLinux, siNodedotjs, siProxmox, siSqlite } from 'simple-icons';
+// The OSS celilo is built on / controls, as a full-bleed auto-scrolling logo
+// marquee (brand logos via simple-icons, monochrome -> tinted to the site teal;
+// build-time only). The track is duplicated for a seamless loop; the animation
+// is transform-only, paused off-screen (IntersectionObserver) and under
+// prefers-reduced-motion.
+import {
+  siAnsible,
+  siAuthentik,
+  siBun,
+  siCaddy,
+  siDocker,
+  siForgejo,
+  siGrafana,
+  siHomebridge,
+  siLinux,
+  siNodedotjs,
+  siOpentofu,
+  siPrometheus,
+  siProxmox,
+  siSqlite,
+  siTypescript,
+  siUbuntu,
+} from 'simple-icons';
 
-interface Tool {
-  name: string;
-  icon?: string; // simple-icons 24x24 path; omitted = name-only chip
-}
-
-const STACK: Tool[] = [
+const STACK: { name: string; icon: string }[] = [
   { name: 'Linux', icon: siLinux.path },
+  { name: 'Ubuntu', icon: siUbuntu.path },
   { name: 'Proxmox', icon: siProxmox.path },
-  { name: 'iptables' },
+  { name: 'Docker', icon: siDocker.path },
   { name: 'Caddy', icon: siCaddy.path },
   { name: 'Bun', icon: siBun.path },
   { name: 'Node', icon: siNodedotjs.path },
+  { name: 'TypeScript', icon: siTypescript.path },
   { name: 'SQLite', icon: siSqlite.path },
   { name: 'Authentik', icon: siAuthentik.path },
-  { name: 'Knot' },
-  { name: 'Unbound' },
-  { name: 'Technitium' },
+  { name: 'Ansible', icon: siAnsible.path },
+  { name: 'OpenTofu', icon: siOpentofu.path },
+  { name: 'Forgejo', icon: siForgejo.path },
+  { name: 'Prometheus', icon: siPrometheus.path },
+  { name: 'Grafana', icon: siGrafana.path },
+  { name: 'Homebridge', icon: siHomebridge.path },
 ];
+// the track holds two copies so a -50% translate loops seamlessly
+const TRACK = [...STACK, ...STACK];
 ---
 
 <section class="opensource" id="opensource">
   <h2 class="os-title">Open Source software is our<br />greatest technological wealth</h2>
-  <ul class="os-grid">
-    {
-      STACK.map((tool) => (
-        <li class:list={['os-chip', { 'os-chip--text': !tool.icon }]}>
-          {tool.icon && (
-            <svg class="os-logo" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+
+  <div class="os-marquee" role="img" aria-label={`Open-source tools celilo builds on: ${STACK.map((t) => t.name).join(', ')}`}>
+    <ul class="os-track">
+      {
+        TRACK.map((tool, i) => (
+          <li class="os-logo" aria-hidden={i >= STACK.length ? 'true' : undefined} title={tool.name}>
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d={tool.icon} />
             </svg>
-          )}
-          <span>{tool.name}</span>
-        </li>
-      ))
-    }
-  </ul>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+
   <p class="os-text">
     Celilo is open-source software that helps you leverage this great resource.
     Very little experience required!
@@ -71,8 +93,8 @@ const STACK: Tool[] = [
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 2.5rem;
-    padding: 2rem 1.5rem;
+    gap: 3rem;
+    padding: 2rem 0;
     text-align: center;
   }
 
@@ -81,62 +103,64 @@ const STACK: Tool[] = [
     font-weight: 800;
     letter-spacing: -0.02em;
     line-height: 1.15;
+    padding: 0 1.5rem;
     background: linear-gradient(135deg, var(--text) 0%, var(--accent-light) 60%, var(--accent) 100%);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     background-clip: text;
   }
 
-  .os-grid {
+  /* full-bleed carousel: break out of the centered <main> and fade the edges */
+  .os-marquee {
+    width: 100vw;
+    margin-left: calc(50% - 50vw);
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+  }
+
+  .os-track {
     list-style: none;
-    padding: 0;
     margin: 0;
+    padding: 0;
     display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 1rem;
-    max-width: 60rem;
-  }
-
-  /* each tool as a silicon-"chip" tile, echoing the network-diagram chips */
-  .os-chip {
-    display: flex;
-    flex-direction: column;
     align-items: center;
-    justify-content: center;
-    gap: 0.5rem;
-    min-width: 7.5rem;
-    min-height: 6rem;
-    font-family: var(--font-mono);
-    font-size: clamp(0.9rem, 1.4vw, 1.1rem);
+    gap: 4.5rem;
+    width: max-content;
     color: var(--accent-light);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 1rem 1.25rem;
-    transition: border-color 0.15s, color 0.15s, box-shadow 0.15s;
+    /* paused by default; only runs while the slide is on-screen (set via JS) */
+    animation: os-marquee 45s linear infinite;
+    animation-play-state: paused;
   }
 
-  /* name-only chips center their label in the same footprint as logo chips */
-  .os-chip--text {
-    font-size: clamp(1rem, 1.7vw, 1.25rem);
+  .opensource.is-visible .os-track {
+    animation-play-state: running;
+  }
+  .os-marquee:hover .os-track {
+    animation-play-state: paused;
+  }
+
+  @keyframes os-marquee {
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
   }
 
   .os-logo {
-    width: 2rem;
-    height: 2rem;
+    flex: 0 0 auto;
   }
-
-  .os-chip:hover {
-    color: var(--text);
-    border-color: var(--accent);
-    box-shadow: 0 0 0 1px var(--accent), 0 0 16px -6px var(--accent);
+  .os-logo svg {
+    display: block;
+    width: 3rem;
+    height: 3rem;
+    transition: color 0.15s;
   }
 
   .os-text {
     font-size: clamp(1rem, 2.2vw, 1.2rem);
     color: var(--muted);
     max-width: 44rem;
+    margin: 0 auto;
+    padding: 0 1.5rem;
     line-height: 1.8;
   }
 
@@ -166,6 +190,24 @@ const STACK: Tool[] = [
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .os-track { animation: none; }
     .os-scroll-cue .chevron { animation: none; }
   }
 </style>
+
+<script>
+  // run the marquee only while the slide is on-screen (transform-only animation,
+  // but no reason to composite it while scrolled away).
+  const section = document.getElementById('opensource');
+  if (section && typeof IntersectionObserver === 'function') {
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) section.classList.toggle('is-visible', e.isIntersecting);
+      },
+      { threshold: 0 },
+    );
+    io.observe(section);
+  } else {
+    section?.classList.add('is-visible');
+  }
+</script>
