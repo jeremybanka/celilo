@@ -4,12 +4,15 @@
 <div id="celilo-hero-mark" class="celilo-hero-mark" role="img" aria-label="celilo"></div>
 
 <style>
-  /* full-bleed: break out of the centered <main> max-width to span the viewport */
+  /* full-bleed: break out of the centered <main> max-width to span the viewport.
+     Height is capped to a fraction of the viewport (see size() in the script) so
+     the opening slide leaves room for the tagline, copy, and scroll cue; the JS
+     drives the canvas height, min-height is just a pre-hydration placeholder. */
   .celilo-hero-mark {
     width: 100vw;
     margin-left: calc(50% - 50vw);
-    margin-bottom: 2.5rem;
-    aspect-ratio: 1024 / 360;
+    margin-bottom: 2rem;
+    min-height: 30vh;
     line-height: 0;
   }
   .celilo-hero-mark canvas {
@@ -36,13 +39,18 @@
     const board = () => hexToRgb(getComputedStyle(root).getPropertyValue('--bg'));
     const palette = () => ({ ...(isLight() ? LIGHT_PALETTE : DARK_PALETTE), board: board() });
 
-    // render at the full viewport width, preserving the 1024x360 ratio, and
-    // scale stream count with width so the field stays as dense as the 1024 ref.
+    // render full viewport width, but cap height at 34% of the viewport so the
+    // opening slide leaves room for the tagline + copy + scroll cue. On wide
+    // screens the cap (not the 1024:360 ratio) governs, giving a wider, shorter
+    // band. Stream count scales with width to keep the field dense.
     const size = () => {
       const w = Math.round(el.clientWidth || window.innerWidth || 1024);
+      const vh = window.innerHeight || 800;
+      const naturalH = (w * 360) / 1024;
+      const height = Math.round(Math.min(naturalH, vh * 0.3));
       return {
         width: w,
-        height: Math.round((w * 360) / 1024),
+        height,
         streams: Math.max(120, Math.round(250 * (w / 1024))),
       };
     };

@@ -3,27 +3,34 @@ import Base from '../layouts/Base.astro';
 import HeroMark from '../components/HeroMark.astro';
 ---
 
-<Base title="Home" description="Celilo — home lab orchestration. Deploy infrastructure the right way.">
-  <style>
-    .hero {
-      padding: 5rem 0 4rem;
-      text-align: center;
+<Base title="Home" description="Celilo — deployment infrastructure for digital autonomy.">
+  <style is:global>
+    /* smooth-scroll for the in-page scroll cue (respects reduced-motion) */
+    @media (prefers-reduced-motion: no-preference) {
+      html { scroll-behavior: smooth; }
     }
-
-    .hero-eyebrow {
-      font-family: var(--font-mono);
-      font-size: 0.8rem;
-      letter-spacing: 0.15em;
-      text-transform: uppercase;
-      color: var(--accent);
-      margin-bottom: 1.5rem;
+  </style>
+  <style>
+    /* The opening "slide" — a full first-screen panel: the hero mark, the
+       tagline, the framing copy, and a scroll cue pinned at the bottom.
+       min-height fills the viewport below the nav (3.5rem) + main's top
+       padding (1.5rem). */
+    .hero {
+      position: relative;
+      /* cancel <main>'s top padding so the slide hugs the nav, and fill the
+         viewport below the 3.5rem nav. */
+      margin-top: -1.5rem;
+      min-height: calc(100svh - 3.5rem);
+      text-align: center;
+      padding: 0.5rem 0 1.5rem;
     }
 
     .hero h1 {
-      font-size: clamp(2.5rem, 6vw, 4.5rem);
+      font-size: clamp(2rem, 5vw, 3.75rem);
       font-weight: 800;
       letter-spacing: -0.03em;
-      margin-bottom: 1.25rem;
+      max-width: 18ch;
+      margin: 0 auto 1.5rem;
       background: linear-gradient(135deg, var(--text) 0%, var(--accent-light) 60%, var(--accent) 100%);
       -webkit-background-clip: text;
       -webkit-text-fill-color: transparent;
@@ -31,47 +38,54 @@ import HeroMark from '../components/HeroMark.astro';
     }
 
     .hero-subtitle {
-      font-size: clamp(1rem, 2.5vw, 1.25rem);
+      font-size: clamp(0.95rem, 2vw, 1.1rem);
       color: var(--muted);
-      max-width: 40rem;
-      margin: 0 auto 2.5rem;
+      max-width: 46rem;
+      margin: 0 auto;
       line-height: 1.7;
     }
 
-    .hero-actions {
-      display: flex;
-      gap: 1rem;
-      justify-content: center;
-      flex-wrap: wrap;
+    .hero-hook {
+      font-size: clamp(1.15rem, 2.5vw, 1.5rem);
+      font-weight: 600;
+      color: var(--accent-light);
+      margin-top: 1.5rem;
     }
 
-    .btn {
+    /* Scroll cue — pinned to the bottom of the opening slide. The chevron does
+       a tiny transform-only bounce (cheap, GPU-composited); disabled under
+       prefers-reduced-motion. */
+    .scroll-cue {
+      position: absolute;
+      bottom: 1.5rem;
+      left: 50%;
+      transform: translateX(-50%);
       display: inline-flex;
+      flex-direction: column;
       align-items: center;
-      gap: 0.5rem;
-      padding: 0.75rem 1.75rem;
-      border-radius: 8px;
-      font-size: 0.95rem;
-      font-weight: 500;
-      transition: all 0.15s;
-      cursor: pointer;
+      gap: 0.4rem;
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--muted);
     }
 
-    .btn-primary {
-      background: var(--accent);
-      color: #fff;
-      border: 1px solid transparent;
+    .scroll-cue:hover { color: var(--text); text-decoration: none; }
+
+    .scroll-cue .chevron {
+      stroke: currentColor;
+      animation: scroll-bounce 2s ease-in-out infinite;
     }
 
-    .btn-primary:hover { background: var(--accent-light); text-decoration: none; }
-
-    .btn-secondary {
-      background: transparent;
-      color: var(--text);
-      border: 1px solid var(--border);
+    @keyframes scroll-bounce {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(4px); }
     }
 
-    .btn-secondary:hover { border-color: var(--muted); text-decoration: none; }
+    @media (prefers-reduced-motion: reduce) {
+      .scroll-cue .chevron { animation: none; }
+    }
 
     .terminal {
       max-width: 52rem;
@@ -80,6 +94,8 @@ import HeroMark from '../components/HeroMark.astro';
       border: 1px solid var(--border);
       border-radius: 12px;
       overflow: hidden;
+      /* the scroll cue jumps here; clear the sticky nav on landing */
+      scroll-margin-top: 5rem;
     }
 
     .terminal-bar {
@@ -166,20 +182,34 @@ import HeroMark from '../components/HeroMark.astro';
 
   <section class="hero">
     <HeroMark />
-    <p class="hero-eyebrow">home lab orchestration</p>
-    <h1>Infrastructure, done right.</h1>
+    <h1>Deployment infrastructure for digital autonomy</h1>
     <p class="hero-subtitle">
-      Celilo takes your home lab from a pile of machines and domain names to a
-      fully-orchestrated, reproducible infrastructure — with one CLI and a library
-      of battle-tested modules.
+      You wrote a toy app. The result turned out to be kind of fun so you wanted
+      to deploy it somewhere public. Should you choose Railway, Fastly, Render,
+      Fly, Exe.dev, CloudFlare, Heroku, Digital Ocean App Platform, Kuberns,
+      ElasticBeanstalk, or Azure Container Apps? Congratulations, you now have a
+      monthly bill.
     </p>
-    <div class="hero-actions">
-      <a href="/docs" class="btn btn-primary">Get started →</a>
-      <a href="/modules" class="btn btn-secondary">Browse modules</a>
-    </div>
+    <p class="hero-hook">Is there another way?</p>
+    <a class="scroll-cue" href="#more">
+      <span>Scroll down to read more</span>
+      <svg
+        class="chevron"
+        width="22"
+        height="22"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M6 9l6 6 6-6"/>
+      </svg>
+    </a>
   </section>
 
-  <div class="terminal">
+  <div class="terminal" id="more">
     <div class="terminal-bar">
       <span class="dot dot-red"></span>
       <span class="dot dot-yellow"></span>
