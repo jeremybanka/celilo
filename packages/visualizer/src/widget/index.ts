@@ -14,3 +14,9 @@ export {
 } from './preset';
 export { buildTextMask, ensureFontLoaded } from './text-mask';
 export { Animator, type PlayOptions } from './animator';
+export {
+  NETWORK_DIAGRAM_DEFAULTS,
+  type NetworkDiagramHandle,
+  type NetworkDiagramOptions,
+  renderNetworkDiagram,
+} from './render-network-diagram';

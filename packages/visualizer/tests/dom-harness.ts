@@ -43,8 +43,10 @@ function fakeContext(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
     lineTo: noop,
     rect: noop,
     fillRect: draw,
+    strokeRect: draw,
     clearRect: noop,
     fillText: draw,
+    strokeText: draw,
     putImageData: draw,
     measureText: () => ({ width: 10 }) as TextMetrics,
     getImageData: (_x: number, _y: number, w: number, h: number) => ({
