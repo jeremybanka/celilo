@@ -167,7 +167,7 @@
       // floor below 1 so a dense 6-column diagram still fits (smaller) on phones
       // rather than overlapping; cap at 3 so it doesn't get cartoonishly large.
       const labelScale = Math.max(0.6, Math.min((cellW * 0.9) / SPINE_CHIP_W, 3));
-      return { width: w, height: Math.round(w * 0.4), labelScale };
+      return { width: w, height: Math.round(w * 0.36), labelScale };
     };
 
     const opts = () => ({
