@@ -1,307 +1,261 @@
-# Build Bus — Cross-Machine Publish-Event Flow
+# Build Bus — forge-driven CI → registry → poll-CD
 
 ## Status
 
-**Draft.** 2026-05-12. The most ambitious of the v2 ideas. Captures the
-"celilo as event flow" mental model that gave the project its name.
+**Reworked draft. 2026-06-20.** Supersedes the original 2026-05-12 webhook-relay
+draft. That design predated Forgejo being online; now that there's a central
+forge + CI runners + a module registry, the cross-machine **webhook relay** is
+no longer needed for the core fix-propagation flow — a **poll** does it more
+simply and with a better security posture. The webhook relay is demoted to
+"considered & rejected" (below). The original "celilo as event flow" mental model
+survives; the plumbing gets much smaller.
 
 ## Context
 
-A bug fix flows through the celilo system today like this:
+A fix to an app (lunacycle) or to celilo itself used to crawl through a chain of
+manual steps across three machines — `bun run publish`, then on celilo-mgr
+`module update` + `deploy`, then on the build box `bun install` + e2e + republish.
+Every "manual" step is a place a fix stops moving. The build bus makes that flow
+autonomous.
+
+Now that Forgejo + forgejo-runner + celilo-registry are live, the flow has a
+natural spine: **the forge is where changes land and CI runs; the registry is
+where built artifacts land; celilo-mgr pulls from the registry.**
+
+## The model
 
 ```
-turnip (laptop)
-  fix code in apps/celilo
-  bun run publish               → @celilo/cli@0.3.31 on npmjs
-                                → bumps lunacycle/package.json's pin
-                                → upgrades turnip's global @celilo/cli
-                                → publishes affected modules to celilo.computer
-
-celilo-mgmt
-  manual: bun update -g @celilo/cli           ← out-of-date global
-  manual: celilo module update --all          ← stale modules
-  manual: celilo module deploy <each>         ← stale deployments
-
-lunacycle build-machine
-  manual: bun install                         ← stale npm deps
-  manual: cele2e build-infra && cele2e run    ← stale e2e
-  manual: bun run publish (lunacycle)         ← only if e2e green
+PR merged  →  Forgejo CI (test → build → publish .netapp)  →  celilo-registry
+                                                                    │
+celilo-mgr  ──(timer-driven poll)──>  sees a newer version  ────────┘
+            →  pull .netapp  →  module upgrade (posture-gated)  →  verify
 ```
 
-Every "manual" step in that flow is a place where a fix stops moving.
-The operator has to push it forward by typing a command. With three
-machines involved, that's six manual steps per fix. With ten consumers
-of `@celilo/cli`, it's 30+. This doesn't scale.
+There is exactly **one pipeline** to build well: *PR merged → CI → publish →
+poll → deploy.* (Propagating an upstream-dependency change to downstream apps —
+the old "build-box subscriber" — is **out of scope** for this work.)
 
-User's framing (2026-05-12):
+## The pipeline
 
-> We are identifying a new node finally in celilo. The build bus.
-> Perhaps that's publilo, or perhaps it's just another aspect of celilo.
-> Publish events are events. When we publish npm modules, we emit
-> events. All of our modules are consumers of those events. They
-> instantly update themselves, they run unit tests, they hopefully even
-> run e2e tests. Once they verify they work, they update themselves
-> and they publish new versions of themselves.
->
-> There is a daemon on celilo deployment servers that notices when there
-> are new celilo modules published. They download them. They run
-> backups, they run post-install hooks and database migrations, etc.
-> Changesets flow through the entire process.
+### CI side — Forgejo (per app repo)
 
-## User's Vision
+0. **PR opened** → CI stage: biome, typecheck, unit tests (same shape as the
+   celilo repo's own `ci.yml` validate, on the runner).
+1. **PR merged.**
+2. **e2e** on the Docker `builder` runner (ISS-0129), when the suite fits a
+   reasonable budget; otherwise behind a label / schedule.
+3. **Version + changelog** — the app's CI bumps its version and writes its
+   changelog (changesets, if the app uses them — see below; entirely the app's
+   concern).
+4. **Build the `.netapp`** (`celilo module package`).
+5. **Publish to celilo-registry** with a **per-repo, package-scoped token** (see
+   "CI publish auth").
 
-Publish events flow on a bus. Consumers subscribe to events for things
-they depend on. When a relevant event arrives, the consumer does its
-work autonomously — pulls, tests, deploys, republishes. The operator
-sets up the subscription topology once; the actual fix-propagation
-happens without per-iteration babysitting.
+### CD side — celilo-mgr (poll, not webhook)
 
-**Critical clarification from the user (2026-05-12)** — the event bus
-itself does NOT extend across machines. The existing
-`@celilo/event-bus` is per-machine, SQLite-backed, and that's correct:
+6. **Poll** — a timer-driven job on celilo-mgr checks the registry for newer
+   versions of every module that is `INSTALLED`/`VERIFIED` **and opted into
+   auto-upgrade**. Driven off the existing dispatcher + `timer.tick` (ISS-0086),
+   not a new daemon. Interval configurable; default ~5–15 min. The registry
+   already serves a sparse index, so the check is cheap.
+7. **Pull** the new `.netapp`.
+8. **`celilo module upgrade <name>`** — the single CD verb (below): refresh the
+   def, gate backup by **deploy posture**, deploy (idempotent), then **verify**.
 
-> I don't think the local-ness of the event bus is a problem. I don't
-> think the bus extends to other machines. What extends to other
-> machines is publishing events. Webhooks, etc. That is how those
-> things happen now and continue to happen. So that's why the event-bus
-> is always local. So the lunacycle build machine has a celilo
-> event-bus. It can listen for npm publish events for things it depends
-> on. When it hears those events, it can reinstall deps, run tests,
-> and publish itself. The celilo-mgmt box is another machine. The daemon
-> on the celilo-mgmt server listens for updates on the celilo registry
-> and will notify packages when they get updates. That will cause them
-> to wake up, make a backup, deploy new code, migrate databases, etc.
-> None of that infrastructure took an event-bus that spanned the
-> different systems.
+## `celilo module upgrade <name>` — the CD verb
 
-The right model: **two layers**.
-- **Local event bus** (per machine, SQLite, unchanged). Modules running
-  on that machine emit/consume local events.
-- **Publish-event relay** (cross-machine, over HTTP). An event on a
-  publisher (turnip, celilo.computer, npmjs.com) becomes a webhook to
-  subscribing machines. The webhook handler on the receiver translates
-  the cross-machine event into a local-bus event. From there,
-  everything is local.
+`deploy` is already idempotent, so no *new* deploy mechanism is needed. But the
+poll job — and an operator doing a manual update — wants **one verb** that does
+the right sequence and gates the safety steps:
 
-## Design Decisions
+```
+module upgrade <name> = module update <name>     # refresh def from registry
+                      → [backup]                 # gated by deploy posture (below)
+                      → module deploy <name>      # idempotent
+                      → verify                    # the module's existing health/verify hook
+```
 
-1. **Local bus stays local.** `@celilo/event-bus` doesn't grow a
-   network layer. Cross-machine distribution happens at a different
-   layer (HTTP webhooks, signed). The bus is a localhost primitive
-   that lots of cross-machine code uses; we don't want to entangle
-   the two concerns.
+One verb because the poll job (and operators) call **one** thing, it reads
+honestly in logs ("upgrading lunacycle 1.0.1 → 1.0.2"), and it's the natural
+place to gate the pre-deploy backup + assert the post-deploy verify (modules
+already run health/verify hooks on deploy; `upgrade` surfaces it).
 
-2. **Publishers emit cross-machine events via HTTP.** When
-   `celilo publish` ships a new version, it:
-   - Emits a local bus event (`publish.npm.@celilo/cli@0.3.31`).
-   - Fires HTTP POSTs to every registered subscriber URL with a signed
-     payload (HMAC-SHA256 with a shared secret, or Ed25519 signature —
-     decide in implementation).
+## Deploy posture — fast vs. safe (derived, not flagged)
 
-   Subscriber URLs come from two places:
-   - **Registry-tracked subscribers**: when a machine deploys a celilo
-     module, the management server can register interest in upstream
-     publish events for that module's dependencies. celilo-registry
-     stores the subscription list; on publish, registry fans out the
-     notification.
-   - **Static config**: an operator can pin `subscribers: [<urls>]` in
-     a publisher's config for ad-hoc cross-machine notifications
-     (lunacycle dev box subscribing to `@celilo/cli` events without
-     needing a deployed module).
+The upgrade is CI-driven, so no operator is present to pass `--no-backup`. The
+posture is **derived automatically from the version delta**, with overrides:
 
-3. **Subscribers translate webhooks to local-bus events.** Every
-   celilo node runs a tiny HTTP daemon (could be the same daemon that
-   already serves the bus). On receiving a signed webhook, verify
-   signature, deduplicate (by event ID), emit a local bus event with
-   the same name/payload. From there, any local subscriber (Ansible
-   hook, deploy daemon, test runner) sees it on the local bus and acts.
+- **Default — semver delta of installed → new version (celilo computes this from
+  the version NUMBERS, reading neither changesets nor tags):**
+  - **revision-only (`+N`) or `patch`** → **fast** (skip backup + extended verify).
+  - **`minor` / `major`** → **safe** (backup + full verify gate).
 
-4. **Reuse celilo's existing module-hook framework.** Modules already
-   support `on_install` and similar hooks via the capability system.
-   Add `on_upstream_publish: <event-pattern>` as a hook type — runs
-   when a matching publish event lands on the local bus.
+  (`+N` is celilo's own registry build-revision, e.g. `1.0.1+28`; it's not a
+  changeset concept. Changesets only ever emit major/minor/patch, which is all
+  the default needs.)
 
-   ```yaml
-   # in modules/lunacycle/manifest.yml
-   hooks:
-     on_upstream_publish:
-       - event: publish.npm.@celilo/cli@*
-         action: ./hooks/on-celilo-cli-publish.sh
-       - event: publish.npm.@celilo/e2e@*
-         action: ./hooks/on-celilo-e2e-publish.sh
-   ```
+- **Per-release override** — the app's CI may stamp `deploy_posture: fast | safe`
+  into the `.netapp` release metadata (`release.json`). celilo reads that field;
+  *how* the app decides it is app-side (a 🐰/🐢 marker in the PR's changeset is a
+  nice convention, but celilo only ever sees the resulting metadata field — so it
+  stays orthogonal to changesets, and apps that don't use changesets still work).
 
-   The hook script gets the new version as `$CELILO_EVENT_PAYLOAD` and
-   decides what to do (reinstall, re-run tests, republish, send a
-   notification, ignore based on version range, whatever).
+- **Per-module policy** — `upgrade_policy: by-semver (default) | always-safe |
+  always-fast`, a **manifest default the operator can override via config**.
+  `always-safe` is a **hard floor**: a per-release `fast` can never skip the
+  backup on a module the operator pinned safe.
 
-5. **Three concrete subscriber roles to design for.**
+**Precedence:** module `always-safe` (floor) → per-release `deploy_posture` →
+semver-delta default. Backup is cheap, so "safe" is the conservative bias.
 
-   - **Build-box subscriber** (lunacycle dev box): consumes npm publish
-     events for declared deps. On event: `bun install` the new version,
-     run unit + e2e tests, if green republish own package. If red,
-     emit `verify.failed.@celilo/cli@0.3.31` so the upstream publisher
-     is notified.
+## Auto-upgrade opt-in
 
-   - **Management-box subscriber** (celilo-mgmt): consumes
-     celilo-registry publish events for installed modules. On event:
-     `celilo module update <name>`, run pre-deploy hooks (backup,
-     migration plan), deploy, run post-deploy hooks, emit
-     `deployed.<module>@<version>` locally for observability.
+The poll does **not** auto-upgrade every installed module — a production module
+shouldn't move without the operator choosing it. `auto_upgrade` is a **manifest
+default** (a module ships with a sensible default) **overridable per-instance via
+config** (`celilo module config set <m> auto_upgrade true|false`). The poll only
+acts on modules where it resolves true.
 
-   - **NPM cache subscriber** ([[v2/NPM_CACHE_NODE.md]]): consumes npm
-     publish events for cached packages. On event: pre-fetch the new
-     tarball, verify integrity, run security scan, serve from cache.
+## Versioning & changelog — the app's concern
 
-6. **Discovery: how does a publisher know who to notify?**
-   - **Registry as switchboard.** Every celilo-registry instance keeps
-     a `subscribers` table: `(package_name, callback_url, secret_hash,
-     created_at, last_delivered_at)`. Machines register interest via
-     an authenticated POST to `/api/v1/subscribe`. On publish, registry
-     iterates relevant subscribers and POSTs the webhook.
-   - **Static fallback.** Publishers can also write `subscribers:` in
-     their local config and call them directly (covers the case where
-     a machine subscribes to an npm package not hosted on a celilo
-     registry).
-   - **npmjs.com is unaware** — npmjs has no webhook API for arbitrary
-     subscribers. For events about npmjs publishes, either:
-     - The publisher (turnip running `celilo publish`) ALSO fans out
-       webhooks for its own publishes (works for any consumer of
-       turnip-as-publisher).
-     - A celilo cache node polls npmjs and emits derived events
-       (works when the cache node is the package's effective registry
-       for the consumer).
+Changesets (or any versioning scheme) are **entirely the app's CI's business**,
+not celilo's and not the forge's. celilo's CD side only reads **version numbers**
+off the registry — it never parses changesets. If an app wants a "what's new"
+button (lunacycle does), its **own build** embeds its changelog into the app
+code; that just rides inside the `.netapp` as part of the built app. celilo
+publishes whatever version the app produced and carries the artifact — nothing
+special, no changeset awareness.
 
-7. **Authentication via HMAC.** Each subscriber registers with a
-   shared secret. Publisher signs every webhook (`X-Celilo-Signature:
-   sha256=<hex>`) with that subscriber's secret over the payload.
-   Receiver verifies before processing. Single-hop trust; secrets don't
-   transit further.
+## CI publish auth — "register my app with the forge"
 
-8. **Replay protection and idempotency.** Webhook payload includes
-   `event_id: <uuid>` and `timestamp`. Receivers store a
-   `processed_events` table keyed on event_id (TTL'd to keep size
-   bounded). Duplicate deliveries (publisher retry on transient
-   network failure) become no-ops. Timestamp older than N hours
-   gets rejected as a replay.
+How does the forge job in step 5 get a token to publish to celilo-registry? This
+is celilo↔forge integration — exactly celilo's job — and it's a **capability
+call**, not framework magic.
 
-9. **Delivery semantics: at-least-once, with operator-visible failure.**
-   Publishers retry on `5xx` / network failures with exponential
-   backoff. After max retries, the delivery is recorded as failed in
-   the registry's `subscribers` table and emitted as a local event on
-   the publisher (`webhook.failed.<subscriber>.<event>`). Operator can
-   inspect via `celilo subscribers status` and re-deliver manually.
+### The capability call
 
-## Implementation Plan
+The forge module provides a **`source_forge`** capability. (Named `source_forge`,
+not `git_forge` — celilo is eyeing a future move from git toward jujutsu, so the
+capability shouldn't bake "git" into its name.) An app that's hosted on the
+celilo-managed forge **`requires: capabilities: [source_forge]`** and, in a
+deploy hook, calls it to register the repo:
 
-**Phase 1 — Cross-machine event payload + signature spec.**
-- Document the JSON shape for publish events: `{event_id, timestamp,
-  name, payload, signature}`.
-- Pick HMAC vs. asymmetric signing (probably HMAC for simplicity in
-  v1; asymmetric in v2 if we ever want untrusted intermediaries).
-- TypeScript types + JSON schema validation.
+```yaml
+# in modules/lunacycle/manifest.yml
+source_forge:
+  repo: celilo/lunacycle    # repo path on the celilo-managed forge
+  publishes: lunacycle      # the registry package this repo may publish (scope)
+requires:
+  capabilities:
+    - source_forge
+```
 
-**Phase 2 — Publisher side.**
-- Add subscriber-registration table to `packages/registry-server/`.
-- Add a fan-out step to the publish handler: on successful publish,
-  enumerate subscribers, fire webhooks with retry.
-- New CLI: `celilo publish subscribers list / add / remove`.
+The small `source_forge:` manifest block holds the **static facts** (repo path,
+publish scope); the deploy **hook** reads them and makes the imperative call —
+e.g. `source_forge.registerRepo({ repo, publishes })`. (A capability call, not a
+declarative "celilo ensures" field — it's an action at deploy time, which fits
+"set a secret" far better than a passive manifest field.)
 
-**Phase 3 — Subscriber daemon.**
-- Tiny HTTP service that runs alongside the local event-bus daemon.
-  Receives signed webhooks, verifies, translates to local bus.
-- Lives in `packages/event-bus/` (or a new `packages/event-relay/`).
-- Started by the celilo-mgmt module's Ansible role (or by lunacycle's
-  own deploy, since it's just a service).
+### What `registerRepo` does
 
-**Phase 4 — Module hooks.**
-- Add `on_upstream_publish` hook type to the manifest schema.
-- Wire celilo's hook executor to listen for `publish.*` events on
-  the local bus and dispatch to matching modules.
+- **The main thing: set `CELILO_PUBLISH_TOKEN` as the repo's Forgejo Actions
+  secret** — a package-scoped publish token (below). Workflows then
+  `celilo module publish --token ${{ secrets.CELILO_PUBLISH_TOKEN }}`.
+- Verify/configure the repo to a **standard shape** — branch protection, required
+  CI checks. (celilo does **not** commit anything to the app repo — no
+  `.forgejo/workflows` is written by celilo; the app owns its own workflows.
+  `registerRepo` only configures repo *settings* + the secret.)
 
-**Phase 5 — Concrete subscribers.**
-- lunacycle: subscribes to `@celilo/cli`, `@celilo/e2e`. Hook reruns
-  e2e and republishes lunacycle.
-- celilo-mgmt: subscribes to registry events for installed modules.
-  Hook is the existing module-update + deploy flow.
-- npm cache node ([[v2/NPM_CACHE_NODE.md]]): subscribes once it exists.
+### The token — scoped, per-repo, reconciled
 
-**Phase 6 — Operator UX.**
-- `celilo subscribers status` — what's subscribed to what, last-delivery
-  state, recent failures.
-- `celilo subscribers test <subscriber>` — fire a synthetic event for
-  end-to-end test of the relay.
+- **Per-repo, least-privilege — NO org-wide god-token.** An org-level token lets
+  any repo's CI publish any module; a compromised runner ships a backdoored
+  module. Each registered repo gets its **own token, scoped to the package(s) it
+  publishes** (lunacycle's CI can publish only `lunacycle`, never `caddy`).
+- **celilo-registry mints + validates the scoped token** (Option A). The
+  `registry_publish` capability mints a token scoped to a package-pattern;
+  celilo-registry already has `publish_tokens`, so per-package scoping is the
+  enhancement.
+- **Idempotent / reconciled** — an aspect ensures the repo's secret holds a
+  current valid scoped token; rotation = re-mint + re-set.
 
-## Migration Notes
+> **Decided:** Option A (registry-native scoped tokens) for v1. Option B —
+> issuing the publish credential from **Authentik** (service-account / OAuth2
+> client-credentials, registry validates via OIDC) to unify the identity plane —
+> is deferred to **[[ISS-0137]]**. The `registry_publish` capability is the seam:
+> its implementation can switch A → Authentik later without changing the
+> `registerRepo` call.
 
-This is purely additive. Nothing breaks if we don't ship it. Modules
-that don't declare `on_upstream_publish` hooks are unaffected.
-Publishers that don't have subscribers registered keep working as
-today.
+## Local event bus stays local (unchanged)
 
-Migration order: ship the publisher side first (so events start
-flowing), then subscribers can be added incrementally.
+- **Local event bus** (per machine, SQLite, `@celilo/event-bus`) — modules on a
+  machine emit/consume local events; the dispatcher + timer drive the poll job.
+- There is **no cross-machine event bus.** "Cross-machine events" are now just:
+  the forge runs CI, the registry holds artifacts, and celilo-mgr polls. No
+  network event layer to build.
 
-## Testing Strategy
+## Considered & rejected — the cross-machine webhook relay
 
-- **Unit-test the signature + replay-protection logic.** No network
-  required; just pure functions.
-- **Integration-test publisher + subscriber in-process.** Spin up
-  both as bun servers in a test, fire a publish, assert the subscriber's
-  local bus received it.
-- **E2E in the simulated internet.** Add a test scenario: deploy
-  `lunacycle` + `celilo-mgmt` in the simulator. `celilo publish` from a
-  third machine inside the simulator. Assert lunacycle's e2e hook
-  ran, assert celilo-mgmt deployed the new module version.
-- **Failure-mode tests**: subscriber returns 500 → publisher retries →
-  eventually marks failed → operator can inspect. Subscriber signature
-  invalid → publisher logs + drops. Duplicate event_id → subscriber
-  no-op.
+The original design's centerpiece — publishers fan out **HMAC-signed webhooks**
+to a **subscriber switchboard** in the registry, with replay protection, an
+inbound webhook daemon on every node, and a 6-phase rollout — is **rejected** in
+favor of the poll:
 
-## Open Questions
+- **Poll needs no inbound port** on celilo-mgr and **no signing/replay infra** —
+  celilo-mgr pulls; better security posture, far less code.
+- It **reuses** the dispatcher/timer + the registry sparse index + `module
+  update`/`deploy` that already exist.
+- Latency (a few minutes vs. instant) is irrelevant for fix-propagation.
 
-- **Should there be event ordering guarantees?** Probably no — too
-  expensive to enforce across asynchronous webhook delivery. Hooks
-  must be idempotent.
-- **Versioned event schemas?** Yes — `event.name` carries a version
-  suffix (`publish.npm.v1.<pkg>@<v>`). Subscribers can advertise
-  what versions they understand; publisher emits all advertised
-  versions in parallel.
-- **What about deploy events, not just publish events?** Out of
-  scope for v1. The bus already supports local deploy events; the
-  cross-machine version of that is a much bigger fish. Publish events
-  cover the bulk of the fix-propagation use case.
-- **Backpressure** — if a subscriber is slow, does the publisher's
-  queue grow unboundedly? Probably bound the queue per-subscriber and
-  drop oldest, recording the drop as a failure event. (Or fail the
-  publisher's publish call, depending on operator preference.)
+If a future need genuinely requires push (sub-minute propagation, or events the
+registry can't represent), the relay can be revisited — but not for this flow.
 
-## Critical Files
+## Implementation phases
 
-**New:**
-- `packages/registry-server/src/subscribers.ts` — subscriber registry
-  + fan-out logic.
-- `packages/event-bus/src/webhook-relay.ts` (or a separate
-  `packages/event-relay/`) — the HTTP receiver daemon.
-- `apps/celilo/src/cli/commands/subscribers/` — operator UX.
+1. **`celilo module upgrade` verb** — `update → [backup, posture-gated] → deploy
+   → verify`. Pure composition of existing pieces; the smallest, most
+   independently useful slice. Includes the **posture classifier** (version-delta
+   → fast/safe, with the metadata + per-module-policy overrides).
+2. **Registry-poll CD job** — timer-driven (dispatcher/`timer.tick`) check for
+   newer versions of `INSTALLED`/`VERIFIED` modules with `auto_upgrade` →
+   `module upgrade`. Configurable interval; operator-visible (pending/applied).
+3. **CI publish auth** — `source_forge.registerRepo` (set the scoped Actions
+   secret + repo config) + scoped `registry_publish` token. (Rename the existing
+   `git_forge` capability → `source_forge` as part of this.)
+4. **App CI workflow reference** — the standard `.forgejo/workflows` an app
+   *commits to its own repo*: PR validate; merge → e2e → version → package →
+   publish. lunacycle is the first.
+5. **Close-out** — file the Option B (Authentik-issued tokens) issue.
 
-**Modified:**
-- `apps/celilo/src/cli/commands/publish/` — emits webhooks after
-  successful publish.
-- `apps/celilo/src/services/module-loader/` — wires
-  `on_upstream_publish` hooks.
-- `apps/celilo/src/services/module-validator/manifest-schema.ts` —
-  recognizes new hook type.
+## Testing strategy
+
+- **Unit:** the posture classifier (version-delta → fast/safe + override
+  precedence); the "is there a newer version" poll predicate; the `module
+  upgrade` sequence ordering + the backup gate; scoped-token match logic.
+- **Integration:** poll against a registry with a seeded newer version → asserts
+  `module upgrade` fires with the right posture; `registerRepo` sets the secret +
+  the scoped token publishes (against a registry-sim).
+- **E2E (simulated internet):** deploy lunacycle + celilo-mgr; publish a new
+  lunacycle `.netapp`; assert celilo-mgr's poll picks it up, applies the posture,
+  upgrades, and `lunacycle.net` serves the new version.
+
+## Open questions
+
+- **Poll interval + jitter** — one global default, or per-module? Jitter to
+  avoid a thundering herd against the registry.
+- **Upgrade concurrency** — N updates at once: upgrade serially
+  (dependency-ordered, safer) or in parallel? Lean serial, dependency-ordered.
+- **Rollback** — on a failed post-deploy verify, auto-restore the pre-deploy
+  backup, or stop and alert? Lean: stop + alert (don't auto-thrash); the backup
+  is there for a manual `celilo restore`.
 
 ## Related
 
-- [[v2/PUBLILO_CLI.md]] — `celilo publish` is the natural emit-point
-  for publish events.
-- [[v2/FIRST_PUBLILO_ALPHA_TAGGING.md]] — alpha publishes emit events
-  too; subscribers can filter on dist-tag.
-- [[v2/MODULES_SHIP_E2E_FIXTURES.md]] — once fixtures are
-  per-module, the build-bus can also propagate fixture changes.
-- [[v2/NPM_CACHE_NODE.md]] — cache nodes are first-class subscribers
-  for npm publish events.
-- [[v2/MANAGEMENT_AS_NETAPP.md]] — celilo-mgmt's deploy daemon is the
-  reference implementation of a build-bus subscriber.
+- [[v2/PUBLILO_CLI.md]] — `celilo publish` / `module package` are the CI emit-point.
+- [[v2/CI_PIPELINE.md]] — the celilo repo's own forge CI; the app workflow mirrors it.
+- [[v2/PROXMOX_CAPACITY_AND_LIFECYCLE.md]] — the builder VM (ISS-0129) that runs
+  app e2e/build.
+- [[v2/MANAGEMENT_AS_NETAPP.md]] — under this rework, celilo-mgmt self-update is
+  just "celilo-mgmt is another module the poll upgrades."
+- [[v2/FIRST_PUBLILO_ALPHA_TAGGING.md]] — dist-tag filtering: the poll must
+  respect dist-tags (don't auto-upgrade prod to an alpha).
