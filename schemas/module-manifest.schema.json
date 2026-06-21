@@ -306,8 +306,7 @@
             },
             "required": [
               "name",
-              "version",
-              "data"
+              "version"
             ]
           },
           "default": []

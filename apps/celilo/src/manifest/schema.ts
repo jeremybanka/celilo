@@ -237,7 +237,9 @@ export type ComputedField = z.infer<typeof ComputedFieldSchema>;
 export const CapabilityProviderSchema = z.object({
   name: z.string().min(1),
   version: z.string().min(1),
-  data: z.record(z.unknown()),
+  // A purely imperative capability (functions-only, no cross-module data —
+  // e.g. registry_publish) carries no `data` block; default to {}.
+  data: z.record(z.unknown()).default({}),
   /**
    * Computed fields, merged into the capability's data namespace at access
    * time. A consumer reads `$capability:<name>.<computed-field>` exactly like
