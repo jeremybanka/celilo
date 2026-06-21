@@ -1,0 +1,66 @@
+id: ISS-0140
+title: "Build-bus Phase 3 — source_forge.registerRepo: per-repo scoped CI publish token (+ rename git_forge → source_forge)"
+status: open
+category: feature
+severity: medium
+created: 2026-06-20
+tags: [
+  build-bus,
+  ci-cd,
+  source-forge,
+  git-forge,
+  forgejo,
+  celilo-registry,
+  publish-token,
+  actions-secret,
+  capability,
+]
+
+summary: |
+  Phase 3 of the reworked build bus (v2/BUILD_BUS.md). How a forge CI job gets a
+  token to publish to celilo-registry — a capability call, not framework magic.
+  An app hosted on the celilo-managed forge `requires` the source_forge
+  capability and, in a deploy hook, calls `registerRepo({repo, publishes})` which
+  sets a per-repo, package-scoped publish token as the repo's Forgejo Actions
+  secret + configures the repo to a standard shape.
+
+scope: |
+  Three pieces, behind one capability call:
+  - Rename the existing `git_forge` capability → `source_forge` (celilo is eyeing
+    a git→jujutsu future; the capability shouldn't bake "git" into its name).
+    Complete the rename per Rule 3.9 (no `git_forge` alias left).
+  - `source_forge.registerRepo({ repo, publishes })` (the forgejo module
+    provides it): the MAIN thing is to set `CELILO_PUBLISH_TOKEN` as the repo's
+    Forgejo Actions secret (Forgejo API). Also verify/configure repo settings to
+    a standard shape (branch protection, required CI checks). celilo does NOT
+    commit anything to the app repo (no .forgejo/workflows written by celilo —
+    the app owns its workflows).
+  - Scoped publish token from celilo-registry: a `registry_publish` capability
+    that mints a token scoped to a package-pattern (so a repo's CI can publish
+    only its own package, never another module). celilo-registry has
+    `publish_tokens`; per-package scoping is the enhancement. Option A
+    (registry-native mint+validate); Option B (Authentik) is deferred to ISS-0137.
+  - Idempotent/reconciled: an aspect ensures the repo secret holds a current valid
+    scoped token; rotation = re-mint + re-set.
+  - The app declares the static facts in a small manifest `source_forge: {repo,
+    publishes}` block read by the hook; the hook makes the imperative call.
+
+acceptance:
+  - "No org-wide publish token: each registered repo gets its own token scoped to the package(s) it publishes; a token for repo A cannot publish module B."
+  - "`source_forge.registerRepo` sets CELILO_PUBLISH_TOKEN as the target repo's Forgejo Actions secret and configures the repo's standard settings, without committing files to the repo."
+  - "celilo-registry mints + validates package-scoped tokens (Option A)."
+  - "The rename git_forge → source_forge is complete (no remaining git_forge references; type/schema/reads/tests all updated, per Rule 3.9)."
+  - "registerRepo is idempotent/reconciled (re-running rotates the token cleanly)."
+
+related:
+  docs: [
+    v2/BUILD_BUS.md,
+  ]
+  issues: [ISS-0138, ISS-0139, ISS-0141]
+
+notes: |
+  2026-06-20: Phase 3 of the BUILD_BUS rework — the CI→registry publish auth.
+  Composed behind the single "register my app with the forge" capability call.
+  Option B (Authentik-issued credentials) is the deferred unification path,
+  tracked separately as ISS-0137; the `registry_publish` capability is the seam
+  so A→B doesn't change the registerRepo call site.
