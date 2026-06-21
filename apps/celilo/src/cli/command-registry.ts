@@ -436,6 +436,19 @@ export const COMMANDS: CommandDef[] = [
         ],
       },
       {
+        name: 'upgrade',
+        description:
+          'Upgrade an installed module to its latest registry version: update → backup (posture-gated) → deploy → verify.',
+        args: [{ name: 'id', description: 'Module ID', completion: 'module_ids' }],
+        flags: [
+          {
+            name: 'registry',
+            description: 'Registry URL (defaults to configured registry)',
+            takesValue: true,
+          },
+        ],
+      },
+      {
         name: 'verify',
         description: 'Verify module integrity (signature + checksums)',
         args: [{ name: 'id', description: 'Module ID', completion: 'module_ids' }],
