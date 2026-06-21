@@ -6,6 +6,7 @@
 import { type ImageLike, makeImage } from '../core/image';
 import { generateIconBoard } from '../gen/icon-board';
 import { DARK_PALETTE, type Palette } from '../core/types';
+import { drawComponent } from '../render/raster';
 import { Animator } from './animator';
 import type { FlickerOptions, PulseOptions } from './preset';
 
@@ -185,6 +186,10 @@ export function renderIconBoard(
       inset: Math.round(opts.inset * dpr),
     });
     const base: ImageLike = makeImage(W, H, opts.palette.board);
+    // draw each chip's body outline + all its pad sites (used + unused) so the
+    // chips read as ICs with connection points around the edges; the logo is a
+    // DOM overlay centered on top.
+    for (const chip of result.chips) drawComponent(base, chip.body, chip.pins, opts.palette);
     lastBase = base;
     lastTraces = result.traces.map((t) => ({ pts: t.pts as [number, number][], w: t.w }));
     buildOverlay(result.chips, dpr);

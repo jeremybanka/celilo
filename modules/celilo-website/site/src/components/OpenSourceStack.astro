@@ -93,33 +93,30 @@ const ITEMS = [
     background-clip: text;
   }
 
-  /* full-bleed routed board */
+  /* contained routed board (centered, with margins) */
   .os-board {
-    width: 100vw;
-    margin-left: calc(50% - 50vw);
+    width: 100%;
+    max-width: 60rem;
+    margin: 0 auto;
     line-height: 0;
   }
   .os-board canvas {
     display: block;
   }
 
-  /* each chip = a clickable logo tile over the routed board (styled here; the
-     widget only positions/sizes it and sets the class). */
+  /* each chip's frame + pads are drawn on the canvas; this is just the clickable
+     logo centered on top (transparent), styled here / positioned by the widget. */
   :global(.celilo-icon-chip) {
     display: flex;
     align-items: center;
     justify-content: center;
     color: var(--accent-light);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    transition: color 0.15s, border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+    transition: color 0.15s, transform 0.15s, filter 0.15s;
   }
   :global(.celilo-icon-chip:hover) {
     color: var(--text);
-    border-color: var(--accent);
-    box-shadow: 0 0 0 1px var(--accent), 0 0 18px -6px var(--accent);
-    transform: scale(1.08);
+    transform: scale(1.18);
+    filter: drop-shadow(0 0 8px var(--accent));
     z-index: 1;
   }
 
@@ -185,8 +182,14 @@ const ITEMS = [
     const palette = () => ({ ...(isLight() ? LIGHT_PALETTE : DARK_PALETTE), board: board() });
 
     const size = () => {
-      const w = Math.round(el.clientWidth || window.innerWidth || 1280);
-      return { width: w, height: Math.round(Math.min(w * 0.42, 620)), inset: Math.round(w * 0.045) };
+      const w = Math.round(el.clientWidth || 960);
+      return {
+        width: w,
+        // contained 60rem width + this ratio ≈ 60% of the old full-bleed footprint
+        height: Math.round(w * 0.45),
+        chipSize: Math.round(Math.max(40, Math.min(w * 0.075, 60))),
+        inset: 16,
+      };
     };
     const pulse = () => ({ intensity: 0.5, density: 0.35, color: isLight() ? '#0e7490' : '#7fdcee', speed: 1.1 });
     const flicker = { amount: 0.35, speed: 0.35 };
@@ -194,7 +197,6 @@ const ITEMS = [
     const handle = renderIconBoard(el, items, {
       ...size(),
       palette: palette(),
-      chipSize: 64,
       paintSpeed: 4,
       pulse: pulse(),
       flicker,

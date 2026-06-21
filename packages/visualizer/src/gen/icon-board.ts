@@ -32,6 +32,7 @@ export interface IconBoardChip {
   index: number; // index into the caller's item list
   body: BBox;
   center: [number, number];
+  pins: Pin[]; // all pad sites around the chip (used + unused) for drawing
 }
 export interface IconBoardTrace {
   pts: Polyline;
@@ -87,7 +88,7 @@ export function generateIconBoard(
   const {
     seed = 7,
     chipSize = 64,
-    perSide = 3,
+    perSide = 4,
     gap = 18,
     clearance = 4,
     // a coarse router grid keeps this fast on a big full-bleed board (the traces
@@ -164,6 +165,7 @@ export function generateIconBoard(
     index: i,
     body: c.body,
     center: [Math.round((c.body[0] + c.body[2]) / 2), Math.round((c.body[1] + c.body[3]) / 2)],
+    pins: c.pins,
   }));
 
   return { W, H, chips, traces, events, placed: comps.length };
