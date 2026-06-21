@@ -81,8 +81,6 @@
   const el = document.getElementById('ecosystem-diagram');
   if (el) {
     const root = document.documentElement;
-    const COLS = 6;
-    const maxLabelLen = Math.max(...ECOSYSTEM.nodes.map((n) => (n.label ? n.label.length : 0)));
 
     const hexToRgb = (hex: string): [number, number, number] => {
       let h = hex.trim().replace('#', '');
@@ -95,13 +93,20 @@
     const palette = () => ({ ...(isLight() ? LIGHT_PALETTE : DARK_PALETTE), board: board() });
     const pulseColor = () => (isLight() ? '#0e7490' : '#7fdcee');
 
-    // size to viewport width; pick the largest label scale that still fits the
-    // columns without chips overlapping (true 2.5×+ would need horizontal scroll).
+    // Size to viewport width and push the type as large as fits. The binding
+    // constraint is the densely-packed spine row (row 2: firewall→…→backup), not
+    // the longest label overall (Authentication/Monitoring sit beside short or
+    // empty neighbours, so they have room to grow). Compute in backing px (the
+    // generator works there). Big on desktop (~2.5–2.9×), safely smaller on
+    // phones where 5 columns can't fit a wide chip.
+    const SPINE_CHIP_W = 10 * 8.5 + 22; // ≈ widest row-2 label ("Web Server")
     const size = () => {
       const w = Math.round(el.clientWidth || window.innerWidth || 1280);
-      const cellW = (w * 0.94) / COLS;
-      const maxChipW = maxLabelLen * 8.5 + 22;
-      const labelScale = Math.max(1, Math.min((cellW * 0.85) / maxChipW, 2.5));
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const cellW = (w * dpr * 0.94) / 6; // backing px per column
+      // floor below 1 so a dense 6-column diagram still fits (smaller) on phones
+      // rather than overlapping; cap at 3 so it doesn't get cartoonishly large.
+      const labelScale = Math.max(0.6, Math.min((cellW * 0.9) / SPINE_CHIP_W, 3));
       return { width: w, height: Math.round(w * 0.5), labelScale };
     };
 
