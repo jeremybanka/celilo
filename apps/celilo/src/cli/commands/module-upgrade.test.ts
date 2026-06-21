@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { pickUpgradePolicy } from './module-upgrade';
+import {
+  type PollCandidate,
+  pickAutoUpgrade,
+  pickUpgradePolicy,
+  selectPollTargets,
+} from './module-upgrade';
 
 describe('pickUpgradePolicy (ISS-0138 — config override > manifest default > by-semver)', () => {
   test('operator config wins over the manifest default', () => {
@@ -17,5 +22,61 @@ describe('pickUpgradePolicy (ISS-0138 — config override > manifest default > b
   test('an unknown value falls back to by-semver (no crash on bad input)', () => {
     expect(pickUpgradePolicy('bogus', undefined)).toBe('by-semver');
     expect(pickUpgradePolicy(undefined, 'nonsense')).toBe('by-semver');
+  });
+});
+
+describe('pickAutoUpgrade (ISS-0139 — opt-in: config override > manifest default > off)', () => {
+  test('config override (string or boolean) wins', () => {
+    expect(pickAutoUpgrade('true', false)).toBe(true);
+    expect(pickAutoUpgrade('false', true)).toBe(false);
+    expect(pickAutoUpgrade(true, false)).toBe(true);
+  });
+
+  test('manifest default applies with no override', () => {
+    expect(pickAutoUpgrade(undefined, true)).toBe(true);
+    expect(pickAutoUpgrade(undefined, false)).toBe(false);
+  });
+
+  test('defaults to OFF (opt-in) when neither is set', () => {
+    expect(pickAutoUpgrade(undefined, undefined)).toBe(false);
+  });
+});
+
+describe('selectPollTargets (ISS-0139 — opted-in + a newer registry version)', () => {
+  const base = (over: Partial<PollCandidate>): PollCandidate => ({
+    moduleId: 'm',
+    installed: '1.0.0',
+    latest: '1.0.1',
+    autoUpgrade: true,
+    ...over,
+  });
+
+  test('selects opted-in modules with a newer version', () => {
+    expect(
+      selectPollTargets([base({ moduleId: 'caddy', installed: '1.0.0', latest: '1.1.0' })]),
+    ).toEqual([{ moduleId: 'caddy', from: '1.0.0', to: '1.1.0' }]);
+  });
+
+  test('skips modules not opted in', () => {
+    expect(selectPollTargets([base({ autoUpgrade: false })])).toEqual([]);
+  });
+
+  test('skips modules already up to date or ahead', () => {
+    expect(selectPollTargets([base({ installed: '1.0.1', latest: '1.0.1' })])).toEqual([]);
+    expect(selectPollTargets([base({ installed: '1.0.2', latest: '1.0.1' })])).toEqual([]);
+  });
+
+  test('skips modules absent from the registry (latest=null)', () => {
+    expect(selectPollTargets([base({ latest: null })])).toEqual([]);
+  });
+
+  test('picks only the eligible subset from a mixed set', () => {
+    const targets = selectPollTargets([
+      base({ moduleId: 'a', installed: '1.0.0', latest: '1.0.1', autoUpgrade: true }),
+      base({ moduleId: 'b', installed: '1.0.0', latest: '2.0.0', autoUpgrade: false }),
+      base({ moduleId: 'c', installed: '1.0.0', latest: null, autoUpgrade: true }),
+      base({ moduleId: 'd', installed: '1.0.0', latest: '1.0.0', autoUpgrade: true }),
+    ]);
+    expect(targets.map((t) => t.moduleId)).toEqual(['a']);
   });
 });

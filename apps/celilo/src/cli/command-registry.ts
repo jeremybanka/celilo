@@ -438,8 +438,14 @@ export const COMMANDS: CommandDef[] = [
       {
         name: 'upgrade',
         description:
-          'Upgrade an installed module to its latest registry version: update → backup (posture-gated) → deploy → verify.',
-        args: [{ name: 'id', description: 'Module ID', completion: 'module_ids' }],
+          'Upgrade a module to its latest registry version: update → backup (posture-gated) → deploy → verify. No id = the CD poll: upgrade every auto_upgrade module with a newer version.',
+        args: [
+          {
+            name: 'id',
+            description: 'Module ID (omit to poll all auto_upgrade modules)',
+            completion: 'module_ids',
+          },
+        ],
         flags: [
           {
             name: 'registry',

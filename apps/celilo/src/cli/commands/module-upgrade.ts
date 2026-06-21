@@ -1,20 +1,22 @@
 /**
- * `celilo module upgrade <name>` — the build-bus CD verb (ISS-0138,
- * v2/BUILD_BUS.md).
+ * `celilo module upgrade [name]` — the build-bus CD verb (ISS-0138) + the
+ * registry-poll it drives (ISS-0139). v2/BUILD_BUS.md.
  *
- * The one verb that rolls out a new version of an installed module:
- *
- *   registry-latest → update (refresh def) → [backup, posture-gated]
- *                   → deploy (idempotent) → verify
+ *   module upgrade <name>   one module: registry-latest → update → [backup,
+ *                           posture-gated] → deploy → verify.
+ *   module upgrade          NO name = the CD poll: every INSTALLED module that
+ *                           opted into `auto_upgrade` and has a newer registry
+ *                           version, upgraded the same way. This is what the
+ *                           timer-driven CD job runs.
  *
  * `module update` refreshes the stored definition; `module deploy` applies it;
- * `module upgrade` is the safe compound of both, used by the CD poll (ISS-0139)
- * and by operators. Fast/safe posture is derived (deploy-posture.ts): a low-risk
- * revision/patch skips the backup, a minor/major backs up first.
+ * `module upgrade` is the safe compound. Fast/safe posture is derived
+ * (deploy-posture.ts): a low-risk revision/patch skips the backup, a minor/major
+ * backs up first.
  */
 
 import { eq } from 'drizzle-orm';
-import { getDb } from '../../db/client';
+import { type DbClient, getDb } from '../../db/client';
 import { modules } from '../../db/schema';
 import type { ModuleManifest } from '../../manifest/schema';
 import { RegistryClient } from '../../registry/client';
@@ -45,60 +47,102 @@ export function pickUpgradePolicy(
     : 'by-semver';
 }
 
-export async function handleModuleUpgrade(
-  args: string[],
-  flags: Record<string, string | boolean> = {},
+/**
+ * Resolve whether a module opts into auto-upgrade by the poll. Pure (Rule 10):
+ * operator config override wins over the manifest default; the default is OFF
+ * (opt-in — a production module isn't auto-upgraded unless chosen).
+ */
+export function pickAutoUpgrade(
+  fromConfig: string | boolean | undefined,
+  fromManifest: boolean | undefined,
+): boolean {
+  if (typeof fromConfig === 'boolean') return fromConfig;
+  if (fromConfig === 'true') return true;
+  if (fromConfig === 'false') return false;
+  return fromManifest ?? false;
+}
+
+export interface PollCandidate {
+  moduleId: string;
+  installed: string;
+  /** Latest registry version, or null when the module isn't on the registry. */
+  latest: string | null;
+  autoUpgrade: boolean;
+}
+
+export interface PollTarget {
+  moduleId: string;
+  from: string;
+  to: string;
+}
+
+/**
+ * Pure: which candidates the poll should upgrade — opted into auto_upgrade AND a
+ * newer registry version exists. (Rule 10; the I/O — registry queries — happens
+ * in the caller.)
+ */
+export function selectPollTargets(candidates: PollCandidate[]): PollTarget[] {
+  const targets: PollTarget[] = [];
+  for (const c of candidates) {
+    if (!c.autoUpgrade || !c.latest) continue;
+    const change = classifyVersionChange(c.installed, c.latest);
+    if (change === 'up-to-date' || change === 'ahead') continue;
+    targets.push({ moduleId: c.moduleId, from: c.installed, to: c.latest });
+  }
+  return targets;
+}
+
+/** Resolve a module's auto_upgrade flag from config (override) + manifest (default). */
+function resolveAutoUpgrade(moduleId: string, manifest: ModuleManifest): boolean {
+  const cfg = getModuleConfigValue(moduleId, 'auto_upgrade');
+  const fromConfig =
+    typeof cfg?.value === 'string' || typeof cfg?.value === 'boolean' ? cfg.value : undefined;
+  return pickAutoUpgrade(
+    fromConfig,
+    (manifest as ModuleManifest & { auto_upgrade?: boolean }).auto_upgrade,
+  );
+}
+
+/**
+ * Upgrade ONE module to a known target version: posture → update → backup →
+ * deploy → verify. The shared core for both the single-module command and the
+ * poll. `mod` is the current DB row; `targetVersion` is the registry latest.
+ */
+async function upgradeOneModule(
+  mod: typeof modules.$inferSelect,
+  targetVersion: string,
+  client: RegistryClient,
+  db: DbClient,
+  flags: Record<string, string | boolean>,
 ): Promise<CommandResult> {
-  const moduleId = getArg(args, 0);
-  if (!moduleId) {
-    return { success: false, error: 'Module name required\n\nUsage: celilo module upgrade <name>' };
-  }
-
-  const db = getDb();
-  const mod = db.select().from(modules).where(eq(modules.id, moduleId)).get();
-  if (!mod) {
-    return { success: false, error: `Module not found: ${moduleId}` };
-  }
-
-  // 1. Is there a newer version on the registry?
-  const client = new RegistryClient(getFlag(flags, 'registry', '') || undefined);
-  const entries = await client.getIndex(moduleId);
-  const latest = entries.length > 0 ? client.latestVersion(entries) : null;
-  if (!latest) {
-    return { success: false, error: `${moduleId} is not on the registry — nothing to upgrade to.` };
-  }
-  const change = classifyVersionChange(mod.version, latest.vers);
-  if (change === 'up-to-date' || change === 'ahead') {
-    return { success: true, message: `${moduleId} is already up to date (${mod.version}).` };
-  }
-
-  // 2. Resolve deploy posture.
+  const moduleId = mod.id;
   const manifest = mod.manifestData as ModuleManifest;
+
+  // Posture.
   const configPolicy = getModuleConfigValue(moduleId, 'upgrade_policy');
   const modulePolicy = pickUpgradePolicy(
     typeof configPolicy?.value === 'string' ? configPolicy.value : undefined,
     (manifest as ModuleManifest & { upgrade_policy?: string }).upgrade_policy,
   );
-  // The per-release `deploy_posture` override lives in the .netapp release
-  // metadata; reading it requires fetching the package first. Deferred — the
-  // classifier already supports it (deploy-posture.ts) and no app stamps it yet.
+  // Per-release deploy_posture override lives in the .netapp release metadata;
+  // reading it requires fetching the package first. Deferred — the classifier
+  // supports it (deploy-posture.ts) and no app stamps it yet.
   const { posture, reason } = resolveDeployPosture({
     installed: mod.version,
-    next: latest.vers,
+    next: targetVersion,
     releasePosture: null,
     modulePolicy,
   });
-  log.info(`Upgrading ${moduleId} ${mod.version} → ${latest.vers} (${posture} — ${reason})`);
+  log.info(`Upgrading ${moduleId} ${mod.version} → ${targetVersion} (${posture} — ${reason})`);
 
-  // 3. Refresh the stored definition to the new version.
-  const updated = await fetchAndUpdate(client, moduleId, latest.vers, db, flags);
+  // Update (refresh stored def).
+  const updated = await fetchAndUpdate(client, moduleId, targetVersion, db, flags);
   if (updated.status !== 'success') {
     const why = updated.status === 'failed' ? updated.error : updated.reason;
     return { success: false, error: `Update failed for ${moduleId}: ${why}` };
   }
 
-  // 4. Safe posture → back up the running instance before deploying (when it has
-  //    an on_backup hook; absent = nothing to back up, proceed with a warning).
+  // Safe → back up first (when there's a backup hook).
   if (posture === 'safe') {
     if (manifest.hooks?.on_backup) {
       const backup = await createModuleBackup(moduleId);
@@ -114,27 +158,119 @@ export async function handleModuleUpgrade(
     }
   }
 
-  // 5. Deploy (idempotent) — applies the refreshed definition.
+  // Deploy (idempotent).
   const deployed = await deployModule(moduleId, db, {});
   if (!deployed.success) {
     return {
       success: false,
-      error: `Deploy failed for ${moduleId} (now at ${latest.vers}): ${deployed.error}`,
+      error: `Deploy failed for ${moduleId} (now at ${targetVersion}): ${deployed.error}`,
     };
   }
 
-  // 6. Verify via the module's health hook.
+  // Verify.
   const health = await runModuleHealthCheck(moduleId, db, {});
   if (health.status === 'unhealthy' || health.status === 'error') {
     return {
       success: false,
-      error: `Upgraded ${moduleId} to ${latest.vers} but post-deploy verify failed (health: ${health.status}${health.error ? ` — ${health.error}` : ''}).`,
+      error: `Upgraded ${moduleId} to ${targetVersion} but post-deploy verify failed (health: ${health.status}${health.error ? ` — ${health.error}` : ''}).`,
     };
   }
   const verifyNote = health.status === 'degraded' ? ' (health: degraded)' : '';
-
   return {
     success: true,
-    message: `Upgraded ${moduleId} ${mod.version} → ${latest.vers} (${posture}); verified${verifyNote}.`,
+    message: `Upgraded ${moduleId} ${mod.version} → ${targetVersion} (${posture}); verified${verifyNote}.`,
   };
+}
+
+/** Latest registry version for a module, or null when absent. */
+async function latestRegistryVersion(
+  client: RegistryClient,
+  moduleId: string,
+): Promise<string | null> {
+  const entries = await client.getIndex(moduleId);
+  return entries.length > 0 ? (client.latestVersion(entries)?.vers ?? null) : null;
+}
+
+/**
+ * The CD poll (ISS-0139): upgrade every INSTALLED module that opted into
+ * auto_upgrade and has a newer registry version. This is what the timer-driven
+ * CD job runs (install-mode gating — ISS-0142 — applies at the scheduling layer).
+ */
+async function runRegistryPoll(
+  db: DbClient,
+  flags: Record<string, string | boolean>,
+): Promise<CommandResult> {
+  const client = new RegistryClient(getFlag(flags, 'registry', '') || undefined);
+  const installed = db.select().from(modules).all();
+
+  const candidates: PollCandidate[] = [];
+  const rowById = new Map<string, typeof modules.$inferSelect>();
+  for (const mod of installed) {
+    rowById.set(mod.id, mod);
+    candidates.push({
+      moduleId: mod.id,
+      installed: mod.version,
+      latest: await latestRegistryVersion(client, mod.id),
+      autoUpgrade: resolveAutoUpgrade(mod.id, mod.manifestData as ModuleManifest),
+    });
+  }
+
+  const targets = selectPollTargets(candidates);
+  if (targets.length === 0) {
+    return { success: true, message: 'Registry poll: all auto_upgrade modules are up to date.' };
+  }
+
+  log.info(`Registry poll: ${targets.length} module(s) to upgrade.`);
+  const upgraded: string[] = [];
+  const failed: string[] = [];
+  // Serial, in installed order. (Strict provider-before-consumer ordering via
+  // topologicalOrder is a refinement; the poll is idempotent + re-runs.)
+  for (const t of targets) {
+    const mod = rowById.get(t.moduleId);
+    if (!mod) continue;
+    const result = await upgradeOneModule(mod, t.to, client, db, flags);
+    if (result.success) upgraded.push(`${t.moduleId}→${t.to}`);
+    else failed.push(`${t.moduleId}: ${result.error}`);
+  }
+
+  if (failed.length > 0) {
+    return {
+      success: false,
+      error: `Registry poll: upgraded ${upgraded.length}, FAILED ${failed.length}:\n  ${failed.join('\n  ')}`,
+    };
+  }
+  return {
+    success: true,
+    message: `Registry poll: upgraded ${upgraded.length} — ${upgraded.join(', ')}.`,
+  };
+}
+
+export async function handleModuleUpgrade(
+  args: string[],
+  flags: Record<string, string | boolean> = {},
+): Promise<CommandResult> {
+  const db = getDb();
+  const moduleId = getArg(args, 0);
+
+  // No name → the CD poll over all auto_upgrade modules.
+  if (!moduleId) {
+    return runRegistryPoll(db, flags);
+  }
+
+  const mod = db.select().from(modules).where(eq(modules.id, moduleId)).get();
+  if (!mod) {
+    return { success: false, error: `Module not found: ${moduleId}` };
+  }
+
+  const client = new RegistryClient(getFlag(flags, 'registry', '') || undefined);
+  const latest = await latestRegistryVersion(client, moduleId);
+  if (!latest) {
+    return { success: false, error: `${moduleId} is not on the registry — nothing to upgrade to.` };
+  }
+  const change = classifyVersionChange(mod.version, latest);
+  if (change === 'up-to-date' || change === 'ahead') {
+    return { success: true, message: `${moduleId} is already up to date (${mod.version}).` };
+  }
+
+  return upgradeOneModule(mod, latest, client, db, flags);
 }
