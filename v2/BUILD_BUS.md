@@ -212,20 +212,27 @@ registry can't represent), the relay can be revisited — but not for this flow.
 
 ## Implementation phases
 
-1. **`celilo module upgrade` verb** — `update → [backup, posture-gated] → deploy
-   → verify`. Pure composition of existing pieces; the smallest, most
-   independently useful slice. Includes the **posture classifier** (version-delta
-   → fast/safe, with the metadata + per-module-policy overrides).
-2. **Registry-poll CD job** — timer-driven (dispatcher/`timer.tick`) check for
-   newer versions of `INSTALLED`/`VERIFIED` modules with `auto_upgrade` →
-   `module upgrade`. Configurable interval; operator-visible (pending/applied).
-3. **CI publish auth** — `source_forge.registerRepo` (set the scoped Actions
-   secret + repo config) + scoped `registry_publish` token. (Rename the existing
-   `source_forge` capability → `source_forge` as part of this.)
-4. **App CI workflow reference** — the standard `.forgejo/workflows` an app
-   *commits to its own repo*: PR validate; merge → e2e → version → package →
-   publish. lunacycle is the first.
-5. **Close-out** — file the Option B (Authentik-issued tokens) issue.
+1. ✅ **`celilo module upgrade` verb** (ISS-0138) — `update → [backup, posture-
+   gated] → deploy → verify`. Pure composition of existing pieces. Includes the
+   **posture classifier** (`services/deploy-posture.ts`: version-delta →
+   fast/safe, with the per-release-metadata + per-module-policy overrides).
+2. ✅ **Registry-poll CD job** (ISS-0139) — `module upgrade` with NO name polls
+   the registry and upgrades every INSTALLED module that opted into
+   `auto_upgrade` and has a newer version. `selectPollTargets` is pure + tested.
+   *Remaining wiring:* the timer-subscription that fires the poll on `timer.tick`
+   + install-mode gating (ISS-0142) — the scheduling layer.
+3. ✅ **CI publish auth** (ISS-0140) — `source_forge.registerRepo` (sets the
+   repo's `CELILO_PUBLISH_TOKEN` Actions secret + branch protection) + the
+   `registry_publish` capability (registry-native scoped-token mint/revoke) +
+   the registry-server scope enforcement. `git_forge → source_forge` rename
+   complete.
+4. **App CI workflow reference** (ISS-0141) — ✅ the reference is shipped:
+   [`reference/forgejo-workflows/`](./reference/forgejo-workflows/) +
+   [APP_CI_REFERENCE.md](./APP_CI_REFERENCE.md) (the manifest + hook recipe).
+   *Remaining (lunacycle repo, not celilo):* commit the workflows + the
+   register-forge hook to lunacycle; the full-loop e2e depends on the builder VM
+   (ISS-0129).
+5. **Close-out** — ✅ Option B (Authentik-issued tokens) filed as ISS-0137.
 
 ## Testing strategy
 
