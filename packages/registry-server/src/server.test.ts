@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { TokenAuth } from './auth';
+import { ADMIN_SCOPE, TokenAuth } from './auth';
 import { createRateLimiter } from './rate-limit';
 import { startServer } from './server';
 
@@ -17,7 +17,7 @@ beforeEach(() => {
     port: 0, // let Bun pick an ephemeral port
     pathPrefix: '',
     publicUrl: 'https://example.test',
-    auth: new TokenAuth(['valid-token']),
+    auth: new TokenAuth([{ token: 'valid-token', scope: ADMIN_SCOPE }]),
   });
   baseUrl = `http://localhost:${server.port}`;
 });
@@ -107,9 +107,10 @@ describe('PUT /api/v1/modules/new', () => {
     const res = await publish('homebridge', '1.0.0+1', 'valid-token');
     expect(res.status).toBe(200);
 
-    const meta = (await fetch(`${baseUrl}/api/v1/modules/homebridge`).then((r) =>
-      r.json(),
-    )) as { name: string; versions: { num: string }[] };
+    const meta = (await fetch(`${baseUrl}/api/v1/modules/homebridge`).then((r) => r.json())) as {
+      name: string;
+      versions: { num: string }[];
+    };
     expect(meta.name).toBe('homebridge');
     expect(meta.versions).toHaveLength(1);
     expect(meta.versions[0].num).toBe('1.0.0+1');
@@ -258,9 +259,10 @@ describe('GET /api/v1/modules/{name} (metadata) — total_downloads', () => {
     await fetch(`${baseUrl}/api/v1/modules/homebridge/1.0.0+1/download`);
     await fetch(`${baseUrl}/api/v1/modules/homebridge/1.0.0+1/download`);
 
-    const meta = (await fetch(`${baseUrl}/api/v1/modules/homebridge`).then((r) =>
-      r.json(),
-    )) as { name: string; total_downloads: number };
+    const meta = (await fetch(`${baseUrl}/api/v1/modules/homebridge`).then((r) => r.json())) as {
+      name: string;
+      total_downloads: number;
+    };
     expect(meta.total_downloads).toBe(2);
   });
 });
@@ -344,7 +346,7 @@ describe('write endpoints are rate limited', () => {
       port: 0,
       pathPrefix: '',
       publicUrl: 'https://example.test',
-      auth: new TokenAuth(['tok']),
+      auth: new TokenAuth([{ token: 'tok', scope: ADMIN_SCOPE }]),
       rateLimiter: createRateLimiter({ max: 2, windowMs: 60_000 }),
     });
     try {
@@ -386,7 +388,7 @@ describe('path prefix routing', () => {
       port: 0,
       pathPrefix: '/registry',
       publicUrl: 'https://example.test/registry',
-      auth: new TokenAuth(['valid-token']),
+      auth: new TokenAuth([{ token: 'valid-token', scope: ADMIN_SCOPE }]),
     });
     try {
       const base = `http://localhost:${prefixed.port}`;
@@ -397,6 +399,86 @@ describe('path prefix routing', () => {
     } finally {
       prefixed.stop();
     }
+  });
+});
+
+// ── scoped publish tokens (ISS-0140) ──────────────────────────────────────────
+
+describe('POST /api/v1/modules/tokens/mint + scoped publish', () => {
+  async function mint(repo: string, scope: string, token: string): Promise<Response> {
+    return fetch(`${baseUrl}/api/v1/modules/tokens/mint`, {
+      method: 'POST',
+      headers: token ? { Authorization: token, 'Content-Type': 'application/json' } : {},
+      body: JSON.stringify({ repo, scope }),
+    });
+  }
+
+  test('admin token mints a scoped token; non-admin / no token is 401', async () => {
+    const noTok = await mint('celilo/lunacycle', 'lunacycle', '');
+    expect(noTok.status).toBe(401);
+
+    const ok = await mint('celilo/lunacycle', 'lunacycle', 'valid-token');
+    expect(ok.status).toBe(200);
+    const body = (await ok.json()) as { ok: boolean; token: string; scope: string };
+    expect(body.ok).toBe(true);
+    expect(body.scope).toBe('lunacycle');
+    expect(body.token.length).toBeGreaterThan(10);
+  });
+
+  test('a minted scoped token publishes ONLY its package', async () => {
+    const minted = (await (await mint('celilo/lunacycle', 'lunacycle', 'valid-token')).json()) as {
+      token: string;
+    };
+
+    // Can publish its own package…
+    const ok = await publish('lunacycle', '1.0.0+1', minted.token);
+    expect(ok.status).toBe(200);
+
+    // …but NOT another module.
+    const denied = await publish('caddy', '1.0.0+1', minted.token);
+    expect(denied.status).toBe(401);
+  });
+
+  test('a scoped token cannot mint (not admin)', async () => {
+    const minted = (await (await mint('celilo/lunacycle', 'lunacycle', 'valid-token')).json()) as {
+      token: string;
+    };
+    const reMint = await mint('celilo/caddy', 'caddy', minted.token);
+    expect(reMint.status).toBe(401);
+  });
+
+  test('re-minting rotates: the old token stops working, the new one publishes', async () => {
+    const first = (await (await mint('celilo/lunacycle', 'lunacycle', 'valid-token')).json()) as {
+      token: string;
+    };
+    const second = (await (await mint('celilo/lunacycle', 'lunacycle', 'valid-token')).json()) as {
+      token: string;
+    };
+    expect(second.token).not.toBe(first.token);
+
+    const oldDenied = await publish('lunacycle', '2.0.0+1', first.token);
+    expect(oldDenied.status).toBe(401);
+    const newOk = await publish('lunacycle', '2.0.0+1', second.token);
+    expect(newOk.status).toBe(200);
+  });
+
+  test('revoke disables the token', async () => {
+    const minted = (await (await mint('celilo/lunacycle', 'lunacycle', 'valid-token')).json()) as {
+      token: string;
+    };
+    const revoke = await fetch(`${baseUrl}/api/v1/modules/tokens/revoke`, {
+      method: 'POST',
+      headers: { Authorization: 'valid-token', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ repo: 'celilo/lunacycle' }),
+    });
+    expect(revoke.status).toBe(200);
+    const denied = await publish('lunacycle', '1.0.0+1', minted.token);
+    expect(denied.status).toBe(401);
+  });
+
+  test('mint rejects an invalid scope (not a valid package name)', async () => {
+    const res = await mint('celilo/lunacycle', 'Bad_Scope', 'valid-token');
+    expect(res.status).toBe(400);
   });
 });
 
