@@ -19,6 +19,15 @@ iptables -P FORWARD ACCEPT
 
 # Start Squid transparent proxy (runs on fw-ext itself)
 rm -f /run/squid.pid
+# Complete the cache swap directories before starting. The image's build-time
+# `squid -z` (Dockerfile.router) is killed after a fixed `sleep 1`, which can
+# interrupt it and leave an INCOMPLETE L1/L2 set (observed: 00–0C present,
+# 0D–0F missing). `squid -N` then FATALs ("Failed to verify one of the swap
+# directories") and never binds — so the transparent-proxy REDIRECT below sends
+# every apt fetch to a closed port and target deploys fail with intermittent,
+# non-warming "connection refused" (e.g. knot's `apt install`). `squid -z` is
+# idempotent + synchronous, so running it here guarantees a complete tree.
+squid -z -f /etc/squid/squid.conf
 squid -N -f /etc/squid/squid.conf &
 
 # Wait for Squid to be listening on both 3128 (HTTP) and 3129 (HTTPS)
