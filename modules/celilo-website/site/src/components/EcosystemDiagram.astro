@@ -4,6 +4,28 @@
 <section class="ecosystem" id="ecosystem">
   <h2 class="eco-title">Your app is not isolated.<br />It works in an ecosystem.</h2>
   <div id="ecosystem-diagram" class="eco-diagram" role="img" aria-label="celilo deployment ecosystem"></div>
+  <p class="eco-text">
+    If you want to deploy an app yourself, you need infrastructure. You can rent
+    it, or you can buy it yourself. You already have an internet connection. For a
+    small investment in hardware, celilo will help you deploy that app securely to
+    your own network.
+  </p>
+  <a class="eco-scroll-cue" href="#more">
+    <span>Scroll down to read more</span>
+    <svg
+      class="chevron"
+      width="22"
+      height="22"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M6 9l6 6 6-6" />
+    </svg>
+  </a>
 </section>
 
 <style>
@@ -38,6 +60,44 @@
   }
   .eco-diagram canvas {
     display: block;
+  }
+
+  .eco-text {
+    font-size: clamp(1rem, 2.2vw, 1.2rem);
+    color: var(--muted);
+    max-width: 44rem;
+    margin: 0 auto;
+    text-align: center;
+    line-height: 1.8;
+  }
+
+  .eco-scroll-cue {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.4rem;
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .eco-scroll-cue:hover {
+    color: var(--text);
+    text-decoration: none;
+  }
+  .eco-scroll-cue .chevron {
+    stroke: currentColor;
+    animation: eco-scroll-bounce 2s ease-in-out infinite;
+  }
+
+  @keyframes eco-scroll-bounce {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(4px); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .eco-scroll-cue .chevron { animation: none; }
   }
 </style>
 
@@ -107,7 +167,7 @@
       // floor below 1 so a dense 6-column diagram still fits (smaller) on phones
       // rather than overlapping; cap at 3 so it doesn't get cartoonishly large.
       const labelScale = Math.max(0.6, Math.min((cellW * 0.9) / SPINE_CHIP_W, 3));
-      return { width: w, height: Math.round(w * 0.5), labelScale };
+      return { width: w, height: Math.round(w * 0.4), labelScale };
     };
 
     const opts = () => ({
