@@ -27,7 +27,7 @@ import { getFlag } from '../parser';
 import { log } from '../prompts';
 import type { CommandResult } from '../types';
 
-type UpgradeOutcome =
+type UpdateOutcome =
   | {
       status: 'success';
       moduleId: string;
@@ -47,13 +47,13 @@ type UpgradeOutcome =
   | { status: 'skipped'; moduleId: string; reason: string };
 
 /**
- * Tunables for `upgradeOne`. Quiet mode silences the per-call log
+ * Tunables for `updateOne`. Quiet mode silences the per-call log
  * lines so callers driving a batch (the registry sweep) can render
  * their own structured output without duplicates. `displayVersion`
  * lets the registry caller carry the canonical `+N` revision through
  * to both the DB column and the success log.
  */
-interface UpgradeOpts {
+interface UpdateOpts {
   quiet?: boolean;
   displayVersion?: string;
 }
@@ -105,16 +105,16 @@ export function classifyVersionChange(installed: string, latest: string): Versio
 
 /**
  * Download a module package from the registry into a temp file and run
- * the standard upgradeOne path against it. Cleans the temp file in a
+ * the standard updateOne path against it. Cleans the temp file in a
  * finally block so a mid-flight failure doesn't leak a tar.zst on disk.
  */
-export async function fetchAndUpgrade(
+export async function fetchAndUpdate(
   client: RegistryClient,
   moduleId: string,
   version: string,
   db: ReturnType<typeof getDb>,
   flags: Record<string, string | boolean>,
-): Promise<UpgradeOutcome> {
+): Promise<UpdateOutcome> {
   const tmpPath = join(tmpdir(), `${moduleId}-${version}-${Date.now()}.netapp`);
   try {
     const pkgData = await client.download(moduleId, version);
@@ -129,13 +129,13 @@ export async function fetchAndUpgrade(
   try {
     // Registry packages are pre-verified at publish time; skip the
     // signature check here to match `module import`'s registry path.
-    // `quiet: true` suppresses upgradeOne's per-call log lines so the
+    // `quiet: true` suppresses updateOne's per-call log lines so the
     // sweep can render its own structured per-module output without
     // duplicates. `displayVersion: version` carries the registry's
     // canonical "X.Y.Z+N" through to both the DB column and the success
     // log line — without it, output would say "v1.0.0 → v1.0.0" because
     // the manifest semver doesn't include the +N revision.
-    return await upgradeOne(
+    return await updateOne(
       tmpPath,
       db,
       { ...flags, 'skip-verify': true },
@@ -151,12 +151,12 @@ export async function fetchAndUpgrade(
 /**
  * Upgrade a single module from a source path
  */
-export async function upgradeOne(
+export async function updateOne(
   sourcePath: string,
   db: ReturnType<typeof getDb>,
   flags: Record<string, string | boolean> = {},
-  opts: UpgradeOpts = {},
-): Promise<UpgradeOutcome> {
+  opts: UpdateOpts = {},
+): Promise<UpdateOutcome> {
   const originalCwd = process.env.CELILO_ORIGINAL_CWD || process.cwd();
   const importPath = resolve(originalCwd, sourcePath);
   if (!existsSync(importPath)) {
@@ -321,7 +321,7 @@ export async function upgradeOne(
  * @param args - Command arguments: [path, path, ...]
  * @returns Command result
  */
-export async function handleModuleUpgrade(
+export async function handleModuleUpdate(
   args: string[],
   flags: Record<string, string | boolean> = {},
 ): Promise<CommandResult> {
@@ -334,21 +334,21 @@ export async function handleModuleUpgrade(
     return runRegistrySweep(db, flags);
   }
 
-  const results: UpgradeOutcome[] = [];
+  const results: UpdateOutcome[] = [];
 
   for (const path of args) {
-    const result = await upgradeOne(path, db, flags);
+    const result = await updateOne(path, db, flags);
     results.push(result);
   }
 
   const succeeded = results.filter(
-    (r): r is Extract<UpgradeOutcome, { status: 'success' }> => r.status === 'success',
+    (r): r is Extract<UpdateOutcome, { status: 'success' }> => r.status === 'success',
   );
   const failed = results.filter(
-    (r): r is Extract<UpgradeOutcome, { status: 'failed' }> => r.status === 'failed',
+    (r): r is Extract<UpdateOutcome, { status: 'failed' }> => r.status === 'failed',
   );
   const skipped = results.filter(
-    (r): r is Extract<UpgradeOutcome, { status: 'skipped' }> => r.status === 'skipped',
+    (r): r is Extract<UpdateOutcome, { status: 'skipped' }> => r.status === 'skipped',
   );
 
   // Skips that fall under a wildcard expansion (e.g. modules/* picking
@@ -477,7 +477,7 @@ async function runRegistrySweep(
   if (nonBreaking.length > 0) {
     log.info(`Auto-applying ${nonBreaking.length} non-breaking update(s):`);
     for (const plan of nonBreaking) {
-      const result = await fetchAndUpgrade(client, plan.moduleId, plan.targetVersion, db, flags);
+      const result = await fetchAndUpdate(client, plan.moduleId, plan.targetVersion, db, flags);
       if (result.status === 'failed') {
         failed.push({ moduleId: plan.moduleId, error: result.error });
         console.log(
@@ -520,7 +520,7 @@ async function runRegistrySweep(
         skippedBreaking++;
         continue;
       }
-      const result = await fetchAndUpgrade(client, plan.moduleId, plan.targetVersion, db, flags);
+      const result = await fetchAndUpdate(client, plan.moduleId, plan.targetVersion, db, flags);
       if (result.status === 'failed') {
         failed.push({ moduleId: plan.moduleId, error: result.error });
         console.log(

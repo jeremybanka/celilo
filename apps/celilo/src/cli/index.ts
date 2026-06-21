@@ -63,7 +63,7 @@ import { handleModuleShowConfig, handleModuleShowZone } from './commands/module-
 import { handleModuleStatus } from './commands/module-status';
 import { handleModuleTerraformUnlock } from './commands/module-terraform-unlock';
 import { handleModuleTypesCheck, handleModuleTypesGenerate } from './commands/module-types';
-import { handleModuleUpgrade } from './commands/module-upgrade';
+import { handleModuleUpdate } from './commands/module-update';
 import { moduleVerify } from './commands/module-verify';
 import { handlePackage } from './commands/package';
 import { handleProxmoxNodeList } from './commands/proxmox-node-list';
@@ -1266,7 +1266,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       case 'remove':
         return handleModuleRemove(parsed.args, parsed.flags);
       case 'update':
-        return handleModuleUpgrade(parsed.args, parsed.flags);
+        return handleModuleUpdate(parsed.args, parsed.flags);
       case 'audit':
         return moduleAudit(parsed.args);
       case 'verify':

@@ -1,6 +1,6 @@
 /**
  * Unit tests for the version-change classifier used by `module update`'s
- * registry-sweep mode, plus integration tests for `upgradeOne`'s
+ * registry-sweep mode, plus integration tests for `updateOne`'s
  * `displayVersion` / `quiet` opts that drive the cleaner sweep output.
  */
 
@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { type DbClient, getDb } from '../../db/client';
 import { modules } from '../../db/schema';
-import { classifyVersionChange, upgradeOne } from './module-upgrade';
+import { classifyVersionChange, updateOne } from './module-update';
 
 describe('classifyVersionChange', () => {
   test('identical versions are up-to-date', () => {
@@ -64,7 +64,7 @@ describe('classifyVersionChange', () => {
   });
 });
 
-describe('upgradeOne — displayVersion and quiet', () => {
+describe('updateOne — displayVersion and quiet', () => {
   let tempDir: string;
   let srcDir: string;
   let installedDir: string;
@@ -119,7 +119,7 @@ description: fixture
   });
 
   test('returns previousVersion + newVersion in the success outcome', async () => {
-    const result = await upgradeOne(srcDir, db, {}, { quiet: true });
+    const result = await updateOne(srcDir, db, {}, { quiet: true });
     expect(result.status).toBe('success');
     if (result.status !== 'success') return; // narrow for ts
     expect(result.moduleId).toBe('testmod');
@@ -133,7 +133,7 @@ description: fixture
     // The bug case: registry says 1.0.0+6, manifest says 1.0.0. Without
     // displayVersion, the +6 was dropped on the floor and `module list`
     // rolled back to "1.0.0", masking the actual installed revision.
-    const result = await upgradeOne(srcDir, db, {}, { quiet: true, displayVersion: '1.0.0+6' });
+    const result = await updateOne(srcDir, db, {}, { quiet: true, displayVersion: '1.0.0+6' });
     expect(result.status).toBe('success');
     if (result.status !== 'success') return;
     expect(result.newVersion).toBe('1.0.0+6');
@@ -149,7 +149,7 @@ description: fixture
     // render its own output without duplicates. A non-quiet call
     // exercises the same code path with the log lines enabled; both
     // return the same shape.
-    const quietResult = await upgradeOne(srcDir, db, {}, { quiet: true });
+    const quietResult = await updateOne(srcDir, db, {}, { quiet: true });
     expect(quietResult.status).toBe('success');
     if (quietResult.status !== 'success') return;
     expect(quietResult.newVersion).toBe('1.0.0');
@@ -194,7 +194,7 @@ variables:
       .where(eq(modules.id, 'testmod'))
       .run();
 
-    const result = await upgradeOne(srcDir, db, {}, { quiet: true, displayVersion: '2.0.0+1' });
+    const result = await updateOne(srcDir, db, {}, { quiet: true, displayVersion: '2.0.0+1' });
     expect(result.status).toBe('success');
 
     const row = db.select().from(modules).all()[0];
@@ -234,7 +234,7 @@ subscriptions:
     handler: "true"
 `,
       );
-      const result = await upgradeOne(srcDir, db, {}, { quiet: true });
+      const result = await updateOne(srcDir, db, {}, { quiet: true });
       expect(result.status).toBe('success');
 
       const { openBus, defineEvents } = await import('@celilo/event-bus');

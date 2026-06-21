@@ -41,7 +41,7 @@ import {
 import type { SystemUpdateResult } from '../../services/update/types';
 import { getFlag, hasFlag } from '../parser';
 import type { CommandResult } from '../types';
-import { fetchAndUpgrade } from './module-upgrade';
+import { fetchAndUpdate } from './module-update';
 
 /**
  * Packages we manage via the global bun install. The self-update step
@@ -275,7 +275,7 @@ async function buildSnapshots(
  * - `backup` calls `createModuleBackup`. Modules without an
  *   `on_backup` hook return ok (nothing to back up; not an error).
  * - `upgrade` fetches the latest version from the registry and runs
- *   the in-place upgrade (`fetchAndUpgrade` from module-upgrade.ts).
+ *   the in-place upgrade (`fetchAndUpdate` from module-upgrade.ts).
  *   Same code path that `module update` uses for its sweep mode.
  * - `deploy` calls `deployModule`.
  * - `health` calls `runModuleHealthCheck`.
@@ -314,7 +314,7 @@ function buildOps(registry: RegistryClient, wasDeployed: Set<string>): Orchestra
         if (!latest) {
           return { ok: false, error: `${moduleId}: no non-yanked version` };
         }
-        const result = await fetchAndUpgrade(registry, moduleId, latest.vers, db, {});
+        const result = await fetchAndUpdate(registry, moduleId, latest.vers, db, {});
         if (result.status === 'success') return { ok: true };
         if (result.status === 'failed') return { ok: false, error: result.error };
         // 'skipped' isn't expected here (the module IS installed), but
