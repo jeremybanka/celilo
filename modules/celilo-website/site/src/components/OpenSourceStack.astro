@@ -24,23 +24,23 @@ import {
   siUbuntu,
 } from 'simple-icons';
 
-const STACK: { name: string; icon: string }[] = [
-  { name: 'Linux', icon: siLinux.path },
-  { name: 'Ubuntu', icon: siUbuntu.path },
-  { name: 'Proxmox', icon: siProxmox.path },
-  { name: 'Docker', icon: siDocker.path },
-  { name: 'Caddy', icon: siCaddy.path },
-  { name: 'Bun', icon: siBun.path },
-  { name: 'Node', icon: siNodedotjs.path },
-  { name: 'TypeScript', icon: siTypescript.path },
-  { name: 'SQLite', icon: siSqlite.path },
-  { name: 'Authentik', icon: siAuthentik.path },
-  { name: 'Ansible', icon: siAnsible.path },
-  { name: 'OpenTofu', icon: siOpentofu.path },
-  { name: 'Forgejo', icon: siForgejo.path },
-  { name: 'Prometheus', icon: siPrometheus.path },
-  { name: 'Grafana', icon: siGrafana.path },
-  { name: 'Homebridge', icon: siHomebridge.path },
+const STACK: { name: string; icon: string; url: string }[] = [
+  { name: 'Linux', icon: siLinux.path, url: 'https://www.kernel.org' },
+  { name: 'Ubuntu', icon: siUbuntu.path, url: 'https://ubuntu.com' },
+  { name: 'Proxmox', icon: siProxmox.path, url: 'https://www.proxmox.com' },
+  { name: 'Docker', icon: siDocker.path, url: 'https://www.docker.com' },
+  { name: 'Caddy', icon: siCaddy.path, url: 'https://caddyserver.com' },
+  { name: 'Bun', icon: siBun.path, url: 'https://bun.sh' },
+  { name: 'Node', icon: siNodedotjs.path, url: 'https://nodejs.org' },
+  { name: 'TypeScript', icon: siTypescript.path, url: 'https://www.typescriptlang.org' },
+  { name: 'SQLite', icon: siSqlite.path, url: 'https://sqlite.org' },
+  { name: 'Authentik', icon: siAuthentik.path, url: 'https://goauthentik.io' },
+  { name: 'Ansible', icon: siAnsible.path, url: 'https://www.ansible.com' },
+  { name: 'OpenTofu', icon: siOpentofu.path, url: 'https://opentofu.org' },
+  { name: 'Forgejo', icon: siForgejo.path, url: 'https://forgejo.org' },
+  { name: 'Prometheus', icon: siPrometheus.path, url: 'https://prometheus.io' },
+  { name: 'Grafana', icon: siGrafana.path, url: 'https://grafana.com' },
+  { name: 'Homebridge', icon: siHomebridge.path, url: 'https://homebridge.io' },
 ];
 // the track holds two copies so a -50% translate loops seamlessly
 const TRACK = [...STACK, ...STACK];
@@ -52,13 +52,25 @@ const TRACK = [...STACK, ...STACK];
   <div class="os-marquee" role="img" aria-label={`Open-source tools celilo builds on: ${STACK.map((t) => t.name).join(', ')}`}>
     <ul class="os-track">
       {
-        TRACK.map((tool, i) => (
-          <li class="os-logo" aria-hidden={i >= STACK.length ? 'true' : undefined} title={tool.name}>
-            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path d={tool.icon} />
-            </svg>
-          </li>
-        ))
+        TRACK.map((tool, i) => {
+          const dup = i >= STACK.length; // second copy: present for the loop only
+          return (
+            <li class="os-logo" aria-hidden={dup ? 'true' : undefined}>
+              <a
+                href={tool.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={tool.name}
+                aria-label={`${tool.name} — project page`}
+                tabindex={dup ? -1 : undefined}
+              >
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d={tool.icon} />
+                </svg>
+              </a>
+            </li>
+          );
+        })
       }
     </ul>
   </div>
@@ -148,11 +160,19 @@ const TRACK = [...STACK, ...STACK];
   .os-logo {
     flex: 0 0 auto;
   }
+  .os-logo a {
+    display: block;
+    color: inherit;
+    transition: color 0.15s, transform 0.15s;
+  }
+  .os-logo a:hover {
+    color: var(--text);
+    transform: translateY(-3px) scale(1.08);
+  }
   .os-logo svg {
     display: block;
     width: 3rem;
     height: 3rem;
-    transition: color 0.15s;
   }
 
   .os-text {
