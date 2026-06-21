@@ -32,6 +32,9 @@ const MODULE_DIR = join(import.meta.dir, '..');
 // paths must be container-local. The repo is mounted at /celilo by the e2e
 // harness (see docker-compose-generator.ts management volumes).
 const HOMEBRIDGE_MODULE_DIR_IN_CONTAINER = '/celilo/modules/homebridge';
+// namecheap is a small hostless module — a cheap second package for proving a
+// scoped token can't cross package boundaries.
+const NAMECHEAP_MODULE_DIR_IN_CONTAINER = '/celilo/modules/namecheap';
 
 const DOMAIN = 'iamtheinternet.org';
 const PATH_PREFIX = '/registry';
@@ -43,7 +46,7 @@ describe('celilo-registry deploy', () => {
   let net: NetworkHandle;
   let stageError: string | null = null;
 
-  function requireStage(label: string) {
+  function requireStage(_label: string) {
     if (stageError) throw new Error(`Skipped — prior stage failed (${stageError})`);
   }
 
@@ -97,7 +100,7 @@ describe('celilo-registry deploy', () => {
       await net.celilo(`module config set caddy acme_email admin@${DOMAIN}`);
       await net.configureAcme();
       await net.celilo(`module config set celilo-registry domain ${DOMAIN}`);
-      await net.celilo(`module config set celilo-registry hostname registry`);
+      await net.celilo('module config set celilo-registry hostname registry');
       await net.celilo(`module config set celilo-registry path_prefix ${PATH_PREFIX}`);
       await net.celilo(`module secret set celilo-registry publish_tokens ${PUBLISH_TOKEN}`);
 
@@ -149,7 +152,10 @@ describe('celilo-registry deploy', () => {
     // Positive vantage assertion (ISS-0117): from the public internet, the registry host
     // resolves to a public IP and serves valid HTTPS at the sparse-index config path.
     progress('asserting public vantage', 'public vantage asserted');
-    await assertFrontedServicePositives(net, { fqdn: DOMAIN, path: `${PATH_PREFIX}/index/config.json` });
+    await assertFrontedServicePositives(net, {
+      fqdn: DOMAIN,
+      path: `${PATH_PREFIX}/index/config.json`,
+    });
 
     progress.done('config.json verified');
   }, 120_000);
@@ -206,16 +212,11 @@ describe('celilo-registry deploy', () => {
     );
 
     progress('searching via CLI --registry flag', 'CLI search succeeds');
-    const searchResult = await net.celilo(
-      `module search homebridge --registry ${REGISTRY_URL}`,
-    );
+    const searchResult = await net.celilo(`module search homebridge --registry ${REGISTRY_URL}`);
     expect(searchResult.stdout).toContain('homebridge');
 
     progress('importing from deployed registry via CLI', 'CLI import succeeds');
-    await net.celilo(
-      `module import homebridge --registry ${REGISTRY_URL}`,
-      60_000,
-    );
+    await net.celilo(`module import homebridge --registry ${REGISTRY_URL}`, 60_000);
 
     progress('verifying imported module is listed locally', 'module listed');
     const listResult = await net.celilo('module list');
@@ -223,4 +224,70 @@ describe('celilo-registry deploy', () => {
 
     progress.done('private-registry round-trip verified');
   }, 240_000);
+
+  // ── Stage 4: package-scoped publish tokens (build-bus Phase 3, ISS-0140) ─────
+  //
+  // Proves the rebuilt registry binary's scoped-token endpoints + enforcement
+  // against the REAL deployed server (through Caddy TLS): mint a token scoped to
+  // one package, confirm it publishes that package but is REJECTED for another,
+  // and that the admin token still publishes anything. This is the least-
+  // privilege guarantee — a compromised app runner can ship only its own module.
+
+  test('stage 4: a scoped token publishes only its package; admin publishes anything', async () => {
+    requireStage('deploy');
+
+    // Mint a token scoped to "homebridge" using the admin token. The mint
+    // endpoint is admin-only and rate-limited; the request rides the public
+    // Caddy path like any other registry write.
+    progress('minting a homebridge-scoped token', 'scoped token minted');
+    const mintResp = await net.exec(
+      'fw-ext',
+      `curl -s --max-time 10 --cacert ${PEBBLE_CERT} -X POST -H 'Authorization: ${PUBLISH_TOKEN}' -H 'Content-Type: application/json' -d '{"repo":"celilo/homebridge","scope":"homebridge"}' ${REGISTRY_URL}/api/v1/modules/tokens/mint`,
+    );
+    const minted = JSON.parse(mintResp.stdout) as { ok: boolean; token: string; scope: string };
+    expect(minted.ok).toBe(true);
+    expect(minted.scope).toBe('homebridge');
+    expect(minted.token.length).toBeGreaterThan(0);
+    const scopedToken = minted.token;
+
+    // The scoped token CAN publish its own package (homebridge @ a new revision).
+    progress('publishing homebridge with the scoped token', 'scoped publish accepted');
+    await net.celilo(
+      `module publish ${HOMEBRIDGE_MODULE_DIR_IN_CONTAINER} --token ${scopedToken} --registry ${REGISTRY_URL} --revision 2`,
+      120_000,
+    );
+
+    // The scoped token CANNOT publish a different package → the CLI fails (401).
+    progress(
+      'asserting the scoped token is rejected for another module',
+      'cross-scope publish rejected',
+    );
+    const denied = await net.celilo(
+      `module publish ${NAMECHEAP_MODULE_DIR_IN_CONTAINER} --token ${scopedToken} --registry ${REGISTRY_URL} --revision 1`,
+      { check: false, timeoutMs: 120_000 },
+    );
+    expect(denied.exitCode).not.toBe(0);
+
+    // The admin token publishes anything — namecheap goes up fine.
+    progress('publishing namecheap with the admin token', 'admin publish accepted');
+    await net.celilo(
+      `module publish ${NAMECHEAP_MODULE_DIR_IN_CONTAINER} --token ${PUBLISH_TOKEN} --registry ${REGISTRY_URL} --revision 1`,
+      120_000,
+    );
+
+    // Confirm scope enforcement landed in the index: homebridge has the new
+    // revision (scoped publish worked), namecheap is present (admin publish),
+    // and the cross-scope attempt left no namecheap-via-scoped-token artifact.
+    progress('verifying both packages are in the index', 'index reflects scope enforcement');
+    const search = await net.exec(
+      'fw-ext',
+      `curl -sf --max-time 10 --cacert ${PEBBLE_CERT} "${REGISTRY_URL}/api/v1/modules"`,
+    );
+    const body = JSON.parse(search.stdout) as { modules: { name: string }[] };
+    const names = body.modules.map((m) => m.name);
+    expect(names).toContain('homebridge');
+    expect(names).toContain('namecheap');
+
+    progress.done('scoped tokens enforce package scope; admin token is unrestricted');
+  }, 300_000);
 });

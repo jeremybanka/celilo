@@ -1,28 +1,31 @@
 /**
  * on_install hook for the `source-forge-probe` e2e fixture
- * (v2/FORGEJO_RUNNER.md Phase A verification).
+ * (v2/FORGEJO_RUNNER.md Phase A + v2/BUILD_BUS.md Phase 3 verification).
  *
  * Exercises the REAL source_forge capability against the deployed Forgejo —
- * the same code path the forgejo-runner module (Phase B) will use:
+ * the same code path real consumers use:
  *   - `issue_runner_token` (asserts a non-empty registration token comes back),
- *   - `revoke_runner` on a non-existent runner (no-op — proves the
- *     `GET .../actions/runners` list shape parses).
+ *   - `registerRepo` (build-bus Phase 3, ISS-0140) — ONLY when the
+ *     `register_repo` config is set: sets the repo's CELILO_PUBLISH_TOKEN
+ *     Actions secret + branch protection, then writes the result to a marker
+ *     the e2e reads. Proves the Forgejo secret + branch-protection API shapes
+ *     that the unit tests can only assume.
  *
- * Writes the issued token to a marker file the e2e reads. Hostless: like
- * namecheap's on_install, this runs on the management/celilo host, where the
- * capability function authenticates to Forgejo's API as the bootstrap admin.
+ * Hostless: like namecheap's on_install, this runs on the management/celilo
+ * host, where the capability function authenticates to Forgejo's API.
  *
  * Scope/owner default to the production path (org `celilo`); override via
  * SOURCE_FORGE_PROBE_{SCOPE,OWNER,REPO,OUT} if needed.
  */
 import { writeFileSync } from 'node:fs';
 import { defineHook } from '@celilo/capabilities';
+import type { SourceForgeProbeConfig } from '../celilo/types';
 
-export default defineHook<Record<string, unknown>, ['source_forge'], [], 'on_install'>({
+export default defineHook<SourceForgeProbeConfig, ['source_forge'], [], 'on_install'>({
   hook: 'on_install',
   requires: ['source_forge'],
   optional: [],
-  handler: async ({ capabilities, logger }) => {
+  handler: async ({ config, capabilities, logger }) => {
     const gf = capabilities.source_forge;
     if (!gf) throw new Error('source_forge capability not available to probe');
 
@@ -39,5 +42,19 @@ export default defineHook<Record<string, unknown>, ['source_forge'], [], 'on_ins
     logger.info(
       `source_forge issued a ${token.length}-char registration token (scope=${scope}, owner=${owner})`,
     );
+
+    // Build-bus Phase 3: exercise registerRepo against the real Forgejo when a
+    // target repo is configured. The e2e creates the repo first, then asserts
+    // the secret + branch protection landed via the Forgejo API.
+    if (config.register_repo) {
+      const result = await gf.registerRepo({
+        repo: config.register_repo,
+        publishToken: config.register_token ?? 'cpt-probe-dummy-token',
+      });
+      writeFileSync('/tmp/source-forge-register.json', JSON.stringify(result));
+      logger.info(
+        `source_forge.registerRepo configured ${result.repo} (protected ${result.protectedBranch})`,
+      );
+    }
   },
 });

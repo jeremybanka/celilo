@@ -17,7 +17,21 @@ requires:
       version: 1.0.0
 
 variables:
-  owns: []
+  owns:
+    # Build-bus Phase 3 (ISS-0140) probe: when set, the hook ALSO exercises
+    # source_forge.registerRepo against the real Forgejo (sets the repo's
+    # CELILO_PUBLISH_TOKEN Actions secret + branch protection) and writes a
+    # marker the e2e reads. Unset (default) → only issue_runner_token runs.
+    - name: register_repo
+      type: string
+      required: false
+      source: user
+      description: "owner/name repo to register (e2e only); unset skips registerRepo"
+    - name: register_token
+      type: string
+      required: false
+      source: user
+      description: "Dummy publish token registerRepo sets as the repo secret (e2e only)"
 
 secrets:
   declares: []
