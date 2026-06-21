@@ -14,9 +14,12 @@ rm -f /run/squid.pid
 # transparent-proxy REDIRECT (:80→3128, :443→3129) forwards every apt fetch to
 # a closed port → "connection refused" — which surfaced as flaky, non-warming
 # `apt install` failures during module deploys (e.g. knot). `squid -z` is
-# idempotent (creates only missing dirs) and synchronous, so running it here
-# guarantees a complete swap tree regardless of image state.
-squid -z -f /etc/squid/squid.conf
+# idempotent (creates only missing dirs). `--foreground` is REQUIRED: a bare
+# `squid -z` daemonizes and lingers (holding /run/squid.pid), so the following
+# `squid -N` would FATAL "Squid is already running"; with --foreground, -z runs
+# synchronously, removes the pid file, and exits clean.
+squid --foreground -z -f /etc/squid/squid.conf
+rm -f /run/squid.pid
 
 echo "forward-proxy ready on ports 3128 (HTTP) / 3129 (HTTPS)"
 exec squid -N -f /etc/squid/squid.conf

@@ -26,8 +26,12 @@ rm -f /run/squid.pid
 # directories") and never binds — so the transparent-proxy REDIRECT below sends
 # every apt fetch to a closed port and target deploys fail with intermittent,
 # non-warming "connection refused" (e.g. knot's `apt install`). `squid -z` is
-# idempotent + synchronous, so running it here guarantees a complete tree.
-squid -z -f /etc/squid/squid.conf
+# idempotent, so running it here guarantees a complete tree. `--foreground` is
+# REQUIRED: a bare `squid -z` daemonizes and lingers (holding /run/squid.pid),
+# so the following `squid -N` would FATAL "Squid is already running"; with
+# --foreground, -z runs synchronously, removes the pid file, and exits clean.
+squid --foreground -z -f /etc/squid/squid.conf
+rm -f /run/squid.pid
 squid -N -f /etc/squid/squid.conf &
 
 # Wait for Squid to be listening on both 3128 (HTTP) and 3129 (HTTPS)
