@@ -1,6 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import HeroMark from '../components/HeroMark.astro';
+import EcosystemDiagram from '../components/EcosystemDiagram.astro';
 ---
 
 <Base title="Home" description="Celilo — deployment infrastructure for digital autonomy.">
@@ -191,7 +192,7 @@ import HeroMark from '../components/HeroMark.astro';
       monthly bill.
     </p>
     <p class="hero-hook">Is there another way?</p>
-    <a class="scroll-cue" href="#more">
+    <a class="scroll-cue" href="#ecosystem">
       <span>Scroll down to read more</span>
       <svg
         class="chevron"
@@ -208,6 +209,8 @@ import HeroMark from '../components/HeroMark.astro';
       </svg>
     </a>
   </section>
+
+  <EcosystemDiagram />
 
   <div class="terminal" id="more">
     <div class="terminal-bar">
