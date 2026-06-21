@@ -1,10 +1,10 @@
 ---
 // Slide 3 — "Open Source software is our greatest technological wealth"
-// The OSS celilo is built on / controls, as a full-bleed auto-scrolling logo
-// marquee (brand logos via simple-icons, monochrome -> tinted to the site teal;
-// build-time only). The track is duplicated for a seamless loop; the animation
-// is transform-only, paused off-screen (IntersectionObserver) and under
-// prefers-reduced-motion.
+// The OSS celilo is built on / controls, laid out as a RANDOM routed "board":
+// each tool is a chip wired into random autorouted circuitry (via
+// @celilo/visualizer's renderIconBoard) and is a clickable link to its project.
+// Logos come from simple-icons at build time; the paths are handed to the
+// browser via a JSON <script> the client script reads.
 import {
   siAnsible,
   siAuthentik,
@@ -24,7 +24,7 @@ import {
   siUbuntu,
 } from 'simple-icons';
 
-const STACK: { name: string; icon: string; url: string }[] = [
+const ITEMS = [
   { name: 'Linux', icon: siLinux.path, url: 'https://www.kernel.org' },
   { name: 'Ubuntu', icon: siUbuntu.path, url: 'https://ubuntu.com' },
   { name: 'Proxmox', icon: siProxmox.path, url: 'https://www.proxmox.com' },
@@ -42,59 +42,30 @@ const STACK: { name: string; icon: string; url: string }[] = [
   { name: 'Grafana', icon: siGrafana.path, url: 'https://grafana.com' },
   { name: 'Homebridge', icon: siHomebridge.path, url: 'https://homebridge.io' },
 ];
-// the track holds two copies so a -50% translate loops seamlessly
-const TRACK = [...STACK, ...STACK];
 ---
 
 <section class="opensource" id="opensource">
   <h2 class="os-title">Open Source software is our<br />greatest technological wealth</h2>
-
-  <div class="os-marquee" role="img" aria-label={`Open-source tools celilo builds on: ${STACK.map((t) => t.name).join(', ')}`}>
-    <ul class="os-track">
-      {
-        TRACK.map((tool, i) => {
-          const dup = i >= STACK.length; // second copy: present for the loop only
-          return (
-            <li class="os-logo" aria-hidden={dup ? 'true' : undefined}>
-              <a
-                href={tool.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                title={tool.name}
-                aria-label={`${tool.name} — project page`}
-                tabindex={dup ? -1 : undefined}
-              >
-                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <path d={tool.icon} />
-                </svg>
-              </a>
-            </li>
-          );
-        })
-      }
-    </ul>
+  <div id="os-board" class="os-board" role="img" aria-label={`Open-source tools celilo builds on: ${ITEMS.map((i) => i.name).join(', ')}`}></div>
+  <div class="os-text">
+    <p>
+      Celilo has modules that deploy and configure all of this software securely
+      and automatically for you in your own environment so that your applications
+      can work seamlessly with it. With celilo, suddenly all of this software is
+      within easy reach.
+    </p>
+    <p>
+      Celilo is also extensible so that if you're missing functionality, it's
+      easy to add.
+    </p>
   </div>
-
-  <p class="os-text">
-    Celilo is open-source software that helps you leverage this great resource.
-    Very little experience required!
-  </p>
   <a class="os-scroll-cue" href="#more">
     <span>Scroll down to read more</span>
-    <svg
-      class="chevron"
-      width="22"
-      height="22"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-    >
+    <svg class="chevron" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M6 9l6 6 6-6" />
     </svg>
   </a>
+  <script type="application/json" id="os-board-items" set:html={JSON.stringify(ITEMS)} />
 </section>
 
 <style>
@@ -105,8 +76,8 @@ const TRACK = [...STACK, ...STACK];
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 3rem;
-    padding: 2rem 0;
+    gap: 2rem;
+    padding: 1.5rem 0;
     text-align: center;
   }
 
@@ -122,68 +93,49 @@ const TRACK = [...STACK, ...STACK];
     background-clip: text;
   }
 
-  /* full-bleed carousel: break out of the centered <main> and fade the edges */
-  .os-marquee {
+  /* full-bleed routed board */
+  .os-board {
     width: 100vw;
     margin-left: calc(50% - 50vw);
-    overflow: hidden;
-    -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
-    mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+    line-height: 0;
+  }
+  .os-board canvas {
+    display: block;
   }
 
-  .os-track {
-    list-style: none;
-    margin: 0;
-    /* vertical padding gives the hover lift/scale headroom so it isn't clipped
-       by the marquee's overflow: hidden (which clips the scrolling edges). */
-    padding: 0.85rem 0;
+  /* each chip = a clickable logo tile over the routed board (styled here; the
+     widget only positions/sizes it and sets the class). */
+  :global(.celilo-icon-chip) {
     display: flex;
     align-items: center;
-    gap: 4.5rem;
-    width: max-content;
+    justify-content: center;
     color: var(--accent-light);
-    /* paused by default; only runs while the slide is on-screen (set via JS) */
-    animation: os-marquee 45s linear infinite;
-    animation-play-state: paused;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    transition: color 0.15s, border-color 0.15s, box-shadow 0.15s, transform 0.15s;
   }
-
-  .opensource.is-visible .os-track {
-    animation-play-state: running;
-  }
-  .os-marquee:hover .os-track {
-    animation-play-state: paused;
-  }
-
-  @keyframes os-marquee {
-    from { transform: translateX(0); }
-    to { transform: translateX(-50%); }
-  }
-
-  .os-logo {
-    flex: 0 0 auto;
-  }
-  .os-logo a {
-    display: block;
-    color: inherit;
-    transition: color 0.15s, transform 0.15s;
-  }
-  .os-logo a:hover {
+  :global(.celilo-icon-chip:hover) {
     color: var(--text);
-    transform: translateY(-3px) scale(1.08);
-  }
-  .os-logo svg {
-    display: block;
-    width: 3rem;
-    height: 3rem;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent), 0 0 18px -6px var(--accent);
+    transform: scale(1.08);
+    z-index: 1;
   }
 
   .os-text {
-    font-size: clamp(1rem, 2.2vw, 1.2rem);
+    font-size: clamp(0.95rem, 2vw, 1.15rem);
     color: var(--muted);
-    max-width: 44rem;
+    max-width: 46rem;
     margin: 0 auto;
     padding: 0 1.5rem;
-    line-height: 1.8;
+    line-height: 1.75;
+  }
+  .os-text p {
+    margin: 0;
+  }
+  .os-text p + p {
+    margin-top: 1rem;
   }
 
   .os-scroll-cue {
@@ -197,10 +149,7 @@ const TRACK = [...STACK, ...STACK];
     text-transform: uppercase;
     color: var(--muted);
   }
-  .os-scroll-cue:hover {
-    color: var(--text);
-    text-decoration: none;
-  }
+  .os-scroll-cue:hover { color: var(--text); text-decoration: none; }
   .os-scroll-cue .chevron {
     stroke: currentColor;
     animation: os-scroll-bounce 2s ease-in-out infinite;
@@ -212,24 +161,64 @@ const TRACK = [...STACK, ...STACK];
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .os-track { animation: none; }
     .os-scroll-cue .chevron { animation: none; }
   }
 </style>
 
 <script>
-  // run the marquee only while the slide is on-screen (transform-only animation,
-  // but no reason to composite it while scrolled away).
-  const section = document.getElementById('opensource');
-  if (section && typeof IntersectionObserver === 'function') {
-    const io = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) section.classList.toggle('is-visible', e.isIntersecting);
-      },
-      { threshold: 0 },
+  import { DARK_PALETTE, LIGHT_PALETTE, renderIconBoard } from '@celilo/visualizer';
+
+  const el = document.getElementById('os-board');
+  const data = document.getElementById('os-board-items');
+  if (el && data?.textContent) {
+    const items = JSON.parse(data.textContent) as { name: string; url: string; icon: string }[];
+    const root = document.documentElement;
+
+    const hexToRgb = (hex: string): [number, number, number] => {
+      let h = hex.trim().replace('#', '');
+      if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      const n = Number.parseInt(h || '0a0a13', 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    };
+    const isLight = () => root.getAttribute('data-theme') === 'light';
+    const board = () => hexToRgb(getComputedStyle(root).getPropertyValue('--bg'));
+    const palette = () => ({ ...(isLight() ? LIGHT_PALETTE : DARK_PALETTE), board: board() });
+
+    const size = () => {
+      const w = Math.round(el.clientWidth || window.innerWidth || 1280);
+      return { width: w, height: Math.round(Math.min(w * 0.42, 620)), inset: Math.round(w * 0.045) };
+    };
+    const pulse = () => ({ intensity: 0.5, density: 0.35, color: isLight() ? '#0e7490' : '#7fdcee', speed: 1.1 });
+    const flicker = { amount: 0.35, speed: 0.35 };
+
+    const handle = renderIconBoard(el, items, {
+      ...size(),
+      palette: palette(),
+      chipSize: 64,
+      paintSpeed: 4,
+      pulse: pulse(),
+      flicker,
+      startWhenVisible: true,
+    });
+
+    let t: ReturnType<typeof setTimeout>;
+    const onResize = () => {
+      clearTimeout(t);
+      t = setTimeout(() => handle.setOptions(size()), 250);
+    };
+    window.addEventListener('resize', onResize);
+
+    const themeObserver = new MutationObserver(() =>
+      handle.setOptions({ palette: palette(), pulse: pulse() }),
     );
-    io.observe(section);
-  } else {
-    section?.classList.add('is-visible');
+    themeObserver.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+
+    if (import.meta.hot) {
+      import.meta.hot.dispose(() => {
+        window.removeEventListener('resize', onResize);
+        themeObserver.disconnect();
+        handle.destroy();
+      });
+    }
   }
 </script>
