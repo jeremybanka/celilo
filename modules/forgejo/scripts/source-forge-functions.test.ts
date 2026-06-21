@@ -66,3 +66,80 @@ describe('createForgejoSourceForge.issue_runner_token', () => {
     );
   });
 });
+
+describe('createForgejoSourceForge.registerRepo (ISS-0140)', () => {
+  test('sets CELILO_PUBLISH_TOKEN secret + creates branch protection when absent', async () => {
+    const { forge, calls } = makeForge([
+      ok('/actions/secrets/CELILO_PUBLISH_TOKEN', {}),
+      ok('/branch_protections', [], true), // GET → no existing protection
+      ok('/branch_protections', {}), // POST create
+    ]);
+
+    const result = await forge.registerRepo({
+      repo: 'celilo/lunacycle',
+      publishToken: 'cpt-scoped-token',
+    });
+
+    expect(result).toEqual({ repo: 'celilo/lunacycle', protectedBranch: 'main' });
+
+    // The secret PUT carries the token under `data` with token auth.
+    const secretCall = calls.find((c) =>
+      c.url.endsWith('/api/v1/repos/celilo/lunacycle/actions/secrets/CELILO_PUBLISH_TOKEN'),
+    );
+    expect(secretCall?.init?.method).toBe('PUT');
+    expect(JSON.parse(secretCall?.init?.body as string)).toEqual({ data: 'cpt-scoped-token' });
+    expect((secretCall?.init?.headers as Record<string, string>).Authorization).toBe(expectedAuth);
+
+    // Branch protection CREATED (POST) since GET returned none.
+    const bpPost = calls.find(
+      (c) => c.url.endsWith('/branch_protections') && c.init?.method === 'POST',
+    );
+    expect(JSON.parse(bpPost?.init?.body as string).rule_name).toBe('main');
+  });
+
+  test('updates (PATCH) existing branch protection instead of creating', async () => {
+    const { forge, calls } = makeForge([
+      ok('/actions/secrets/CELILO_PUBLISH_TOKEN', {}),
+      ok('/branch_protections', [{ rule_name: 'main' }], true), // GET → already protected
+      ok('/branch_protections/main', {}), // PATCH update
+    ]);
+
+    await forge.registerRepo({ repo: 'celilo/lunacycle', publishToken: 't' });
+
+    expect(
+      calls.some((c) => c.url.endsWith('/branch_protections/main') && c.init?.method === 'PATCH'),
+    ).toBe(true);
+    expect(calls.some((c) => c.init?.method === 'POST')).toBe(false);
+  });
+
+  test('honors a custom default branch and required checks', async () => {
+    const { forge, calls } = makeForge([
+      ok('/actions/secrets/CELILO_PUBLISH_TOKEN', {}),
+      ok('/branch_protections', [], true),
+      ok('/branch_protections', {}),
+    ]);
+
+    const result = await forge.registerRepo({
+      repo: 'celilo/lunacycle',
+      publishToken: 't',
+      defaultBranch: 'release',
+      requiredChecks: ['ci', 'e2e'],
+    });
+
+    expect(result.protectedBranch).toBe('release');
+    const bpPost = calls.find(
+      (c) => c.url.endsWith('/branch_protections') && c.init?.method === 'POST',
+    );
+    const body = JSON.parse(bpPost?.init?.body as string);
+    expect(body.rule_name).toBe('release');
+    expect(body.enable_status_check).toBe(true);
+    expect(body.status_check_contexts).toEqual(['ci', 'e2e']);
+  });
+
+  test('rejects a malformed repo path', async () => {
+    const { forge } = makeForge([]);
+    await expect(forge.registerRepo({ repo: 'no-slash', publishToken: 't' })).rejects.toThrow(
+      /owner\/name/,
+    );
+  });
+});

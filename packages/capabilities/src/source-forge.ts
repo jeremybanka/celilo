@@ -42,8 +42,39 @@ export interface IssueRunnerTokenResult {
 }
 
 /**
+ * Register an app's repo with the forge so its CI can publish to celilo-registry
+ * (build-bus Phase 3, ISS-0140 / v2/BUILD_BUS.md). The app declares the static
+ * facts in its manifest `source_forge:` block; a deploy hook reads them and makes
+ * this call. celilo does NOT commit anything to the repo — the app owns its own
+ * `.forgejo/workflows`; `registerRepo` only sets the secret + repo settings.
+ */
+export interface RegisterRepoRequest {
+  /** Repo path on the forge, `owner/name` (e.g. `celilo/lunacycle`). */
+  repo: string;
+  /**
+   * The package-scoped publish token to set as the repo's `CELILO_PUBLISH_TOKEN`
+   * Forgejo Actions secret (minted via the `registry_publish` capability).
+   */
+  publishToken: string;
+  /** Default branch to protect. Defaults to `main`. */
+  defaultBranch?: string;
+  /**
+   * Status-check contexts CI must pass before merge (branch protection). Empty
+   * (default) protects the branch without pinning specific check names.
+   */
+  requiredChecks?: string[];
+}
+
+export interface RegisterRepoResult {
+  /** The repo that was configured. */
+  repo: string;
+  /** The branch that branch-protection was applied to. */
+  protectedBranch: string;
+}
+
+/**
  * Public interface exposed by the `source_forge` capability to consuming
- * modules (the forgejo-actions runner).
+ * modules (the forgejo-actions runner; build-bus app modules).
  */
 export interface SourceForgeCapability {
   /**
@@ -52,4 +83,12 @@ export interface SourceForgeCapability {
    * scope, so repeated calls return the same value until it is reset.
    */
   issue_runner_token(request: IssueRunnerTokenRequest): Promise<IssueRunnerTokenResult>;
+
+  /**
+   * Configure a repo for celilo CI publishing: set its `CELILO_PUBLISH_TOKEN`
+   * Actions secret + apply standard repo settings (branch protection). Idempotent
+   * — the secret is upserted and branch protection is created-or-updated, so
+   * re-running (e.g. on token rotation) reconciles cleanly.
+   */
+  registerRepo(request: RegisterRepoRequest): Promise<RegisterRepoResult>;
 }

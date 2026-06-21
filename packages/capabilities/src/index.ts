@@ -89,7 +89,15 @@ export type {
   SourceForgeScope,
   IssueRunnerTokenRequest,
   IssueRunnerTokenResult,
+  RegisterRepoRequest,
+  RegisterRepoResult,
 } from './source-forge';
+export type {
+  RegistryPublishCapability,
+  MintScopedTokenRequest,
+  MintScopedTokenResult,
+  RevokeRepoRequest,
+} from './registry-publish';
 export type {
   DnsRegistration,
   DnsRegistrarCapability,

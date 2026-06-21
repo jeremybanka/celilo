@@ -62,6 +62,9 @@ provides:
         forge_dmz_ip: "$self:idp_dmz_ip"
       functions:
         - issue_runner_token
+        # Build-bus Phase 3 (ISS-0140): configure an app repo for celilo CI
+        # publishing — set CELILO_PUBLISH_TOKEN + branch protection.
+        - registerRepo
 
 variables:
   owns:

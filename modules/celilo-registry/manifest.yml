@@ -18,6 +18,20 @@ requires:
     storage: local-lvm
     zone: app
 
+provides:
+  # Build-bus Phase 3 (ISS-0140 / v2/BUILD_BUS.md): the registry mints + revokes
+  # per-repo, package-scoped publish tokens. `source_forge.registerRepo` consumes
+  # this to obtain the token it sets as a repo's CELILO_PUBLISH_TOKEN Actions
+  # secret — so each app's CI can publish only its own module, never another.
+  # Purely imperative (no data block): the provider calls the registry's admin
+  # token endpoints with an admin (`*`-scoped) PUBLISH_TOKENS line.
+  capabilities:
+    - name: registry_publish
+      version: 1.0.0
+      functions:
+        - mintScopedToken
+        - revokeRepo
+
 variables:
   owns:
     - name: target_node
