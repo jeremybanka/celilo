@@ -12,7 +12,7 @@
 
 import { execSync } from 'node:child_process';
 import { join } from 'node:path';
-import { writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { generateSharedInfraYaml, SHARED_PROJECT_NAME, SHARED_NETWORKS } from './docker-compose-generator';
 import { ensureRegistryServerBundle } from './registry-bundle';
 
@@ -145,6 +145,23 @@ export async function ensureSharedInfra(): Promise<void> {
   // Generate and write compose file
   const yaml = generateSharedInfraYaml();
   writeFileSync(join(e2eDir, SHARED_COMPOSE_FILE), yaml);
+
+  // Seed the live DNS zone files from their templates BEFORE the compose
+  // mounts them. config/dns/{iamtheinternet.org,example.net}.zone are
+  // gitignored runtime state (scrubDnsZones rewrites them per-test); on a
+  // fresh checkout they don't exist yet, and a Docker bind-mount of a missing
+  // host path silently creates an empty DIRECTORY — so Knot serves no zone and
+  // DNS convergence times out. Seeding here makes the bind-mount targets real
+  // files, so shared infra bootstraps from a clean checkout (e.g. CI builder).
+  for (const zone of ['iamtheinternet.org', 'example.net']) {
+    const tpl = join(e2eDir, 'config', 'dns', 'templates', `${zone}.zone`);
+    const live = join(e2eDir, 'config', 'dns', `${zone}.zone`);
+    // Remove an empty dir left by a prior bind-mount on a missing path.
+    if (existsSync(live) && statSync(live).isDirectory()) {
+      rmSync(live, { recursive: true, force: true });
+    }
+    copyFileSync(tpl, live);
+  }
 
   // Build and start
   console.log('[progress:start] building shared infrastructure images | shared images built');
