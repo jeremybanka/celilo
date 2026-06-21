@@ -20,3 +20,10 @@ export {
   type NetworkDiagramOptions,
   renderNetworkDiagram,
 } from './render-network-diagram';
+export {
+  ICON_BOARD_DEFAULTS,
+  type IconBoardHandle,
+  type IconBoardItem,
+  type IconBoardWidgetOptions,
+  renderIconBoard,
+} from './render-icon-board';
