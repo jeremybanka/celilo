@@ -1,26 +1,45 @@
 ---
 // Slide 3 — "Open Source software is our greatest technological wealth"
-// The OSS celilo is built on, shown as a grid of silicon-"chip" tiles matching
-// the diagram motif. Static (no canvas).
-const STACK = [
-  'Linux',
-  'Proxmox',
-  'iptables',
-  'Caddy',
-  'Bun',
-  'Node',
-  'SQLite',
-  'Authentik',
-  'Knot',
-  'Unbound',
-  'Technitium',
+// The OSS celilo is built on / controls, as silicon-"chip" tiles. Brand logos
+// (simple-icons, monochrome so they tint to the site teal) where they exist;
+// the rest fall back to a name-only chip. simple-icons is build-time only.
+import { siAuthentik, siBun, siCaddy, siLinux, siNodedotjs, siProxmox, siSqlite } from 'simple-icons';
+
+interface Tool {
+  name: string;
+  icon?: string; // simple-icons 24x24 path; omitted = name-only chip
+}
+
+const STACK: Tool[] = [
+  { name: 'Linux', icon: siLinux.path },
+  { name: 'Proxmox', icon: siProxmox.path },
+  { name: 'iptables' },
+  { name: 'Caddy', icon: siCaddy.path },
+  { name: 'Bun', icon: siBun.path },
+  { name: 'Node', icon: siNodedotjs.path },
+  { name: 'SQLite', icon: siSqlite.path },
+  { name: 'Authentik', icon: siAuthentik.path },
+  { name: 'Knot' },
+  { name: 'Unbound' },
+  { name: 'Technitium' },
 ];
 ---
 
 <section class="opensource" id="opensource">
   <h2 class="os-title">Open Source software is our<br />greatest technological wealth</h2>
   <ul class="os-grid">
-    {STACK.map((name) => <li class="os-chip">{name}</li>)}
+    {
+      STACK.map((tool) => (
+        <li class:list={['os-chip', { 'os-chip--text': !tool.icon }]}>
+          {tool.icon && (
+            <svg class="os-logo" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d={tool.icon} />
+            </svg>
+          )}
+          <span>{tool.name}</span>
+        </li>
+      ))
+    }
   </ul>
   <p class="os-text">
     Celilo is open-source software that helps you leverage this great resource.
@@ -68,7 +87,6 @@ const STACK = [
     background-clip: text;
   }
 
-  /* the OSS tools as silicon-"chip" tiles, echoing the network-diagram chips */
   .os-grid {
     list-style: none;
     padding: 0;
@@ -77,18 +95,36 @@ const STACK = [
     flex-wrap: wrap;
     justify-content: center;
     gap: 1rem;
-    max-width: 56rem;
+    max-width: 60rem;
   }
 
+  /* each tool as a silicon-"chip" tile, echoing the network-diagram chips */
   .os-chip {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-width: 7.5rem;
+    min-height: 6rem;
     font-family: var(--font-mono);
-    font-size: clamp(0.95rem, 1.6vw, 1.25rem);
+    font-size: clamp(0.9rem, 1.4vw, 1.1rem);
     color: var(--accent-light);
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 0.7rem 1.25rem;
+    border-radius: 10px;
+    padding: 1rem 1.25rem;
     transition: border-color 0.15s, color 0.15s, box-shadow 0.15s;
+  }
+
+  /* name-only chips center their label in the same footprint as logo chips */
+  .os-chip--text {
+    font-size: clamp(1rem, 1.7vw, 1.25rem);
+  }
+
+  .os-logo {
+    width: 2rem;
+    height: 2rem;
   }
 
   .os-chip:hover {

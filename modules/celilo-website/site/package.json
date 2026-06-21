@@ -10,5 +10,8 @@
   "dependencies": {
     "@celilo/visualizer": "workspace:^",
     "astro": "^5.7.0"
+  },
+  "devDependencies": {
+    "simple-icons": "^16.24.0"
   }
 }
