@@ -16,6 +16,7 @@ export * from './gen/board';
 export * from './gen/events';
 export * from './gen/nets';
 export * from './gen/components';
+export * from './gen/diagram';
 
 // sim — the TRON light-cycle simulation
 export * from './sim/lightcycle';
