@@ -20,13 +20,13 @@ summary: |
   rough edge worth closing.
 
 scope: |
-  The git_forge capability (`modules/forgejo/scripts/git-forge-functions.ts`,
-  `packages/capabilities/src/git-forge.ts`) intentionally ships ONLY
+  The source_forge capability (`modules/forgejo/scripts/source-forge-functions.ts`,
+  `packages/capabilities/src/source-forge.ts`) intentionally ships ONLY
   `issue_runner_token` for v1 — a `revoke_runner` was prototyped but removed
   because no REST/CLI path can back it (see notes). Deregistration instead
   belongs in the future forgejo-runner module's `on_uninstall` hook
   (v2/FORGEJO_RUNNER.md Phase B), which knows its own runner name and the forge
-  URL (`git_forge.data.instance_url`). Drive the web UI with Playwright: log in
+  URL (`source_forge.data.instance_url`). Drive the web UI with Playwright: log in
   as the bootstrap admin, open `/org/{org}/settings/actions/runners`, match the
   runner by name, click delete (handles CSRF/confirm). Keep the Playwright +
   chromium dependency in the runner module (a browser is at home in CI infra),
@@ -39,7 +39,7 @@ acceptance:
     or `forgejo` CLI for runner deletion (re-verify against the then-current
     Forgejo version before implementing — the API may gain this).
   - The Playwright/chromium dependency lives in the forgejo-runner module, not
-    the forgejo server module / git_forge capability.
+    the forgejo server module / source_forge capability.
   - Recurrence gate — an e2e that deploys a runner, runs
     `module remove forgejo-runner`, then asserts the runner no longer appears in
     the org's runner list (so the gap can't silently return).
@@ -49,7 +49,7 @@ related:
   issues: [ISS-0104]
 
 notes: |
-  2026-06-14 — Filed by the operator after the git_forge Phase-A verification
+  2026-06-14 — Filed by the operator after the source_forge Phase-A verification
   e2e (option 2 in v2/FORGEJO_RUNNER.md). The e2e proved `issue_runner_token`
   works against real Forgejo (issued a 40-char org-scoped registration token
   via Basic-auth-as-bootstrap-admin) but caught that `revoke_runner` as
@@ -57,9 +57,9 @@ notes: |
   the keep'd stack ruled out the REST API (only registration-token endpoints)
   and the `forgejo actions` CLI (only generate-runner-token); the web UI org
   runner settings page is the sole delete path. `revoke_runner` was therefore
-  dropped from the git_forge capability for v1 rather than shipped as a
+  dropped from the source_forge capability for v1 rather than shipped as a
   warn-only no-op. Operator's preferred direction (agreed, not yet
   implemented): relocate deregistration to the forgejo-runner module's
-  on_uninstall hook, driven by Playwright — keeps git_forge fetch-clean and
+  on_uninstall hook, driven by Playwright — keeps source_forge fetch-clean and
   avoids hanging chromium on the server module's capability path. Deferred on
   purpose; "probably doable, not critical path."

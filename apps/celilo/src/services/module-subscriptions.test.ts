@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineEvents, openBus } from '@celilo/event-bus';
+import { parse as parseYaml } from 'yaml';
 import { closeDb, getDb } from '../db/client';
+import { ModuleManifestSchema } from '../manifest/schema';
 import { ModuleSubscriptionSchema } from '../manifest/schema';
 import type { ModuleManifest } from '../manifest/schema';
 import { setupTestDatabase as migrateDbFile } from '../test-utils/setup-test-db';
@@ -339,5 +342,32 @@ describe('resyncAllSubscriptions (ISS-0088)', () => {
     resyncAllSubscriptions();
     resyncAllSubscriptions();
     expect(subscriberNames()).toEqual(['caddy.reconcile']);
+  });
+});
+
+describe('build-bus registry-poll wiring (ISS-0139)', () => {
+  // The CD poll is wired as a celilo-mgmt manifest subscription so it registers
+  // ONLY on the management host. Guard the exact handler/pattern against drift.
+  const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
+
+  it('celilo-mgmt subscribes the registry poll to timer.tick.15m', () => {
+    const manifestPath = join(REPO_ROOT, 'modules', 'celilo-mgmt', 'manifest.yml');
+    const manifest = ModuleManifestSchema.parse(parseYaml(readFileSync(manifestPath, 'utf-8')));
+
+    const poll = manifest.subscriptions?.find((s) => s.name === 'registry-poll');
+    expect(poll).toBeDefined();
+    expect(poll?.pattern).toBe('timer.tick.15m');
+    // A literal handler command (the CLI poll), not a hook — see manifest comment.
+    expect(poll?.handler).toBe('celilo module upgrade');
+    expect(poll?.hook).toBeUndefined();
+
+    const resolved = resolveSubscription(
+      // biome-ignore lint/style/noNonNullAssertion: asserted defined above
+      poll!,
+      'celilo-mgmt',
+      '/modules/celilo-mgmt',
+    );
+    expect(resolved.name).toBe('celilo-mgmt.registry-poll');
+    expect(resolved.handler).toBe('celilo module upgrade');
   });
 });

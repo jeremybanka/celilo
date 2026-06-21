@@ -17,7 +17,7 @@ history-scrubbed `infra` repo now self-hosts on this forge
 `.forgejo/workflows/*` remain (they need the runner). The Phase 2
 **runner** now has its own focused design — [[v2/FORGEJO_RUNNER.md]] —
 which expands the thin sketch in this doc's Implementation Plan and
-pins down the `git_forge` capability (the open question in the manifest
+pins down the `source_forge` capability (the open question in the manifest
 sketch's `provides:` block).
 
 ## Context
@@ -417,7 +417,7 @@ requires:
 
 provides:
   capabilities: []         # v1: forgejo is a leaf consumer.
-                           # v2 may provide a `git_forge` capability so
+                           # v2 may provide a `source_forge` capability so
                            # the runner module declares it as a dep.
 
 variables:
@@ -671,15 +671,15 @@ days total for Phase 1.**
 
 ### Phase 2 — Self-hosted runner — **SHIPPED (2026-06-14)**
 
-**Shipped per [[v2/FORGEJO_RUNNER.md]] Phases A+B** — the `git_forge`
+**Shipped per [[v2/FORGEJO_RUNNER.md]] Phases A+B** — the `source_forge`
 capability (5528baa) + `modules/forgejo-runner` light module (259a513),
 cele2e-green (deploys, SSH-registers against the real forge, runs as a
 daemon). Host-mode execution (so the e2e sim needs no nested Docker); the
 Docker `builder` profile is a deferred fast-follow. Original plan summary:
 
 - Add `modules/forgejo-runner/manifest.yml` (separate module from
-  the server). Likely declares a `git_forge` capability dep —
-  meaning Phase 1's forgejo module starts providing `git_forge` at
+  the server). Likely declares a `source_forge` capability dep —
+  meaning Phase 1's forgejo module starts providing `source_forge` at
   this point.
 - Runner registers with forgejo using a registration token issued
   by the server, supplied via the secret store.
@@ -807,7 +807,7 @@ v2 specs assume exists:
   natively. Not blocking for v1, but worth a sketch in the
   build-bus design.
 - **Forgejo-as-capability-provider.** Should the server module
-  eventually `provides: git_forge`? Probably yes once the runner
+  eventually `provides: source_forge`? Probably yes once the runner
   module needs to declare a dependency (Phase 2). Defer the
   capability shape until the runner is being designed.
 

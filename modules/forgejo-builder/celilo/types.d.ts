@@ -5,7 +5,7 @@
 /**
  * Configuration shape for the Forgejo Builder module.
  *
- * VM-based, Docker-capable Forgejo Actions runner for celilo's build + publish pipeline (FORGEJO_CI_PUBLISH.md Phase 2). The heavier sibling of forgejo-runner: where the `light` runner is a host-mode LXC for unit/lint jobs, the builder is a real-kernel VM (requires.system.type: vm — the first consumer of VM_INFRA_TYPE.md) with Docker, so it can run hermetic release builds and the full cele2e suite. Consumes git_forge for a registration token (same as forgejo-runner) and registers a multi-label runner: `docker` for hermetic per-build jobs, `native` for cele2e (which drives the host's Docker directly — no docker-in-docker). Lives in the dmz, outbound-only, so egress can be allow-listed. Deregistration on uninstall is deferred (ISS-0110), same as forgejo-runner.
+ * VM-based, Docker-capable Forgejo Actions runner for celilo's build + publish pipeline (FORGEJO_CI_PUBLISH.md Phase 2). The heavier sibling of forgejo-runner: where the `light` runner is a host-mode LXC for unit/lint jobs, the builder is a real-kernel VM (requires.system.type: vm — the first consumer of VM_INFRA_TYPE.md) with Docker, so it can run hermetic release builds and the full cele2e suite. Consumes source_forge for a registration token (same as forgejo-runner) and registers a multi-label runner: `docker` for hermetic per-build jobs, `native` for cele2e (which drives the host's Docker directly — no docker-in-docker). Lives in the dmz, outbound-only, so egress can be allow-listed. Deregistration on uninstall is deferred (ISS-0110), same as forgejo-runner.
  *
  * Fields are derived from `variables.owns` and `variables.imports` in the
  * module manifest. Optional fields (marked with `?`) correspond to variables
@@ -24,9 +24,9 @@ export type ForgejoBuilderConfig = {
   vm_template: string;
   /** VM hostname */
   hostname: string;
-  /** Forgejo public hostname to register against (derived from git_forge capability) */
+  /** Forgejo public hostname to register against (derived from source_forge capability) */
   forge_fqdn?: string;
-  /** caddy dmz ingress IP for forge_fqdn, pinned in /etc/hosts (derived from git_forge capability) */
+  /** caddy dmz ingress IP for forge_fqdn, pinned in /etc/hosts (derived from source_forge capability) */
   forge_dmz_ip?: string;
   /** Forgejo org the runner registers under. Org-scoped so one builder pool serves every repo in the org (celilo + lunacycle). */
   runner_org: string;

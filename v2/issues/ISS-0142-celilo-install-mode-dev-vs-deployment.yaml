@@ -1,0 +1,67 @@
+id: ISS-0142
+title: celilo install mode — dev (dev-box = deploy-box, local-path update) vs deployment (registry-poll CD)
+status: open
+category: design
+severity: low
+created: 2026-06-20
+tags: [
+  install-mode,
+  system-config,
+  build-bus,
+  module-update,
+  registry,
+  dev-workflow,
+  celilo-mgr,
+]
+
+summary: |
+  `celilo module update <path>` (refresh a module's code from a LOCAL path) is the
+  "your dev machine IS your deployment machine" workflow — edit code locally,
+  then update + deploy on the same box (turnip's old model). celilo-mgr has
+  graduated past this: it's a dedicated deployment box whose source of truth is
+  the celilo-registry, and the build bus (v2/BUILD_BUS.md) has it PULL from the
+  registry via a timer poll. But the local-path workflow is still legitimate for
+  others. celilo should carry an explicit **install mode** setting so each
+  install knows its role, and behaviors gate off it instead of every box behaving
+  the same.
+
+scope: |
+  A system-level setting on a celilo install (system_config) expressing its mode:
+  - **dev** — dev-box = deploy-box. `module update <path>` from local source is a
+    first-class workflow; the registry-poll auto-upgrade (ISS-0139) is OFF (you
+    push from local, you don't pull from a registry).
+  - **deployment** (celilo-mgr today) — the registry is the source of truth;
+    registry-poll CD is ON; local-path `module update` is discouraged/warned
+    (it sidesteps the registry + the published-artifact provenance).
+
+  What the mode gates:
+  - whether the registry-poll CD job (ISS-0139) runs at all;
+  - whether `module update <path>` (local-path) is offered without a warning;
+  - default for `auto_upgrade` resolution.
+
+  Decide the setting's name + home (`celilo system config set install_mode …`?),
+  the default (probably `dev` for a fresh install, set to `deployment` when a box
+  is provisioned as a management server), and migration for existing installs.
+
+acceptance:
+  - "An install carries an explicit mode (dev | deployment) in system config, settable + inspectable via the CLI."
+  - "The registry-poll CD job (ISS-0139) only runs in deployment mode."
+  - "In deployment mode, a local-path `module update` warns that it sidesteps the registry; in dev mode it's a clean first-class path."
+  - "Fresh-install default + how celilo-mgr ends up in deployment mode are documented."
+
+related:
+  docs: [
+    v2/BUILD_BUS.md,
+  ]
+  # ISS-0139 (registry-poll CD job) is related but on an unmerged branch, not yet
+  # on main — referenced in scope/notes prose instead.
+  issues: []
+
+notes: |
+  2026-06-20: Filed at operator request during the build-bus construction. The
+  operator: "module update is for the use-case where your dev machine is your
+  deployment machine (turnip). We've graduated from it, but others may still want
+  it — let's have a setting in celilo-mgr for whether you want this." Surfaced
+  while distinguishing `module update` (local-path code refresh) from the new
+  `module upgrade` verb (registry-driven update → backup → deploy → verify,
+  ISS-0138).

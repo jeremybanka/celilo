@@ -16,9 +16,10 @@ import type { DhcpServerCapability } from './dhcp-server';
 import type { DnsInternalCapability } from './dns-internal';
 import type { DnsRegistrarCapability } from './dns-registrar';
 import type { FirewallCapability } from './firewall';
-import type { GitForgeCapability } from './git-forge';
 import type { IdpCapability } from './idp';
 import type { PublicWebCapability } from './public-web';
+import type { RegistryPublishCapability } from './registry-publish';
+import type { SourceForgeCapability } from './source-forge';
 
 /**
  * Map of capability name → interface type.
@@ -31,7 +32,8 @@ export interface CapabilityRegistry {
   idp: IdpCapability;
   dns_registrar: DnsRegistrarCapability;
   firewall: FirewallCapability;
-  git_forge: GitForgeCapability;
+  source_forge: SourceForgeCapability;
+  registry_publish: RegistryPublishCapability;
   dhcp_server: DhcpServerCapability;
   dns_internal: DnsInternalCapability;
   /**
@@ -86,7 +88,8 @@ export const KNOWN_CAPABILITY_NAMES = [
   'idp',
   'dns_registrar',
   'firewall',
-  'git_forge',
+  'source_forge',
+  'registry_publish',
   'dhcp_server',
   'dns_internal',
   'cross_module_read',

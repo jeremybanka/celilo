@@ -141,6 +141,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'remove',
       'search',
       'update',
+      'upgrade',
       'verify',
       'audit',
       'backup',

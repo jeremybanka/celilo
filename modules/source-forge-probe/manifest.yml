@@ -1,11 +1,11 @@
 # yaml-language-server: $schema=../../schemas/module-manifest.schema.json
 celilo_contract: "1.0"
-id: git-forge-probe
-name: git_forge Probe
+id: source-forge-probe
+name: source_forge Probe
 version: 1.0.0
 description: >-
   E2E probe for v2/FORGEJO_RUNNER.md Phase A. Its on_install hook calls the
-  git_forge capability (issue_runner_token + revoke_runner) against the
+  source_forge capability (issue_runner_token + revoke_runner) against the
   deployed Forgejo and writes the issued token to a marker file the e2e
   reads — verifying the capability's real Forgejo API contract before the
   forgejo-runner module (Phase B) is built on top of it. Hostless: runs only
@@ -13,7 +13,7 @@ description: >-
 
 requires:
   capabilities:
-    - name: git_forge
+    - name: source_forge
       version: 1.0.0
 
 variables:

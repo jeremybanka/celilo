@@ -1,0 +1,61 @@
+id: ISS-0138
+title: "Build-bus Phase 1 — `celilo module upgrade` verb + deploy-posture classifier"
+status: open
+category: feature
+severity: medium
+created: 2026-06-20
+tags: [
+  build-bus,
+  ci-cd,
+  module-upgrade,
+  deploy,
+  backup,
+  deploy-posture,
+  semver,
+]
+
+summary: |
+  Phase 1 of the reworked build bus (v2/BUILD_BUS.md). A single CD verb that the
+  poll job (Phase 2 / ISS-0139) and operators both call:
+
+    module upgrade <name> = module update <name>   # refresh def from registry
+                          → [backup]               # gated by deploy posture
+                          → module deploy <name>    # idempotent
+                          → verify                  # existing health/verify hook
+
+  Pure composition of existing pieces, so it's the smallest independently useful
+  slice. Includes the deploy-POSTURE classifier that decides fast vs. safe.
+
+scope: |
+  - `celilo module upgrade <name>` command (registry + routing + completion +
+    coverage test), composing update → [backup] → deploy → verify.
+  - Deploy-posture classifier (pure, Rule 10):
+    - DEFAULT from the semver delta of installed → new version: revision-only
+      (`+N`) or `patch` → FAST (skip backup + extended verify); `minor`/`major`
+      → SAFE (backup + full verify). Read from version NUMBERS, never changesets.
+    - Per-release override: `deploy_posture: fast|safe` in the .netapp release
+      metadata (release.json); celilo reads the field, app-CI sets it.
+    - Per-module policy: `upgrade_policy: by-semver|always-safe|always-fast`
+      (manifest default, operator-overridable via config); `always-safe` is a
+      hard floor.
+    - Precedence: module `always-safe` → per-release metadata → semver default.
+  - Backup integrates the existing `celilo backup` path; verify uses the
+    module's existing health_check/verify hook (no new verify mechanism).
+
+acceptance:
+  - "`celilo module upgrade <name>` runs update → [backup] → deploy → verify as one verb, with the backup gated by the resolved posture."
+  - "Posture classifier (unit-tested): revision/patch ⇒ fast (no backup); minor/major ⇒ safe (backup); per-release deploy_posture and per-module upgrade_policy override per the documented precedence (always-safe floor)."
+  - "A failed post-deploy verify surfaces clearly (does not silently pass)."
+  - "Tab completion + completion-coverage test for the new command."
+
+related:
+  docs: [
+    v2/BUILD_BUS.md,
+  ]
+  issues: [ISS-0139, ISS-0140, ISS-0141]
+
+notes: |
+  2026-06-20: Filed as the implementation backlog for the BUILD_BUS rework
+  (forge-CI → registry → poll-CD). Phase 1 is the foundation Phase 2's poll job
+  calls. Builds on `module update`/`deploy`/`backup` + the module health/verify
+  hook, all of which exist. Related: ISS-0137 (Authentik token option, deferred).

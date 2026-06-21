@@ -1,0 +1,38 @@
+# Reference: celilo app PR-validation workflow (build-bus Phase 4, ISS-0141).
+#
+# Copy into your app repo as `.forgejo/workflows/pr-validate.yml`. celilo never
+# commits this for you — your app owns its workflows (v2/BUILD_BUS.md). Runs on
+# the LIGHT forgejo-runner (label `native`: host-mode, no Docker) — fast checks
+# only. Heavy e2e lives in release.yml on the builder runner.
+#
+# Adjust the install/check steps to your app's toolchain; the shape (validate on
+# every PR, before merge gates a publish) is the reference.
+
+name: pr-validate
+
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate:
+    runs-on: native # the light celilo runner (forgejo-runner, host-mode)
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: |
+          curl -fsSL https://bun.sh/install | bash
+          echo "$HOME/.bun/bin" >> "$GITHUB_PATH"
+
+      - name: Install deps
+        run: bun install --frozen-lockfile
+
+      - name: Lint + format check
+        run: bunx biome check .
+
+      - name: Typecheck
+        run: bunx tsc --noEmit
+
+      - name: Unit tests
+        run: bun test

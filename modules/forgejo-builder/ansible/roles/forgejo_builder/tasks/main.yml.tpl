@@ -9,7 +9,7 @@
 #   3. Paths / service name are builder-specific (/var/lib/forgejo-builder, etc.).
 #
 # As with forgejo-runner: Ansible installs + configures but does NOT register or
-# start the daemon. Registration requires a token from the git_forge capability,
+# start the daemon. Registration requires a token from the source_forge capability,
 # available only in the on_install hook (scripts/setup.ts), which SSHes in, runs
 # `forgejo-runner register`, then `systemctl enable --now forgejo-builder`.
 

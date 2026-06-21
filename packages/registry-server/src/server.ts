@@ -19,19 +19,19 @@
  * can publish-then-import against a live registry.
  */
 
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { TokenAuth } from './auth';
-import { landingResponse } from './landing';
 import {
+  type BootstrapEntry,
   bootstrapIndexEntry,
   packageBootstrapModule,
   scanBootstrapDir,
   scanUploadsDir,
-  type BootstrapEntry,
 } from './bootstrap';
-import { clientIp, createRateLimiter, type RateLimiter } from './rate-limit';
-import { RegistryStorage, type IndexEntry } from './storage';
+import { landingResponse } from './landing';
+import { type RateLimiter, clientIp, createRateLimiter } from './rate-limit';
+import { ScopedTokenStore, fileScopedTokenPersistence } from './scoped-token-store';
+import { type IndexEntry, RegistryStorage } from './storage';
 import { isValidName, isValidVersion, validateNameAndVersion } from './validation';
 
 /** Max total publish body size. Real modules are a few MB; 100MB is generous. */
@@ -70,14 +70,26 @@ interface ServerOptions {
    * to slow a bad actor to a crawl.
    */
   rateLimiter?: RateLimiter;
+  /**
+   * Store of minted, per-repo package-scoped tokens (build-bus Phase 3,
+   * ISS-0140). Defaults to a JSON file in `dataDir`. Its persisted hashes are
+   * loaded into `auth` at startup so minted tokens survive a restart.
+   */
+  scopedTokenStore?: ScopedTokenStore;
 }
 
 export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve> {
   const { dataDir, port, pathPrefix, publicUrl, auth } = options;
   const storage = new RegistryStorage(dataDir);
+  const scopedTokenStore =
+    options.scopedTokenStore ??
+    new ScopedTokenStore(fileScopedTokenPersistence(join(dataDir, 'scoped-tokens.json')));
+  // Load persisted minted tokens into the in-memory authorizer.
+  for (const entry of scopedTokenStore.list()) {
+    auth.addHashed(entry.hash, entry.scope);
+  }
   const bootstrapCacheDir = options.bootstrapCacheDir ?? join(dataDir, '.bootstrap-cache');
-  const rateLimiter =
-    options.rateLimiter ?? createRateLimiter({ max: 30, windowMs: 60_000 });
+  const rateLimiter = options.rateLimiter ?? createRateLimiter({ max: 30, windowMs: 60_000 });
 
   /**
    * Rescan every request so .netapps dropped into bootstrapUploadsDir at
@@ -122,15 +134,24 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
     return err('Unauthorized — provide a valid publish token in the Authorization header', 401);
   }
 
-  function requireAuth(req: Request): boolean {
-    return auth.verify(req.headers.get('Authorization') ?? '');
+  /** True when the request's token may publish/yank `pkg` (admin or exact scope). */
+  function authorizePackage(req: Request, pkg: string): boolean {
+    return auth.authorize(req.headers.get('Authorization') ?? '', pkg);
+  }
+
+  /** True when the request carries an admin (`*`-scoped) token — required to mint. */
+  function authorizeAdmin(req: Request): boolean {
+    return auth.isAdmin(req.headers.get('Authorization') ?? '');
   }
 
   /**
    * Rate-limit check for write endpoints. Returns a 429 response when
    * exceeded (with Retry-After), null when allowed.
    */
-  function rateLimitOrNull(req: Request, srv: { requestIP(r: Request): { address: string } | null }): Response | null {
+  function rateLimitOrNull(
+    req: Request,
+    srv: { requestIP(r: Request): { address: string } | null },
+  ): Response | null {
     const ip = clientIp(req, srv);
     const result = rateLimiter.take(ip);
     if (result.ok) return null;
@@ -214,11 +235,14 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
     // celilo CLI reads manifest.yml#description and includes it). When
     // not provided we leave it undefined; the search endpoint falls
     // back to bootstrap data or empty.
-    const description =
-      typeof meta.description === 'string' ? meta.description : undefined;
+    const description = typeof meta.description === 'string' ? meta.description : undefined;
 
     const validation = validateNameAndVersion(name, vers);
     if (!validation.ok) return err(validation.message);
+
+    // Scope check AFTER the name is known: a package-scoped token may publish
+    // only its own package; an admin token publishes anything (ISS-0140).
+    if (!authorizePackage(req, name)) return unauthorized();
 
     const fileOffset = 4 + metaLen;
     const fileLen = buf.readUInt32LE(fileOffset);
@@ -253,6 +277,51 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
     return Response.json({ ok: true });
   }
 
+  /**
+   * Mint a per-repo, package-scoped publish token (ISS-0140). Admin-only. The
+   * `registry_publish` capability calls this on behalf of `source_forge.
+   * registerRepo`. Reconciled: re-minting for the same repo rotates the token.
+   * The raw token is returned ONCE — the caller sets it as the repo's Actions
+   * secret; the server keeps only its hash.
+   */
+  async function handleMintToken(req: Request): Promise<Response> {
+    if (!authorizeAdmin(req)) return unauthorized();
+    let body: { repo?: unknown; scope?: unknown };
+    try {
+      body = (await req.json()) as { repo?: unknown; scope?: unknown };
+    } catch {
+      return err('Invalid JSON body');
+    }
+    const repo = typeof body.repo === 'string' ? body.repo.trim() : '';
+    const scope = typeof body.scope === 'string' ? body.scope.trim() : '';
+    if (!repo) return err('repo is required');
+    if (!scope || !isValidName(scope)) return err('scope must be a valid package name');
+
+    const { token, entry, revokedHashes } = scopedTokenStore.mint(repo, scope);
+    for (const h of revokedHashes) auth.removeHashed(h);
+    auth.addHashed(entry.hash, entry.scope);
+    console.log(`[registry] minted scoped token for ${repo} → ${scope}`);
+    return Response.json({ ok: true, token, scope, repo });
+  }
+
+  /** Revoke all scoped tokens for a repo (ISS-0140). Admin-only. */
+  async function handleRevokeToken(req: Request): Promise<Response> {
+    if (!authorizeAdmin(req)) return unauthorized();
+    let body: { repo?: unknown };
+    try {
+      body = (await req.json()) as { repo?: unknown };
+    } catch {
+      return err('Invalid JSON body');
+    }
+    const repo = typeof body.repo === 'string' ? body.repo.trim() : '';
+    if (!repo) return err('repo is required');
+
+    const removed = scopedTokenStore.revoke(repo);
+    for (const h of removed) auth.removeHashed(h);
+    console.log(`[registry] revoked ${removed.length} scoped token(s) for ${repo}`);
+    return Response.json({ ok: true, repo, revoked: removed.length });
+  }
+
   const server = Bun.serve({
     port,
     async fetch(req, srv) {
@@ -273,10 +342,7 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
       //   - suffix='/'       → request was prefix + '/', or just '/'
       //   - suffix='/index.html'
       // See apps/celilo/designs/REGISTRY_BROWSE_UI.md (decision D2).
-      if (
-        method === 'GET' &&
-        (suffix === '' || suffix === '/' || suffix === '/index.html')
-      ) {
+      if (method === 'GET' && (suffix === '' || suffix === '/' || suffix === '/index.html')) {
         return landingResponse(publicUrl);
       }
 
@@ -329,10 +395,7 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
           //   3. Empty string (older publishes that pre-date the
           //      description capture and haven't been republished).
           const bootstrapEntry = bootstrap.get(name);
-          const description =
-            latest?.description ??
-            bootstrapEntry?.description ??
-            '';
+          const description = latest?.description ?? bootstrapEntry?.description ?? '';
           return {
             name,
             max_version: latest?.vers ?? '0.0.0',
@@ -359,12 +422,24 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
       }
 
       // Publish — rate-limit before even checking auth so a bad-token flood
-      // can't crowd out legitimate traffic on the shared buckets.
+      // can't crowd out legitimate traffic on the shared buckets. The scope
+      // check happens inside handlePublish, once the package name is known.
       if (method === 'PUT' && suffix === `${apiBase}/new`) {
         const rl = rateLimitOrNull(req, srv);
         if (rl) return rl;
-        if (!requireAuth(req)) return unauthorized();
         return handlePublish(req);
+      }
+
+      // Mint / revoke per-repo scoped publish tokens (admin-only — ISS-0140).
+      if (method === 'POST' && suffix === `${apiBase}/tokens/mint`) {
+        const rl = rateLimitOrNull(req, srv);
+        if (rl) return rl;
+        return handleMintToken(req);
+      }
+      if (method === 'POST' && suffix === `${apiBase}/tokens/revoke`) {
+        const rl = rateLimitOrNull(req, srv);
+        if (rl) return rl;
+        return handleRevokeToken(req);
       }
 
       if (suffix.startsWith(`${apiBase}/`)) {
@@ -387,10 +462,7 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
           // endpoint — see notes there.
           const latest = entries.filter((v) => !v.yanked).at(-1) ?? entries.at(-1);
           const bootstrapEntry = resolveBootstrap().get(name);
-          const description =
-            latest?.description ??
-            bootstrapEntry?.description ??
-            '';
+          const description = latest?.description ?? bootstrapEntry?.description ?? '';
           return Response.json({
             name,
             description,
@@ -434,9 +506,9 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
         if (method === 'DELETE' && parts.length === 3 && parts[2] === 'yank') {
           const rl = rateLimitOrNull(req, srv);
           if (rl) return rl;
-          if (!requireAuth(req)) return unauthorized();
           const [name, version] = parts;
           if (!isValidName(name) || !isValidVersion(version)) return notFound();
+          if (!authorizePackage(req, name)) return unauthorized();
           return setYanked(name, version, true);
         }
 
@@ -444,9 +516,9 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
         if (method === 'PUT' && parts.length === 3 && parts[2] === 'unyank') {
           const rl = rateLimitOrNull(req, srv);
           if (rl) return rl;
-          if (!requireAuth(req)) return unauthorized();
           const [name, version] = parts;
           if (!isValidName(name) || !isValidVersion(version)) return notFound();
+          if (!authorizePackage(req, name)) return unauthorized();
           return setYanked(name, version, false);
         }
       }
@@ -464,8 +536,7 @@ export function startFromEnv(): void {
   const port = Number(process.env.PORT ?? 3000);
   const pathPrefix = (process.env.PATH_PREFIX ?? '').replace(/\/$/, '');
   const publicUrl =
-    process.env.PUBLIC_URL ??
-    `https://${process.env.DOMAIN ?? 'celilo.computer'}${pathPrefix}`;
+    process.env.PUBLIC_URL ?? `https://${process.env.DOMAIN ?? 'celilo.computer'}${pathPrefix}`;
   const bootstrapModulesDir = process.env.BOOTSTRAP_MODULES_DIR || undefined;
   const bootstrapUploadsDir = process.env.BOOTSTRAP_UPLOADS_DIR || undefined;
   const bootstrapCacheDir = process.env.BOOTSTRAP_CACHE_DIR || undefined;
@@ -485,7 +556,9 @@ export function startFromEnv(): void {
   const bootstrapBits = [
     bootstrapModulesDir ? `modulesDir=${bootstrapModulesDir}` : '',
     bootstrapUploadsDir ? `uploadsDir=${bootstrapUploadsDir}` : '',
-  ].filter(Boolean).join(', ');
+  ]
+    .filter(Boolean)
+    .join(', ');
   console.log(
     `[registry] listening on :${server.port} (prefix=${pathPrefix || '(none)'}, publicUrl=${publicUrl}${
       bootstrapBits ? `, bootstrap=[${bootstrapBits}]` : ''

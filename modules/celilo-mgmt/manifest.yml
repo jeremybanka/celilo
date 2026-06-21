@@ -193,6 +193,29 @@ hooks:
       script: ./scripts/on_upstream_publish.sh
       timeout: 300
 
+# Build-bus Phase 2 (ISS-0139 / v2/BUILD_BUS.md): the registry-poll CD job.
+# Every 15m the dispatcher runs `celilo module upgrade` (no args = the poll),
+# which upgrades every INSTALLED module that opted into `auto_upgrade` and has a
+# newer registry version — update → (backup if safe) → deploy → verify, with
+# fast/safe posture derived from the semver delta (ISS-0138).
+#
+# A literal `handler:` command (not a `hook:`) — the poll is core CLI/backend
+# work (the deploy pipeline), not a module-scoped capability, and an explicit
+# operator-visible command beats hidden framework wiring. It lives in celilo-mgmt
+# so it's registered ONLY on the management host (celilo-mgr), where the
+# dispatcher runs — that's the natural gate. A finer per-install toggle (disable
+# on celilo-mgr, or enable on a dev box where dev == deploy) is ISS-0142.
+#
+# max_attempts 1: a failed poll is not retried mid-cycle — the next 15m tick
+# retries naturally. timeout 30m: covers a tick that upgrades several modules,
+# each a full deploy.
+subscriptions:
+  - name: registry-poll
+    pattern: timer.tick.15m
+    handler: celilo module upgrade
+    max_attempts: 1
+    timeout_ms: 1800000
+
 e2e:
   tests_dir: e2e
 # released: 2026-06-14T23:46:26Z

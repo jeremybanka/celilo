@@ -4,7 +4,7 @@
 # The runner ships a single static binary per arch. This role installs the
 # binary, a dedicated system user, the config file, and the systemd unit —
 # but does NOT register or start the daemon. Registration needs a token from
-# the git_forge capability, which is only available in the on_install HOOK
+# the source_forge capability, which is only available in the on_install HOOK
 # (the infra path runs Ansible before the hook). So the hook SSHes in, runs
 # `forgejo-runner register`, then `systemctl enable --now` — see scripts/setup.ts.
 

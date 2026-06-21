@@ -9,7 +9,7 @@ description: >-
   where the `light` runner is a host-mode LXC for unit/lint jobs, the builder is a
   real-kernel VM (requires.system.type: vm — the first consumer of VM_INFRA_TYPE.md)
   with Docker, so it can run hermetic release builds and the full cele2e suite.
-  Consumes git_forge for a registration token (same as forgejo-runner) and
+  Consumes source_forge for a registration token (same as forgejo-runner) and
   registers a multi-label runner: `docker` for hermetic per-build jobs, `native`
   for cele2e (which drives the host's Docker directly — no docker-in-docker). Lives
   in the dmz, outbound-only, so egress can be allow-listed. Deregistration on
@@ -17,7 +17,7 @@ description: >-
 
 requires:
   capabilities:
-    - name: git_forge
+    - name: source_forge
       version: 1.0.0
   system:
     type: vm
@@ -56,15 +56,15 @@ variables:
       default: forgejo-builder
 
     # Forgejo instance URL the runner registers against. Derived from the
-    # git_forge capability's data block (D9-safe: a source:capability variable
+    # source_forge capability's data block (D9-safe: a source:capability variable
     # referenced via $self: in any downstream template, never $capability: in a
     # data block).
     - name: forge_fqdn
       type: string
       required: false
-      description: Forgejo public hostname to register against (derived from git_forge capability)
+      description: Forgejo public hostname to register against (derived from source_forge capability)
       source: capability
-      derive_from: $capability:git_forge.forge_fqdn
+      derive_from: $capability:source_forge.forge_fqdn
 
     # caddy's dmz ingress IP for the forge. The builder lives in the dmz; the
     # shared resolver answers the firewall natIp for forge_fqdn, which a dmz host
@@ -73,9 +73,9 @@ variables:
     - name: forge_dmz_ip
       type: string
       required: false
-      description: caddy dmz ingress IP for forge_fqdn, pinned in /etc/hosts (derived from git_forge capability)
+      description: caddy dmz ingress IP for forge_fqdn, pinned in /etc/hosts (derived from source_forge capability)
       source: capability
-      derive_from: $capability:git_forge.forge_dmz_ip
+      derive_from: $capability:source_forge.forge_dmz_ip
 
     - name: runner_org
       type: string
@@ -129,7 +129,7 @@ secrets:
   declares: []
 
 hooks:
-  # on_install: obtain a registration token via git_forge and hand it to the
+  # on_install: obtain a registration token via source_forge and hand it to the
   # Ansible role (one-time `act_runner register` + systemd daemon). Same shape as
   # forgejo-runner's setup.ts; the builder additionally installs Docker.
   on_install:
