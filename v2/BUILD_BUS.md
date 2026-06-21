@@ -135,7 +135,7 @@ call**, not framework magic.
 ### The capability call
 
 The forge module provides a **`source_forge`** capability. (Named `source_forge`,
-not `git_forge` — celilo is eyeing a future move from git toward jujutsu, so the
+not `source_forge` — celilo is eyeing a future move from git toward jujutsu, so the
 capability shouldn't bake "git" into its name.) An app that's hosted on the
 celilo-managed forge **`requires: capabilities: [source_forge]`** and, in a
 deploy hook, calls it to register the repo:
@@ -221,7 +221,7 @@ registry can't represent), the relay can be revisited — but not for this flow.
    `module upgrade`. Configurable interval; operator-visible (pending/applied).
 3. **CI publish auth** — `source_forge.registerRepo` (set the scoped Actions
    secret + repo config) + scoped `registry_publish` token. (Rename the existing
-   `git_forge` capability → `source_forge` as part of this.)
+   `source_forge` capability → `source_forge` as part of this.)
 4. **App CI workflow reference** — the standard `.forgejo/workflows` an app
    *commits to its own repo*: PR validate; merge → e2e → version → package →
    publish. lunacycle is the first.

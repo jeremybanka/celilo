@@ -5,7 +5,7 @@
  * binary, config, and (unstarted) systemd unit. Registration can't go through
  * Ansible: the infra path runs Ansible BEFORE on_install, and a hook's return
  * value can't reach an Ansible run that already finished. So registration —
- * which needs the token from git_forge, obtained in THIS process — happens
+ * which needs the token from source_forge, obtained in THIS process — happens
  * here: fetch the token, SSH into the LXC, run `forgejo-runner register`, then
  * start the daemon. Mirrors forgejo's own setup.ts, which configures OIDC over
  * SSH for the same reason.
@@ -15,7 +15,7 @@
  */
 import { execSync } from 'node:child_process';
 import { defineHook } from '@celilo/capabilities';
-import type { DeployedSystem, GitForgeCapability, HookLogger } from '@celilo/capabilities';
+import type { DeployedSystem, HookLogger, SourceForgeCapability } from '@celilo/capabilities';
 import type { ForgejoRunnerConfig } from '../celilo/types';
 
 const RUNNER_STATE_FILE = '/var/lib/forgejo-runner/.runner';
@@ -44,7 +44,7 @@ export interface RunnerSetupDeps {
   config: ForgejoRunnerConfig;
   systems: DeployedSystem[];
   logger: HookLogger;
-  capabilities: { git_forge: GitForgeCapability };
+  capabilities: { source_forge: SourceForgeCapability };
   run?: (cmd: string) => RunResult;
 }
 
@@ -61,7 +61,7 @@ export async function runnerSetup(deps: RunnerSetupDeps): Promise<void> {
   const forgeFqdn = config.forge_fqdn;
   if (!forgeFqdn) {
     throw new Error(
-      'forge_fqdn did not resolve from the git_forge capability — is the forgejo server (which provides git_forge) deployed?',
+      'forge_fqdn did not resolve from the source_forge capability — is the forgejo server (which provides source_forge) deployed?',
     );
   }
   const instanceUrl = `https://${forgeFqdn}/`;
@@ -88,21 +88,21 @@ export async function runnerSetup(deps: RunnerSetupDeps): Promise<void> {
     }
   } else {
     logger.warn(
-      'forge_dmz_ip did not resolve from git_forge — registration may hang if the runner ' +
+      'forge_dmz_ip did not resolve from source_forge — registration may hang if the runner ' +
         'is in a zone that cannot route to the forge FQDN (ISS-0095). Is forgejo redeployed ' +
-        'with the updated git_forge data block?',
+        'with the updated source_forge data block?',
     );
   }
 
   // 1. Obtain an org-scoped registration token (runs in this hook process;
   //    can't be plumbed back into the already-finished Ansible run).
   logger.info(`Requesting a runner registration token for org '${config.runner_org}'`);
-  const { token } = await capabilities.git_forge.issue_runner_token({
+  const { token } = await capabilities.source_forge.issue_runner_token({
     scope: 'org',
     owner: config.runner_org,
   });
   if (!token) {
-    throw new Error('git_forge.issue_runner_token returned an empty token');
+    throw new Error('source_forge.issue_runner_token returned an empty token');
   }
 
   // 2. Register, unless the runner is already registered (.runner present).
@@ -141,10 +141,15 @@ export async function runnerSetup(deps: RunnerSetupDeps): Promise<void> {
   );
 }
 
-export default defineHook<ForgejoRunnerConfig, ['git_forge'], [], 'on_install'>({
+export default defineHook<ForgejoRunnerConfig, ['source_forge'], [], 'on_install'>({
   hook: 'on_install',
-  requires: ['git_forge'],
+  requires: ['source_forge'],
   optional: [],
   handler: async ({ config, systems, logger, capabilities }) =>
-    runnerSetup({ config, systems, logger, capabilities: { git_forge: capabilities.git_forge } }),
+    runnerSetup({
+      config,
+      systems,
+      logger,
+      capabilities: { source_forge: capabilities.source_forge },
+    }),
 });

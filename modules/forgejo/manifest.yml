@@ -41,13 +41,13 @@ requires:
     zone: app
 
 provides:
-  # v2/FORGEJO_RUNNER.md Decision 2: forgejo provides `git_forge` so the
+  # v2/FORGEJO_RUNNER.md Decision 2: forgejo provides `source_forge` so the
   # forgejo-actions runner module can mint a registration token (and
   # deregister on teardown) through celilo's capability system rather than a
   # hand-copied UI token. The functions authenticate to the Forgejo API as
-  # the bootstrap admin over HTTP Basic — see scripts/git-forge-functions.ts.
+  # the bootstrap admin over HTTP Basic — see scripts/source-forge-functions.ts.
   capabilities:
-    - name: git_forge
+    - name: source_forge
       version: 1.0.0
       data:
         # Bare $self refs only: cross-capability `derive_from` resolves a bare

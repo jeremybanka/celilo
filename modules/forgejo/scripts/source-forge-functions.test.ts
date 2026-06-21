@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createMockFetcher } from '@celilo/capabilities';
 import type { MockFetchResponse } from '@celilo/capabilities';
-import { createForgejoGitForge } from './git-forge-functions';
+import { createForgejoSourceForge } from './source-forge-functions';
 
 const apiUrl = 'http://forgejo:3000';
 const apiToken = 'glpat-celilo-bot-token-abc123';
@@ -13,10 +13,10 @@ function ok(match: string, body: unknown, once = false): MockFetchResponse {
 
 function makeForge(responses: MockFetchResponse[]) {
   const { fetch, calls } = createMockFetcher(responses);
-  return { forge: createForgejoGitForge({ fetchImpl: fetch, apiUrl, apiToken }), calls };
+  return { forge: createForgejoSourceForge({ fetchImpl: fetch, apiUrl, apiToken }), calls };
 }
 
-describe('createForgejoGitForge.issue_runner_token', () => {
+describe('createForgejoSourceForge.issue_runner_token', () => {
   test('org scope GETs the org registration token with token auth (ISS-0123)', async () => {
     const { forge, calls } = makeForge([
       ok('/api/v1/orgs/celilo/actions/runners/registration-token', { token: 'REG-TOKEN' }),
@@ -50,7 +50,11 @@ describe('createForgejoGitForge.issue_runner_token', () => {
       ok('/api/v1/repos/celilo/infra/actions/runners/registration-token', { token: 'R' }),
     ]);
 
-    const result = await forge.issue_runner_token({ scope: 'repo', owner: 'celilo', repo: 'infra' });
+    const result = await forge.issue_runner_token({
+      scope: 'repo',
+      owner: 'celilo',
+      repo: 'infra',
+    });
 
     expect(result.token).toBe('R');
   });

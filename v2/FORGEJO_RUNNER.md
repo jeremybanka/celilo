@@ -2,9 +2,9 @@
 
 ## Status
 
-**Phases A+B SHIPPED 2026-06-14 — cele2e-green.** The `git_forge` capability
+**Phases A+B SHIPPED 2026-06-14 — cele2e-green.** The `source_forge` capability
 (commit 5528baa) + `modules/forgejo-runner` light module (commit 259a513):
-deploys to a dmz LXC, pulls a registration token via `git_forge`, SSH-registers
+deploys to a dmz LXC, pulls a registration token via `source_forge`, SSH-registers
 against the real forge, and runs as a systemd daemon — verified end-to-end in
 `forgejo-deploy.test.ts` stage 7b. **Next: Phase C** (`.forgejo/workflows/ci.yml`).
 The Docker `builder` profile (D) and runner deregistration (ISS-0110) are
@@ -50,7 +50,7 @@ tier and **cannot** run cele2e. The design below splits these explicitly.
 ### 1. New module `modules/forgejo-runner/`, NOT folded into the server
 
 The runner is a **separate celilo module**, and the existing `forgejo` server
-module grows a `provides: git_forge` capability (Decision 2). Reasons:
+module grows a `provides: source_forge` capability (Decision 2). Reasons:
 
 - **Different lifecycle.** The server is stateful (sqlite, git data, OIDC
   client, public-web route, SSH DNAT, backups). The runner is **stateless and
@@ -66,20 +66,20 @@ module grows a `provides: git_forge` capability (Decision 2). Reasons:
 - **Scaling is N:1.** You will want more than one runner, and more than one
   *kind* (light vs builder). Separate module → deploy as many instances as you
   like; the server stays one.
-- **It's the idiomatic dogfood.** Server `provides: git_forge`, runner
-  `requires: git_forge`. The registration token crosses the boundary through
+- **It's the idiomatic dogfood.** Server `provides: source_forge`, runner
+  `requires: source_forge`. The registration token crosses the boundary through
   celilo's capability + secret system instead of a hand-copied UI token. This
   is exactly the cross-module wiring celilo exists to demonstrate — and it's
   what [[v2/CI_PIPELINE.md]] already anticipated ("Phase 2 … likely declares a
-  `git_forge` capability dep — meaning Phase 1's forgejo module starts
-  providing `git_forge` at this point"; manifest comment at
+  `source_forge` capability dep — meaning Phase 1's forgejo module starts
+  providing `source_forge` at this point"; manifest comment at
   `modules/forgejo/manifest.yml:44`).
 
 The "co-located runner" v1 footprint is preserved: a separate *module* can
 still land on the *same machine* via the universal infra-selection (or be
 earmarked there). Separate module ≠ separate machine.
 
-### 2. The `git_forge` capability (added to the server module)
+### 2. The `source_forge` capability (added to the server module)
 
 Modeled on authentik's `idp` (`modules/authentik/manifest.yml` →
 `scripts/idp-functions.ts` → `packages/capabilities/src/idp.ts`). The server's
@@ -88,7 +88,7 @@ Modeled on authentik's `idp` (`modules/authentik/manifest.yml` →
 ```yaml
 provides:
   capabilities:
-    - name: git_forge
+    - name: source_forge
       version: 1.0.0
       data:
         instance_url:   https://$self:forgejo_fqdn/
@@ -100,7 +100,7 @@ provides:
 
 - `issue_runner_token({ scope: 'repo'|'org'|'global', owner?, repo? })` returns
   a **short-lived registration token**. Implemented in
-  `modules/forgejo/scripts/git-forge-functions.ts` by invoking the forgejo CLI
+  `modules/forgejo/scripts/source-forge-functions.ts` by invoking the forgejo CLI
   inside the LXC (the same `become_user: forgejo` path the OIDC source uses) —
   `forgejo actions generate-runner-token`, or the scoped REST endpoints
   (`POST /api/v1/{orgs,repos}/.../actions/runners/registration-token`).
@@ -210,12 +210,12 @@ GitHub mirror, action images). So:
 
 Two distinct secret classes, kept separate (matches `CI_PIPELINE.md` open-Q 3):
 
-- **Runner registration token** — transient, issued by `git_forge.issue_runner_token`,
+- **Runner registration token** — transient, issued by `source_forge.issue_runner_token`,
   stored in celilo's vault, consumed once at register. Module-managed.
 - **Publish credentials** (npm token, celilo-registry token, apt-repo signing
   key) — used *inside* workflows, stored as **forgejo repo/org secrets**,
   independent of celilo's secret store. CI tokens live in CI. A future
-  `git_forge.set_secret` could sync them, but v1 sets them once via the forgejo
+  `source_forge.set_secret` could sync them, but v1 sets them once via the forgejo
   UI/API out of band.
 
 ## Worked examples — `light` and `builder` in action
@@ -297,7 +297,7 @@ makes the runner the roadmap's "immediate next."
 
 ```
 modules/forgejo-runner/
-├── manifest.yml                      # requires git_forge (+ optional npm_registry); profile var
+├── manifest.yml                      # requires source_forge (+ optional npm_registry); profile var
 ├── schema/
 │   └── user_config.json              # profile, labels, concurrency, runner_name
 ├── terraform/
@@ -312,8 +312,8 @@ modules/forgejo-runner/
 │       │   └── act_runner.service.j2 # systemd unit (daemon)
 │       └── handlers/main.yml.tpl     # restart act_runner
 ├── scripts/
-│   ├── setup.ts                      # on_install: git_forge.issue_runner_token → vault
-│   ├── teardown.ts                   # on_uninstall: git_forge.revoke_runner
+│   ├── setup.ts                      # on_install: source_forge.issue_runner_token → vault
+│   ├── teardown.ts                   # on_uninstall: source_forge.revoke_runner
 │   └── health-check.ts               # runner registered + daemon active + last-poll fresh
 └── e2e/
     └── runner.test.ts                # see E2E Test Plan
@@ -328,7 +328,7 @@ description: Self-hosted Forgejo Actions runner (host-mode) for celilo CI.
 
 requires:
   capabilities:
-    - name: git_forge
+    - name: source_forge
       version: ^1.0.0
     # - name: npm_registry        # optional; consumed once NPM_CACHE_NODE Phase 4 lands
     #   version: ^1.0.0
@@ -341,7 +341,7 @@ requires:
 variables:
   declares:
     - { name: target_ip,    source: infrastructure, derive_from: $infrastructure:target_ip }
-    - { name: instance_url, source: capability,      derive_from: "$capability:git_forge.instance_url" }
+    - { name: instance_url, source: capability,      derive_from: "$capability:source_forge.instance_url" }
     - name: profile
       source: user
       default: light               # light | builder
@@ -376,17 +376,17 @@ import type { HookContext } from '@celilo/capabilities';
 export async function runnerSetup(ctx: HookContext): Promise<void> {
   const { config, capabilities, logger } = ctx;
 
-  // Mint a SCOPED registration token via the server's git_forge capability.
-  const { token } = await capabilities.git_forge.issue_runner_token({
+  // Mint a SCOPED registration token via the server's source_forge capability.
+  const { token } = await capabilities.source_forge.issue_runner_token({
     scope: 'org',           // least-privilege: serves every repo in the celilo org
     owner: 'celilo',
   });
 
   // Hand it to Ansible (celilo stores it in the encrypted vault for the run).
   ctx.setOutput('runner_registration_token', token);
-  ctx.setOutput('forgejo_instance_url', capabilities.git_forge.data.instance_url);
+  ctx.setOutput('forgejo_instance_url', capabilities.source_forge.data.instance_url);
 
-  logger.success(`Runner '${config.runner_name}' will register against ${capabilities.git_forge.data.instance_url}`);
+  logger.success(`Runner '${config.runner_name}' will register against ${capabilities.source_forge.data.instance_url}`);
 }
 ```
 
@@ -408,10 +408,10 @@ already-green `modules/forgejo/e2e/deploy.test.ts` (reuse its server bring-up).
 |---|---|---|---|
 | 1 | Prereqs + server | reuse | Bring up (or `CELILO_E2E_REUSE`) the forgejo server from the Phase-1 e2e: namecheap → iptables → caddy → authentik → forgejo, TLS-ready. |
 | 2 | Deploy runner | 300s | `celilo module deploy forgejo-runner` (profile `light`). Assert systemd `act_runner` is active inside the LXC. |
-| 3 | Registration visible server-side | 60s | From `management`: query the forgejo API runners list (admin token); assert a runner named `celilo-light-1` shows **online** with label `native:host`. Proves the `git_forge.issue_runner_token` handoff worked end-to-end. |
+| 3 | Registration visible server-side | 60s | From `management`: query the forgejo API runners list (admin token); assert a runner named `celilo-light-1` shows **online** with label `native:host`. Proves the `source_forge.issue_runner_token` handoff worked end-to-end. |
 | 4 | Hello-world workflow | 180s | Push a scratch repo containing `.forgejo/workflows/hello.yml` (`runs-on: native`, one `echo` step) via git-over-SSH; poll the run via API; assert conclusion `success`. |
 | 5 | Real toolchain job | 240s | A workflow step `bun --version && node --version && git --version` on `runs-on: native`; assert success — proves the toolchain provisioning (Decision 5). |
-| 6 | Uninstall cleanly | 120s | `celilo module remove forgejo-runner`. Assert: daemon stopped, and `git_forge.revoke_runner` removed the server-side registration (runner no longer listed). |
+| 6 | Uninstall cleanly | 120s | `celilo module remove forgejo-runner`. Assert: daemon stopped, and `source_forge.revoke_runner` removed the server-side registration (runner no longer listed). |
 
 Gating + reach patterns mirror the forgejo server test (`requireStage()`,
 `net.exec` from `management`, `CELILO_E2E_REUSE=1`). Invocation per
@@ -442,9 +442,9 @@ attempt full cele2e-inside-cele2e. Instead:
 
 ## Implementation Phases
 
-- **A — `git_forge` capability on the server.** Add `provides: git_forge`
+- **A — `source_forge` capability on the server.** Add `provides: source_forge`
   (data + `issue_runner_token`/`revoke_runner`) to `modules/forgejo`;
-  `scripts/git-forge-functions.ts` + `packages/capabilities/src/git-forge.ts`;
+  `scripts/source-forge-functions.ts` + `packages/capabilities/src/source-forge.ts`;
   unit tests. Bump forgejo module minor. *No runner yet — testable in isolation
   via a hook that calls the function and asserts a token comes back.*
 - **B — `forgejo-runner` module, `light` profile.** Scaffold module; `setup.ts`
@@ -488,7 +488,7 @@ attempt full cele2e-inside-cele2e. Instead:
   poisoned dependency can't phone home with the publish tokens. Only
   controllable because the runner lives in `dmz` (behind the firewall's egress
   policy) — a decisive reason for `dmz` over `internal`. **Follow-up**, not v1.
-- **Publish-secret rotation / `git_forge.set_secret` sync.** Forgejo org secrets
+- **Publish-secret rotation / `source_forge.set_secret` sync.** Forgejo org secrets
   for v1; revisit a celilo→forgejo sync if double-entry becomes annoying.
 
 ## Related
@@ -506,15 +506,15 @@ attempt full cele2e-inside-cele2e. Instead:
 - [[v2/NPM_CACHE_NODE.md]] — the `npm_registry` capability the runner can consume.
 - [[v2/MODULES_SHIP_E2E_FIXTURES.md]] — module-fixture rebuilds are runner-triggered.
 - `modules/authentik/manifest.yml` + `scripts/idp-functions.ts` — the
-  action-bearing capability pattern `git_forge` copies.
+  action-bearing capability pattern `source_forge` copies.
 - `modules/forgejo/scripts/setup.ts` — the server hook the capability impl sits beside.
 
 ## Critical Files (eventual)
 
-**Server module (Phase A — `git_forge`):**
-- `modules/forgejo/manifest.yml` (add `provides: git_forge`)
-- `modules/forgejo/scripts/git-forge-functions.ts`
-- `packages/capabilities/src/git-forge.ts`
+**Server module (Phase A — `source_forge`):**
+- `modules/forgejo/manifest.yml` (add `provides: source_forge`)
+- `modules/forgejo/scripts/source-forge-functions.ts`
+- `packages/capabilities/src/source-forge.ts`
 
 **Runner module (Phases B–D):**
 - `modules/forgejo-runner/manifest.yml`, `schema/user_config.json`

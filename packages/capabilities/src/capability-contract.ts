@@ -44,7 +44,7 @@ export const CAPABILITY_CONTRACT_VERSIONS = {
   idp: '1.2.0',
   dns_registrar: '4.0.0',
   firewall: '1.0.0',
-  git_forge: '1.0.0',
+  source_forge: '1.0.0',
   dhcp_server: '1.0.0',
   dns_internal: '1.0.0',
   cross_module_read: '1.0.0',

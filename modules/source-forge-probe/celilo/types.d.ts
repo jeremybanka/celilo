@@ -3,9 +3,9 @@
 // CI enforces this file stays in sync via `celilo module types check`.
 
 /**
- * Configuration shape for the git_forge Probe module.
+ * Configuration shape for the source_forge Probe module.
  *
- * E2E probe for v2/FORGEJO_RUNNER.md Phase A. Its on_install hook calls the git_forge capability (issue_runner_token + revoke_runner) against the deployed Forgejo and writes the issued token to a marker file the e2e reads — verifying the capability's real Forgejo API contract before the forgejo-runner module (Phase B) is built on top of it. Hostless: runs only a hook on the management host (like namecheap), no infrastructure of its own.
+ * E2E probe for v2/FORGEJO_RUNNER.md Phase A. Its on_install hook calls the source_forge capability (issue_runner_token + revoke_runner) against the deployed Forgejo and writes the issued token to a marker file the e2e reads — verifying the capability's real Forgejo API contract before the forgejo-runner module (Phase B) is built on top of it. Hostless: runs only a hook on the management host (like namecheap), no infrastructure of its own.
  *
  * Fields are derived from `variables.owns` and `variables.imports` in the
  * module manifest. Optional fields (marked with `?`) correspond to variables
@@ -16,6 +16,6 @@
  * gives type aliases an implicit index signature but withholds one from
  * interfaces (which can be declaration-merged). See v2/issues.
  */
-export type GitForgeProbeConfig = {
+export type SourceForgeProbeConfig = {
   // (No variables declared — module has no typed config surface)
 };

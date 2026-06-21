@@ -1,5 +1,5 @@
 {
-  "name": "git-forge-probe-celilo-hooks",
+  "name": "source-forge-probe-celilo-hooks",
   "private": true,
   "dependencies": {
     "@celilo/capabilities": "^0.4.2"

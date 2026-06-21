@@ -1,10 +1,10 @@
 /**
- * @celilo/capabilities - git_forge capability interface
+ * @celilo/capabilities - source_forge capability interface
  *
- * Shape of the git-forge capability — a self-hosted git forge that can host
- * CI runners. Modules that require `git_forge` consume this interface via
- * `context.capabilities.git_forge`; the forgejo module provides it via a
- * capability factory in `modules/forgejo/scripts/git-forge-functions.ts`,
+ * Shape of the source-forge capability — a self-hosted git forge that can host
+ * CI runners. Modules that require `source_forge` consume this interface via
+ * `context.capabilities.source_forge`; the forgejo module provides it via a
+ * capability factory in `modules/forgejo/scripts/source-forge-functions.ts`,
  * registered in `apps/celilo/src/hooks/capability-loader.ts`.
  *
  * v2/FORGEJO_RUNNER.md Decision 2. The forgejo-actions runner module's
@@ -16,7 +16,7 @@
  */
 
 /** Scope of a runner registration token / runner lookup. */
-export type GitForgeScope = 'org' | 'repo';
+export type SourceForgeScope = 'org' | 'repo';
 
 export interface IssueRunnerTokenRequest {
   /**
@@ -25,7 +25,7 @@ export interface IssueRunnerTokenRequest {
    * (tighter privilege). Decided default per v2/FORGEJO_RUNNER.md: `org`,
    * so one pool serves every repo in the org (infra, lunacycle, …).
    */
-  scope?: GitForgeScope;
+  scope?: SourceForgeScope;
   /** Organization name (scope `org`) or repository owner (scope `repo`). */
   owner: string;
   /** Repository name. Required for `repo` scope; ignored for `org`. */
@@ -42,10 +42,10 @@ export interface IssueRunnerTokenResult {
 }
 
 /**
- * Public interface exposed by the `git_forge` capability to consuming
+ * Public interface exposed by the `source_forge` capability to consuming
  * modules (the forgejo-actions runner).
  */
-export interface GitForgeCapability {
+export interface SourceForgeCapability {
   /**
    * Mint (or return the current) runner registration token for the given
    * scope. Idempotent: a forge holds one rotating registration token per

@@ -1,8 +1,8 @@
 /**
- * git_forge Capability Functions
+ * source_forge Capability Functions
  *
  * Provides runner-registration-token management for modules that require the
- * `git_forge` capability (the forgejo-actions runner — v2/FORGEJO_RUNNER.md).
+ * `source_forge` capability (the forgejo-actions runner — v2/FORGEJO_RUNNER.md).
  *
  * Authenticates as the `celilo-bot` service account via a scoped API token
  * (ISS-0123). The token is minted by the forgejo `on_install` hook via
@@ -16,7 +16,7 @@
  */
 
 import { defineCapabilityFunction } from '@celilo/capabilities';
-import type { Fetcher, GitForgeCapability, GitForgeScope } from '@celilo/capabilities';
+import type { Fetcher, SourceForgeCapability, SourceForgeScope } from '@celilo/capabilities';
 import type { ForgejoConfig } from '../celilo/types';
 
 interface ForgejoSecrets {
@@ -24,7 +24,7 @@ interface ForgejoSecrets {
   [key: string]: string;
 }
 
-export interface CreateForgejoGitForgeDeps {
+export interface CreateForgejoSourceForgeDeps {
   fetchImpl: Fetcher;
   /** Base URL of the Forgejo instance, e.g. http://10.0.30.5:3000 */
   apiUrl: string;
@@ -34,12 +34,14 @@ export interface CreateForgejoGitForgeDeps {
 
 /** Just the fields needed to address a scope's runner endpoints. */
 interface ScopeRef {
-  scope?: GitForgeScope;
+  scope?: SourceForgeScope;
   owner: string;
   repo?: string;
 }
 
-export function createForgejoGitForge(deps: CreateForgejoGitForgeDeps): GitForgeCapability {
+export function createForgejoSourceForge(
+  deps: CreateForgejoSourceForgeDeps,
+): SourceForgeCapability {
   const { fetchImpl, apiUrl, apiToken } = deps;
   const authHeader = `token ${apiToken}`;
 
@@ -74,12 +76,12 @@ export function createForgejoGitForge(deps: CreateForgejoGitForgeDeps): GitForge
     const scope = ref.scope ?? 'org';
     if (scope === 'repo') {
       if (!ref.owner || !ref.repo) {
-        throw new Error('git_forge repo scope requires both owner and repo');
+        throw new Error('source_forge repo scope requires both owner and repo');
       }
       return `/api/v1/repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}/actions/runners`;
     }
     if (!ref.owner) {
-      throw new Error('git_forge org scope requires owner');
+      throw new Error('source_forge org scope requires owner');
     }
     return `/api/v1/orgs/${encodeURIComponent(ref.owner)}/actions/runners`;
   }
@@ -97,8 +99,8 @@ export function createForgejoGitForge(deps: CreateForgejoGitForgeDeps): GitForge
   };
 }
 
-export default defineCapabilityFunction<'git_forge', ForgejoConfig, ForgejoSecrets>({
-  capability: 'git_forge',
+export default defineCapabilityFunction<'source_forge', ForgejoConfig, ForgejoSecrets>({
+  capability: 'source_forge',
   handler: ({ secrets, systems }) => {
     const containerIp = systems[0]?.ipv4_address ?? '';
     const apiUrl = `http://${containerIp}:3000`;
@@ -106,10 +108,10 @@ export default defineCapabilityFunction<'git_forge', ForgejoConfig, ForgejoSecre
 
     if (!containerIp || !apiToken) {
       throw new Error(
-        'git_forge capability requires a deployed system and forge_api_token secret (set by on_install)',
+        'source_forge capability requires a deployed system and forge_api_token secret (set by on_install)',
       );
     }
 
-    return createForgejoGitForge({ fetchImpl: fetch, apiUrl, apiToken });
+    return createForgejoSourceForge({ fetchImpl: fetch, apiUrl, apiToken });
   },
 });

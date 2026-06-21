@@ -52,7 +52,7 @@ import { chromium } from 'playwright';
 const FORGEJO_MODULE_DIR = join(import.meta.dir, '..');
 const AUTHENTIK_MODULE_DIR = join(import.meta.dir, '..', '..', 'authentik');
 const KNOT_MODULE_DIR = join(import.meta.dir, '..', '..', 'knot-unbound-internal');
-const PROBE_MODULE_DIR = join(import.meta.dir, '..', '..', 'git-forge-probe');
+const PROBE_MODULE_DIR = join(import.meta.dir, '..', '..', 'source-forge-probe');
 const RUNNER_MODULE_DIR = join(import.meta.dir, '..', '..', 'forgejo-runner');
 
 const DOMAIN = 'iamtheinternet.org';
@@ -818,20 +818,20 @@ describe('forgejo deploy', () => {
     progress.done('internal SSH path verified');
   }, 180_000);
 
-  // ── Stage 7: git_forge capability (issue/revoke runner token) ────────────
+  // ── Stage 7: source_forge capability (issue/revoke runner token) ────────────
   //
-  // Verifies the git_forge capability (v2/FORGEJO_RUNNER.md Phase A) against
+  // Verifies the source_forge capability (v2/FORGEJO_RUNNER.md Phase A) against
   // the REAL deployed Forgejo, before the forgejo-runner module (Phase B) is
   // built on top of it. Creates the `celilo` org (the production registration
-  // scope), then deploys the hostless `git-forge-probe` consumer whose
-  // on_install hook calls capabilities.git_forge.issue_runner_token +
+  // scope), then deploys the hostless `source-forge-probe` consumer whose
+  // on_install hook calls capabilities.source_forge.issue_runner_token +
   // revoke_runner. The capability function runs on `management` (where celilo
   // runs) and authenticates to Forgejo's API as the bootstrap admin — the same
   // path the runner module's setup hook will take. Proves the endpoint paths,
   // the `{ token }` shape, Basic-auth-as-admin, and the runners-list shape
   // that the unit tests can only assume.
 
-  test('stage 7: git_forge issues a real runner registration token', async () => {
+  test('stage 7: source_forge issues a real runner registration token', async () => {
     requireStage('forgejo deploy');
 
     progress('fetching the bootstrap admin password', 'admin password fetched');
@@ -844,7 +844,7 @@ describe('forgejo deploy', () => {
     expect(adminPassword.length).toBeGreaterThan(0);
 
     // Create the `celilo` org — the production scope the runner registers
-    // against (matches the git_forge unit tests + FORGEJO_RUNNER Decision 2).
+    // against (matches the source_forge unit tests + FORGEJO_RUNNER Decision 2).
     // 201 = created, 422 = already exists; both fine for idempotent reruns.
     progress('creating the celilo org', 'celilo org created');
     const orgResp = await net.exec(
@@ -854,31 +854,31 @@ describe('forgejo deploy', () => {
     expect(['201', '422']).toContain(orgResp.stdout.trim());
 
     // Publish + import the hostless probe consumer, then deploy it — its
-    // on_install hook exercises git_forge against the real Forgejo and writes
-    // the issued token to /tmp/git-forge-token.txt on `management`.
-    progress('publishing + importing git-forge-probe', 'probe imported');
+    // on_install hook exercises source_forge against the real Forgejo and writes
+    // the issued token to /tmp/source-forge-token.txt on `management`.
+    progress('publishing + importing source-forge-probe', 'probe imported');
     await net.publishModule(PROBE_MODULE_DIR);
-    await net.celilo('module import git-forge-probe');
+    await net.celilo('module import source-forge-probe');
 
-    progress('deploying git-forge-probe (runs the git_forge hook)', 'probe deployed');
-    await net.celilo('module deploy git-forge-probe --debug', 120_000);
+    progress('deploying source-forge-probe (runs the source_forge hook)', 'probe deployed');
+    await net.celilo('module deploy source-forge-probe --debug', 120_000);
 
     // Assert a real, non-empty registration token came back from Forgejo.
-    const token = (await net.exec('management', 'cat /tmp/git-forge-token.txt')).stdout.trim();
+    const token = (await net.exec('management', 'cat /tmp/source-forge-token.txt')).stdout.trim();
     expect(token.length).toBeGreaterThan(0);
 
     // Remove the probe so stage 8 can cleanly uninstall forgejo — a consumer
-    // of git_forge would otherwise block the provider's removal.
-    progress('removing git-forge-probe', 'probe removed');
-    await net.celilo('module remove git-forge-probe --force', 60_000);
+    // of source_forge would otherwise block the provider's removal.
+    progress('removing source-forge-probe', 'probe removed');
+    await net.celilo('module remove source-forge-probe --force', 60_000);
 
-    progress.done(`git_forge issued a real ${token.length}-char registration token from Forgejo`);
+    progress.done(`source_forge issued a real ${token.length}-char registration token from Forgejo`);
   }, 180_000);
 
   // ── Stage 7b: forgejo-runner deploys + registers ─────────────────────────
   //
   // The Phase B payoff (v2/FORGEJO_RUNNER.md): deploy the runner to its dmz
-  // LXC. Its on_install hook calls git_forge.issue_runner_token (org `celilo`,
+  // LXC. Its on_install hook calls source_forge.issue_runner_token (org `celilo`,
   // created in stage 7), SSHes into the LXC, runs `forgejo-runner register`,
   // and starts the daemon. We verify on the runner host directly — the .runner
   // state file + the active systemd unit — because Forgejo 9.0 has no
@@ -920,7 +920,7 @@ describe('forgejo deploy', () => {
   test('stage 8: module remove forgejo unwinds everything cleanly', async () => {
     requireStage('forgejo deploy');
 
-    // Remove the runner first — it consumes git_forge, so it would block the
+    // Remove the runner first — it consumes source_forge, so it would block the
     // forgejo provider's removal otherwise.
     progress('removing forgejo-runner', 'forgejo-runner removed');
     await net.celilo('module remove forgejo-runner --force', 120_000);

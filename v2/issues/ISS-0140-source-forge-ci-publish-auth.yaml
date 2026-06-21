@@ -1,5 +1,5 @@
 id: ISS-0140
-title: "Build-bus Phase 3 — source_forge.registerRepo: per-repo scoped CI publish token (+ rename git_forge → source_forge)"
+title: "Build-bus Phase 3 — source_forge.registerRepo: per-repo scoped CI publish token (+ rename source_forge → source_forge)"
 status: open
 category: feature
 severity: medium
@@ -8,7 +8,7 @@ tags: [
   build-bus,
   ci-cd,
   source-forge,
-  git-forge,
+  source-forge,
   forgejo,
   celilo-registry,
   publish-token,
@@ -26,9 +26,9 @@ summary: |
 
 scope: |
   Three pieces, behind one capability call:
-  - Rename the existing `git_forge` capability → `source_forge` (celilo is eyeing
+  - Rename the existing `source_forge` capability → `source_forge` (celilo is eyeing
     a git→jujutsu future; the capability shouldn't bake "git" into its name).
-    Complete the rename per Rule 3.9 (no `git_forge` alias left).
+    Complete the rename per Rule 3.9 (no `source_forge` alias left).
   - `source_forge.registerRepo({ repo, publishes })` (the forgejo module
     provides it): the MAIN thing is to set `CELILO_PUBLISH_TOKEN` as the repo's
     Forgejo Actions secret (Forgejo API). Also verify/configure repo settings to
@@ -49,7 +49,7 @@ acceptance:
   - "No org-wide publish token: each registered repo gets its own token scoped to the package(s) it publishes; a token for repo A cannot publish module B."
   - "`source_forge.registerRepo` sets CELILO_PUBLISH_TOKEN as the target repo's Forgejo Actions secret and configures the repo's standard settings, without committing files to the repo."
   - "celilo-registry mints + validates package-scoped tokens (Option A)."
-  - "The rename git_forge → source_forge is complete (no remaining git_forge references; type/schema/reads/tests all updated, per Rule 3.9)."
+  - "The rename source_forge → source_forge is complete (no remaining source_forge references; type/schema/reads/tests all updated, per Rule 3.9)."
   - "registerRepo is idempotent/reconciled (re-running rotates the token cleanly)."
 
 related:
