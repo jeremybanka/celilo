@@ -1,0 +1,135 @@
+---
+// Slide 3 — "Open Source software is our greatest technological wealth"
+// The OSS celilo is built on, shown as a grid of silicon-"chip" tiles matching
+// the diagram motif. Static (no canvas).
+const STACK = [
+  'Linux',
+  'Proxmox',
+  'iptables',
+  'Caddy',
+  'Bun',
+  'Node',
+  'SQLite',
+  'Authentik',
+  'Knot',
+  'Unbound',
+  'Technitium',
+];
+---
+
+<section class="opensource" id="opensource">
+  <h2 class="os-title">Open Source software is our<br />greatest technological wealth</h2>
+  <ul class="os-grid">
+    {STACK.map((name) => <li class="os-chip">{name}</li>)}
+  </ul>
+  <p class="os-text">
+    Celilo is open-source software that helps you leverage this great resource.
+    Very little experience required!
+  </p>
+  <a class="os-scroll-cue" href="#more">
+    <span>Scroll down to read more</span>
+    <svg
+      class="chevron"
+      width="22"
+      height="22"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M6 9l6 6 6-6" />
+    </svg>
+  </a>
+</section>
+
+<style>
+  .opensource {
+    min-height: calc(100svh - 3.5rem);
+    scroll-margin-top: 3.5rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2.5rem;
+    padding: 2rem 1.5rem;
+    text-align: center;
+  }
+
+  .os-title {
+    font-size: clamp(1.75rem, 4vw, 3rem);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+    background: linear-gradient(135deg, var(--text) 0%, var(--accent-light) 60%, var(--accent) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  /* the OSS tools as silicon-"chip" tiles, echoing the network-diagram chips */
+  .os-grid {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 1rem;
+    max-width: 56rem;
+  }
+
+  .os-chip {
+    font-family: var(--font-mono);
+    font-size: clamp(0.95rem, 1.6vw, 1.25rem);
+    color: var(--accent-light);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0.7rem 1.25rem;
+    transition: border-color 0.15s, color 0.15s, box-shadow 0.15s;
+  }
+
+  .os-chip:hover {
+    color: var(--text);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent), 0 0 16px -6px var(--accent);
+  }
+
+  .os-text {
+    font-size: clamp(1rem, 2.2vw, 1.2rem);
+    color: var(--muted);
+    max-width: 44rem;
+    line-height: 1.8;
+  }
+
+  .os-scroll-cue {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.4rem;
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .os-scroll-cue:hover {
+    color: var(--text);
+    text-decoration: none;
+  }
+  .os-scroll-cue .chevron {
+    stroke: currentColor;
+    animation: os-scroll-bounce 2s ease-in-out infinite;
+  }
+
+  @keyframes os-scroll-bounce {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(4px); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .os-scroll-cue .chevron { animation: none; }
+  }
+</style>
