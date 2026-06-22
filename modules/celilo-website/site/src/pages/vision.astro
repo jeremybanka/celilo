@@ -2,7 +2,7 @@
 import Base from '../layouts/Base.astro';
 ---
 
-<Base title="Vision" description="The philosophy behind Celilo — why home labs deserve the same rigor as production infrastructure.">
+<Base title="Vision" description="The philosophy behind Celilo — why your network deserves the same rigor as production infrastructure.">
   <style>
     .page-header {
       padding: 1.5rem 0 1.5rem;
@@ -81,14 +81,14 @@ import Base from '../layouts/Base.astro';
 
   <div class="page-header">
     <h1>Vision</h1>
-    <p>Why home labs deserve the same rigor as production infrastructure.</p>
+    <p>Why your network deserve the same rigor as production infrastructure.</p>
   </div>
 
   <div class="prose">
-    <h2>The problem with home labs</h2>
+    <h2>The problem with home networks</h2>
 
     <p>
-      Home labs are fascinating machines — half museum, half chaos. A Raspberry Pi running Pi-hole.
+      Home networks are fascinating things — half museum, half chaos. A Raspberry Pi running Pi-hole.
       A Proxmox cluster someone built from old workstations. A VPS with a reverse proxy configured
       by hand six months ago, now unmaintainable.
     </p>
@@ -102,7 +102,7 @@ import Base from '../layouts/Base.astro';
     </p>
 
     <p>
-      The result: every home lab is unique, undocumented, and unmaintainable by anyone but its owner.
+      The result: every home network is unique, undocumented, and unmaintainable by anyone but its owner.
       Most can't be rebuilt from scratch. Many drift from their intended state over years of ad-hoc
       changes. And migrating to new hardware is a weekend project that stretches into a month.
     </p>
@@ -114,7 +114,7 @@ import Base from '../layouts/Base.astro';
     </div>
 
     <p>
-      Celilo treats your home lab as a collection of <strong>modules</strong> — each one a
+      Celilo treats your network infrastructure as a collection of <strong>modules</strong> — each one a
       well-defined unit of infrastructure with clear inputs, outputs, and dependencies. A module
       declares what it needs (a DNS registrar, a firewall, a container host) and what it provides
       (a public web endpoint, an identity provider, a DNS server). Celilo wires them together.
@@ -169,17 +169,17 @@ import Base from '../layouts/Base.astro';
 
     <p>
       Celilo v1 focuses on the core: module lifecycle, the capability system, and a registry of
-      well-crafted official modules. The goal is to make the common home lab scenarios — DNS,
+      well-crafted official modules. The goal is to make the common network scenarios — DNS,
       reverse proxy, identity, smart home — genuinely pleasant to run.
     </p>
 
     <p>
       From there, the module ecosystem grows. Community modules. Better observability. A declarative
-      "desired state" model that can detect and repair drift. Multi-user support for shared home labs.
+      "desired state" model that can detect and repair drift. Multi-user support for shared networks.
     </p>
 
     <p>
-      The north star: <strong>your home lab should be as easy to rebuild as it was to build the
+      The north star: <strong>your network should be as easy to rebuild as it was to build the
       first time</strong>. That's what Celilo is for.
     </p>
   </div>

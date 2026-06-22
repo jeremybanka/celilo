@@ -2,7 +2,7 @@
 import Base from '../../layouts/Base.astro';
 ---
 
-<Base title="Network setup" description="Wire up your home lab for Celilo: VLANs, switch config, firewall, Proxmox bridges.">
+<Base title="Network setup" description="Wire up your app for Celilo: VLANs, switch config, firewall, Proxmox bridges.">
   <style>
     .breadcrumb {
       padding: 1rem 0 0;
@@ -212,7 +212,7 @@ import Base from '../../layouts/Base.astro';
 
   <div class="page-header">
     <h1>Network setup</h1>
-    <p>Wire up your home lab so zones mean something. VLANs, switch, firewall, Proxmox bridges.</p>
+    <p>Wire up your network so zones mean something. VLANs, switch, firewall, Proxmox bridges.</p>
   </div>
 
   <div class="docs-layout">
@@ -243,7 +243,7 @@ import Base from '../../layouts/Base.astro';
 
       <p>
         802.1q VLAN tagging is what makes zones real. This page walks through how to
-        wire your home lab so Celilo's policy actually has teeth.
+        wire your network so Celilo's policy actually has teeth.
       </p>
 
       <h2 id="why-vlans">Why VLANs</h2>
@@ -488,7 +488,7 @@ iface vmbr0 inet static
       </p>
 
       <div class="callout">
-        <strong>Status:</strong> Shape A is what most no-switch home labs end up with;
+        <strong>Status:</strong> Shape A is what most no-switch networks end up with;
         Celilo doesn't need anything different from the recommended setup. Shape B
         works in principle but is less tested. If you're standing one of these up,
         let us know how it goes — the doc page wants a real wiring photo.
@@ -504,7 +504,7 @@ iface vmbr0 inet static
       </p>
 
       <p>
-        Worth knowing exists; in practice 802.1q is what most home labs use because
+        Worth knowing exists; in practice 802.1q is what most networks use because
         it makes "add another zone" a config change rather than a hardware change.
         Vendor docs (Proxmox networking, Linux bridge) cover the per-NIC setup.
       </p>
