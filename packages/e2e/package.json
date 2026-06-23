@@ -19,7 +19,8 @@
   },
   "scripts": {
     "test": "bun test tests/",
-    "test:completion": "bun test tests/completion"
+    "test:completion": "bun test tests/completion",
+    "test:integration": "bun test tests-integration/"
   },
   "files": [
     "src/",

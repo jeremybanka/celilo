@@ -57,8 +57,13 @@ jobs:
       - name: Build e2e infrastructure
         run: mise exec -- packages/e2e/bin/cele2e build-infra
 
+      # --ci: plain log output (one ✔/✗ line per step, no animated spinner).
+      # Forgejo allocates a PTY, so without this the interactive footer's
+      # per-tick `\r` redraws get linearized into dozens of identical braille
+      # lines per step. (CI env auto-detection would also trigger this, but the
+      # explicit flag keeps the log clean regardless of the runner's env.)
       - name: Run full cele2e suite
-        run: mise exec -- packages/e2e/bin/cele2e run --all
+        run: mise exec -- packages/e2e/bin/cele2e run --all --ci
 
       - name: Upload logs on failure
         if: failure()

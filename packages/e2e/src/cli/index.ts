@@ -139,6 +139,8 @@ Options for \`run\`:
   --reuse           Reuse existing network if running
   --live            Use live (non-simulated) internet
   --published       Use published .netapp packages
+  --ci              Plain log output: one ✔/✗ line per step, no spinner
+                    (auto-on when a CI env var is set; --no-ci forces off)
 
 Options for \`up\`:
   --caddy           Start with caddy machine in DMZ

@@ -5,7 +5,7 @@
 /**
  * Configuration shape for the Test Ansible Output module.
  *
- * E2E fixture module. Deploys an Ansible role that runs 25 one-second sleep tasks so the harness can assert ansible task output streams in real time (packages/e2e/tests/ansible-output.test.ts). Not a real application.
+ * E2E fixture module. Deploys an Ansible role that runs 25 one-second sleep tasks so the harness can assert ansible task output streams in real time (packages/e2e/tests-integration/ansible-output.test.ts). Not a real application.
  *
  * Fields are derived from `variables.owns` and `variables.imports` in the
  * module manifest. Optional fields (marked with `?`) correspond to variables
