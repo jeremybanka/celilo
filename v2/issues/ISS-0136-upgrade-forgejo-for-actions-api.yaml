@@ -54,7 +54,7 @@ related:
     v2/FORGEJO_RUNNER.md,
     apps/celilo/designs/FORGEJO_BUILDER_VM.md,
   ]
-  issues: [ISS-0129, ISS-0134]
+  issues: [ISS-0129, ISS-0146]
 
 notes: |
   2026-06-20: Filed during ISS-0129 Phase-D step 4. Surfaced because the gitea
