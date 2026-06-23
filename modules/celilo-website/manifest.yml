@@ -27,7 +27,21 @@ secrets:
   declares: []
 
 build:
-  command: "cd site && bun install && bun run build"
+  # @celilo/visualizer is a workspace package bundled into the static astro dist/
+  # at build time. The packager builds in an ISOLATED staging dir where
+  # `workspace:^` can't resolve (no workspace root), so build in the original
+  # monorepo source via CELILO_MODULE_SOURCE_DIR — the same sibling-package pattern
+  # celilo-registry + npm-cache-node use — then copy dist/ into the staged module.
+  # This bundles the CURRENT workspace visualizer (always fresh) rather than a
+  # published npm version (which would lag every viz change). See ISS-0147.
+  command: >-
+    STAGE="$(pwd)" &&
+    cd "$CELILO_MODULE_SOURCE_DIR/site" &&
+    bun install &&
+    bun run build &&
+    rm -rf "$STAGE/site/dist" &&
+    mkdir -p "$STAGE/site" &&
+    cp -r dist "$STAGE/site/dist"
   artifacts:
     - site/dist/index.html
 
