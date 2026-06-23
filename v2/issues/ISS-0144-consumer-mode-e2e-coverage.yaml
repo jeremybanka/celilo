@@ -1,0 +1,60 @@
+id: ISS-0144
+title: Add a dedicated consumer-mode e2e test (install @celilo/e2e from the packed tarball) — lunacycle consumes it from npm
+status: open
+category: tech-debt
+severity: medium
+created: 2026-06-23
+tags: [e2e, cele2e, npm, consumer, test-coverage, packaging, lunacycle]
+
+summary: |
+  @celilo/e2e has two runtime modes: MONOREPO (celilo's own modules/*/e2e use it
+  as the harness — packs source modules, writable /uploads, ../registry-server
+  sibling) and npm-CONSUMER (an external app installs it from npm and runs e2e
+  against its own deployment — /uploads served from pre-shipped netapps,
+  registry-server baked into the tarball). The branching lives in getRegistry
+  Volumes(), ensureRegistryServerBundle(), and the cache/bundle path helpers.
+
+  Until #48 the monorepo's module e2e tests pinned @celilo/e2e via `file:` (a
+  copy), which made them INADVERTENTLY exercise the consumer code paths — the
+  only place in CI those paths ran. But that coverage was both illusory and
+  broken (those tests upload netapps, which consumer-mode read-only /uploads
+  forbids; it was masked by persistent dev-Mac state). #48 switched them to
+  `workspace:*` (symlink → always monorepo mode), which is correct for the
+  monorepo tests but means NOTHING in CI now exercises the consumer paths.
+
+  This is a REAL gap, not theoretical: **lunacycle runs @celilo/e2e from npm
+  today** (confirmed with the operator). A consumer-packaging regression — the
+  registry-server bundle stops shipping in the tarball, the netapps-/uploads
+  logic breaks, an export goes missing — would ship undetected and only bite the
+  external consumer in the wild.
+
+scope: |
+  Add a dedicated consumer-mode e2e test that mimics a real external consumer:
+    - pack @celilo/e2e (bun pm pack), install it from the tarball into a throwaway
+      consumer project (NOT the workspace),
+    - run a minimal e2e in consumer mode,
+    - assert the consumer paths execute: getRegistryVolumes picks the npm branch
+      (netapps -> /uploads), ensureRegistryServerBundle uses the shipped bundle
+      (not the ../registry-server sibling).
+  This restores CI coverage of the consumer packaging the RIGHT way (a real
+  consumer scenario), rather than the old accidental monorepo-tests-in-costume.
+  Consider deriving the consumer fixture from how lunacycle actually consumes it
+  so the test tracks the real usage.
+
+acceptance:
+  - "A CI test installs @celilo/e2e from a freshly packed tarball (not the workspace) and runs a minimal consumer-mode e2e green."
+  - "The test exercises the npm-consumer branches: getRegistryVolumes (netapps -> /uploads) and ensureRegistryServerBundle (shipped tarball bundle)."
+  - "If the registry-server bundle stops shipping in the npm tarball (or an export the consumer needs is dropped), the test FAILS."
+
+related:
+  docs: [
+    packages/e2e/src/docker-compose-generator.ts,
+    packages/e2e/src/registry-bundle.ts,
+  ]
+  issues: [ISS-0129]
+
+notes: |
+  2026-06-23: Filed as the agreed follow-up to #48 (file:->workspace: module e2e
+  deps). Operator confirmed lunacycle runs @celilo/e2e from npm in production, so
+  the consumer code paths must keep CI coverage independently of the monorepo's
+  own module tests.

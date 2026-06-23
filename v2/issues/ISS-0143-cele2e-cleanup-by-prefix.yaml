@@ -1,0 +1,48 @@
+id: ISS-0143
+title: cele2e start-of-run cleanup should remove ALL celilo-e2e-* containers/volumes/networks by prefix, not just the known compose project
+status: open
+category: tech-debt
+severity: medium
+created: 2026-06-23
+tags: [e2e, cele2e, docker, cleanup, robustness, shared-infra]
+
+summary: |
+  ensureSharedInfra's start-of-run cleanup does `docker compose down` on the
+  known shared project (celilo-e2e-shared) and prunes, but it does NOT catch an
+  orphaned container/volume left by a CRASHED, cross-checkout, or cross-path
+  prior run. The shared infra is a GLOBAL compose project (independent of which
+  checkout/worktree started it), so a leftover with a stale or botched mount
+  poisons the next run. Concretely: a failed run that bind-mounted a config file
+  from an unshared host path (e.g. a macOS worktree under /private/tmp) can leave
+  a container whose /config/knot.conf was created as a DIRECTORY; the next run's
+  `docker compose up` then dies with "error mounting ... not a directory: Are you
+  trying to mount a directory onto a file (or vice-versa)?" and the operator must
+  manually `docker rm -f` the celilo-e2e-* containers to recover.
+
+scope: |
+  Harden the start-of-run cleanup (packages/e2e/src/shared-infra.ts, and the
+  per-test cleanup in container-manager.ts) to remove EVERYTHING matching the
+  `celilo-e2e` name prefix regardless of compose-project/path:
+    docker ps -aq --filter name=celilo-e2e | xargs -r docker rm -f
+    docker network ls --format '{{.Name}}' | grep '^celilo-e2e' | xargs -r docker network rm
+    docker volume prune -f  (or volumes by prefix)
+  This is not macOS-specific — the builder can hit the same wedge after a crashed
+  run. The current `docker compose down` path only knows the project it generated,
+  not orphans from a different invocation.
+
+acceptance:
+  - "A fresh cele2e run after a crashed / cross-path / cross-checkout prior run succeeds with NO manual docker cleanup."
+  - "Start-of-run cleanup removes all `celilo-e2e-*` containers, networks, and volumes by name prefix, independent of the compose-project name or the path that created them."
+  - "The 'mount a directory onto a file' wedge (orphaned botched-mount container) no longer blocks a subsequent run."
+
+related:
+  docs: [CLAUDE.md, infra/docs/RUNNING_CELE2E_TESTS.md]
+  issues: [ISS-0129]
+
+notes: |
+  2026-06-23: Surfaced while spot-checking the file:->workspace: e2e fix (#48) on
+  macOS — a first attempt under /private/tmp left a botched /config/knot.conf
+  bind-mount (Docker Desktop file-sharing), and the next run under ~ failed with
+  "mount a directory onto a file" until all celilo-e2e-* containers were removed
+  by hand. CLAUDE.md now documents the manual workaround; this issue tracks making
+  the harness self-heal.
