@@ -801,7 +801,7 @@ bun run publish
 |------|--------|
 | `--dry-run` / `-n` | Run preflight, print all issues at once, exit 0 if clean / 1 otherwise. No publishing, no file edits. |
 | `--release-touch` | Append `# released: <ISO timestamp>` marker to every drifted module manifest, then exit. Use when you want to touch without publishing (e.g. bundling the touch with other deliberate work). For the common case, plain `bun run publish` already prompts to do this inline. |
-| `--allow-stale` | Bypass both stale checks. Use when intentional (e.g. republishing the same version after fixing dependent pins). |
+| `--allow-stale` | Bypass both stale checks (stale-manifest AND the ISS-0104 bundled-dep gate). ⚠️ **Claude must NOT pass `--allow-stale` without the operator's explicit OK** — see the rule below. |
 | `-y` / `--yes` | Auto-confirm publish prompts (including the inline release-touch prompt). Doesn't bypass safeguards. |
 
 ### When you (Claude) are driving the publish
@@ -809,6 +809,16 @@ bun run publish
 - Always run `bun run publish --dry-run` first and report the full preflight to the user before any action.
 - If only modules drifted, `bun run publish` will offer to touch + commit + continue in one step. The auto-commit message lists the touched module names — that's the documented release event.
 - For workspace drift, ask before bumping. Patch-vs-minor-vs-major is a judgment call you don't make alone.
+- **NEVER pass `--allow-stale` without the operator's explicit OK.** It bypasses
+  the stale-manifest check AND the ISS-0104 bundled-dep gate — the exact
+  safeguards that stop a stale-bundle or stale-manifest publish from silently
+  shipping the wrong code. When a publish is blocked by a stale check, STOP and
+  surface it: name what's stale (which manifest / which bundled `@celilo/*` vs
+  workspace) and the proper fix (release-touch, bump the module's
+  `scripts/package.json` dep to match the workspace, etc.). Only use
+  `--allow-stale` when the operator has explicitly approved it for that publish,
+  having seen what it's bypassing. "It's benign here" is the operator's call, not
+  yours.
 - Per `feedback_publish_via_stash.md`: clean the tree with `git worktree add /tmp/infra-publish-$(date +%s) HEAD` if needed, **never** `git stash` (has lost in-flight work twice).
 
 ### Operating celilo on the server — `/celilo-deploy`
