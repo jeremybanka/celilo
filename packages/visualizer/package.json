@@ -1,0 +1,41 @@
+{
+  "name": "@celilo/visualizer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Procedural, animated celilo brand mark — grows design-rule-correct PCB / TRON light-cycle trace fields around the celilo wordmark. Library + (Phase 2) embeddable browser widget.",
+  "type": "module",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src/",
+    "README.md"
+  ],
+  "keywords": [
+    "celilo",
+    "branding",
+    "visualizer",
+    "pcb",
+    "generative",
+    "canvas"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/psbanka/infra",
+    "directory": "packages/visualizer"
+  },
+  "scripts": {
+    "dev": "bun demo/index.html",
+    "test": "bun test tests/",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@happy-dom/global-registrator": "^20.10.6",
+    "@types/bun": "^1.1.14",
+    "@types/pngjs": "^6.0.5",
+    "pngjs": "^7.0.0",
+    "typescript": "^5.9.3"
+  }
+}

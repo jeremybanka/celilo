@@ -1,0 +1,206 @@
+---
+---
+
+<section class="ecosystem" id="ecosystem">
+  <h2 class="eco-title">Your app is not isolated.<br />It works in an ecosystem.</h2>
+  <div id="ecosystem-diagram" class="eco-diagram" role="img" aria-label="celilo deployment ecosystem"></div>
+  <p class="eco-text">
+    If you want to deploy an app yourself, you need infrastructure. You can rent
+    it, or you can buy it yourself. You already have an internet connection. For a
+    small investment in hardware, celilo will help you deploy that app securely to
+    your own network.
+  </p>
+  <a class="eco-scroll-cue" href="#opensource">
+    <span>Scroll down to read more</span>
+    <svg
+      class="chevron"
+      width="22"
+      height="22"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M6 9l6 6 6-6" />
+    </svg>
+  </a>
+</section>
+
+<style>
+  .ecosystem {
+    min-height: calc(100svh - 3.5rem);
+    scroll-margin-top: 3.5rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1.25rem;
+    padding: 1rem 0;
+  }
+
+  .eco-title {
+    font-size: clamp(1.75rem, 4vw, 3rem);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    text-align: center;
+    line-height: 1.15;
+    background: linear-gradient(135deg, var(--text) 0%, var(--accent-light) 60%, var(--accent) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  /* full-bleed: break out of the centered <main> max-width */
+  .eco-diagram {
+    width: 100vw;
+    margin-left: calc(50% - 50vw);
+    line-height: 0;
+  }
+  .eco-diagram canvas {
+    display: block;
+  }
+
+  .eco-text {
+    font-size: clamp(1rem, 2.2vw, 1.2rem);
+    color: var(--muted);
+    max-width: 44rem;
+    margin: 0 auto;
+    text-align: center;
+    line-height: 1.8;
+  }
+
+  .eco-scroll-cue {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.4rem;
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .eco-scroll-cue:hover {
+    color: var(--text);
+    text-decoration: none;
+  }
+  .eco-scroll-cue .chevron {
+    stroke: currentColor;
+    animation: eco-scroll-bounce 2s ease-in-out infinite;
+  }
+
+  @keyframes eco-scroll-bounce {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(4px); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .eco-scroll-cue .chevron { animation: none; }
+  }
+</style>
+
+<script>
+  import { DARK_PALETTE, LIGHT_PALETTE, renderNetworkDiagram } from '@celilo/visualizer';
+
+  const ECOSYSTEM = {
+    nodes: [
+      // squished into a tight span around the spine (row 2) so the user crowd
+      // doesn't overhang the labeled rows (1–3) and pad out the diagram height.
+      { id: 'u1', col: 0, row: 0.6, mini: true },
+      { id: 'u2', col: 0, row: 1.3, mini: true },
+      { id: 'u3', col: 0, row: 2, mini: true },
+      { id: 'u4', col: 0, row: 2.7, mini: true },
+      { id: 'u5', col: 0, row: 3.4, mini: true },
+      { id: 'firewall', label: 'Firewall', col: 1, row: 2 },
+      { id: 'tls', label: 'TLS', col: 2, row: 1 },
+      { id: 'web', label: 'Web Server', col: 2, row: 2 },
+      { id: 'dns', label: 'DNS', col: 2, row: 3 },
+      { id: 'app', label: 'Your app', col: 3, row: 2, emphasis: true },
+      { id: 'auth', label: 'Authentication', col: 3, row: 1 },
+      { id: 'db', label: 'Database', col: 4, row: 2 },
+      { id: 'monitoring', label: 'Monitoring', col: 3, row: 3 },
+      { id: 'backup', label: 'Backup', col: 5, row: 2 },
+    ],
+    edges: [
+      { from: 'u1', to: 'firewall' },
+      { from: 'u2', to: 'firewall' },
+      { from: 'u3', to: 'firewall' },
+      { from: 'u4', to: 'firewall' },
+      { from: 'u5', to: 'firewall' },
+      { from: 'firewall', to: 'web' },
+      { from: 'web', to: 'tls' },
+      { from: 'web', to: 'dns' },
+      { from: 'web', to: 'app' },
+      { from: 'app', to: 'auth' },
+      { from: 'app', to: 'db' },
+      { from: 'app', to: 'monitoring' },
+      { from: 'db', to: 'backup' },
+    ],
+  };
+
+  const el = document.getElementById('ecosystem-diagram');
+  if (el) {
+    const root = document.documentElement;
+
+    const hexToRgb = (hex: string): [number, number, number] => {
+      let h = hex.trim().replace('#', '');
+      if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      const n = Number.parseInt(h || '0a0a13', 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    };
+    const isLight = () => root.getAttribute('data-theme') === 'light';
+    const board = () => hexToRgb(getComputedStyle(root).getPropertyValue('--bg'));
+    const palette = () => ({ ...(isLight() ? LIGHT_PALETTE : DARK_PALETTE), board: board() });
+    const pulseColor = () => (isLight() ? '#0e7490' : '#7fdcee');
+
+    // Size to viewport width and push the type as large as fits. The binding
+    // constraint is the densely-packed spine row (row 2: firewall→…→backup), not
+    // the longest label overall (Authentication/Monitoring sit beside short or
+    // empty neighbours, so they have room to grow). Compute in backing px (the
+    // generator works there). Big on desktop (~2.5–2.9×), safely smaller on
+    // phones where 5 columns can't fit a wide chip.
+    const SPINE_CHIP_W = 10 * 8.5 + 22; // ≈ widest row-2 label ("Web Server")
+    const size = () => {
+      const w = Math.round(el.clientWidth || window.innerWidth || 1280);
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
+      const cellW = (w * dpr * 0.94) / 6; // backing px per column
+      // floor below 1 so a dense 6-column diagram still fits (smaller) on phones
+      // rather than overlapping; cap at 3 so it doesn't get cartoonishly large.
+      const labelScale = Math.max(0.6, Math.min((cellW * 0.9) / SPINE_CHIP_W, 3));
+      return { width: w, height: Math.round(w * 0.3), labelScale };
+    };
+
+    const opts = () => ({
+      ...size(),
+      palette: palette(),
+      pulse: { intensity: 0.6, density: 0.4, color: pulseColor(), speed: 1.2 },
+      flicker: { amount: 0.25, speed: 0.4 },
+      groundFill: true,
+      startWhenVisible: true,
+    });
+
+    const handle = renderNetworkDiagram(el, ECOSYSTEM, opts());
+
+    let t: ReturnType<typeof setTimeout>;
+    const onResize = () => {
+      clearTimeout(t);
+      t = setTimeout(() => handle.setOptions(opts()), 200);
+    };
+    window.addEventListener('resize', onResize);
+
+    const themeObserver = new MutationObserver(() => {
+      handle.setOptions({ palette: palette(), pulse: { intensity: 0.6, density: 0.4, color: pulseColor(), speed: 1.2 } });
+    });
+    themeObserver.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+
+    if (import.meta.hot) {
+      import.meta.hot.dispose(() => {
+        window.removeEventListener('resize', onResize);
+        themeObserver.disconnect();
+        handle.destroy();
+      });
+    }
+  }
+</script>

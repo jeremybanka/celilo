@@ -1,0 +1,226 @@
+---
+// Slide 3 — "Open Source software is our greatest technological wealth"
+// The OSS celilo is built on / controls, laid out as a RANDOM routed "board":
+// each tool is a chip wired into random autorouted circuitry (via
+// @celilo/visualizer's renderIconBoard) and is a clickable link to its project.
+// Logos come from simple-icons at build time; the paths are handed to the
+// browser via a JSON <script> the client script reads.
+import {
+  siAnsible,
+  siAuthentik,
+  siBun,
+  siCaddy,
+  siDocker,
+  siForgejo,
+  siGrafana,
+  siHomebridge,
+  siLinux,
+  siNodedotjs,
+  siOpentofu,
+  siPrometheus,
+  siProxmox,
+  siSqlite,
+  siTypescript,
+  siUbuntu,
+} from 'simple-icons';
+
+const ITEMS = [
+  { name: 'Linux', icon: siLinux.path, url: 'https://www.kernel.org' },
+  { name: 'Ubuntu', icon: siUbuntu.path, url: 'https://ubuntu.com' },
+  { name: 'Proxmox', icon: siProxmox.path, url: 'https://www.proxmox.com' },
+  { name: 'Docker', icon: siDocker.path, url: 'https://www.docker.com' },
+  { name: 'Caddy', icon: siCaddy.path, url: 'https://caddyserver.com' },
+  { name: 'Bun', icon: siBun.path, url: 'https://bun.sh' },
+  { name: 'Node', icon: siNodedotjs.path, url: 'https://nodejs.org' },
+  { name: 'TypeScript', icon: siTypescript.path, url: 'https://www.typescriptlang.org' },
+  { name: 'SQLite', icon: siSqlite.path, url: 'https://sqlite.org' },
+  { name: 'Authentik', icon: siAuthentik.path, url: 'https://goauthentik.io' },
+  { name: 'Ansible', icon: siAnsible.path, url: 'https://www.ansible.com' },
+  { name: 'OpenTofu', icon: siOpentofu.path, url: 'https://opentofu.org' },
+  { name: 'Forgejo', icon: siForgejo.path, url: 'https://forgejo.org' },
+  { name: 'Prometheus', icon: siPrometheus.path, url: 'https://prometheus.io' },
+  { name: 'Grafana', icon: siGrafana.path, url: 'https://grafana.com' },
+  { name: 'Homebridge', icon: siHomebridge.path, url: 'https://homebridge.io' },
+];
+---
+
+<section class="opensource" id="opensource">
+  <h2 class="os-title">Open Source software is our<br />greatest technological wealth</h2>
+  <div id="os-board" class="os-board" role="img" aria-label={`Open-source tools celilo builds on: ${ITEMS.map((i) => i.name).join(', ')}`}></div>
+  <div class="os-text">
+    <p>
+      Celilo has modules that deploy and configure all of this software securely
+      and automatically for you in your own environment so that your applications
+      can work seamlessly with it. With celilo, suddenly all of this software is
+      within easy reach.
+    </p>
+    <p>
+      Celilo is also extensible so that if you're missing functionality, it's
+      easy to add.
+    </p>
+  </div>
+  <a class="os-scroll-cue" href="#more">
+    <span>Scroll down to read more</span>
+    <svg class="chevron" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M6 9l6 6 6-6" />
+    </svg>
+  </a>
+  <script type="application/json" id="os-board-items" set:html={JSON.stringify(ITEMS)} />
+</section>
+
+<style>
+  .opensource {
+    min-height: calc(100svh - 3.5rem);
+    scroll-margin-top: 3.5rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2rem;
+    padding: 1.5rem 0;
+    text-align: center;
+  }
+
+  .os-title {
+    font-size: clamp(1.75rem, 4vw, 3rem);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+    padding: 0 1.5rem;
+    background: linear-gradient(135deg, var(--text) 0%, var(--accent-light) 60%, var(--accent) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  /* contained routed board (centered, with margins) */
+  .os-board {
+    width: 100%;
+    max-width: 60rem;
+    margin: 0 auto;
+    line-height: 0;
+  }
+  .os-board canvas {
+    display: block;
+  }
+
+  /* each chip's frame + pads are drawn on the canvas; this is just the clickable
+     logo centered on top (transparent), styled here / positioned by the widget. */
+  :global(.celilo-icon-chip) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--accent-light);
+    transition: color 0.15s, transform 0.15s, filter 0.15s;
+  }
+  :global(.celilo-icon-chip:hover) {
+    color: var(--text);
+    transform: scale(1.18);
+    filter: drop-shadow(0 0 8px var(--accent));
+    z-index: 1;
+  }
+
+  .os-text {
+    font-size: clamp(0.95rem, 2vw, 1.15rem);
+    color: var(--muted);
+    max-width: 46rem;
+    margin: 0 auto;
+    padding: 0 1.5rem;
+    line-height: 1.75;
+  }
+  .os-text p {
+    margin: 0;
+  }
+  .os-text p + p {
+    margin-top: 1rem;
+  }
+
+  .os-scroll-cue {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.4rem;
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .os-scroll-cue:hover { color: var(--text); text-decoration: none; }
+  .os-scroll-cue .chevron {
+    stroke: currentColor;
+    animation: os-scroll-bounce 2s ease-in-out infinite;
+  }
+
+  @keyframes os-scroll-bounce {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(4px); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .os-scroll-cue .chevron { animation: none; }
+  }
+</style>
+
+<script>
+  import { DARK_PALETTE, LIGHT_PALETTE, renderIconBoard } from '@celilo/visualizer';
+
+  const el = document.getElementById('os-board');
+  const data = document.getElementById('os-board-items');
+  if (el && data?.textContent) {
+    const items = JSON.parse(data.textContent) as { name: string; url: string; icon: string }[];
+    const root = document.documentElement;
+
+    const hexToRgb = (hex: string): [number, number, number] => {
+      let h = hex.trim().replace('#', '');
+      if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      const n = Number.parseInt(h || '0a0a13', 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    };
+    const isLight = () => root.getAttribute('data-theme') === 'light';
+    const board = () => hexToRgb(getComputedStyle(root).getPropertyValue('--bg'));
+    const palette = () => ({ ...(isLight() ? LIGHT_PALETTE : DARK_PALETTE), board: board() });
+
+    const size = () => {
+      const w = Math.round(el.clientWidth || 960);
+      return {
+        width: w,
+        // contained 60rem width + this ratio ≈ 60% of the old full-bleed footprint
+        height: Math.round(w * 0.45),
+        chipSize: Math.round(Math.max(40, Math.min(w * 0.075, 60))),
+        inset: 16,
+      };
+    };
+    const pulse = () => ({ intensity: 0.5, density: 0.35, color: isLight() ? '#0e7490' : '#7fdcee', speed: 1.1 });
+    const flicker = { amount: 0.35, speed: 0.35 };
+
+    const handle = renderIconBoard(el, items, {
+      ...size(),
+      palette: palette(),
+      paintSpeed: 4,
+      pulse: pulse(),
+      flicker,
+      startWhenVisible: true,
+    });
+
+    let t: ReturnType<typeof setTimeout>;
+    const onResize = () => {
+      clearTimeout(t);
+      t = setTimeout(() => handle.setOptions(size()), 250);
+    };
+    window.addEventListener('resize', onResize);
+
+    const themeObserver = new MutationObserver(() =>
+      handle.setOptions({ palette: palette(), pulse: pulse() }),
+    );
+    themeObserver.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+
+    if (import.meta.hot) {
+      import.meta.hot.dispose(() => {
+        window.removeEventListener('resize', onResize);
+        themeObserver.disconnect();
+        handle.destroy();
+      });
+    }
+  }
+</script>

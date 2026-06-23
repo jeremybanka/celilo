@@ -1,0 +1,101 @@
+---
+---
+
+<div id="celilo-hero-mark" class="celilo-hero-mark" role="img" aria-label="celilo"></div>
+
+<style>
+  /* full-bleed: break out of the centered <main> max-width to span the viewport.
+     Height is capped to a fraction of the viewport (see size() in the script) so
+     the opening slide leaves room for the tagline, copy, and scroll cue; the JS
+     drives the canvas height, min-height is just a pre-hydration placeholder. */
+  .celilo-hero-mark {
+    width: 100vw;
+    margin-left: calc(50% - 50vw);
+    margin-bottom: 2rem;
+    min-height: 30vh;
+    line-height: 0;
+  }
+  .celilo-hero-mark canvas {
+    display: block;
+  }
+</style>
+
+<script>
+  import { DARK_PALETTE, LIGHT_PALETTE, renderCeliloMark } from '@celilo/visualizer';
+
+  const el = document.getElementById('celilo-hero-mark');
+  if (el) {
+    const root = document.documentElement;
+
+    // parse a CSS hex color (#rgb or #rrggbb) into an [r,g,b] tuple.
+    const hexToRgb = (hex: string): [number, number, number] => {
+      let h = hex.trim().replace('#', '');
+      if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      const n = Number.parseInt(h || '0a0a13', 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    };
+
+    const isLight = () => root.getAttribute('data-theme') === 'light';
+    const board = () => hexToRgb(getComputedStyle(root).getPropertyValue('--bg'));
+    const palette = () => ({ ...(isLight() ? LIGHT_PALETTE : DARK_PALETTE), board: board() });
+
+    // render full viewport width, but cap height at 34% of the viewport so the
+    // opening slide leaves room for the tagline + copy + scroll cue. On wide
+    // screens the cap (not the 1024:360 ratio) governs, giving a wider, shorter
+    // band. Stream count scales with width to keep the field dense.
+    const size = () => {
+      const w = Math.round(el.clientWidth || window.innerWidth || 1024);
+      const vh = window.innerHeight || 800;
+      const naturalH = (w * 360) / 1024;
+      const height = Math.round(Math.min(naturalH, vh * 0.3));
+      return {
+        width: w,
+        height,
+        streams: Math.max(120, Math.round(250 * (w / 1024))),
+      };
+    };
+
+    const handle = renderCeliloMark(el, {
+      ...size(),
+      seed: 'time',
+      palette: palette(),
+      "streams": 700,
+      "flowDir": "river",
+      "clearance": 5,
+      "connectAtObstacle": 1,
+      "pooling": 0,
+      "turbulence": 0.44,
+      "brightPct": 0.04,
+      "obstacleOpacity": 0,
+      "paintSpeed": 5,
+      "pulse": false,
+      "flicker": false,
+    });
+
+    let resizeTimer: ReturnType<typeof setTimeout>;
+    const onResize = () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => handle.setOptions(size()), 200);
+    };
+    window.addEventListener('resize', onResize);
+
+    // re-skin (not re-seed) when the user flips the theme toggle. The mark is
+    // static (pulse/flicker off) — re-paint with the new palette only; do NOT
+    // pass pulse/flicker here or the steady-state loop would switch back on.
+    const themeObserver = new MutationObserver(() => {
+      handle.setOptions({ palette: palette() });
+    });
+    themeObserver.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+
+    // Dev-only: tear down on Vite HMR so repeated edits don't stack live
+    // instances (each a mounted canvas pair) in the open tab. Without this the
+    // old instances — and any that were animating before an edit — keep running.
+    if (import.meta.hot) {
+      import.meta.hot.dispose(() => {
+        window.removeEventListener('resize', onResize);
+        themeObserver.disconnect();
+        handle.destroy();
+      });
+    }
+  }
+</script>
