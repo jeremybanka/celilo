@@ -1,6 +1,6 @@
 id: ISS-0139
 title: "Build-bus Phase 2 — timer-driven registry-poll CD job (auto-upgrade)"
-status: open
+status: resolved
 category: feature
 severity: medium
 created: 2026-06-20
@@ -52,3 +52,7 @@ notes: |
   2026-06-20: Phase 2 of the BUILD_BUS rework. Depends on Phase 1 (ISS-0138,
   the `module upgrade` verb it calls) and reuses the dispatcher/timer (ISS-0086)
   + the registry sparse index. Replaces the rejected cross-machine webhook relay.
+
+  2026-06-23: RESOLVED — shipped to the live fleet via the build-bus rollout
+  (celilo-mgr on cli 0.6.0 + capabilities 0.5.0; forge token re-minted; poll-CD
+  wired). e2e-proven: registry-pipeline (scoped tokens) + forgejo-deploy (registerRepo).

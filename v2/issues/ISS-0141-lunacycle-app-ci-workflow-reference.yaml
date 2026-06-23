@@ -1,6 +1,6 @@
 id: ISS-0141
 title: "Build-bus Phase 4 — reference app CI/CD workflow (.forgejo/workflows) for lunacycle"
-status: open
+status: in-progress
 category: feature
 severity: medium
 created: 2026-06-20
@@ -50,3 +50,8 @@ notes: |
   ties Phases 1–3 together for a real app. Depends on the builder VM (ISS-0129)
   for e2e and the scoped publish token (ISS-0140) for the publish step; the
   full-loop acceptance depends on the poll-CD job (ISS-0139).
+
+  2026-06-23: IN-PROGRESS — reference workflows (git-native + mise) + APP_CI_REFERENCE
+  shipped; lunacycle Phase-4 wiring merged (manifest source_forge/registry_publish +
+  register-forge hook + workflows) with CI green. Remaining: publish + deploy lunacycle
+  so register-forge runs in prod; full-loop e2e gated on the builder VM (ISS-0129).

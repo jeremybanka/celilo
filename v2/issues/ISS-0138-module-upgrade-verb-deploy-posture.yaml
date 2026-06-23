@@ -1,6 +1,6 @@
 id: ISS-0138
 title: "Build-bus Phase 1 — `celilo module upgrade` verb + deploy-posture classifier"
-status: open
+status: resolved
 category: feature
 severity: medium
 created: 2026-06-20
@@ -59,3 +59,7 @@ notes: |
   (forge-CI → registry → poll-CD). Phase 1 is the foundation Phase 2's poll job
   calls. Builds on `module update`/`deploy`/`backup` + the module health/verify
   hook, all of which exist. Related: ISS-0137 (Authentik token option, deferred).
+
+  2026-06-23: RESOLVED — shipped to the live fleet via the build-bus rollout
+  (celilo-mgr on cli 0.6.0 + capabilities 0.5.0; forge token re-minted; poll-CD
+  wired). e2e-proven: registry-pipeline (scoped tokens) + forgejo-deploy (registerRepo).

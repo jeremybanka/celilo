@@ -37,7 +37,7 @@ original wave assignments.
 |---|---|---|
 | [[v2/FIRST_PUBLILO_ALPHA_TAGGING.md]] | `--alpha` / `--promote` flags in `scripts/publish.ts`. | **Shipped.** `-beta` extension still pending build-bus signals. |
 | [[v2/PUBLILO_CLI.md]] | Graduate `scripts/publish.ts` into a real CLI. Plan/execute split, changesets. | **Phases 1-5 shipped.** Phase 6 (`celilo publish e2e`) moved into MODULES_SHIP_E2E_FIXTURES. |
-| [[v2/BUILD_BUS.md]] | Cross-machine publish-event flow via signed HTTP webhooks. | **Phases 1-4 + 6 shipped.** Phase 5 (cross-machine fan-out) pending. |
+| [[v2/BUILD_BUS.md]] | **Reworked** to forge-CI → celilo-registry → poll-CD (the signed-webhook relay was rejected — celilo-mgr polls, no inbound port). `module upgrade` verb + registry-poll CD + scoped publish tokens + `source_forge.registerRepo`. | **Phases 1-3 shipped to the live fleet (2026-06-23):** celilo-mgr on cli 0.6.0 + capabilities 0.5.0, all 6 modules VERIFIED, forge token re-minted (write:repository), poll-CD wired (`timer.tick.15m`), e2e-proven. **Phase 4 (lunacycle reference) in progress** — publish/deploy lunacycle + the builder VM (ISS-0129) remain. |
 | [[v2/MANAGEMENT_AS_NETAPP.md]] | celilo-mgmt becomes a real module. | **Phases 1, 2, 3, 5, 6 shipped.** Phase 4 (backup/restore) moved into SYSTEM_BACKUP — also shipped. |
 | [[v2/SYSTEM_BACKUP_TERRAFORM_STATE.md]] | Management-server backup as celilo-mgmt's `on_backup` hook. New doc; spun out of MANAGEMENT_AS_NETAPP Phase 4. | **Phases 1-4 shipped.** Phase 5 (scheduled backups) deferred (needs cron in events daemon). |
 | [[v2/CELILO_BASE.md]] | Base-module aspects — per-zone fleet configuration via module composition. Spun out of forgejo's OIDC-issuer-resolution needs. | **Phases 1 + 1b shipped** (aspect mechanism + knot-unbound-internal aspect + forgejo e2e using it). **Phase 1c** (Proxmox terraform persistence) and **Phase 2** (additional triggers, fleet command surface) pending. |
@@ -64,11 +64,12 @@ Major bodies of work landed:
 - `scripts/publish.ts` graduated to a real plan/execute CLI with
   changesets, dry-run, stale-detection (PUBLILO 1-5).
 
-**Build bus.**
-- Signed HTTP webhook receiver behind Caddy.
-- Per-module `on_upstream_publish` hook contract.
-- Local hook dispatcher.
-- Subscriber/delivery store (BUILD_BUS 1-4 + 6).
+**Build bus.** (Reworked — the signed-webhook relay was rejected for forge-CI →
+registry → poll-CD. Phases 1-3 shipped to the live fleet 2026-06-23.)
+- ✅ `module upgrade` verb + deploy-posture classifier (ISS-0138, resolved).
+- ✅ Registry-poll CD job — `celilo-mgmt.registry-poll → timer.tick.15m → module upgrade` (ISS-0139, resolved).
+- ✅ Scoped publish tokens + `source_forge.registerRepo` + `registry_publish` capability (ISS-0140, resolved).
+- ⏳ lunacycle reference app: publish/deploy + `register-forge` in prod; builder VM (ISS-0129); first full merge→publish→poll→fleet demo (ISS-0141, in-progress).
 
 **celilo-mgmt as a module.**
 - `modules/celilo-mgmt/` with manifest, ansible role, on_install hook
