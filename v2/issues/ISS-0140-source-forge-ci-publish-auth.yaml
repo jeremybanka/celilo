@@ -1,6 +1,6 @@
 id: ISS-0140
 title: "Build-bus Phase 3 — source_forge.registerRepo: per-repo scoped CI publish token (+ rename source_forge → source_forge)"
-status: open
+status: resolved
 category: feature
 severity: medium
 created: 2026-06-20
@@ -64,3 +64,7 @@ notes: |
   Option B (Authentik-issued credentials) is the deferred unification path,
   tracked separately as ISS-0137; the `registry_publish` capability is the seam
   so A→B doesn't change the registerRepo call site.
+
+  2026-06-23: RESOLVED — shipped to the live fleet via the build-bus rollout
+  (celilo-mgr on cli 0.6.0 + capabilities 0.5.0; forge token re-minted; poll-CD
+  wired). e2e-proven: registry-pipeline (scoped tokens) + forgejo-deploy (registerRepo).

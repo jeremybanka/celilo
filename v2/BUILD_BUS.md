@@ -212,27 +212,41 @@ registry can't represent), the relay can be revisited — but not for this flow.
 
 ## Implementation phases
 
-1. ✅ **`celilo module upgrade` verb** (ISS-0138) — `update → [backup, posture-
-   gated] → deploy → verify`. Pure composition of existing pieces. Includes the
-   **posture classifier** (`services/deploy-posture.ts`: version-delta →
-   fast/safe, with the per-release-metadata + per-module-policy overrides).
-2. ✅ **Registry-poll CD job** (ISS-0139) — `module upgrade` with NO name polls
-   the registry and upgrades every INSTALLED module that opted into
-   `auto_upgrade` and has a newer version. `selectPollTargets` is pure + tested.
-   *Remaining wiring:* the timer-subscription that fires the poll on `timer.tick`
-   + install-mode gating (ISS-0142) — the scheduling layer.
-3. ✅ **CI publish auth** (ISS-0140) — `source_forge.registerRepo` (sets the
-   repo's `CELILO_PUBLISH_TOKEN` Actions secret + branch protection) + the
-   `registry_publish` capability (registry-native scoped-token mint/revoke) +
+> **Status — shipped to the live fleet (2026-06-23).** celilo-mgr runs cli 0.6.0
+> + capabilities 0.5.0; all six build-bus modules (forgejo, celilo-registry,
+> forgejo-runner, forgejo-builder, source-forge-probe, celilo-mgmt) are VERIFIED;
+> the celilo-bot forge token was re-minted with `write:repository`; the
+> registry-poll CD job is wired (`celilo-mgmt.registry-poll → timer.tick.15m →
+> celilo module upgrade`). Proven in e2e: `registry-pipeline` (scoped tokens) +
+> `forgejo-deploy` (registerRepo), both green.
+>
+> **Remaining (Phase 4 tail):** publish + deploy **lunacycle** so its
+> `register-forge` hook runs in prod (provisions its scoped publish token); the
+> **builder VM** (ISS-0129) for the release e2e job; and the first end-to-end
+> demonstration of the full **merge → publish → poll → fleet** loop.
+
+1. ✅ **`celilo module upgrade` verb** (ISS-0138 — resolved) — `update → [backup,
+   posture-gated] → deploy → verify`. The **posture classifier**
+   (`services/deploy-posture.ts`: version-delta → fast/safe, with the
+   per-release-metadata + per-module-policy overrides). Live on celilo-mgr.
+2. ✅ **Registry-poll CD job** (ISS-0139 — resolved) — `module upgrade` with NO
+   name polls the registry and upgrades every INSTALLED module that opted into
+   `auto_upgrade` and has a newer version. **Wired + live:** the
+   `celilo-mgmt.registry-poll` subscription fires it on `timer.tick.15m`. Finer
+   per-install gating is ISS-0142 (open).
+3. ✅ **CI publish auth** (ISS-0140 — resolved) — `source_forge.registerRepo`
+   (sets the repo's `CELILO_PUBLISH_TOKEN` Actions secret + branch protection) +
+   the `registry_publish` capability (registry-native scoped-token mint/revoke) +
    the registry-server scope enforcement. `git_forge → source_forge` rename
-   complete.
-4. **App CI workflow reference** (ISS-0141) — ✅ the reference is shipped:
-   [`reference/forgejo-workflows/`](./reference/forgejo-workflows/) +
-   [APP_CI_REFERENCE.md](./APP_CI_REFERENCE.md) (the manifest + hook recipe).
-   *Remaining (lunacycle repo, not celilo):* commit the workflows + the
-   register-forge hook to lunacycle; the full-loop e2e depends on the builder VM
-   (ISS-0129).
-5. **Close-out** — ✅ Option B (Authentik-issued tokens) filed as ISS-0137.
+   complete; the live forge token carries `write:repository`.
+4. **App CI workflow reference** (ISS-0141 — in-progress) — ✅ shipped: the
+   reference workflows ([`reference/forgejo-workflows/`](./reference/forgejo-workflows/),
+   git-native + mise) + [APP_CI_REFERENCE.md](./APP_CI_REFERENCE.md), and
+   lunacycle's Phase-4 wiring (manifest `source_forge`/`registry_publish` + the
+   `register-forge` hook + workflows) is merged, with lunacycle CI green.
+   *Remaining:* publish + deploy lunacycle so `register-forge` runs in prod; the
+   full-loop e2e depends on the builder VM (ISS-0129).
+5. **Close-out** — ✅ Option B (Authentik-issued tokens) filed as ISS-0137 (open).
 
 ## Testing strategy
 
