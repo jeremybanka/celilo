@@ -1,0 +1,56 @@
+id: ISS-0148
+title: forgejo sqlite in rollback-journal mode makes module deploys racy under load
+status: open
+category: bug
+severity: medium
+created: 2026-06-23
+tags: [
+  forgejo,
+  sqlite,
+  wal,
+  module-deploy,
+  robustness,
+  database-lock,
+  build-bus,
+]
+
+summary: |
+  The live forgejo runs its sqlite DB in the default rollback-journal (delete)
+  mode. During the build-bus rollout, the forgejo `module deploy` failed 3× in a
+  row on its admin-user-list task because the DB was momentarily locked (a stuck
+  rollback journal). Rollback-journal mode takes a database-wide write lock and
+  is intolerant of concurrent access, so any deploy task that reads/writes the
+  forgejo DB while forgejo itself is live is racy. A deploy that flakes on a
+  `database is locked` is not reliable.
+
+scope: |
+  Make forgejo deploys robust against DB contention. Options (not mutually
+  exclusive):
+  - Switch forgejo's sqlite to **WAL** mode (concurrent readers + a writer;
+    far fewer lock conflicts) — via forgejo's `[database] SQLITE_JOURNAL_MODE`
+    / app.ini, set by the module's config template.
+  - Add **retry-on-SQLITE_BUSY** (bounded backoff) to the deploy tasks that touch
+    the forgejo DB, so a transient lock doesn't fail the whole deploy.
+  - Prefer forgejo's own **API/CLI** over any direct DB access in deploy/hook
+    paths (see notes — a raw `sqlite3 DELETE` against the live DB is what wedged
+    it; the token-management path should use the Forgejo API).
+
+acceptance:
+  - "forgejo module deploy completes reliably while forgejo is live (no `database is locked` flakes); demonstrated by repeated redeploys."
+  - "forgejo's sqlite runs in WAL (or the deploy DB-touch tasks retry on SQLITE_BUSY), set/managed by the module."
+  - "No deploy/hook path mutates the forgejo DB directly via sqlite3 — token + admin operations go through the Forgejo API/CLI."
+
+related:
+  docs: [
+    v2/FORGEJO_RUNNER.md,
+  ]
+  issues: [ISS-0123]
+
+notes: |
+  2026-06-23: Hit during the build-bus rollout's celilo-bot token re-mint
+  (write:organization,write:repository — the registerRepo scope fix). The agent
+  deleted the old `celilo-ops` token via a raw `sqlite3 DELETE` against the live
+  forgejo DB, which left a stuck rollback-journal lock; the subsequent forgejo
+  module deploy then failed 3× on the admin user list task. A forgejo restart
+  cleared the lock and a retry deployed clean. The better path: forgejo API/CLI
+  for the token delete + WAL (or retry) so the deploy can't be wedged this way.

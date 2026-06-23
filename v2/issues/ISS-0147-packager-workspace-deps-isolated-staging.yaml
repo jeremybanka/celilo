@@ -1,0 +1,67 @@
+id: ISS-0147
+title: Module packager silently breaks `workspace:` deps in isolated staging
+status: open
+category: bug
+severity: medium
+created: 2026-06-23
+tags: [
+  packaging,
+  module-build,
+  workspace-deps,
+  bun,
+  celilo-website,
+  visualizer,
+  footgun,
+]
+
+summary: |
+  `celilo package <module>` copies the module to an isolated staging dir
+  (build.ts `mkdtempSync`) and runs the manifest `build:` there. A module whose
+  build depends on a sibling MONOREPO package via the bun `workspace:` protocol
+  (e.g. celilo-website's site/package.json `@celilo/visualizer: workspace:^`)
+  then fails: there's no workspace root in the staging dir, so `bun install`
+  errors with "Workspace dependency @celilo/<x> not found". The failure is
+  cryptic and only surfaces at package time, after the module looks fine in the
+  monorepo. The module can't be packaged → can't be published → can't deploy.
+
+scope: |
+  The packager can't resolve `workspace:` deps in the isolated staging build.
+  Today modules work around it two imperfect ways:
+  - **npm-pin** (`^x.y.z`): resolves the sibling from npm in staging, but couples
+    the build to a PUBLISHED version — a co-developed package then lags every
+    change until it's republished + the consumer's pin bumped (the ISS-0104
+    staleness class, applied to build deps).
+  - **CELILO_MODULE_SOURCE_DIR sibling pattern**: build in the original monorepo
+    source (where `workspace:` resolves) and copy the artifact into the staged
+    module. celilo-registry, npm-cache-node, and (this round) celilo-website use
+    this; it's the right pattern for a bundled build dep, but it's hand-rolled
+    boilerplate per module and builds in the dev's source tree as a side effect.
+
+  Make the packager handle `workspace:` deps directly — candidate approaches:
+  - detect `workspace:` specs and rewrite them to `file:` paths pointing at the
+    monorepo members during the isolated `bun install`, OR
+  - run the build in/against the original source dir automatically when a
+    `workspace:` dep is present (generalize the CELILO_MODULE_SOURCE_DIR dance),
+    OR
+  - at minimum, FAIL LOUDLY at package time with a message naming the offending
+    `workspace:` dep + pointing at the sibling-package pattern.
+
+acceptance:
+  - "A module with a `workspace:` build dep packages successfully without a hand-rolled CELILO_MODULE_SOURCE_DIR build command (or, if that's out of scope, the packager fails with a clear message naming the dep + the fix)."
+  - "The bundled artifact reflects the CURRENT workspace version of the sibling, not a stale published one."
+  - "The behavior is documented in the module development guide (which dep specs are safe in a module build, and why)."
+
+related:
+  docs: [
+    design/MODULE_DEVELOPMENT_GUIDE.md,
+  ]
+  issues: [ISS-0104]
+
+notes: |
+  2026-06-23: Surfaced while shipping celilo-website (its hero bundles
+  @celilo/visualizer). A prior agent npm-pinned the dep (^0.1.0) to get past it;
+  the operator + I chose the CELILO_MODULE_SOURCE_DIR pattern instead (always-
+  fresh, matches celilo-registry/npm-cache-node) — see modules/celilo-website/
+  manifest.yml. Either way the underlying packager limitation is the real footgun
+  worth fixing so modules can use `workspace:` naturally. Distinct from ISS-0104
+  (runtime bundle staleness): this is BUILD-time resolution in isolated staging.
