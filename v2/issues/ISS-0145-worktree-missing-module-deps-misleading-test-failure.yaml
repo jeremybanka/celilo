@@ -1,4 +1,4 @@
-id: ISS-0133
+id: ISS-0145
 title: A fresh worktree without per-module deps fails module-scripts tests with a raw "Cannot find module" — make the failure self-explanatory
 status: open
 category: tech-debt

@@ -16,7 +16,7 @@
 # MANUALLY, bypassing changesets, so an auto-run would see no changesets and
 # attempt a publish out of sync with the manual state. Re-enable the push
 # trigger once the changesets flow is reconciled with the manual releases
-# (ISS-0134).
+# (ISS-0146).
 name: release
 
 on:
