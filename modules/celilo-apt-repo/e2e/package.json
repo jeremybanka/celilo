@@ -2,6 +2,6 @@
   "name": "celilo-apt-repo-e2e",
   "private": true,
   "dependencies": {
-    "@celilo/e2e": "file:../../../packages/e2e"
+    "@celilo/e2e": "workspace:*"
   }
 }

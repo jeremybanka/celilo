@@ -2,7 +2,7 @@
   "name": "forgejo-e2e",
   "private": true,
   "dependencies": {
-    "@celilo/e2e": "file:../../../packages/e2e",
+    "@celilo/e2e": "workspace:*",
     "playwright": "^1.45.0"
   },
   "scripts": {
