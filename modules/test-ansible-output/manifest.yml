@@ -6,7 +6,7 @@ version: 1.0.0
 description: >-
   E2E fixture module. Deploys an Ansible role that runs 25 one-second sleep
   tasks so the harness can assert ansible task output streams in real time
-  (packages/e2e/tests/ansible-output.test.ts). Not a real application.
+  (packages/e2e/tests-integration/ansible-output.test.ts). Not a real application.
 
 requires:
   capabilities: []

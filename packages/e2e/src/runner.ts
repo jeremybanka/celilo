@@ -19,9 +19,9 @@
 
 import { spawn, spawnSync, execSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { parse as parseYaml } from 'yaml';
-import { ProgressDisplay } from '@celilo/cli-display';
+import { type DisplayMode, ProgressDisplay } from '@celilo/cli-display';
 import {
   emitRunCompleted,
   emitRunFailed,
@@ -70,6 +70,17 @@ const flagReuse = rawArgs.includes('--reuse');
 const flagLive = rawArgs.includes('--live');
 const flagPublished = rawArgs.includes('--published');
 const flagVerbose = rawArgs.includes('--verbose');
+// CI mode: no animated spinner, no [progress:*] markers — just one clean
+// ✔/✗ line per step (plus sub-events) written straight to the log. Forgejo's
+// runner allocates a PTY, so process.stdout.isTTY is truthy there and the
+// interactive footer (redrawn via `\r` on every spinner tick) gets linearized
+// into one log line per tick — dozens of identical braille lines per step.
+// `--ci` (or any standard `CI` env var, e.g. Forgejo/GitHub Actions) forces
+// the non-interactive render path that sidesteps that entirely. `--no-ci`
+// opts back out when a CI env var is set but an operator wants the spinner.
+const flagCi = rawArgs.includes('--ci');
+const flagNoCi = rawArgs.includes('--no-ci');
+const ci = flagCi || (!flagNoCi && !!process.env.CI);
 const patterns = rawArgs.filter((a) => !a.startsWith('--'));
 
 // ─── Colors ──────────────────────────────────────────────────────────
@@ -81,7 +92,8 @@ const red = '\x1b[31m';
 const cyan = '\x1b[36m';
 const reset = '\x1b[0m';
 
-const interactive = process.stdout.isTTY && !process.argv.includes('--no-interactive') && !flagVerbose;
+const interactive =
+  process.stdout.isTTY && !process.argv.includes('--no-interactive') && !flagVerbose && !ci;
 
 // ─── Timing ──────────────────────────────────────────────────────────
 
@@ -454,6 +466,20 @@ async function main() {
       .filter((f) => f.endsWith('.test.ts'))
       .sort()
       .map((f) => resolve(testsPath, f));
+    // Docker-backed integration tests live in a sibling `tests-integration/`
+    // so they stay OUT of the hermetic `bun test tests/` gate. cele2e is the
+    // heavy runner (Docker + build-infra present), so it covers BOTH tiers —
+    // this is what keeps the documented `cele2e run ansible-output` working
+    // after the test moved out of tests/.
+    const integrationPath = join(dirname(testsPath), 'tests-integration');
+    if (existsSync(integrationPath)) {
+      testFiles.push(
+        ...readdirSync(integrationPath)
+          .filter((f) => f.endsWith('.test.ts'))
+          .sort()
+          .map((f) => resolve(integrationPath, f)),
+      );
+    }
   }
 
   if (patterns.length > 0) {
@@ -524,14 +550,21 @@ async function main() {
 
   // 'auto' resolves to 'render' when isTTY is true (operator at a
   // terminal sees animated spinners) and 'protocol' when isTTY is
-  // false (CI / cele2e-run.sh wrapper / any redirected stdout gets
-  // ASCII `[progress:*]` markers — grep-friendly, no braille noise).
+  // false (cele2e-run.sh wrapper / any redirected stdout gets ASCII
+  // `[progress:*]` markers — grep-friendly, no braille noise).
   // Prior to this change the mode was hardcoded 'render', so non-TTY
   // callers got `⣾ phase started` / `✔ phase done` lines per phase
   // (e.g. ~29 braille codepoints in a typical test log) — cosmetic
   // but actively unhelpful for log scanning and tooling.
+  //
+  // CI mode forces 'render' with isTTY:false (non-interactive render):
+  // one ✔/✗ line per step, sub-events emitted inline, NO spinner and
+  // NO `[progress:*]` markers. We can't rely on 'auto' here because
+  // Forgejo's PTY makes isTTY truthy — which would pick the animated
+  // footer and spam the log with one braille line per spinner tick.
+  const displayMode: DisplayMode = ci ? 'render' : 'auto';
   const display = new ProgressDisplay({
-    mode: 'auto',
+    mode: displayMode,
     out: { write: process.stdout.write.bind(process.stdout), isTTY: interactive },
   });
   let passed = 0;
