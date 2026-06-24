@@ -24,8 +24,8 @@ resource "proxmox_lxc" "homebridge" {
   hostname    = "$self:hostname"
   ostemplate  = var.lxc_template_id
 
-  cores  = $self:requires.system.cpu
-  memory = $self:requires.system.memory
+  cores  = $self:cores
+  memory = $self:memory
 
   network {
     name   = "eth0"
@@ -36,7 +36,7 @@ resource "proxmox_lxc" "homebridge" {
   }
 
   rootfs {
-    storage = "$self:requires.system.storage"
+    storage = "$self:storage"
     size    = "${self:requires.system.disk}G"
   }
 

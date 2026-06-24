@@ -37,11 +37,11 @@ resource "proxmox_lxc" "forgejo" {
   start        = true
 
   vmid   = $infra:main.vmid
-  cores  = $self:requires.system.cpu
-  memory = $self:requires.system.memory
+  cores  = $self:cores
+  memory = $self:memory
 
   rootfs {
-    storage = "$self:requires.system.storage"
+    storage = "$self:storage"
     size    = "${self:requires.system.disk}G"
   }
 
