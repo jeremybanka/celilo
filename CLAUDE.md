@@ -276,6 +276,27 @@ celilo service remove a5d0d0b9-04c3-4ea5-9329-027f1f19324f
 
 **⚠️ CRITICAL: CLI Interactive Prompts**
 
+**NO new direct CLI prompts — raise an event-bus interview question instead.**
+
+Any *new* interactive decision (confirmation, choice, a missing required value)
+MUST be raised as an **event-bus interview question**, answered by the
+**interview responder** — NEVER a direct stdin / CLI prompt. Direct prompts
+(`promptText` / clack and friends) can't be answered headlessly (CI, cron, the
+registry-poll CD, a remote responder), force an operator to sit at the TTY, and
+bypass the dispatcher. The interview makes the same decision answerable by
+whatever responder is attached — an interactive operator, `celilo events reply
+<id> …`, or an automated policy — and behaves identically interactive or headless.
+
+- ✅ Right: raise an interview question on the bus; a CLI flag, when given, always
+  wins (`--allow-reboot`, `--skip-backup`, `--yes`); fall back to the interview
+  when interactive and no flag was passed.
+- ❌ Wrong: add a new `promptText(...)` / direct stdin read in any command or hook.
+
+The `promptText` / `placeholder` guidance below is **legacy** — it governs the
+*existing* direct prompts, not new ones. New work uses the interview.
+
+---
+
 **Default values MUST be visible to users.** When using `promptText()` with a `defaultValue`, ALWAYS add an identical `placeholder`.
 
 **Why:** Users cannot see default values otherwise. They don't know:
