@@ -1,0 +1,71 @@
+id: ISS-0151
+title: "Module versioning — make manifest.yml#version the sourced payload version (+N = recipe revision)"
+status: open
+category: design
+severity: medium
+created: 2026-06-24
+tags: [
+  versioning,
+  manifest,
+  module-publish,
+  build-bus,
+  changesets,
+  posture,
+  fleet-wide,
+]
+
+summary: |
+  manifest.yml#version is a hand-typed rumour: caddy's 2.1.0 tracks recipe churn,
+  authentik's 1.2.0 deploys authentik 2024.6, forgejo's 0.2.0 installs a real
+  Codeberg release. The capability contract consumers actually bind to lives in
+  provides.capabilities[].version, so the module version field is free to mean
+  one honest thing — the version of the PAYLOAD the module delivers — sourced,
+  not asserted, with +N as the recipe revision (the Debian model). See the design
+  doc v2/MODULE_VERSIONING.md for the full rationale + considered alternatives.
+
+scope: |
+  Execute v2/MODULE_VERSIONING.md fleet-wide:
+  - Schema: add a `version_source` block to the module manifest schema
+    (kind: pin | changeset | recipe), optional, default `recipe` so unmigrated
+    modules keep today's behaviour.
+  - `celilo module version` (new verb): runs the declared resolver and stamps
+    manifest.yml#version. pin → resolved upstream pin; changeset → consume
+    .changeset/*.md (bump + CHANGELOG); recipe → optional changeset bump.
+  - `celilo module check`: replace the checkModuleStale source-after-manifest
+    heuristic (git-hygiene.ts) with a version_source-aware check — pin: fail if
+    manifest.version != resolved pin; changeset: fail if un-applied changesets
+    would change the version; recipe: no payload check.
+  - Posture: payload semver delta drives fast/safe; recipe-only (+N) is fast;
+    risky recipe changes use the per-release posture override (ISS-0138).
+  - Migrate wrappers one at a time (caddy, authentik, forgejo, technitium): add a
+    pin resolver, stamp the real upstream version. Leave payload-less modules
+    (iptables) as recipe.
+
+acceptance:
+  - "Manifest schema accepts an optional version_source block; default behaviour unchanged for modules without one."
+  - "`celilo module version` stamps manifest.yml#version from the declared source; `celilo module check` fails on drift (pin) or pending version-changing changesets (changeset)."
+  - "At least one wrapper module (caddy or forgejo) re-versioned to its real, sourced payload version, with a pin resolver and a passing check."
+  - "Deploy posture is derived from the payload semver delta; recipe-only republishes deploy fast via +N."
+
+related:
+  docs: [
+    v2/MODULE_VERSIONING.md,
+    v2/BUILD_BUS.md,
+    v2/APP_CI_REFERENCE.md,
+  ]
+  # ISS-0149 (app-side rider) is also related but lives in an as-yet-unmerged
+  # PR, so it's referenced in prose below rather than here (integrity check
+  # requires referenced ids to exist in-tree).
+  issues: [ISS-0138, ISS-0104, ISS-0146]
+
+notes: |
+  2026-06-24: Filed alongside v2/MODULE_VERSIONING.md, spun out of the ISS-0149
+  discussion once the stale-manifest gate turned out to be a symptom of unstated
+  version semantics. ISS-0149 is re-scoped as the narrow APP-SIDE rider: app
+  (changeset-kind) modules adopt changesets, `celilo module version` keeps the
+  manifest current via the two-phase release flow (so publish is always
+  post-bump and the stale gate is satisfied by construction — no --app skip
+  flag needed), order sub-versions by +N. lunacycle is the first changeset-kind
+  module and can proceed independently of the wrapper re-versioning. The
+  load-bearing first slice is `celilo module version` (changeset kind) — without
+  it lunacycle can't stamp the manifest from changesets.
