@@ -1,0 +1,49 @@
+id: ISS-0153
+title: cele2e celilo-apt-deploy stage-6 fails — apt-installed celilo --version is a stale alpha, not the deb version
+status: open
+category: bug
+severity: medium
+created: 2026-06-24
+tags: [cele2e, e2e, celilo-apt-repo, apt, versioning, npm-sim, build-bus]
+
+summary: |
+  `celilo-apt-deploy` stage 6 ("apt install celilo; celilo --version returns the
+  deb version") fails: it expects the deb version (e.g. "0.6.0") but
+  `celilo --version` returns a stale alpha — observed `celilo 0.5.0-alpha.12`. The
+  deb's postinst installs `@celilo/cli@<deb.version>` from the npm-registry-sim;
+  the sim resolves a different/older version than the deb declares, so the
+  installed CLI version doesn't match what the test (and the deb) expect. (On the
+  builder the earlier symptom was `apt install celilo` exit 100 / empty version;
+  same root area — apt/npm-sim version coherence.)
+
+scope: |
+  Make the deb version, the npm-sim's @celilo/cli version, and the test's
+  expectation coherent. Investigate:
+  - What `deb.version` the test builds/uploads vs what the npm-registry-sim serves
+    for @celilo/cli (the sim is seeded from the workspace tarball at build-infra
+    time; a stale/alpha workspace cli or a dist-tag fallback yields the wrong
+    resolve).
+  - Whether the postinst's `bun add @celilo/cli@<spec>` pins exactly the deb
+    version vs a range/dist-tag that drifts to an alpha.
+  - The cli-version flux during build-bus (0.6.0 → 0.7.x) likely contributed;
+    ensure the e2e builds + installs a single coherent version.
+  Files: modules/celilo-apt-repo/e2e/celilo-apt-deploy.test.ts (stages 5-6 ~lines
+  356/388/393); packaging/celilo/scripts/build-deb.sh; the npm-registry-sim seeding
+  in packages/e2e build-infra.
+
+acceptance:
+  - "celilo-apt-deploy stage 6 passes: the apt-installed celilo --version equals the deb version it built/uploaded."
+  - "The deb version, npm-sim @celilo/cli version, and test expectation are derived from a single source (no hardcoded/drifting version)."
+
+related:
+  docs: [
+    v2/CELILO_APT_PACKAGE.md,
+  ]
+  issues: [ISS-0100]
+
+notes: |
+  2026-06-24: Surfaced by the 16 GB builder resize (ISS-0150) unmasking real
+  failures, and reproduced locally. Observed `Received: "celilo 0.5.0-alpha.12"`
+  vs `Expected to contain: "0.6.0"`. Separate from the all-modules ^0.5.0
+  capabilities bump (this is a CLI-version/apt-sim coherence issue, not a
+  capability-bundle issue).

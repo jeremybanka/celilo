@@ -1,0 +1,51 @@
+id: ISS-0152
+title: cele2e caddy-custom-hostname fails only on the forgejo-builder (ACME timeout + ^0.4.2 resolve), passes on the Mac
+status: open
+category: bug
+severity: medium
+created: 2026-06-24
+tags: [cele2e, e2e, caddy, acme, builder, greenwave, capabilities, build-bus]
+
+summary: |
+  The `caddy-custom-hostname` e2e test (deathstar.iamtheinternet.org, routed via
+  greenwave the ISP-router sim) fails on the forgejo-builder runner — Caddy's
+  on_install ACME wait times out at 90s — while the SAME code + same sim
+  capabilities version (0.5.0) PASSES on a Mac (ACME ready in ~6s). On the builder
+  the failure tail also shows `@celilo/capabilities@^0.4.2 failed to resolve`,
+  which does not appear on the Mac. So this is environment-specific to the builder,
+  not pure hardware speed (the 16 GB resize made every other caddy/ACME test pass
+  fast) and not the sim's capabilities version (identical on both).
+
+scope: |
+  Find why the builder's npm-registry-sim / bun resolve differs from the Mac for
+  a `^0.4.2`-pinned module against a 0.5.0-seeded sim, and why caddy-custom-hostname
+  (the only failing test routing ACME through greenwave for a custom hostname) is
+  the one that trips. Likely interaction: a module bundle failing to resolve
+  `^0.4.2` on the builder cascades into the greenwave-routed ACME path → timeout.
+  - Reproduce on a keep'd builder stack; compare the builder vs Mac
+    npm-registry-sim contents (does the builder sim lack 0.4.x?).
+  - Confirm whether the `@celilo/capabilities ^0.5.0` module bump (ISS-0104-aligned,
+    landing separately) resolves it on the builder (caddy/greenwave then resolve
+    0.5.0 cleanly from the 0.5.0 sim) — likely the real fix.
+  - If it persists after the bump, chase the greenwave/ISP-router ACME path on the
+    builder's nested-Docker networking.
+
+acceptance:
+  - "caddy-custom-hostname passes on the forgejo-builder runner (cele2e-nightly), not just on a dev Mac."
+  - "Root cause identified: either the ^0.5.0 module bump fixes the resolve (and is confirmed green on the builder), or a builder-specific sim/network defect is fixed."
+  - "No `@celilo/capabilities@^0.4.x failed to resolve` in any builder cele2e run."
+
+related:
+  docs: [
+    v2/FORGEJO_RUNNER.md,
+  ]
+  issues: [ISS-0104, ISS-0129]
+
+notes: |
+  2026-06-24: Surfaced when the 16 GB builder resize (ISS-0150) fixed the
+  widespread swap-thrash slowness and unmasked the real failures. caddy-direct-
+  internet / multi-hostname / uninstall / wrong-zone all pass on the builder now
+  (ACME ~6s); caddy-custom-hostname is the lone caddy hold-out and is
+  builder-only. Strong suspicion it's the ^0.4.2-vs-0.5.0-sim resolve cascading
+  through greenwave; the all-modules ^0.5.0 bump is the likely fix — verify on the
+  builder once it lands.
