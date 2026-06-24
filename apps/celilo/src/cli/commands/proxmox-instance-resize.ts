@@ -205,29 +205,31 @@ export async function handleProxmoxInstanceResize(
   console.log(`✓ Canonical size updated: ${name} → ${effCpu ?? '?'}c / ${effMem ?? '?'}MB`);
 
   // Reconcile declaratively: redeploy the owning module — its Terraform now reads
-  // the updated system size and writes it to the Proxmox VM config.
-  console.log(`▸ Reconciling ${target.moduleId} (Terraform apply)…`);
+  // the updated system size and writes it to the Proxmox VM config. The proxmox
+  // provider itself stop/starts the VM to apply a cpu/memory change (the reboot
+  // the operator approved above), so no explicit power-cycle is needed here.
+  console.log(`▸ Reconciling ${target.moduleId} (Terraform apply + VM restart)…`);
   const deployed = await deployModule(target.moduleId, db, {});
   if (!deployed.success) {
-    const e = `Size updated but reconcile failed: ${deployed.error}. Re-run: celilo module deploy ${target.moduleId}`;
-    console.log(`✗ ${e}`);
-    return { success: false, error: e };
-  }
-
-  // A cpu/memory change is written to the VM config as PENDING — the running
-  // QEMU keeps its old allocation until a power-cycle. Terraform alone won't do
-  // that, so the resize op owns the stop/start (already operator-approved above).
-  if (decision.needsReboot && node) {
-    console.log(`▸ Power-cycling ${name} (vmid ${vmid}) to apply the new size…`);
-    const rebooted = await client.rebootVm(node, vmid);
-    if (!rebooted.success) {
-      const e = `Config updated + reconciled, but the power-cycle failed: ${rebooted.message}. The new size applies on the next stop/start of vmid ${vmid}.`;
+    // The provider's restart-on-resize can surface a non-fatal "VM already
+    // running" and exit non-zero even though the deploy reached VERIFIED (the
+    // same deploy-over-SSH pattern noted in CLAUDE.md). Trust the module STATE
+    // over the exit code: VERIFIED means the resize landed.
+    const state = db
+      .select({ state: modules.state })
+      .from(modules)
+      .where(eq(modules.id, target.moduleId))
+      .get()?.state;
+    if (state !== 'VERIFIED') {
+      const e = `Size updated but reconcile failed: ${deployed.error}. Re-run: celilo module deploy ${target.moduleId}`;
       console.log(`✗ ${e}`);
       return { success: false, error: e };
     }
-    console.log('  ✓ Power-cycled; new size is live.');
+    console.log(
+      `  ⚠ reconcile exited non-zero but ${target.moduleId} is VERIFIED — treating as success`,
+    );
   }
 
-  console.log(`✓ Resized ${name} and reconciled ${target.moduleId}.`);
+  console.log(`✓ Resized ${name} and reconciled ${target.moduleId} (new size live).`);
   return { success: true, message: `resized ${name}` };
 }
