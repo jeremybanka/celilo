@@ -48,6 +48,7 @@ const bold = '\x1b[1m';
 const dim = '\x1b[2m';
 const green = '\x1b[32m';
 const red = '\x1b[31m';
+const yellow = '\x1b[33m';
 const reset = '\x1b[0m';
 
 interface BuildOptions {
@@ -320,6 +321,30 @@ function bakeManagement(pkgDir: string): void {
   console.log(`\n${green}Baked in ${elapsed}s${reset}\n`);
 }
 
+/**
+ * Pre-seed heavy application images (authentik server, postgres, redis) into
+ * the app-zone preload cache. Without this the `docker-image-cache` is empty on
+ * a fresh checkout / the builder, so every app-module deploy pulls GB through
+ * the simulated internet — slow enough to time the authentik deploy out
+ * (exit 124) and take down forgejo-deploy + full-stack-pipeline (ISS-0154).
+ * Best-effort: `e2e-cache-images` is per-image resilient and the preload
+ * service skips a missing tarball, so a transient registry hiccup degrades to a
+ * slow pull rather than failing build-infra.
+ */
+function cacheAppImages(pkgDir: string): void {
+  const cacheScript = join(pkgDir, 'bin', 'e2e-cache-images');
+  if (!existsSync(cacheScript)) return;
+
+  console.log(`${bold}Pre-seeding app-zone image cache...${reset}\n`);
+  const result = spawnSync('bash', [cacheScript], { stdio: 'inherit' });
+  if (result.status !== 0) {
+    console.error(
+      `${yellow}⚠ image cache step failed — app-zone deploys may pull over the sim${reset}`,
+    );
+  }
+  console.log('');
+}
+
 function saveImages(pkgDir: string): void {
   const cacheDir = join(pkgDir, '.docker-cache');
   mkdirSync(cacheDir, { recursive: true });
@@ -405,6 +430,10 @@ export function runBuild(options: BuildOptions): void {
   // default management image every test uses an actual product of
   // install.sh, rather than a parallel `bun add -g` pinning.
   bakeManagement(pkgDir);
+
+  // Pre-seed heavy app images so app-zone deploys load them from the cache
+  // instead of pulling GB through the sim (ISS-0154).
+  cacheAppImages(pkgDir);
 
   if (save) {
     saveImages(pkgDir);

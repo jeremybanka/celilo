@@ -22,6 +22,7 @@ NETAPPS_DIR="$E2E_DIR/netapps"
 cd "$E2E_DIR"
 
 GREEN='\033[0;32m'
+YELLOW='\033[0;33m'
 DIM='\033[2m'
 BOLD='\033[1m'
 NC='\033[0m'
@@ -158,6 +159,25 @@ BAKE_START=$(date +%s)
 bun run "$E2E_DIR/bin/e2e-bake-management"
 BAKE_END=$(date +%s)
 echo -e "${GREEN}Baked in $((BAKE_END - BAKE_START))s${NC}"
+echo ""
+
+# ── Step 2d: Pre-seed heavy app images into the app-zone preload cache ─────────
+#
+# Heavy application images (authentik server, postgres, redis) are pulled ONCE
+# on the host here and saved to docker-image-cache/, which app-zone target
+# machines bind-mount and load at startup via docker-image-preload.service.
+# Without this the cache is empty on a fresh checkout / the builder, so every
+# app-module deploy pulls GB through the simulated internet — slow enough to
+# time the authentik deploy out (exit 124) and take down forgejo-deploy +
+# full-stack-pipeline (ISS-0154). Best-effort: e2e-cache-images is per-image
+# resilient and the preload service skips a missing tarball, so a transient
+# registry hiccup degrades to a slow pull rather than failing build-infra.
+echo -e "${BOLD}Pre-seeding app-zone image cache...${NC}"
+if bash "$E2E_DIR/bin/e2e-cache-images"; then
+  :
+else
+  echo -e "${YELLOW}⚠ image cache step failed — app-zone deploys may pull over the sim${NC}" >&2
+fi
 echo ""
 
 # ── Step 3: Optionally save images to tarball ─────────────────────────────────
