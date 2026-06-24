@@ -1090,7 +1090,7 @@ export const COMMANDS: CommandDef[] = [
   },
   {
     name: 'proxmox',
-    description: 'Proxmox cluster introspection (nodes, capacity)',
+    description: 'Proxmox cluster introspection (nodes, capacity, instance sizing)',
     subcommands: [
       {
         name: 'node',
@@ -1099,6 +1099,28 @@ export const COMMANDS: CommandDef[] = [
           {
             name: 'list',
             description: 'List cluster nodes with live capacity (RAM/CPU/disk)',
+            args: [{ name: 'service-id', description: 'Proxmox service (optional if only one)' }],
+          },
+        ],
+      },
+      {
+        name: 'vm',
+        description: 'celilo-provisioned VM sizing',
+        subcommands: [
+          {
+            name: 'list',
+            description: 'List celilo VMs with desired vs actual size',
+            args: [{ name: 'service-id', description: 'Proxmox service (optional if only one)' }],
+          },
+        ],
+      },
+      {
+        name: 'ct',
+        description: 'celilo-provisioned container (LXC) sizing',
+        subcommands: [
+          {
+            name: 'list',
+            description: 'List celilo containers with desired vs actual size',
             args: [{ name: 'service-id', description: 'Proxmox service (optional if only one)' }],
           },
         ],

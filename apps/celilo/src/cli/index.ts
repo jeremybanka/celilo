@@ -67,6 +67,7 @@ import { handleModuleUpdate } from './commands/module-update';
 import { handleModuleUpgrade } from './commands/module-upgrade';
 import { moduleVerify } from './commands/module-verify';
 import { handlePackage } from './commands/package';
+import { handleProxmoxInstanceList } from './commands/proxmox-instance-list';
 import { handleProxmoxNodeList } from './commands/proxmox-node-list';
 import { main as runPublish } from './commands/publish';
 import { handleSecretList } from './commands/secret-list';
@@ -1814,6 +1815,16 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       return {
         success: false,
         error: 'Proxmox node action required (list)\n\nRun "celilo proxmox --help" for usage',
+      };
+    }
+    if (parsed.subcommand === 'vm' || parsed.subcommand === 'ct') {
+      const action = parsed.args[0];
+      if (action === 'list') {
+        return handleProxmoxInstanceList(parsed.subcommand, parsed.args.slice(1));
+      }
+      return {
+        success: false,
+        error: `Proxmox ${parsed.subcommand} action required (list)\n\nRun "celilo proxmox --help" for usage`,
       };
     }
     return {
