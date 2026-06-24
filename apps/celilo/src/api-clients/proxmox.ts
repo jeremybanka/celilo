@@ -636,6 +636,23 @@ export class ProxmoxClient {
     if (!result.success) return result;
     return { success: true, data: findNodeForVmid(result.data, vmid) };
   }
+
+  /**
+   * Power-cycle a guest so PENDING config changes take effect (ISS-0150). A
+   * cpu/memory change Terraform writes to the VM config is "pending" until the
+   * QEMU process is recreated; `qm reboot` does a shutdown+start that applies it.
+   * Returns the UPID and waits for the task to finish.
+   */
+  async rebootVm(node: string, vmid: number): Promise<ProxmoxResult<string>> {
+    const res = await makeProxmoxPost<string>(
+      this.credentials,
+      `/nodes/${node}/qemu/${vmid}/status/reboot`,
+      {},
+    );
+    if (!res.success) return res;
+    await pollTaskUntilDone(this.credentials, node, res.data, 300_000);
+    return res;
+  }
 }
 
 /**

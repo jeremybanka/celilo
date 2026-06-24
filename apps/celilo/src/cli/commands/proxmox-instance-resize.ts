@@ -200,18 +200,32 @@ export async function handleProxmoxInstanceResize(
       .where(and(eq(moduleSystems.moduleId, s.moduleId), eq(moduleSystems.name, s.name)))
       .run();
   }
-  console.log(
-    `✓ Canonical size updated: ${name} → ${reqCpu ?? target.cpu}c / ${reqMemory ?? target.memory}MB`,
-  );
+  const effCpu = reqCpu ?? target.cpu;
+  const effMem = reqMemory ?? target.memory;
+  console.log(`✓ Canonical size updated: ${name} → ${effCpu ?? '?'}c / ${effMem ?? '?'}MB`);
 
   // Reconcile declaratively: redeploy the owning module — its Terraform now reads
-  // the updated system size and applies it to the live instance.
+  // the updated system size and writes it to the Proxmox VM config.
   console.log(`▸ Reconciling ${target.moduleId} (Terraform apply)…`);
   const deployed = await deployModule(target.moduleId, db, {});
   if (!deployed.success) {
     const e = `Size updated but reconcile failed: ${deployed.error}. Re-run: celilo module deploy ${target.moduleId}`;
     console.log(`✗ ${e}`);
     return { success: false, error: e };
+  }
+
+  // A cpu/memory change is written to the VM config as PENDING — the running
+  // QEMU keeps its old allocation until a power-cycle. Terraform alone won't do
+  // that, so the resize op owns the stop/start (already operator-approved above).
+  if (decision.needsReboot && node) {
+    console.log(`▸ Power-cycling ${name} (vmid ${vmid}) to apply the new size…`);
+    const rebooted = await client.rebootVm(node, vmid);
+    if (!rebooted.success) {
+      const e = `Config updated + reconciled, but the power-cycle failed: ${rebooted.message}. The new size applies on the next stop/start of vmid ${vmid}.`;
+      console.log(`✗ ${e}`);
+      return { success: false, error: e };
+    }
+    console.log('  ✓ Power-cycled; new size is live.');
   }
 
   console.log(`✓ Resized ${name} and reconciled ${target.moduleId}.`);
