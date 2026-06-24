@@ -1209,6 +1209,37 @@ variables:
 - Machine → from machine.ipAddress, machine.hostname
 - Before template generation, populate these into module_configs
 
+### ⚠️ CRITICAL: `requires.system` is the MINIMUM; deployed VM/LXC size is canonical infra state
+
+A module manifest's `requires.system` (cpu / memory / disk / storage / zone)
+declares the module's **minimum** needs so celilo can *select or provision* a
+suitable host. It is **NOT** the size of the deployed instance.
+
+The actual size of a celilo-provisioned VM/LXC is a property of the **system**,
+not the module — **canonical infrastructure state, managed through the
+infrastructure command tree (`celilo proxmox …`), never module config.** A module
+must not own or set the size of the box it happens to run on: another module can
+be co-hosted on the same system, and the system's size outlives any one module's
+config. Treating sizing as a module-config value scopes a host-level fact to one
+module and makes it non-canonical (a side-table value rather than authoritative
+infra state).
+
+- ❌ Wrong: bump `requires.system.memory`/`cpu` in the manifest to resize a
+  deployment (conflates "needs to run" with "how big this one is"; silently
+  resizes every future deployment).
+- ❌ Wrong: `celilo module config set <m> memory …` — sizing is **not** module
+  config.
+- ✅ Right: a first-class infra operation (e.g. `celilo proxmox vm resize <vm>
+  --memory …`) sets the **system's** size; celilo reconciles via
+  Terraform/Proxmox; `requires.system` stays the validation floor (resize below
+  it is rejected; resize is capacity-checked against `celilo proxmox node list`).
+
+**Known gap (the build-bus cele2e-on-builder case — the builder was under-RAM):**
+this canonical sizing surface doesn't exist yet — VM Terraform reads
+`$self:requires.system.memory` directly and there is no `celilo proxmox` resize
+verb. The fix is to **build that surface**, not to bump the manifest minimum and
+not to bolt sizing onto module config. File/track an issue.
+
 ### Core Principles
 
 1. **Match Reference Implementation Structure**
