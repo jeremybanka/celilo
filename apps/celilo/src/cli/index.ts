@@ -48,6 +48,7 @@ import { handleMachineRemove } from './commands/machine-remove';
 import { handleMachineStatus } from './commands/machine-status';
 import { moduleAudit } from './commands/module-audit';
 import { handleModuleBuild } from './commands/module-build';
+import { handleModuleChangeset } from './commands/module-changeset';
 import { handleModuleCheck } from './commands/module-check';
 import { handleModuleConfigGet, handleModuleConfigSet } from './commands/module-config';
 import { handleModuleDeploy } from './commands/module-deploy';
@@ -1273,6 +1274,8 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return handleModuleUpgrade(parsed.args, parsed.flags);
       case 'version':
         return handleModuleVersion(parsed.args, parsed.flags);
+      case 'changeset':
+        return handleModuleChangeset(parsed.args, parsed.flags);
       case 'audit':
         return moduleAudit(parsed.args);
       case 'verify':
