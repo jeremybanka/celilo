@@ -21,6 +21,7 @@ export { checkWorkspaceDeps, defaultFetchNpmMetadata } from './workspace-deps';
 
 interface RawManifest extends ManifestForCapabilityCheck {
   celilo_contract?: string;
+  version_source?: { kind?: string };
 }
 
 /**
@@ -67,7 +68,7 @@ export async function runChecks(
   }
 
   checks.push(...(await checkWorkspaceDeps(modulePath, fetcher)));
-  checks.push(...checkGitHygiene(modulePath));
+  checks.push(...checkGitHygiene(modulePath, manifest?.version_source?.kind));
   checks.push(await checkTypeScriptBuild(modulePath, { noBuild: options.noBuild }));
 
   return checks;
