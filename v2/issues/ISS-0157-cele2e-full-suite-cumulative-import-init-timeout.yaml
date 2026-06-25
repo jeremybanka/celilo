@@ -1,5 +1,5 @@
 id: ISS-0157
-title: cele2e full-suite (run --all) intermittently times out `module import` / `system init` on the builder — cumulative, not per-test (deps/network/disk ruled out live)
+title: cele2e module import / system init times out on the builder — slow rotational disk + bun-install overlayfs copy-up/fsync storm; fix is tmpfs the mgmt install dirs
 status: open
 category: bug
 severity: high
@@ -84,3 +84,24 @@ notes: |
   (ISS-0153 apt-version pin, ISS-0154 authentik image pre-seed, ISS-0155 technitium
   infra-config) are independent of this and pass locally + (caddy-custom-hostname)
   on the builder.
+
+  2026-06-25 ROOT CAUSE FOUND (live process capture). The "cumulative/not-disk"
+  framing above was WRONG — it IS disk. Mid-hang capture of the stuck `bun install`
+  (state D, uninterruptible disk sleep) showed:
+    linkat → ovl_link → ovl_copy_up → ext4_sync_file/fsync → wbt_wait/rq_qos_wait
+  i.e. `bun install` hard-links packages from its cache into node_modules, which on
+  overlayfs forces a copy-up + fsync per file; on the builder's SLOW ROTATIONAL
+  disk (rotational=1; dd: ~14ms/synced-write vs ~1ms tmpfs, and far worse under the
+  full topology's concurrent I/O) the fsync storm exceeds the 120s import timeout.
+  DURING the hang, DNS + sim + real-npm were all fast (so not network); disabling
+  wbt did NOT help (raw disk too slow). Intermittent = disk contention at that
+  instant; builder-only = Mac has NVMe; the earlier "post-run state is clean" is
+  because conntrack/iptables aren't involved — it's plain disk latency.
+
+  FIX (verified on the builder): mount tmpfs on the mgmt container's
+  /root/.local/share/celilo (node_modules install target) + /root/.bun/install/cache
+  (bun cache) so the install runs in RAM. NOT /root/.bun wholesale — that holds the
+  baked `celilo` CLI. One change in packages/e2e/src/docker-compose-generator.ts
+  (the management service). caddy-wrong-zone went from 100% timeout → pass (156s);
+  full `cele2e run --all` validation in progress. Alternative/complementary infra
+  fix: run the builder on SSD-backed storage (bare-metal box, Q5).

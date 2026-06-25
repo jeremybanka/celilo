@@ -396,6 +396,17 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
         variant === 'vanilla' ? 'celilo-e2e/management:vanilla' : 'celilo-e2e/management:latest',
       networks: { internal: { ipv4_address: ip } },
       cap_add: ['NET_ADMIN'],
+      // ISS-0157: `module import`'s `bun install` hard-links packages from the
+      // bun cache into node_modules, which on overlayfs forces a copy-up + fsync
+      // per file. On a slow/contended builder disk that storm blows past the
+      // 120s import timeout (intermittently). Put the celilo data dir (the
+      // node_modules install target) on tmpfs (RAM): bun then copies cache→tmpfs
+      // (cross-fs, no overlay copy-up) at RAM speed, immune to host disk. NOT
+      // /root/.bun itself — that holds the baked `celilo` CLI (`bun add -g`).
+      // Tmpfs the bun *cache* subdir too: the copy-up + fsync storm is the
+      // overlay upper layer under /root/.bun/install/cache. RAM-backing it (cold
+      // → re-fetch over the fast sim/net) keeps the CLI intact. Ephemeral e2e.
+      tmpfs: ['/root/.local/share/celilo', '/root/.bun/install/cache'],
       volumes: [
         ...(celiloRoot ? [`${celiloRoot}:/celilo`] : []),
         'ssh-keys:/ssh-keys',
