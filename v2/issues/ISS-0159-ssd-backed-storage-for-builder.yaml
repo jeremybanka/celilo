@@ -1,0 +1,78 @@
+id: ISS-0159
+title: Move the forgejo-builder to SSD-backed storage (evaluate local SSD vs NFS-SSD over 1Gbps) — the slow rotational disk is the cele2e bottleneck
+status: open
+category: enhancement
+severity: high
+created: 2026-06-25
+tags: [
+  builder,
+  forgejo-builder,
+  storage,
+  ssd,
+  nfs,
+  performance,
+  cele2e,
+  disk-io,
+]
+
+summary: |
+  ISS-0157 root-caused the cele2e nightly failures to the forgejo-builder VM's
+  SLOW ROTATIONAL DISK (rotational=1; ~14ms per synced 4k write idle vs ~1ms on
+  tmpfs, and far worse under the full topology's concurrent I/O). The tmpfs fix in
+  ISS-0157 RAM-backs the mgmt container's module-install I/O, which clears the
+  `module import` timeouts — but a full `cele2e run --all` is still ~13/24:
+  the remaining failures are DEPLOY-stage timeouts (e.g. npm-cache-deploy →
+  `knot-unbound-internal deploy failed (exit 124)`), because the deploys run
+  ansible + package installs whose I/O lands on the TARGET containers / ansible
+  temp — still on the slow disk, not covered by the mgmt tmpfs.
+
+  So the slow disk is a WHOLE-BUILDER bottleneck. The robust, general fix is
+  faster backing storage for the builder (and it speeds up build-infra, docker
+  image ops, everything — not just cele2e). The operator has a high-performance
+  NFS server (SSDs) on a 1Gbps LAN; it's unknown whether NFS-over-1Gbps beats the
+  local spindle for this workload, so this needs measurement, not assumption.
+
+scope: |
+  Evaluate + move the builder to SSD-backed storage. The cele2e killer workload is
+  a SMALL-FILE FSYNC STORM (overlayfs copy-up + fsync per file, ×many files,
+  ×many concurrent containers), so fsync LATENCY dominates — not sequential
+  throughput.
+
+  Candidate backings to benchmark (vs the current local HDD baseline):
+  - Local SSD on the proxmox node (if available) — best fsync latency, no network.
+  - The builder VM's virtual disk image hosted on the NFS-SSD server (qcow2 over
+    NFS, 1Gbps) — VM disk I/O traverses NFS; sync semantics + RTT matter.
+  - The docker data-root (/var/lib/docker) on NFS-SSD — CAVEAT: overlay2 over NFS
+    is poorly supported / has known issues; may not work. (vfs driver works but is
+    slow.) Likely the weakest option; verify before pursuing.
+
+  Benchmark method (apples-to-apples with ISS-0157's finding):
+  - `dd ... oflag=dsync bs=4k` synced-write latency: local HDD (~14ms) vs the NFS
+    mount vs local SSD. (NFS fsync = network RTT + server SSD commit; on a good
+    1Gbps LAN with SSD this can be ~0.5–2ms — i.e. potentially MUCH faster than
+    the 14ms HDD despite the network — but must be measured.)
+  - A real `cele2e build-infra` + a full `cele2e run --all` on the candidate
+    backing; compare pass-rate + wall-clock to the HDD baseline (13/24) and the
+    Mac (all pass).
+
+  Open question the operator raised: does NFS-SSD over 1Gbps beat the local
+  spinning disk here? Theory favours it for fsync-latency-bound work, but 1Gbps
+  caps throughput (~125 MB/s) and NFS sync adds RTT — measure before committing.
+
+acceptance:
+  - "A benchmark comparing local-HDD vs the candidate SSD backing(s) on the synced-small-write latency AND a full cele2e run --all, with numbers."
+  - "The builder runs on the chosen faster storage, OR a documented decision that NFS-SSD is not faster for this workload (with the data)."
+  - "cele2e run --all on the builder reaches the same pass-rate as the Mac (i.e. the disk is no longer the bottleneck)."
+
+related:
+  docs: [
+    v2/FORGEJO_RUNNER.md,
+  ]
+  issues: [ISS-0157]
+
+notes: |
+  2026-06-25: Filed at the operator's request after ISS-0157's root cause (slow
+  builder disk). The operator has a high-perf NFS server (SSDs, 1Gbps) and is
+  unsure whether NFS-over-1Gbps would beat the local spinning rust — hence the
+  benchmark emphasis. The ISS-0157 mgmt-tmpfs fix is a partial mitigation (clears
+  import timeouts, ~13/24); this is the path to actually-green-on-the-builder.
