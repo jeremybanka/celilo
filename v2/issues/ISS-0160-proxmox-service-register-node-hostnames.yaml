@@ -1,0 +1,59 @@
+id: ISS-0160
+title: Creating/verifying a proxmox container_service should discover + register the cluster nodes' hostnames + management IPs
+status: open
+category: enhancement
+severity: medium
+created: 2026-06-25
+tags: [
+  proxmox,
+  container-service,
+  discovery,
+  observability,
+  dx,
+]
+
+summary: |
+  When a proxmox container_service is created, celilo stores the API credentials
+  (encrypted) + a provider_config that references nodes by NAME (e.g.
+  default_target_node: node3) — but it never records the proxmox cluster nodes'
+  HOSTNAMES / management IPs anywhere queryable. So there is no way to map a node
+  name → a reachable address without decrypting the stored credentials.
+
+  This bit directly during the ISS-0157/0159 builder-storage work: to move the
+  builder VM's disk to NFS-SSD I needed node3's management IP, and it was nowhere
+  in plaintext — only the node name "node3" (in provider_config) and the encrypted
+  api_credentials. I had to ask the operator for the IP (10.0.120.103). celilo
+  already talks to the proxmox API at create/verify time, so it could enumerate
+  the cluster and persist this.
+
+scope: |
+  At service create / verify (celilo already hits the proxmox API and connects):
+  - Enumerate the cluster nodes via the proxmox API (`GET /nodes` for names +
+    status; `GET /cluster/status` and/or `GET /nodes/{node}/network` for the
+    management address of each node).
+  - Persist each node's name + management IP (and online status) — e.g. a
+    `proxmox_nodes` table keyed by service_id, or a `nodes: [...]` array in
+    provider_config (NOT inside the encrypted credentials blob, so it's queryable
+    without decryption).
+  - Surface them in `celilo service show <name>` (node name, mgmt IP, status), so
+    operators + tooling can resolve a node name to a reachable host.
+  - Refresh on re-verify so node additions/removals/IP changes are picked up.
+
+  Note: the node management IP is on the hypervisor management network, which may
+  be isolated from celilo's placement zones — registering it is for
+  operator/tooling reference, not a promise that celilo workloads can route to it.
+
+acceptance:
+  - "Creating or verifying a proxmox service records each cluster node's name + management IP (and online status) in a location queryable WITHOUT decrypting the API credentials."
+  - "`celilo service show <proxmox-service>` displays the nodes (name, mgmt IP, status)."
+  - "Re-verifying refreshes the node list (adds/removes/IP changes reflected)."
+
+related:
+  issues: [ISS-0157, ISS-0159]
+
+notes: |
+  2026-06-25: Filed at the operator's request after the ISS-0159 storage work — to
+  move VM 208's disk to the NFS-SSD (`datacenter`) I needed node3's IP, but celilo
+  only stored the node NAME + encrypted creds, so I couldn't resolve it myself and
+  had to ask. Registering node name → mgmt IP at service-create time closes that
+  gap for future ops + tooling.
