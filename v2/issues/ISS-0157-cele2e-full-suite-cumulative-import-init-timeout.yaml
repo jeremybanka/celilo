@@ -1,0 +1,86 @@
+id: ISS-0157
+title: cele2e full-suite (run --all) intermittently times out `module import` / `system init` on the builder — cumulative, not per-test (deps/network/disk ruled out live)
+status: open
+category: bug
+severity: high
+created: 2026-06-25
+tags: [
+  cele2e,
+  e2e,
+  builder,
+  forgejo-builder,
+  module-import,
+  system-init,
+  cumulative,
+  sustained-load,
+]
+
+summary: |
+  In the full `cele2e run --all` nightly on the forgejo-builder, several tests
+  fail at SETUP with the cele2e dockerExec 120s timeout (exit 124), the last log
+  line being "Installing dependencies for module hook scripts...":
+    - caddy-wrong-zone, registry-pipeline: `celilo module import iptables` exit 124
+    - celilo-apt-deploy: `startNetwork → Celilo init failed` (then cascade of
+      `net.waitFor is undefined` because the network never came up)
+  Observed across run 288 (4-core) AND run 289 (6-core after the ISS-0150 resize),
+  so it is NOT (only) CPU starvation.
+
+  RULED OUT by live debugging on the builder (don't re-chase these):
+    - Slow network: real npm `registry.npmjs.org/tldts` = 200 in 0.83s from inside
+      the live mgmt container.
+    - Slow `bun install`: installing `@celilo/capabilities@^0.5.0` in the live
+      mgmt = 4 packages in 56ms. The 120s in the error is the cele2e dockerExec
+      timeout wrapping the whole `module import`, NOT bun-install.
+    - npm-sim gap: sim serves `@celilo/*` (200, 1ms) and not transitive deps
+      (tldts 404 → real npm), but real npm is fast, so this is a non-issue.
+    - Disk / inodes: 39% / 11% on the builder — not exhaustion.
+    - The `^0.5.0` bump per se: caddy import works (caddy-direct/multi/uninstall
+      pass); a SOLO `caddy-wrong-zone` run on the builder (fresh build-infra,
+      6 cores, no other load) deploys the firewall cleanly — `module import
+      iptables` SUCCEEDS in isolation.
+
+  So the failure is FULL-SUITE-CUMULATIVE: it only manifests deep into the 24-test
+  sequential `--all` run, not for the same test in isolation. Something degrades
+  over the suite on the builder.
+
+scope: |
+  Root-cause what accumulates/degrades over a full `cele2e run --all` on the
+  builder that makes a `module import` / `system init` (each a celilo CLI invocation
+  inside a fresh per-test mgmt container) hang past the 120s dockerExec timeout —
+  while the same operation is instant solo. Approach:
+  - Full-suite repro on the builder with PER-TEST resource sampling (load, free
+    mem, process count, `events run` responder count, docker container/network/
+    volume counts, buildkit state) to see what climbs across tests.
+  - Catch a failing `module import` MID-HANG (120s window) and inspect the blocked
+    celilo process: `/proc/<pid>/stack`, `strace -p`, `lsof -p` — find the actual
+    blocking syscall (futex? file lock? a stuck child like a leftover responder?).
+  - Suspects to check: leftover `events run` interview-responder processes
+    accumulating across tests; docker/buildkit resource buildup; per-test mgmt
+    container teardown leaving orphans; memory fragmentation; the builder still
+    being marginal under sustained load even at 6c/16G.
+  Files: packages/e2e/src/container-manager.ts (dockerExec 120s timeout, startNetwork),
+  packages/e2e/src/runner.ts (suite sequencing + per-test teardown),
+  apps/celilo/src/module/import.ts (installHookDeps + register), the interview
+  responder lifecycle.
+
+acceptance:
+  - "Root cause identified for the full-suite-cumulative import/init hang (named resource/process that degrades, with evidence from per-test sampling + a mid-hang process inspection)."
+  - "cele2e run --all completes on the builder without setup-stage 120s timeouts."
+  - "Recurrence gate: a full-suite run asserts the degrading resource stays bounded (e.g. responder/container/process counts return to baseline between tests)."
+
+related:
+  docs: [
+    v2/FORGEJO_RUNNER.md,
+    v2/RUNNING_CELE2E_TESTS.md,
+  ]
+  issues: [ISS-0152, ISS-0154]
+
+notes: |
+  2026-06-25: Surfaced chasing cele2e-green for the build-bus capabilities ^0.5.0
+  rollout (PR #61). The ISS-0150 builder resize (4→6 cores) fixed the worst CPU
+  load (9-11 → ~2-7) but did not eliminate these setup timeouts. Extensive live
+  debugging on the builder ruled out the obvious causes (above) and localized the
+  failure to the full-suite context. The verified-good fixes from that session
+  (ISS-0153 apt-version pin, ISS-0154 authentik image pre-seed, ISS-0155 technitium
+  infra-config) are independent of this and pass locally + (caddy-custom-hostname)
+  on the builder.

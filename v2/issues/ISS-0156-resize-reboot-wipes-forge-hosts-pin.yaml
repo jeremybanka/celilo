@@ -1,0 +1,79 @@
+id: ISS-0156
+title: builder reboot (incl. proxmox resize power-cycle) wipes the /etc/hosts forge pin → forgejo-builder runner crash-loops dialing the natIp
+status: open
+category: bug
+severity: high
+created: 2026-06-24
+tags: [
+  forgejo-builder,
+  proxmox-resize,
+  etc-hosts,
+  dns,
+  split-horizon,
+  runner,
+  ISS-0150,
+  dmz,
+]
+
+summary: |
+  The forgejo-builder runner reaches the forge at caddy's dmz ingress
+  (10.0.10.10), NOT at the public name's address: git.celilo.computer resolves
+  (via network DNS) to the firewall natIp 192.168.0.253, which the builder (in
+  dmz) can't route to. The builder's `on_install` hook bridges this by pinning
+  `10.0.10.10 git.celilo.computer` in /etc/hosts.
+
+  That pin does NOT survive a reboot — /etc/hosts is regenerated on boot — so any
+  power-cycle drops it. The runner then dials git.celilo.computer → 192.168.0.253
+  and crash-loops:
+    fail to invoke Declare ... dial tcp 192.168.0.253:443: i/o timeout
+    forgejo-builder.service: Scheduled restart job, restart counter is at N
+  with the build queue stuck (no runner) until the pin is manually restored.
+
+  The `celilo proxmox vm resize` verb (ISS-0150) makes this acute: it reconciles
+  (on_install writes the pin) and THEN power-cycles to apply the new size — so the
+  reboot wipes the pin the reconcile just wrote, and the resize "succeeds" while
+  leaving the runner dead. Observed TWICE in one session (the 16 GB RAM resize and
+  the 4→6 core resize); each time recovery was a manual
+  `echo "10.0.10.10 git.celilo.computer" >> /etc/hosts && systemctl restart
+  forgejo-builder`.
+
+scope: |
+  Make the forge reachability durable across reboot, and make the resize verb not
+  leave the runner broken. Options (prefer a durable mechanism over re-appending):
+  - DURABLE PIN: write the mapping so it survives boot — a systemd unit /
+    tmpfiles.d / dispatcher hook that re-applies it before forgejo-builder starts,
+    or an immutable hosts.d entry. The on_install /etc/hosts append is the fragile
+    part.
+  - PROPER NETWORK FIX: give the dmz a split-horizon DNS answer for
+    git.celilo.computer → 10.0.10.10 (the dmz ingress) so no /etc/hosts hack is
+    needed at all (cleanest; aligns with the internal-DNS / split-horizon model).
+  - RESIZE VERB: after the power-cycle, re-apply the pin (or re-run the on_install
+    pin step / re-assert reachability) and verify the runner reconnects before
+    reporting success — a resize that kills the runner shouldn't return success.
+  Do NOT ship a cheat (e.g. pointing public DNS at an internal IP). The pin/DNS
+  must reflect a real dmz→dmz-ingress path.
+  Files: modules/forgejo-builder/scripts/on-install.ts (the /etc/hosts pin);
+  the proxmox resize verb (proxmox-instance-resize.ts — on the ISS-0150 PR
+  branches; deployed at /var/celilo/node_modules/@celilo/cli/.../proxmox-instance-resize.ts);
+  forgejo-builder systemd unit ordering.
+
+acceptance:
+  - "After a forgejo-builder reboot or `celilo proxmox vm resize`, the runner reconnects to the forge automatically (no manual /etc/hosts edit)."
+  - "git.celilo.computer resolves to 10.0.10.10 from inside the builder durably across reboots (via persistent pin or dmz split-horizon DNS)."
+  - "`celilo proxmox vm resize` verifies runner reachability after the power-cycle and does not report success if the runner is left unable to reach the forge."
+  - "Recurrence gate: a reboot of the builder VM in e2e/staging leaves the runner polling, asserted by a check."
+
+related:
+  docs: [
+    v2/FORGEJO_RUNNER.md,
+    v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md,
+  ]
+  issues: [ISS-0152, ISS-0154]
+
+notes: |
+  2026-06-24: Recurred during the cele2e-green push. Root-caused while resizing
+  the builder 4→6 cores (the fix for the CPU-starvation cele2e setup timeouts):
+  the resize succeeded and reported "new size is live", but the runner crash-looped
+  on the wiped pin until re-pinned by hand. Ties to the operator's earlier "fix the
+  resize verb properly" feedback — the verb's reconcile-then-reboot order is part of
+  the defect.
