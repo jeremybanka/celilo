@@ -38,13 +38,30 @@ scope: |
   ×many concurrent containers), so fsync LATENCY dominates — not sequential
   throughput.
 
-  Candidate backings to benchmark (vs the current local HDD baseline):
-  - Local SSD on the proxmox node (if available) — best fsync latency, no network.
-  - The builder VM's virtual disk image hosted on the NFS-SSD server (qcow2 over
-    NFS, 1Gbps) — VM disk I/O traverses NFS; sync semantics + RTT matter.
-  - The docker data-root (/var/lib/docker) on NFS-SSD — CAVEAT: overlay2 over NFS
-    is poorly supported / has known issues; may not work. (vfs driver works but is
-    slow.) Likely the weakest option; verify before pursuing.
+  RECOMMENDED APPROACH (simpler than originally written): proxmox already has an
+  NFS-SSD storage pool — `datacenter` (type NFS, /mnt/pve/datacenter, enabled for
+  "Disk image"). The builder VM (208, on node3) currently appears to be on local
+  spinning storage (local/local-lvm) — inferred from the ~14ms synced-write
+  benchmark (NFS-SSD would be ~0.5–2ms). Confirm with `qm config 208 | grep -iE
+  'scsi|virtio|sata|ide'` on node3 (local-lvm:... = spinning; datacenter:... =
+  already NFS-SSD).
+
+  So the fix is a one-action proxmox DISK MOVE, not in-VM NFS mounting:
+  - `qm move-disk 208 <disk> datacenter --delete 1` (or UI: VM 208 → Hardware →
+    Move Storage → datacenter). Can be done live. The whole VM + all its Docker
+    containers then sit on NFS-SSD transparently.
+  - IMPORTANT: this SIDESTEPS the overlay2-on-NFS caveat. That caveat is about
+    putting Docker's data-root directly on an NFS *mount*. With move-disk, the
+    VM's BLOCK DEVICE lives on NFS, but inside the VM it's a normal ext4 block
+    device and overlay2 runs on it normally — no NFS semantics reach Docker.
+  - Tune qemu cache mode for the moved disk: cache=none/writethrough = safe (each
+    fsync round-trips the NFS), cache=writeback = faster but needs UPS-backed NFS.
+    This is the main fsync-latency lever to benchmark.
+
+  Other candidates (only if the move-disk route underperforms):
+  - Local SSD on the proxmox node (if any) — best fsync latency, no network.
+  - Docker data-root on an in-VM NFS mount — AVOID: overlay2-over-NFS is poorly
+    supported. (The move-disk route above is strictly better.)
 
   Benchmark method (apples-to-apples with ISS-0157's finding):
   - `dd ... oflag=dsync bs=4k` synced-write latency: local HDD (~14ms) vs the NFS
