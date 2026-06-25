@@ -48,6 +48,7 @@ import { handleMachineRemove } from './commands/machine-remove';
 import { handleMachineStatus } from './commands/machine-status';
 import { moduleAudit } from './commands/module-audit';
 import { handleModuleBuild } from './commands/module-build';
+import { handleModuleChangeset } from './commands/module-changeset';
 import { handleModuleCheck } from './commands/module-check';
 import { handleModuleConfigGet, handleModuleConfigSet } from './commands/module-config';
 import { handleModuleDeploy } from './commands/module-deploy';
@@ -66,6 +67,7 @@ import { handleModuleTypesCheck, handleModuleTypesGenerate } from './commands/mo
 import { handleModuleUpdate } from './commands/module-update';
 import { handleModuleUpgrade } from './commands/module-upgrade';
 import { moduleVerify } from './commands/module-verify';
+import { handleModuleVersion } from './commands/module-version';
 import { handlePackage } from './commands/package';
 import { handleProxmoxNodeList } from './commands/proxmox-node-list';
 import { main as runPublish } from './commands/publish';
@@ -1270,6 +1272,10 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return handleModuleUpdate(parsed.args, parsed.flags);
       case 'upgrade':
         return handleModuleUpgrade(parsed.args, parsed.flags);
+      case 'version':
+        return handleModuleVersion(parsed.args, parsed.flags);
+      case 'changeset':
+        return handleModuleChangeset(parsed.args, parsed.flags);
       case 'audit':
         return moduleAudit(parsed.args);
       case 'verify':

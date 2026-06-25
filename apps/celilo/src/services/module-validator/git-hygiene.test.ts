@@ -122,6 +122,41 @@ describe('checkGitHygiene', () => {
     }
   });
 
+  test('skips the stale gate for version_source: changeset (apps order by +N)', () => {
+    const repo = makeTempRepo();
+    try {
+      // Same stale shape that fails above — src committed after manifest.
+      writeFileSync(join(repo.dir, 'manifest.yml'), 'id: x\nversion: 1.0.0\n');
+      repo.exec('git add . && git commit -q -m "manifest"');
+      writeFileSync(join(repo.dir, 'install.sh'), '#!/bin/sh\n');
+      repo.exec('git add . && git commit -q -m "src after manifest"');
+
+      const stale = checkGitHygiene(repo.dir, 'changeset').find(
+        (c) => c.name === 'stale-version drift',
+      );
+      expect(stale?.status).toBe('ok'); // gate N/A, not a fail
+      expect(stale?.message).toContain('changeset');
+    } finally {
+      repo.cleanup();
+    }
+  });
+
+  test('skips the stale gate for version_source: pin', () => {
+    const repo = makeTempRepo();
+    try {
+      writeFileSync(join(repo.dir, 'manifest.yml'), 'id: x\nversion: 1.0.0\n');
+      repo.exec('git add . && git commit -q -m "manifest"');
+      writeFileSync(join(repo.dir, 'install.sh'), '#!/bin/sh\n');
+      repo.exec('git add . && git commit -q -m "src after manifest"');
+
+      const stale = checkGitHygiene(repo.dir, 'pin').find((c) => c.name === 'stale-version drift');
+      expect(stale?.status).toBe('ok');
+      expect(stale?.message).toContain('pin');
+    } finally {
+      repo.cleanup();
+    }
+  });
+
   test('warn on dirty working tree', () => {
     const repo = makeTempRepo();
     try {

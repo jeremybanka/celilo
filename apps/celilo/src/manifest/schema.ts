@@ -443,6 +443,30 @@ export const ModuleManifestSchema = z
     version: z.string().regex(/^\d+\.\d+\.\d+$/, 'Version must be semantic version (e.g., 1.0.0)'),
     description: z.string().optional(),
 
+    /**
+     * How `manifest.yml#version` (the PAYLOAD version) is determined — see
+     * v2/MODULE_VERSIONING.md / ISS-0151. The capability *contract* version
+     * lives in `provides.capabilities[].version` and is unrelated to this.
+     *
+     * - `changeset` — first-party apps/content (lunacycle): the version is
+     *   authored via `.changeset/*.md` keyed by the module id; `celilo module
+     *   version` stamps it here. Ordered by the `+N` revision; semver is a
+     *   blast-radius/posture signal, not a contract.
+     * - `pin` — wrapper modules (caddy, forgejo): `resolver` returns the
+     *   upstream version actually installed; `module check` fails on drift.
+     * - `recipe` — payload-less modules (iptables): no software version; `+N`
+     *   orders. The default when this block is absent, preserving today's
+     *   behaviour for unmigrated modules.
+     */
+    version_source: z
+      .object({
+        kind: z.enum(['pin', 'changeset', 'recipe']),
+        /** For `kind: pin`: path (module-relative) to a script printing the upstream version. */
+        resolver: z.string().optional(),
+      })
+      .strict()
+      .optional(),
+
     requires: z
       .object({
         capabilities: z.array(CapabilityRequirementSchema).default([]),
