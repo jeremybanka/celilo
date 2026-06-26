@@ -172,11 +172,16 @@ export async function ensureSharedInfra(): Promise<void> {
   run(`docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} up -d`,
     { cwd: e2eDir, timeout: 120_000 });
 
-  // Wait for DNS convergence
+  // Wait for DNS convergence — robustly. The old single 60s window with no
+  // recovery was an intermittent build-infra failure on the builder (#319:
+  // namecheap-dns hadn't served its zone within 60s, and the bare throw gave
+  // no clue why). Now: a longer window, RESTART the DNS container if it's
+  // stuck (re-triggers the zone load), and DUMP diagnostics before giving up.
   console.log('[progress:start] waiting for DNS convergence | DNS converged');
+  const dnsTimeout = 180_000;
   const start = Date.now();
-  const timeout = 60_000;
-  while (Date.now() - start < timeout) {
+  let lastRestart = start;
+  while (Date.now() - start < dnsTimeout) {
     try {
       const result = run(
         `docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} exec -T namecheap-dns dig @127.0.0.1 iamtheinternet.org SOA +short +timeout=2`,
@@ -190,9 +195,34 @@ export async function ensureSharedInfra(): Promise<void> {
     } catch {
       // retry
     }
+    // Recovery: if ~45s have passed since the last (re)start without
+    // converging, the DNS container likely didn't load its zone — restart
+    // it to re-trigger the load instead of waiting out the whole window.
+    if (Date.now() - lastRestart > 45_000) {
+      console.log('[progress:sub] DNS not converged yet — restarting namecheap-dns');
+      try {
+        run(`docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} restart namecheap-dns`,
+          { cwd: e2eDir, timeout: 30_000 });
+      } catch {}
+      lastRestart = Date.now();
+    }
     await new Promise(r => setTimeout(r, 2000));
   }
-  throw new Error('Timeout waiting for shared infrastructure DNS convergence');
+  // Diagnostics before failing, so the log shows WHY it didn't converge.
+  let psOut = '';
+  try {
+    psOut = run(`docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} ps`,
+      { cwd: e2eDir, timeout: 10_000 });
+  } catch {}
+  let dnsLog = '';
+  try {
+    dnsLog = run(`docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} logs --tail 40 namecheap-dns`,
+      { cwd: e2eDir, timeout: 10_000 });
+  } catch {}
+  throw new Error(
+    `Timeout waiting for shared infrastructure DNS convergence (${dnsTimeout / 1000}s)\n` +
+      `--- compose ps ---\n${psOut}\n--- namecheap-dns logs (tail 40) ---\n${dnsLog}`,
+  );
 }
 
 /**
