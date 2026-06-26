@@ -57,10 +57,16 @@ const APT_HOSTNAME = `apt.${DOMAIN}`;
 const UPLOAD_TOKEN = 'test-upload-token-celilo-apt-e2e';
 const PEBBLE_CERT = '/usr/local/share/ca-certificates/pebble-acme-root.crt';
 
-// Pick whichever arch built — turnip-built debs are arm64; CI may build amd64.
+// Pick the .deb matching THIS host's arch. The build can emit BOTH amd64 and
+// arm64 into dist/; the target (fw-ext) installs for its own arch with an
+// `arch=<host>` apt source, so uploading the wrong-arch deb makes celilo
+// invisible to apt — that's what failed celilo-apt-deploy (an arm64 deb picked
+// on an amd64 builder → apt-cache empty → empty `celilo --version`). Try the
+// host arch first, the other only as a fallback.
 function findCeliloDeb(): { path: string; filename: string; version: string } {
   const distDir = join(REPO_ROOT, 'dist');
-  for (const arch of ['arm64', 'amd64']) {
+  const hostArch = execSync('dpkg --print-architecture', { encoding: 'utf-8' }).trim();
+  for (const arch of hostArch === 'arm64' ? ['arm64', 'amd64'] : ['amd64', 'arm64']) {
     // Glob the most recent matching version. We don't pin the version
     // here so this test stays valid across @celilo/cli bumps.
     const out = execSync(`ls -t ${distDir}/celilo_*_${arch}.deb 2>/dev/null || true`, {
