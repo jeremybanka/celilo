@@ -26,6 +26,8 @@ export const COMMANDS: CommandDef[] = [
     description: 'Run e2e tests — pass a module path or pattern, or --all / --all-modules',
     flags: [
       { name: '--all', description: 'Run the full regression: every module suite + top-level e2e/tests/' },
+      { name: '--complete', description: 'Alias of --all: run every test, including ci-unsafe (quarantined) ones' },
+      { name: '--ci-safe', description: 'Full regression EXCEPT tests marked cele2e-ci-unsafe (used by the nightly)' },
       { name: '--all-modules', description: 'Run e2e tests for all modules with e2e/ directories' },
       { name: '--keep', description: 'Keep network running after tests' },
       { name: '--reuse', description: 'Reuse existing network if running' },
@@ -99,7 +101,7 @@ export const COMMANDS: CommandDef[] = [
 
 export const UP_PRESETS = ['--caddy', '--full-stack', '--infrastructure'];
 
-export const RUN_FLAGS = ['--all', '--all-modules', '--keep', '--reuse', '--live', '--published'];
+export const RUN_FLAGS = ['--all', '--complete', '--ci-safe', '--all-modules', '--keep', '--reuse', '--live', '--published'];
 
 export const DOWN_FLAGS = ['--keep', '--all'];
 

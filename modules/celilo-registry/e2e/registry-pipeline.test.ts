@@ -1,3 +1,7 @@
+// cele2e-ci-unsafe: flaky — celilo-registry serve/read-back is unreliable
+// (download-timeout / 502 health-check / publish-auth) — see ISS-0162. Quarantined
+// from `--ci-safe` (the nightly); still runs under `--complete` / explicit pattern.
+// Remove this line once ISS-0162 is fixed.
 /**
  * E2E test: celilo-registry deploys a Cargo-sparse-protocol registry server.
  *

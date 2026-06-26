@@ -1,4 +1,4 @@
-id: ISS-0151
+id: ISS-0158
 title: cele2e wrapper silently runs against ~/hobby/infra, not the invoking worktree (WORK_DIR footgun)
 status: open
 category: bug
@@ -47,3 +47,9 @@ notes: |
   `WORK_DIR=/Users/.../hobby/infra` (easy to miss); the suite passed against
   un-bumped modules while the bumped worktree went untested. Surfacing the tested
   tree loudly (or defaulting to CWD) would have caught it immediately.
+
+  2026-06-25: Renumbered ISS-0151 → ISS-0158 to resolve a duplicate-id collision —
+  the module-versioning issue independently took ISS-0151 (committed ~9 min later
+  on a separate branch) and is the canonical 0151 (referenced across the versioning
+  engine, MODULE_VERSIONING.md, and a changeset). This footgun issue had no external
+  references, so it moved.
