@@ -189,8 +189,17 @@ switch (command) {
     // repo's top-level e2e/tests/ in one invocation; `--all-modules` runs just
     // the module suites. Both resolve the repo root via resolveSuiteRoot() so
     // they work through the `./cele2e` wrapper's cd into packages/e2e.
-    if (args.includes('--all') || args.includes('--all-modules')) {
-      const wantTopLevel = args.includes('--all');
+    if (
+      args.includes('--all') ||
+      args.includes('--all-modules') ||
+      args.includes('--complete') ||
+      args.includes('--ci-safe')
+    ) {
+      // --complete and --ci-safe both run the full discovery (every module +
+      // the repo's top-level e2e/tests/). --ci-safe additionally has the runner
+      // skip tests marked `cele2e-ci-unsafe`. --all-modules stays modules-only.
+      const wantTopLevel =
+        args.includes('--all') || args.includes('--complete') || args.includes('--ci-safe');
       const suiteRoot = resolveSuiteRoot();
       const allModules = findAllModules(suiteRoot);
       const env: Record<string, string> = {
@@ -208,7 +217,9 @@ switch (command) {
       }
       runScript(
         'e2e-run',
-        args.filter((a) => a !== '--all' && a !== '--all-modules'),
+        // Strip the discovery aliases; KEEP --ci-safe so the runner applies the
+        // `cele2e-ci-unsafe` quarantine exclusion.
+        args.filter((a) => a !== '--all' && a !== '--all-modules' && a !== '--complete'),
         env,
       );
     }

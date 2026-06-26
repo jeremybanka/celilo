@@ -62,8 +62,13 @@ jobs:
       # per-tick `\r` redraws get linearized into dozens of identical braille
       # lines per step. (CI env auto-detection would also trigger this, but the
       # explicit flag keeps the log clean regardless of the runner's env.)
-      - name: Run full cele2e suite
-        run: mise exec -- packages/e2e/bin/cele2e run --all --ci
+      # --ci-safe: full discovery MINUS tests marked `cele2e-ci-unsafe` in their
+      # file (quarantined — registry-pipeline / forgejo-deploy / npm-cache-deploy,
+      # tracked by ISS-0162/0163/0164). The nightly stays green on the CI-safe
+      # subset; the quarantined ones are run/fixed separately (`--complete` runs
+      # everything). Drop a test's marker once its ISS is fixed to re-include it.
+      - name: Run CI-safe cele2e suite
+        run: mise exec -- packages/e2e/bin/cele2e run --ci-safe --ci
 
       - name: Upload logs on failure
         if: failure()

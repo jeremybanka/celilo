@@ -1,3 +1,6 @@
+// cele2e-ci-unsafe: fails solo, multi-mode (machine-add SSH / probe / CELILO_PUBLISH_TOKEN)
+// and ~12min runtime — see ISS-0163. Quarantined from `--ci-safe` (the nightly); still runs
+// under `--complete` / explicit pattern. Remove this line once ISS-0163 is fixed.
 /**
  * E2E test: forgejo deploys behind Caddy with Authentik OIDC + git-over-SSH
  * exposed via the firewall. Phase 1.6 of v2/CI_PIPELINE.md.

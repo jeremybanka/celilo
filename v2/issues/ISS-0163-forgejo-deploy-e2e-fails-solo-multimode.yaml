@@ -1,0 +1,60 @@
+id: ISS-0163
+title: forgejo-deploy e2e fails on its own (multi-mode) and is too slow (~12 min)
+status: open
+category: bug
+severity: high
+created: 2026-06-26
+tags: [
+  e2e,
+  cele2e,
+  forgejo,
+  forgejo-runner,
+  source-forge-probe,
+  ci-unsafe,
+  quarantined,
+  slow-test,
+]
+
+summary: |
+  The `forgejo-deploy` cele2e test fails reliably when run on its own (confirmed
+  solo, not a cumulative/cross-test effect), and it fails in MORE THAN ONE place
+  depending on the run — so there are several real defects in the forgejo deploy
+  chain, not a single bug. It is also very slow (~12 min for one solo run), which
+  on its own violates the 5-min-per-test budget. Quarantined out of the CI
+  (nightly) suite via the `cele2e-ci-unsafe` marker.
+
+scope: |
+  Test: modules/forgejo/e2e/forgejo-deploy.test.ts (quarantined).
+  Modules in the chain: modules/forgejo, modules/forgejo-runner,
+  modules/source-forge-probe (the probe that runs registerRepo), plus the
+  machine-pool add step the test performs as a prerequisite.
+
+  Failure modes observed:
+  - SOLO (this session): cascading failures from "deploying probe (runs
+    registerRepo)" → "verifying CELILO_PUBLISH_TOKEN secret via Forgejo API" →
+    "verifying branch protection" → "deploying forgejo-runner" → "verifying the
+    runner daemon is active" / ".runner present". 712s total, 0 passed / 1 failed.
+  - NIGHTLY (full suite): failed earlier at its OWN prerequisite — `celilo
+    machine add 10.0.10.20 --earmark forgejo-runner` → "Cannot connect to
+    root@10.0.10.20 with provided SSH key."
+
+  So at least two independent problems: (a) the machine-add/SSH-key setup for the
+  forgejo-runner target, and (b) the publish-token / probe / runner-registration
+  chain. Both are intrinsic to forgejo-deploy's own topology.
+
+acceptance:
+  - "Root-cause AND fix the machine-add SSH path (the test's forgejo-runner target is reachable with the provisioned key)."
+  - "Root-cause AND fix the probe / CELILO_PUBLISH_TOKEN / runner-registration chain so the deploy completes."
+  - "Total runtime is under the 5-min (300_000ms) per-test budget — the current ~12 min is itself a defect."
+  - "forgejo-deploy passes solo AND in the full suite on the builder."
+  - "Recurrence gate: the `cele2e-ci-unsafe` marker is removed so it rejoins `--ci-safe`, and the nightly stays green with it included."
+
+related:
+  issues: [ISS-0157, ISS-0162, ISS-0164]
+
+notes: |
+  2026-06-26: Filed while segregating the 3 known-bad cele2e tests off the CI
+  suite. Confirmed fails-solo on the forgejo-builder (712s, multi-mode). The
+  ~12-min runtime is a separate red flag (timeout budget) and may itself be why
+  later stages look like failures. Quarantine: `--ci-safe` skips files containing
+  `cele2e-ci-unsafe`; the nightly now runs `--ci-safe`.

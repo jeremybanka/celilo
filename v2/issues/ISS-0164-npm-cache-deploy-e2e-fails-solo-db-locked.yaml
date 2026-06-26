@@ -1,0 +1,64 @@
+id: ISS-0164
+title: npm-cache-deploy e2e fails on its own — "database is locked" during generate, plus caddy ACME
+status: open
+category: bug
+severity: high
+created: 2026-06-26
+tags: [
+  e2e,
+  cele2e,
+  npm-cache-node,
+  caddy,
+  sqlite,
+  database-locked,
+  generate,
+  ci-unsafe,
+  quarantined,
+]
+
+summary: |
+  The `npm-cache-deploy` cele2e test fails reliably when run on its own
+  (confirmed solo). The headline mode is a celilo SQLite error — "Generation
+  failed: Failed to build resolution context: database is locked" — thrown while
+  generating/deploying the npm-cache-node module. That is a concurrency defect in
+  celilo's generate path (the DB is locked under concurrent access), and because
+  it is in core generate rather than the module, it may bite OTHER deploys too —
+  worth treating as a celilo bug, not just an npm-cache test bug. A second mode
+  (caddy ACME cert failure) shows up via npm-cache's own caddy prerequisite.
+  Quarantined out of the CI (nightly) suite via the `cele2e-ci-unsafe` marker.
+
+scope: |
+  Test: modules/npm-cache-node/e2e/npm-cache-deploy.test.ts (quarantined).
+  Modules: modules/npm-cache-node (+ its caddy prerequisite). Core suspect: the
+  celilo `module generate` / resolution-context build path that touches the
+  SQLite DB (apps/celilo) — that is where "database is locked" originates.
+
+  Failure modes observed:
+  - SOLO (this session): "Generation failed: Failed to build resolution context:
+    database is locked" (×4) → "deploying npm-cache-node" ✗ (exit 1). 178s.
+  - NIGHTLY (full suite): npm-cache's own caddy deploy failed on ACME cert
+    acquisition (HTTP-01 / rate-limit) — the ISS-0152 caddy-ACME class, possibly
+    intermittent.
+
+  The "database is locked" is the priority: a SQLite lock during generate means
+  celilo is opening the DB in a way that doesn't tolerate concurrent/retried
+  access (no busy_timeout / WAL / single-writer discipline). Reproduce it in
+  isolation and fix at the celilo DB layer.
+
+acceptance:
+  - "Root-cause AND fix the SQLite 'database is locked' during `module generate` (busy_timeout / WAL / serialized writer) — verified it cannot recur under the test's access pattern."
+  - "Confirm whether the DB-lock affects deploys beyond npm-cache; if so, the fix is at the celilo DB layer (file/cross-link a core issue)."
+  - "Root-cause the caddy ACME prerequisite failure (or confirm it is the ISS-0152 flake)."
+  - "npm-cache-deploy passes solo AND in the full suite on the builder."
+  - "Recurrence gate: the `cele2e-ci-unsafe` marker is removed so it rejoins `--ci-safe`, and the nightly stays green with it included."
+
+related:
+  issues: [ISS-0157, ISS-0152, ISS-0162, ISS-0163]
+
+notes: |
+  2026-06-26: Filed while segregating the 3 known-bad cele2e tests off the CI
+  suite. Confirmed fails-solo on the forgejo-builder (178s, "database is locked").
+  The DB-lock is the most interesting finding — it is core-celilo, not
+  module-specific, so flag it for a possible standalone core issue once
+  reproduced. Quarantine: `--ci-safe` skips files containing `cele2e-ci-unsafe`;
+  the nightly now runs `--ci-safe`.
