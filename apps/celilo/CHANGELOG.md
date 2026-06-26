@@ -1,5 +1,11 @@
 # @celilo/cli
 
+## 0.8.1
+
+### Patch Changes
+
+- Republish of 0.8.0 with resolved dependency ranges. 0.8.0 was published via `changeset publish` (which uses `npm publish`) instead of `bun run publish`/`bun publish`, so its `@celilo/*` deps shipped as literal `workspace:^` and failed to install outside the monorepo. 0.8.0 is deprecated on npm. Same code as 0.8.0 (the module versioning engine).
+
 ## 0.8.0
 
 ### Minor Changes
