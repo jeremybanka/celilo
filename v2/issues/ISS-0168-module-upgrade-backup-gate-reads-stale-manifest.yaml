@@ -1,0 +1,46 @@
+id: ISS-0168
+title: "`module upgrade` backup gate reads the PRE-update manifest — skips on_backup when the new version is the one that adds the hook"
+status: open
+category: bug
+severity: high
+created: 2026-06-27
+tags: [cli, module-upgrade, backup, hooks, data-loss, safety]
+
+summary: |
+  In apps/celilo/src/cli/commands/module-upgrade.ts, upgradeOneModule captures
+  `const manifest = mod.manifestData` (the CURRENTLY-INSTALLED manifest) at the
+  top, then calls fetchAndUpdate (which writes the NEW version's def to the DB),
+  then gates the pre-upgrade backup on `manifest.hooks?.on_backup` — using the
+  STALE pre-update manifest. So when the version being upgraded TO is the one
+  that introduces the on_backup hook, the gate sees the old (hookless) manifest,
+  logs "<module> has no on_backup hook — proceeding without a pre-upgrade
+  backup", and deploys with NO backup. This is precisely the dangerous case:
+  adding backup support to a stateful module doesn't protect its very next
+  upgrade. Observed live upgrading forgejo 0.2.0 → 0.3.0, where 0.3.0 adds
+  on_backup (ISS-0166) — the backup was silently skipped.
+
+scope: |
+  apps/celilo/src/cli/commands/module-upgrade.ts (upgradeOneModule). Re-read the
+  module def AFTER fetchAndUpdate and gate the backup on the NEW manifest's
+  hooks (the version actually being deployed), not the captured pre-update one.
+  Also audit posture/policy reads for the same stale-capture pattern (posture is
+  intentionally from the installed version, but the hook-presence check must be
+  the target's). This ships in @celilo/cli → requires a .deb + apt upgrade on
+  celilo-mgr (delivery-chain note: ISS-0100).
+
+acceptance:
+  - "`module upgrade` runs the on_backup hook whenever the TARGET version declares it, including the upgrade that first introduces the hook."
+  - "A test covers the 'old manifest lacks hook, new manifest adds it' case and asserts the backup runs."
+  - "No other gate in upgradeOneModule silently reads the pre-update manifest where it should read the target's."
+
+related:
+  docs: []
+  issues: [ISS-0136, ISS-0166, ISS-0167]
+
+notes: |
+  2026-06-27: Found during the ISS-0136 forgejo 9→15 upgrade. forgejo 0.3.0 adds
+  on_backup (ISS-0166) but `module upgrade forgejo` logged "no on_backup hook" and
+  skipped the backup because the gate read the installed 0.2.0 manifest. The
+  upgrade was protected by an INDEPENDENT manual backup taken beforehand, not by
+  the hook. Fixing this is what makes the on_backup safety net actually fire on
+  the upgrade that needs it most.

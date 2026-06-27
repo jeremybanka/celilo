@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: forgejo
 name: Forgejo
-version: 0.3.0
+version: 0.3.1
 description: >-
   Self-hosted Forgejo git forge. Phase 1.1 of v2/CI_PIPELINE.md ships
   the bare deploy: Forgejo running on port 3000, accessible inside
