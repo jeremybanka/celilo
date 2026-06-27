@@ -11,7 +11,10 @@
     "src/",
     "drizzle/",
     "schemas/",
-    "tsconfig.json"
+    "tsconfig.json",
+    "AGENTS.md",
+    "CELILO_SUBSYSTEMS.md",
+    "CELILO_CORE_MODULES.md"
   ],
   "keywords": [
     "celilo",

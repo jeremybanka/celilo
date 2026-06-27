@@ -73,6 +73,10 @@ celilo module deploy <id> / update / health   # deploy + verify on the fleet
 
 ## Doc map (read in this order)
 
+- `./CELILO_SUBSYSTEMS.md` — map of the infrastructure primitives celilo already
+  implements (IPAM, capabilities, firewall/DNS, generator, …), with entry-point files.
+- `./CELILO_CORE_MODULES.md` — the production modules celilo ships in `modules/`
+  (what each provides/requires, its role in the fleet).
 - `../../design/MODULE_DEVELOPMENT_GUIDE.md` — author a module (start here).
 - `./CLI_USAGE.md` — full CLI reference + workflows.
 - `../../v2/BUILD_BUS.md` — how a change reaches the fleet.
