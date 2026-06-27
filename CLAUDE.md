@@ -276,6 +276,27 @@ celilo service remove a5d0d0b9-04c3-4ea5-9329-027f1f19324f
 
 **⚠️ CRITICAL: CLI Interactive Prompts**
 
+**NO new direct CLI prompts — raise an event-bus interview question instead.**
+
+Any *new* interactive decision (confirmation, choice, a missing required value)
+MUST be raised as an **event-bus interview question**, answered by the
+**interview responder** — NEVER a direct stdin / CLI prompt. Direct prompts
+(`promptText` / clack and friends) can't be answered headlessly (CI, cron, the
+registry-poll CD, a remote responder), force an operator to sit at the TTY, and
+bypass the dispatcher. The interview makes the same decision answerable by
+whatever responder is attached — an interactive operator, `celilo events reply
+<id> …`, or an automated policy — and behaves identically interactive or headless.
+
+- ✅ Right: raise an interview question on the bus; a CLI flag, when given, always
+  wins (`--allow-reboot`, `--skip-backup`, `--yes`); fall back to the interview
+  when interactive and no flag was passed.
+- ❌ Wrong: add a new `promptText(...)` / direct stdin read in any command or hook.
+
+The `promptText` / `placeholder` guidance below is **legacy** — it governs the
+*existing* direct prompts, not new ones. New work uses the interview.
+
+---
+
 **Default values MUST be visible to users.** When using `promptText()` with a `defaultValue`, ALWAYS add an identical `placeholder`.
 
 **Why:** Users cannot see default values otherwise. They don't know:
@@ -1208,6 +1229,37 @@ variables:
 - Container service → from Terraform output or provider API
 - Machine → from machine.ipAddress, machine.hostname
 - Before template generation, populate these into module_configs
+
+### ⚠️ CRITICAL: `requires.system` is the MINIMUM; deployed VM/LXC size is canonical infra state
+
+A module manifest's `requires.system` (cpu / memory / disk / storage / zone)
+declares the module's **minimum** needs so celilo can *select or provision* a
+suitable host. It is **NOT** the size of the deployed instance.
+
+The actual size of a celilo-provisioned VM/LXC is a property of the **system**,
+not the module — **canonical infrastructure state, managed through the
+infrastructure command tree (`celilo proxmox …`), never module config.** A module
+must not own or set the size of the box it happens to run on: another module can
+be co-hosted on the same system, and the system's size outlives any one module's
+config. Treating sizing as a module-config value scopes a host-level fact to one
+module and makes it non-canonical (a side-table value rather than authoritative
+infra state).
+
+- ❌ Wrong: bump `requires.system.memory`/`cpu` in the manifest to resize a
+  deployment (conflates "needs to run" with "how big this one is"; silently
+  resizes every future deployment).
+- ❌ Wrong: `celilo module config set <m> memory …` — sizing is **not** module
+  config.
+- ✅ Right: a first-class infra operation (e.g. `celilo proxmox vm resize <vm>
+  --memory …`) sets the **system's** size; celilo reconciles via
+  Terraform/Proxmox; `requires.system` stays the validation floor (resize below
+  it is rejected; resize is capacity-checked against `celilo proxmox node list`).
+
+**Known gap (the build-bus cele2e-on-builder case — the builder was under-RAM):**
+this canonical sizing surface doesn't exist yet — VM Terraform reads
+`$self:requires.system.memory` directly and there is no `celilo proxmox` resize
+verb. The fix is to **build that surface**, not to bump the manifest minimum and
+not to bolt sizing onto module config. File/track an issue.
 
 ### Core Principles
 
