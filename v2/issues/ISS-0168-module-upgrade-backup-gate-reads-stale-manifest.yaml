@@ -1,6 +1,6 @@
 id: ISS-0168
 title: "`module upgrade` backup gate reads the PRE-update manifest — skips on_backup when the new version is the one that adds the hook"
-status: open
+status: in-progress
 category: bug
 severity: high
 created: 2026-06-27
@@ -44,3 +44,13 @@ notes: |
   upgrade was protected by an INDEPENDENT manual backup taken beforehand, not by
   the hook. Fixing this is what makes the on_backup safety net actually fire on
   the upgrade that needs it most.
+
+  2026-06-27: Fix implemented. upgradeOneModule now does fetchAndUpdate FIRST,
+  reads the target def back from the DB, and bases BOTH the backup gate and the
+  posture policy on that target manifest (the installed `manifest` variable is
+  removed entirely, so the stale read can't recur). Extracted a pure helper
+  `needsPreUpgradeBackup(posture, targetManifest)` (Rule 10) with unit tests
+  covering the regression (installed lacks on_backup, target adds it -> backs up),
+  the no-hook and fast-posture cases. tsc + biome + bun test green. Pending: this
+  is an @celilo/cli change, so it reaches celilo-mgr only via a .deb + apt upgrade
+  (ISS-0100) — resolves on merge + that rollout.
