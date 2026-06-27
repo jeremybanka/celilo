@@ -122,10 +122,13 @@ export async function handleProxmoxInstanceList(
   for (const r of rows) {
     const desired = fmtSize(r.desired.cpu, r.desired.memMb, r.desired.diskGb);
     const actual = r.actual ? fmtSize(r.actual.cpu, r.actual.memMb, r.actual.diskGb) : '—';
+    // Only flag drift on a real mismatch — a null desired dimension means
+    // "unset / not yet seeded", not a pending resize.
     const drift =
       r.actual &&
-      (r.desired.cpu !== r.actual.cpu ||
-        (r.desired.memMb != null && r.desired.memMb !== r.actual.memMb))
+      ((r.desired.cpu != null && r.desired.cpu !== r.actual.cpu) ||
+        (r.desired.memMb != null && r.desired.memMb !== r.actual.memMb) ||
+        (r.desired.diskGb != null && r.desired.diskGb !== r.actual.diskGb))
         ? '⚠ resize pending'
         : '';
     console.log(

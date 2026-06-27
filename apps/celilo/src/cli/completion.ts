@@ -250,12 +250,11 @@ export async function getCompletions(words: string[], current: number): Promise<
   if (command === 'proxmox' && currentIndex === 1) {
     return filterSuggestions(['node', 'vm', 'ct'], args[1] || '');
   }
-  if (
-    command === 'proxmox' &&
-    (args[1] === 'node' || args[1] === 'vm' || args[1] === 'ct') &&
-    currentIndex === 2
-  ) {
+  if (command === 'proxmox' && args[1] === 'node' && currentIndex === 2) {
     return filterSuggestions(['list'], args[2] || '');
+  }
+  if (command === 'proxmox' && (args[1] === 'vm' || args[1] === 'ct') && currentIndex === 2) {
+    return filterSuggestions(['list', 'resize'], args[2] || '');
   }
   // proxmox <node|vm|ct> list <service-id> — proxmox services only
   if (

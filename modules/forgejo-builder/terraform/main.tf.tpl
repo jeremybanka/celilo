@@ -33,23 +33,23 @@ resource "proxmox_vm_qemu" "forgejo_builder" {
   scsihw = "virtio-scsi-pci"
 
   vmid   = $infra:main.vmid
-  memory = $self:requires.system.memory
+  memory = $self:memory
 
   cpu {
-    cores = $self:requires.system.cpu
+    cores = $self:cores
   }
 
   disk {
     slot    = "scsi0"
     type    = "disk"
-    storage = "$self:requires.system.storage"
+    storage = "$self:storage"
     size    = "${self:requires.system.disk}G"
   }
 
   disk {
     slot    = "ide2"
     type    = "cloudinit"
-    storage = "$self:requires.system.storage"
+    storage = "$self:storage"
   }
 
   network {
