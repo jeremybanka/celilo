@@ -68,15 +68,39 @@ jobs:
       # subset; the quarantined ones are run/fixed separately (`--complete` runs
       # everything). Drop a test's marker once its ISS is fixed to re-include it.
       - name: Run CI-safe cele2e suite
-        run: mise exec -- packages/e2e/bin/cele2e run --ci-safe --ci
-
-      - name: Upload logs on failure
-        if: failure()
         run: |
-          # The structured result + logs are under infra/results/<timestamp>/.
-          # Surface the most recent run's directory so the operator can inspect it.
+          # pipefail so a cele2e failure propagates through `tee` and fails the
+          # step (otherwise tee's exit 0 would mask it).
+          set -o pipefail
+          DIAG="${HOME}/cele2e-diag/${GITHUB_RUN_NUMBER:-manual}"
+          mkdir -p "${DIAG}"
+          echo "cele2e diagnostics will be preserved at builder:${DIAG}"
+          mise exec -- packages/e2e/bin/cele2e run --ci-safe --ci 2>&1 \
+            | tee "${DIAG}/suite.log"
+
+      # Preserve diagnostics OUTSIDE the workspace so they survive the runner's
+      # post-job workspace wipe — the exact reason prior nightly failures were
+      # un-diagnosable (the rich infra/results/<ts>/ tree was deleted before it
+      # could be read, and the forge-stored job log was not retained across the
+      # Forgejo 9->15 upgrade). always() so it captures pass AND fail.
+      #
+      # Copies to a persistent path under the runner's HOME on the builder host
+      # (/var/lib/forgejo-builder/cele2e-diag/<run>/). No forge log-retention
+      # dependency and no marketplace action (this workflow hand-rolls checkout
+      # for the same reason). Also tails the suite output back into THIS job log
+      # so Forgejo 15's Actions UI shows the failing tests without needing SSH.
+      - name: Preserve diagnostics
+        if: always()
+        run: |
+          DIAG="${HOME}/cele2e-diag/${GITHUB_RUN_NUMBER:-manual}"
+          mkdir -p "${DIAG}"
           LATEST=$(ls -td infra/results/*/ 2>/dev/null | head -1)
           if [ -n "${LATEST}" ]; then
-            echo "cele2e logs: ${LATEST}"
-            ls "${LATEST}"
+            cp -r "${LATEST}" "${DIAG}/results" 2>/dev/null || true
+          fi
+          echo "=== preserved diagnostics at builder:${DIAG} ==="
+          ls -laR "${DIAG}" 2>/dev/null | head -120 || true
+          if [ -f "${DIAG}/suite.log" ]; then
+            echo "=== suite.log tail (last 150 lines) ==="
+            tail -150 "${DIAG}/suite.log"
           fi
