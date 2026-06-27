@@ -21,7 +21,11 @@ import { modules } from '../../db/schema';
 import type { ModuleManifest } from '../../manifest/schema';
 import { RegistryClient } from '../../registry/client';
 import { createModuleBackup } from '../../services/backup-create';
-import { type UpgradePolicy, resolveDeployPosture } from '../../services/deploy-posture';
+import {
+  type DeployPosture,
+  type UpgradePolicy,
+  resolveDeployPosture,
+} from '../../services/deploy-posture';
 import { runModuleHealthCheck } from '../../services/health-runner';
 import { getModuleConfigValue } from '../../services/module-config';
 import { deployModule } from '../../services/module-deploy';
@@ -60,6 +64,23 @@ export function pickAutoUpgrade(
   if (fromConfig === 'true') return true;
   if (fromConfig === 'false') return false;
   return fromManifest ?? false;
+}
+
+/**
+ * Pure (Rule 10): does this upgrade need a pre-deploy backup? Yes IFF the
+ * posture is "safe" (a minor/major bump) AND the TARGET version's manifest
+ * declares an on_backup hook.
+ *
+ * The `targetManifest` MUST be the version being upgraded TO (read back after
+ * the def is refreshed), never the installed one — gating on the installed
+ * manifest skips the backup on the very upgrade that introduces the hook
+ * (ISS-0168).
+ */
+export function needsPreUpgradeBackup(
+  posture: DeployPosture,
+  targetManifest: ModuleManifest,
+): boolean {
+  return posture === 'safe' && Boolean(targetManifest.hooks?.on_backup);
 }
 
 export interface PollCandidate {
@@ -116,13 +137,34 @@ async function upgradeOneModule(
   flags: Record<string, string | boolean>,
 ): Promise<CommandResult> {
   const moduleId = mod.id;
-  const manifest = mod.manifestData as ModuleManifest;
 
-  // Posture.
+  // Update FIRST (refresh stored def). Every downstream decision — the
+  // backup gate and the posture policy — must consult the TARGET version's
+  // manifest, not the installed one. Gating on the pre-update manifest skipped
+  // the on_backup hook on the very upgrade that INTRODUCES it (e.g. a stateful
+  // module that first ships backup support doesn't protect its own next
+  // upgrade) — ISS-0168.
+  const updated = await fetchAndUpdate(client, moduleId, targetVersion, db, flags);
+  if (updated.status !== 'success') {
+    const why = updated.status === 'failed' ? updated.error : updated.reason;
+    return { success: false, error: `Update failed for ${moduleId}: ${why}` };
+  }
+
+  // Read the target def back: fetchAndUpdate persisted it but doesn't return
+  // the manifest. Fall back to the pre-update manifest only if the row somehow
+  // vanished (it won't on the success path).
+  const updatedRow = db.select().from(modules).where(eq(modules.id, moduleId)).get();
+  const targetManifest =
+    (updatedRow?.manifestData as ModuleManifest | undefined) ??
+    (mod.manifestData as ModuleManifest);
+
+  // Posture. Version delta is installed→target; the policy comes from the
+  // TARGET manifest (the version being installed declares its upgrade risk),
+  // with an operator config override still winning.
   const configPolicy = getModuleConfigValue(moduleId, 'upgrade_policy');
   const modulePolicy = pickUpgradePolicy(
     typeof configPolicy?.value === 'string' ? configPolicy.value : undefined,
-    (manifest as ModuleManifest & { upgrade_policy?: string }).upgrade_policy,
+    (targetManifest as ModuleManifest & { upgrade_policy?: string }).upgrade_policy,
   );
   // Per-release deploy_posture override lives in the .netapp release metadata;
   // reading it requires fetching the package first. Deferred — the classifier
@@ -135,27 +177,18 @@ async function upgradeOneModule(
   });
   log.info(`Upgrading ${moduleId} ${mod.version} → ${targetVersion} (${posture} — ${reason})`);
 
-  // Update (refresh stored def).
-  const updated = await fetchAndUpdate(client, moduleId, targetVersion, db, flags);
-  if (updated.status !== 'success') {
-    const why = updated.status === 'failed' ? updated.error : updated.reason;
-    return { success: false, error: `Update failed for ${moduleId}: ${why}` };
-  }
-
-  // Safe → back up first (when there's a backup hook).
-  if (posture === 'safe') {
-    if (manifest.hooks?.on_backup) {
-      const backup = await createModuleBackup(moduleId);
-      if (!backup.success) {
-        return {
-          success: false,
-          error: `Pre-upgrade backup failed for ${moduleId}: ${backup.error}`,
-        };
-      }
-      log.success(`Backed up ${moduleId} before deploy`);
-    } else {
-      log.warn(`${moduleId} has no on_backup hook — proceeding without a pre-upgrade backup`);
+  // Safe → back up first, gated on the TARGET manifest's on_backup hook.
+  if (needsPreUpgradeBackup(posture, targetManifest)) {
+    const backup = await createModuleBackup(moduleId);
+    if (!backup.success) {
+      return {
+        success: false,
+        error: `Pre-upgrade backup failed for ${moduleId}: ${backup.error}`,
+      };
     }
+    log.success(`Backed up ${moduleId} before deploy`);
+  } else if (posture === 'safe') {
+    log.warn(`${moduleId} has no on_backup hook — proceeding without a pre-upgrade backup`);
   }
 
   // Deploy (idempotent).
