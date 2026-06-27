@@ -137,11 +137,33 @@ golden comparison, not in the directly-edited unit tests.
 
 **Before writing code:**
 - Read [GLOSSARY.md](./GLOSSARY.md) for project terminology (module, capability, etc.)
+- Read [CELILO_SUBSYSTEMS.md](./apps/celilo/CELILO_SUBSYSTEMS.md) — map of
+  infrastructure primitives celilo ALREADY implements, with entry-point files.
+- Read [CELILO_CORE_MODULES.md](./apps/celilo/CELILO_CORE_MODULES.md) — the
+  production modules celilo ships in `modules/` (what each provides/requires, its
+  role in the fleet).
 - Review design docs in [design/](./design/) for architecture decisions:
   - [design/README.md](./design/README.md) - Index of all design documents
   - [design/TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](./design/TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - Core module system
   - [design/TECHNICAL_DESIGN_SECURITY_MODEL.md](./design/TECHNICAL_DESIGN_SECURITY_MODEL.md) - Security architecture
   - [design/TECHNICAL_DESIGN_UI_FRONTEND.md](./design/TECHNICAL_DESIGN_UI_FRONTEND.md) - Frontend architecture
+
+**⚠️ Assume celilo already has the primitive.** celilo already provides the common
+infrastructure primitives — IP/VMID allocation (IPAM), secrets/vault, DNS
+(internal + registrar), firewall, cross-module data (capabilities), packaging,
+and event scheduling. Before proposing to *build* one — or asking the operator
+how to do it — grep [CELILO_SUBSYSTEMS.md](./apps/celilo/CELILO_SUBSYSTEMS.md)
+and the codebase, and cite what you found. Only raise a question if the search is
+genuinely empty, or the real choice is between existing mechanisms.
+
+**Keep the inventories current (part of "done").** These two docs live at
+`apps/celilo/CELILO_SUBSYSTEMS.md` and `apps/celilo/CELILO_CORE_MODULES.md` (single
+canonical copies — they ship inside the `@celilo/cli` npm package via `files[]`, so
+do NOT create a second copy elsewhere). Whenever you add or change a core-system
+subsystem/primitive (a new capability, a new entry-point, a moved file) update
+`CELILO_SUBSYSTEMS.md`; whenever you add/remove/repurpose a module in `modules/` or
+change its `provides`/`requires` update `CELILO_CORE_MODULES.md`. A feature isn't
+done until the relevant inventory reflects it.
 
 **Tech stack:**
 - Backend: TypeScript + Bun + tRPC + SQLite + Drizzle ORM
@@ -1370,6 +1392,10 @@ A module is complete when:
 - [ ] **No hardcoded paths** - Uses relative paths and dynamic resolution
 - [ ] **Shell commands quote paths** - All shell commands use `shellEscape()` or array arguments
 - [ ] **Tested with paths containing spaces** - Module works with `test module` directory names
+- [ ] **Inventory updated** - `apps/celilo/CELILO_CORE_MODULES.md` reflects this module
+      (added/removed/repurposed, and any `provides`/`requires` change). If the change also
+      touched a core-system primitive/capability or its entry-point, update
+      `apps/celilo/CELILO_SUBSYSTEMS.md` too.
 
 ### Common Mistakes to Avoid
 
