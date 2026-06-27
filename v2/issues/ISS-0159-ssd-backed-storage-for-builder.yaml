@@ -1,0 +1,125 @@
+id: ISS-0159
+title: proxmox node3's uplink (eth0) is linked at 100 Mbit, not 1 Gbit — that (not the disk) is the cele2e/builder storage bottleneck; fix the cable/switch port
+status: open
+category: bug
+severity: high
+created: 2026-06-25
+tags: [
+  builder,
+  forgejo-builder,
+  storage,
+  ssd,
+  nfs,
+  performance,
+  cele2e,
+  disk-io,
+]
+
+summary: |
+  ISS-0157 root-caused the cele2e nightly failures to the forgejo-builder VM's
+  SLOW ROTATIONAL DISK (rotational=1; ~14ms per synced 4k write idle vs ~1ms on
+  tmpfs, and far worse under the full topology's concurrent I/O). The tmpfs fix in
+  ISS-0157 RAM-backs the mgmt container's module-install I/O, which clears the
+  `module import` timeouts — but a full `cele2e run --all` is still ~13/24:
+  the remaining failures are DEPLOY-stage timeouts (e.g. npm-cache-deploy →
+  `knot-unbound-internal deploy failed (exit 124)`), because the deploys run
+  ansible + package installs whose I/O lands on the TARGET containers / ansible
+  temp — still on the slow disk, not covered by the mgmt tmpfs.
+
+  So the slow disk is a WHOLE-BUILDER bottleneck. The robust, general fix is
+  faster backing storage for the builder (and it speeds up build-infra, docker
+  image ops, everything — not just cele2e). The operator has a high-performance
+  NFS server (SSDs) on a 1Gbps LAN; it's unknown whether NFS-over-1Gbps beats the
+  local spindle for this workload, so this needs measurement, not assumption.
+
+scope: |
+  Evaluate + move the builder to SSD-backed storage. The cele2e killer workload is
+  a SMALL-FILE FSYNC STORM (overlayfs copy-up + fsync per file, ×many files,
+  ×many concurrent containers), so fsync LATENCY dominates — not sequential
+  throughput.
+
+  RECOMMENDED APPROACH (simpler than originally written): proxmox already has an
+  NFS-SSD storage pool — `datacenter` (type NFS, /mnt/pve/datacenter, enabled for
+  "Disk image"). The builder VM (208, on node3) currently appears to be on local
+  spinning storage (local/local-lvm) — inferred from the ~14ms synced-write
+  benchmark (NFS-SSD would be ~0.5–2ms). Confirm with `qm config 208 | grep -iE
+  'scsi|virtio|sata|ide'` on node3 (local-lvm:... = spinning; datacenter:... =
+  already NFS-SSD).
+
+  So the fix is a one-action proxmox DISK MOVE, not in-VM NFS mounting:
+  - `qm move-disk 208 <disk> datacenter --delete 1` (or UI: VM 208 → Hardware →
+    Move Storage → datacenter). Can be done live. The whole VM + all its Docker
+    containers then sit on NFS-SSD transparently.
+  - IMPORTANT: this SIDESTEPS the overlay2-on-NFS caveat. That caveat is about
+    putting Docker's data-root directly on an NFS *mount*. With move-disk, the
+    VM's BLOCK DEVICE lives on NFS, but inside the VM it's a normal ext4 block
+    device and overlay2 runs on it normally — no NFS semantics reach Docker.
+  - Tune qemu cache mode for the moved disk: cache=none/writethrough = safe (each
+    fsync round-trips the NFS), cache=writeback = faster but needs UPS-backed NFS.
+    This is the main fsync-latency lever to benchmark.
+
+  Other candidates (only if the move-disk route underperforms):
+  - Local SSD on the proxmox node (if any) — best fsync latency, no network.
+  - Docker data-root on an in-VM NFS mount — AVOID: overlay2-over-NFS is poorly
+    supported. (The move-disk route above is strictly better.)
+
+  Benchmark method (apples-to-apples with ISS-0157's finding):
+  - `dd ... oflag=dsync bs=4k` synced-write latency: local HDD (~14ms) vs the NFS
+    mount vs local SSD. (NFS fsync = network RTT + server SSD commit; on a good
+    1Gbps LAN with SSD this can be ~0.5–2ms — i.e. potentially MUCH faster than
+    the 14ms HDD despite the network — but must be measured.)
+  - A real `cele2e build-infra` + a full `cele2e run --all` on the candidate
+    backing; compare pass-rate + wall-clock to the HDD baseline (13/24) and the
+    Mac (all pass).
+
+  Open question the operator raised: does NFS-SSD over 1Gbps beat the local
+  spinning disk here? Theory favours it for fsync-latency-bound work, but 1Gbps
+  caps throughput (~125 MB/s) and NFS sync adds RTT — measure before committing.
+
+acceptance:
+  - "A benchmark comparing local-HDD vs the candidate SSD backing(s) on the synced-small-write latency AND a full cele2e run --all, with numbers."
+  - "The builder runs on the chosen faster storage, OR a documented decision that NFS-SSD is not faster for this workload (with the data)."
+  - "cele2e run --all on the builder reaches the same pass-rate as the Mac (i.e. the disk is no longer the bottleneck)."
+
+related:
+  docs: [
+    v2/FORGEJO_RUNNER.md,
+  ]
+  issues: [ISS-0157]
+
+notes: |
+  2026-06-25: Filed at the operator's request after ISS-0157's root cause (slow
+  builder disk). The operator has a high-perf NFS server (SSDs, 1Gbps) and is
+  unsure whether NFS-over-1Gbps would beat the local spinning rust — hence the
+  benchmark emphasis. The ISS-0157 mgmt-tmpfs fix is a partial mitigation (clears
+  import timeouts, ~13/24); this is the path to actually-green-on-the-builder.
+
+  2026-06-25 BENCHMARKED — ROOT CAUSE IS THE NETWORK LINK, NOT THE DISK. Got
+  proxmox access (root@10.0.30.103) and ran it down:
+  - VM 208's disk is ALREADY on the NFS-SSD (`datacenter`, server 10.0.30.30) —
+    so the "it's on spinning rust, move to SSD" premise was wrong.
+  - Benchmarks (dd): NFS = 11.0 MB/s seq write, 11.6 MB/s seq read, ~11.6ms guest
+    fsync(4k). Local NVMe (Samsung, /var/lib/vz) = 1.4 GB/s write, 2.1 GB/s read,
+    ~3ms fsync. So NVMe is ~130-180x on throughput; fsync only ~4x (consumer NVMe,
+    no PLP).
+  - 11 MB/s ≈ 100 Mbit line rate. ethtool on node3's only physical uplink eth0
+    (Intel I219-LM, e1000e): NIC Supports + Advertises 1000baseT/Full, but the
+    LINK PARTNER (switch) advertises only 10/100baseT → negotiated Speed: 100Mb/s.
+    So the switch port or cable caps node3 at 100 Mbit; ALL off-node3 traffic
+    (incl. NFS) is throttled 10x. THAT is the builder slowness + the cele2e
+    timeouts.
+  - Attempted a live `qm move-disk 208 scsi0 local-lvm` — crawled at ~12 MB/s
+    (NFS-read-bound by the 100M link), ETA ~2h; cancelled cleanly (VM safe on
+    datacenter, no orphan LV). Moving is both impractical over the 100M link AND
+    unnecessary once the link is fixed.
+
+  FIX (physical, operator): get node3 eth0 to 1 Gbit. "Link partner advertises
+  only <=100" points at the SWITCH side / cable — (1) replace the cable with a
+  known-good Cat5e/Cat6 (gigabit needs all 4 pairs; a Cat5/damaged cable drops to
+  100), (2) try a different / confirmed-gigabit switch port. Do NOT force
+  `ethtool -s eth0 speed 1000` remotely — if the link can't do gigabit it goes
+  down and node3 (+ its VMs) drop off the network. Once eth0 links at 1000, NFS
+  should jump ~10x (~110 MB/s, ~1-2ms fsync) and cele2e should pass with NO disk
+  move and NO tmpfs hack — re-benchmark + re-run `cele2e run --all` to confirm.
+  (The ISS-0157 mgmt-tmpfs change can then be reverted as unnecessary, or kept as
+  harmless belt-and-suspenders.)

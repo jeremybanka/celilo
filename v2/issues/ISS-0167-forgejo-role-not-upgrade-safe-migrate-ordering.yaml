@@ -1,0 +1,47 @@
+id: ISS-0167
+title: forgejo role is not version-upgrade-safe — runs `forgejo admin` CLI before DB migration (web does not auto-migrate)
+status: resolved
+category: bug
+severity: high
+created: 2026-06-27
+tags: [forgejo, ansible, deploy, upgrade, migration, ordering]
+
+summary: |
+  Deploying a forgejo_version bump (9.0.0 → 15.0.0) on a RUNNING forge fails the
+  deploy. The role downloads + symlinks the new binary (restart is only a
+  DEFERRED handler), leaves the old process running ("Enable and start" is a
+  no-op when already up), then runs `forgejo admin user list` — the NEW binary
+  against the OLD schema — which errors `no such column: keep_pronouns_private`.
+  Root cause confirmed empirically: Forgejo 15's `web` does NOT auto-apply
+  pending migrations and refuses to serve a DB whose schema predates the binary,
+  so a restart-only fix would take the forge DOWN. The correct upgrade sequence
+  is stop → `forgejo migrate` (explicit) → start, which must happen BEFORE any
+  `forgejo admin` CLI task. (A fresh install or same-version re-deploy works only
+  because binary and schema already match.)
+
+scope: |
+  modules/forgejo/ansible/roles/forgejo/tasks/main.yml.tpl. Fix: register the
+  binary-symlink task; gated on `forgejo_binary_link is changed`, stop forgejo
+  and run `forgejo --config … migrate` (as the forgejo user, GITEA_WORK_DIR set)
+  BEFORE "Enable and start forgejo" and the admin-user block. Keeps routine
+  same-version re-deploys zero-downtime (the gate is false). Verify the
+  fresh-install e2e path still passes (the gated migrate now also runs on first
+  install, where it initializes the schema before first start).
+
+acceptance:
+  - "A forgejo_version bump deployed onto a running forge succeeds end-to-end: stop → migrate → start (new binary on migrated schema), admin tasks pass, API serves the new version."
+  - "Same-version re-deploy performs no stop/migrate/restart (no downtime)."
+  - "forgejo e2e (fresh deploy) still passes."
+  - "Recurrence gate: the role never runs a `forgejo admin`/CLI task against a binary whose schema hasn't been migrated."
+
+related:
+  docs: [v2/CI_PIPELINE.md]
+  issues: [ISS-0136, ISS-0148, ISS-0168]
+
+notes: |
+  2026-06-27: Hit live during the ISS-0136 forgejo 9→15 upgrade. The deploy
+  failed at "List existing Forgejo admin users"; prod was unharmed (old 9.0.0
+  process kept serving, DB schema untouched at 303). Verified in a local
+  container that `forgejo migrate` (explicit) takes 303→305 cleanly while
+  `forgejo web` alone leaves the schema at 303 and never serves. Fix landing in
+  forgejo module 0.3.1.

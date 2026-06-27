@@ -1,0 +1,55 @@
+id: ISS-0158
+title: cele2e wrapper silently runs against ~/hobby/infra, not the invoking worktree (WORK_DIR footgun)
+status: open
+category: bug
+severity: high
+created: 2026-06-24
+tags: [cele2e, e2e, dx, footgun, work-dir, build-infra]
+
+summary: |
+  `infra/scripts/cele2e-run.sh` resolves its working tree as
+  `WORK_DIR="${CELE2E_FROM:-$INFRA_DIR}"` where `INFRA_DIR="${CELILO_INFRA_DIR:-$HOME/hobby/infra}"`.
+  So invoking the wrapper from ANY other checkout (a worktree, a feature clone)
+  silently builds-infra and runs the suite against `~/hobby/infra` — NOT the
+  checkout you ran it from. You can edit/commit code in worktree A, run cele2e
+  there, watch it "pass", and have validated a completely different tree. This
+  burned a real session: a 10-module `@celilo/capabilities ^0.5.0` bump was
+  "verified" by a full local suite that actually ran the un-bumped ~/hobby/infra,
+  so the bump went unvalidated and several diagnoses were drawn from the wrong code.
+
+scope: |
+  Make the wrapper default to the CWD's repo, or fail loudly when it doesn't.
+  Options (not mutually exclusive):
+  - Default WORK_DIR to the git toplevel of $PWD (`git -C "$PWD" rev-parse
+    --show-toplevel`) when it looks like a celilo repo, instead of $HOME/hobby/infra.
+  - When CWD is inside a celilo repo that is NOT the resolved WORK_DIR, print a
+    loud banner ("⚠ running against <WORK_DIR>, not your cwd <PWD> — set
+    CELILO_INFRA_DIR/CELE2E_FROM to override") and require confirmation (or an
+    explicit flag) before proceeding.
+  - Echo the resolved WORK_DIR + its git branch/HEAD prominently at the top of
+    every run (and into the RUNID log header) so the tested tree is unambiguous.
+  Files: infra/scripts/cele2e-run.sh (WORK_DIR/INFRA_DIR resolution ~lines 134-159).
+
+acceptance:
+  - "Running cele2e-run.sh from a non-~/hobby/infra celilo checkout either uses that checkout or aborts with a loud, explicit message naming the tree it would otherwise use."
+  - "Every run prints the resolved WORK_DIR + branch/HEAD at the top and in the run log header, so the tested tree is unambiguous."
+  - "Recurrence gate: a note/test that the wrapper never silently tests a tree other than the operator's intended one."
+
+related:
+  docs: [
+    infra/docs/RUNNING_CELE2E_TESTS.md,
+  ]
+  issues: [ISS-0143]
+
+notes: |
+  2026-06-24: Filed at the operator's request after the footgun bit during the
+  build-bus capabilities ^0.5.0 module bump. The wrapper printed
+  `WORK_DIR=/Users/.../hobby/infra` (easy to miss); the suite passed against
+  un-bumped modules while the bumped worktree went untested. Surfacing the tested
+  tree loudly (or defaulting to CWD) would have caught it immediately.
+
+  2026-06-25: Renumbered ISS-0151 → ISS-0158 to resolve a duplicate-id collision —
+  the module-versioning issue independently took ISS-0151 (committed ~9 min later
+  on a separate branch) and is the canonical 0151 (referenced across the versioning
+  engine, MODULE_VERSIONING.md, and a changeset). This footgun issue had no external
+  references, so it moved.

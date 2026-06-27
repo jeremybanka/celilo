@@ -12,7 +12,7 @@
  */
 
 import { afterAll, describe, expect, test } from 'bun:test';
-import { greenwaveRouterIp, network, progress, publicResolverIp, ZONE_GATEWAYS } from '@celilo/e2e';
+import { greenwaveRouterIp, network, progress, publicResolverIp } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
 describe('technitium DNS pipeline', () => {
@@ -74,13 +74,15 @@ describe('technitium DNS pipeline', () => {
     await net.celilo(`module config set greenwave router_ip ${greenwaveRouterIp()}`);
     await net.celilo('module secret set greenwave router_username admin');
     await net.celilo('module secret set greenwave router_password admin');
+    // Only user-source config is operator-settable. target_ip / vmid / gateway /
+    // vlan are `source: infrastructure` — derived from the placed machine
+    // (192.168.0.53, zone internal, added above) and its zone config. Setting
+    // them via `module config set` now errors ("not operator-settable"); that
+    // failure used to abort this setup before the secrets below were set, so the
+    // technitium deploy then failed asking for an unset admin_password (ISS-0155).
     await net.celilo(`module config set technitium upstream_dns ${publicResolverIp()}`);
-    await net.celilo('module config set technitium target_ip 192.168.0.53/24');
-    await net.celilo('module config set technitium vmid 9999');
     await net.celilo('module config set technitium hostname dns-int');
     await net.celilo('module config set technitium domain iamtheinternet.org');
-    await net.celilo(`module config set technitium gateway ${ZONE_GATEWAYS.internal}`);
-    await net.celilo('module config set technitium vlan 0');
     await net.celilo('module secret set technitium admin_password technitium-admin-pass');
     await net.celilo('module secret set technitium api_token test-api-token');
 

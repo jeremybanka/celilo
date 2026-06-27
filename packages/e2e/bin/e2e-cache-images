@@ -23,6 +23,7 @@ mkdir -p "$CACHE_DIR"
 
 BOLD='\033[1m'
 GREEN='\033[0;32m'
+YELLOW='\033[0;33m'
 DIM='\033[2m'
 NC='\033[0m'
 
@@ -44,12 +45,18 @@ for filename in "${!IMAGES[@]}"; do
   printf "  %-50s " "$image"
   START=$(date +%s)
 
-  docker pull "$image" > /dev/null 2>&1
-  docker save "$image" -o "$tarball"
-
-  END=$(date +%s)
-  SIZE=$(du -h "$tarball" | cut -f1)
-  echo -e "${GREEN}✔${NC} ${DIM}$((END - START))s  ${SIZE}${NC}"
+  # Per-image best-effort: a transient registry failure for one image must not
+  # abort caching the others (this runs inside build-infra now). A guarded
+  # command does not trip `set -e`. The preload service skips a missing tarball
+  # gracefully — that module just pulls over the sim at deploy time.
+  if docker pull "$image" > /dev/null 2>&1 && docker save "$image" -o "$tarball"; then
+    END=$(date +%s)
+    SIZE=$(du -h "$tarball" | cut -f1)
+    echo -e "${GREEN}✔${NC} ${DIM}$((END - START))s  ${SIZE}${NC}"
+  else
+    rm -f "$tarball"
+    echo -e "${YELLOW}✘ failed — will pull over the sim at deploy time${NC}"
+  fi
 done
 
 echo ""

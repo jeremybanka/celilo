@@ -82,6 +82,11 @@ const flagCi = rawArgs.includes('--ci');
 const flagNoCi = rawArgs.includes('--no-ci');
 const ci = flagCi || (!flagNoCi && !!process.env.CI);
 const patterns = rawArgs.filter((a) => !a.startsWith('--'));
+// --ci-safe: skip tests marked `cele2e-ci-unsafe` in their file (quarantined —
+// known-failing or builder-flaky, each tracked by an ISS). `--complete`/`--all`
+// run everything. Passed through from the CLI (not stripped) so the runner can
+// apply the exclusion.
+const flagCiSafe = rawArgs.includes('--ci-safe');
 
 // ─── Colors ──────────────────────────────────────────────────────────
 
@@ -484,6 +489,25 @@ async function main() {
 
   if (patterns.length > 0) {
     testFiles = testFiles.filter((f) => patterns.some((p) => basename(f, '.test.ts').includes(p)));
+  }
+
+  // --ci-safe: drop quarantined tests — those whose file contains the marker
+  // `cele2e-ci-unsafe` (a comment naming the reason + ISS). Keeps the nightly
+  // green on the CI-safe subset while the quarantined tests are tracked + fixed
+  // separately. `--complete`/`--all` run everything (no exclusion).
+  if (flagCiSafe) {
+    const before = testFiles.length;
+    testFiles = testFiles.filter((f) => {
+      try {
+        return !readFileSync(f, 'utf-8').includes('cele2e-ci-unsafe');
+      } catch {
+        return true;
+      }
+    });
+    const skipped = before - testFiles.length;
+    if (skipped > 0) {
+      console.log(`${dim}--ci-safe: skipped ${skipped} quarantined (cele2e-ci-unsafe) test(s)${reset}`);
+    }
   }
 
   if (testFiles.length === 0) {

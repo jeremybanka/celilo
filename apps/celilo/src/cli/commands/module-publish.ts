@@ -61,6 +61,7 @@ interface ManifestForPublish extends ManifestForCapabilityCheck {
   id: string;
   version: string;
   description?: string;
+  version_source?: { kind?: string };
 }
 
 /**
@@ -164,7 +165,15 @@ export async function publishOneModule(
 
   // Stale-check: src commits past the last manifest.yml commit. Only fires
   // when the dir is in git history; brand-new uncommitted modules pass.
-  if (!opts.allowStale) {
+  //
+  // Skipped for changeset/pin modules (ISS-0151 / v2/MODULE_VERSIONING.md): a
+  // changeset module's version is authored via .changeset/ + `celilo module
+  // version` and ordered by +N, so source-after-manifest is normal, not drift;
+  // a pin module's version is checked against its upstream resolver. The gate
+  // stays for hand-maintained (recipe/unset) modules — the default.
+  const versionKind = manifest.version_source?.kind;
+  const staleGateApplies = versionKind !== 'changeset' && versionKind !== 'pin';
+  if (!opts.allowStale && staleGateApplies) {
     const stale = checkModuleStale(resolvedDir);
     if (stale) {
       return {

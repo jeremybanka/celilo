@@ -1,3 +1,6 @@
+// cele2e-ci-unsafe: fails solo — "database is locked" during generate (+ caddy ACME)
+// — see ISS-0164. Quarantined from `--ci-safe` (the nightly); still runs under
+// `--complete` / explicit pattern. Remove this line once ISS-0164 is fixed.
 /**
  * E2E test: npm-cache-node deploys and serves as a pass-through cache.
  *

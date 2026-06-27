@@ -137,11 +137,33 @@ golden comparison, not in the directly-edited unit tests.
 
 **Before writing code:**
 - Read [GLOSSARY.md](./GLOSSARY.md) for project terminology (module, capability, etc.)
+- Read [CELILO_SUBSYSTEMS.md](./apps/celilo/CELILO_SUBSYSTEMS.md) — map of
+  infrastructure primitives celilo ALREADY implements, with entry-point files.
+- Read [CELILO_CORE_MODULES.md](./apps/celilo/CELILO_CORE_MODULES.md) — the
+  production modules celilo ships in `modules/` (what each provides/requires, its
+  role in the fleet).
 - Review design docs in [design/](./design/) for architecture decisions:
   - [design/README.md](./design/README.md) - Index of all design documents
   - [design/TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](./design/TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - Core module system
   - [design/TECHNICAL_DESIGN_SECURITY_MODEL.md](./design/TECHNICAL_DESIGN_SECURITY_MODEL.md) - Security architecture
   - [design/TECHNICAL_DESIGN_UI_FRONTEND.md](./design/TECHNICAL_DESIGN_UI_FRONTEND.md) - Frontend architecture
+
+**⚠️ Assume celilo already has the primitive.** celilo already provides the common
+infrastructure primitives — IP/VMID allocation (IPAM), secrets/vault, DNS
+(internal + registrar), firewall, cross-module data (capabilities), packaging,
+and event scheduling. Before proposing to *build* one — or asking the operator
+how to do it — grep [CELILO_SUBSYSTEMS.md](./apps/celilo/CELILO_SUBSYSTEMS.md)
+and the codebase, and cite what you found. Only raise a question if the search is
+genuinely empty, or the real choice is between existing mechanisms.
+
+**Keep the inventories current (part of "done").** These two docs live at
+`apps/celilo/CELILO_SUBSYSTEMS.md` and `apps/celilo/CELILO_CORE_MODULES.md` (single
+canonical copies — they ship inside the `@celilo/cli` npm package via `files[]`, so
+do NOT create a second copy elsewhere). Whenever you add or change a core-system
+subsystem/primitive (a new capability, a new entry-point, a moved file) update
+`CELILO_SUBSYSTEMS.md`; whenever you add/remove/repurpose a module in `modules/` or
+change its `provides`/`requires` update `CELILO_CORE_MODULES.md`. A feature isn't
+done until the relevant inventory reflects it.
 
 **Tech stack:**
 - Backend: TypeScript + Bun + tRPC + SQLite + Drizzle ORM
@@ -276,6 +298,27 @@ celilo service remove a5d0d0b9-04c3-4ea5-9329-027f1f19324f
 
 **⚠️ CRITICAL: CLI Interactive Prompts**
 
+**NO new direct CLI prompts — raise an event-bus interview question instead.**
+
+Any *new* interactive decision (confirmation, choice, a missing required value)
+MUST be raised as an **event-bus interview question**, answered by the
+**interview responder** — NEVER a direct stdin / CLI prompt. Direct prompts
+(`promptText` / clack and friends) can't be answered headlessly (CI, cron, the
+registry-poll CD, a remote responder), force an operator to sit at the TTY, and
+bypass the dispatcher. The interview makes the same decision answerable by
+whatever responder is attached — an interactive operator, `celilo events reply
+<id> …`, or an automated policy — and behaves identically interactive or headless.
+
+- ✅ Right: raise an interview question on the bus; a CLI flag, when given, always
+  wins (`--allow-reboot`, `--skip-backup`, `--yes`); fall back to the interview
+  when interactive and no flag was passed.
+- ❌ Wrong: add a new `promptText(...)` / direct stdin read in any command or hook.
+
+The `promptText` / `placeholder` guidance below is **legacy** — it governs the
+*existing* direct prompts, not new ones. New work uses the interview.
+
+---
+
 **Default values MUST be visible to users.** When using `promptText()` with a `defaultValue`, ALWAYS add an identical `placeholder`.
 
 **Why:** Users cannot see default values otherwise. They don't know:
@@ -393,7 +436,7 @@ try {
   - Do NOT need to run on every commit (slow, requires Docker)
   - Test timeouts must stay at 5 minutes (300_000ms) or less per test. Do NOT increase global timeouts.
   - **Harness OOM history (retracted 2026-05-23):** through ~2026-05-22, invoking `cele2e run`, `cele2e-wait`, or the (now-disabled) `cele2e-runner` subagent directly from Claude's `Bash` or `Agent` tools would OOM the Claude harness at task completion (process swelled to 20–43 GB). The wrapper at `infra/scripts/cele2e-run.sh` was the safe path because it detaches cele2e via `nohup … & disown`, so the Bash tool reaps a sub-second no-op instead. **Spot-checked today across both shapes** (single test + full 13-test suite via `Bash run_in_background`) and the harness now completes both notifications cleanly. Direct `cele2e run <name>` is no longer dangerous. The wrapper still has value — it gives you a clean fire-and-forget RUNID/LOG/EXIT contract, lets the operator follow along with `tail -f`, and supports `--keep`/`--build` ergonomics — so prefer it for any test that takes more than ~30s. But it's no longer the only safe path; spot-checking that the harness still survives is welcomed if behavior regresses.
-  - **Pre-test prerequisite check (mandatory).** Before suggesting `cele2e run <test>` or `./scripts/cele2e-run.sh <test>`, you MUST explicitly state whether `cele2e build-infra` is required first, given what's changed since the last build. Reference the build-infra trigger list earlier in this file (search for "Changes that require `cele2e build-infra`"). The format is one line: either "no rebuild needed (last change was X, which doesn't require build-infra)" or "rebuild required: <list of files changed>." Default to **rebuild-required** if uncertain — a wasted ~30s rebuild is cheaper than a misleading test failure or a wedged simulator. Operator's most common pain is running a test against stale images; this rule eliminates that.
+  - **Decide whether `cele2e build-infra` is needed before each run.** Given what's changed since the last build, decide whether to rebuild — reference the build-infra trigger list earlier in this file (search for "Changes that require `cele2e build-infra`"). Default to **rebuild-required** if uncertain — a wasted ~30s rebuild is cheaper than a misleading test failure or a wedged simulator (running a test against stale images is the classic trap). Since Claude drives these runs itself now, this is a self-check, not an operator notification.
   - Pre-flight: `~/.claude/scripts/claude-oom-cleanup.sh` (idempotent recovery from any prior orphan).
   - Fire: `infra/scripts/cele2e-run.sh <test-name> [--keep]` — prints RUNID/LOG/marker plus a `▶ TAIL WITH:  tail -f /tmp/cele2e-<runid>.log` line. **Your VERY FIRST response sentence after firing MUST include that `tail -f` command** — surface it on its own line, copy-pasteable. The test runs detached; the operator has zero view of progress otherwise. Don't bury the tail command behind a "Monitor armed" status update.
   - **`=== EXIT` is a call to action.** When you fire the wrapper, your turn that handles the resulting EXIT notification should end with explicit user-facing text naming pass/fail counts and the next step — the operator has no visibility into the detached run otherwise. The three moves: (1) read the structured result with `celilo events tail …`, (2) terminate the watcher if it's still active, (3) emit user-facing text. *Was historically also tied to the harness OOM trigger; that part no longer applies — see retracted note above. The user-facing-text rule stays for plain UX reasons.*
@@ -1209,6 +1252,37 @@ variables:
 - Machine → from machine.ipAddress, machine.hostname
 - Before template generation, populate these into module_configs
 
+### ⚠️ CRITICAL: `requires.system` is the MINIMUM; deployed VM/LXC size is canonical infra state
+
+A module manifest's `requires.system` (cpu / memory / disk / storage / zone)
+declares the module's **minimum** needs so celilo can *select or provision* a
+suitable host. It is **NOT** the size of the deployed instance.
+
+The actual size of a celilo-provisioned VM/LXC is a property of the **system**,
+not the module — **canonical infrastructure state, managed through the
+infrastructure command tree (`celilo proxmox …`), never module config.** A module
+must not own or set the size of the box it happens to run on: another module can
+be co-hosted on the same system, and the system's size outlives any one module's
+config. Treating sizing as a module-config value scopes a host-level fact to one
+module and makes it non-canonical (a side-table value rather than authoritative
+infra state).
+
+- ❌ Wrong: bump `requires.system.memory`/`cpu` in the manifest to resize a
+  deployment (conflates "needs to run" with "how big this one is"; silently
+  resizes every future deployment).
+- ❌ Wrong: `celilo module config set <m> memory …` — sizing is **not** module
+  config.
+- ✅ Right: a first-class infra operation (e.g. `celilo proxmox vm resize <vm>
+  --memory …`) sets the **system's** size; celilo reconciles via
+  Terraform/Proxmox; `requires.system` stays the validation floor (resize below
+  it is rejected; resize is capacity-checked against `celilo proxmox node list`).
+
+**Known gap (the build-bus cele2e-on-builder case — the builder was under-RAM):**
+this canonical sizing surface doesn't exist yet — VM Terraform reads
+`$self:requires.system.memory` directly and there is no `celilo proxmox` resize
+verb. The fix is to **build that surface**, not to bump the manifest minimum and
+not to bolt sizing onto module config. File/track an issue.
+
 ### Core Principles
 
 1. **Match Reference Implementation Structure**
@@ -1370,6 +1444,10 @@ A module is complete when:
 - [ ] **No hardcoded paths** - Uses relative paths and dynamic resolution
 - [ ] **Shell commands quote paths** - All shell commands use `shellEscape()` or array arguments
 - [ ] **Tested with paths containing spaces** - Module works with `test module` directory names
+- [ ] **Inventory updated** - `apps/celilo/CELILO_CORE_MODULES.md` reflects this module
+      (added/removed/repurposed, and any `provides`/`requires` change). If the change also
+      touched a core-system primitive/capability or its entry-point, update
+      `apps/celilo/CELILO_SUBSYSTEMS.md` too.
 
 ### Common Mistakes to Avoid
 
