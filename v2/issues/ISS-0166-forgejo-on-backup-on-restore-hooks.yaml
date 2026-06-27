@@ -1,0 +1,70 @@
+id: ISS-0166
+title: Add `on_backup` / `on_restore` hooks to the forgejo module (today a major `module upgrade` skips the pre-upgrade backup)
+status: open
+category: bug
+severity: high
+created: 2026-06-27
+tags: [forgejo, backup, restore, hooks, upgrade, sqlite, data-loss]
+
+summary: |
+  The forgejo module declares only on_install, on_uninstall, and health_check
+  hooks — no on_backup / on_restore. `celilo module upgrade` (module-upgrade.ts)
+  only takes a pre-upgrade backup when the module has an on_backup hook;
+  otherwise it logs "<module> has no on_backup hook — proceeding without a
+  pre-upgrade backup" and deploys anyway. So upgrading the forge — even a
+  multi-major, irreversible-DB-migration bump like 9→15 (ISS-0136), classified
+  "safe" posture precisely because it SHOULD back up first — runs against
+  critical infra (the repo, runners, CI) with NO celilo-managed backup and no
+  restore path. authentik and celilo-mgmt already implement these hooks; forgejo
+  is the conspicuous gap, and it hosts the most important state in the fleet.
+
+scope: |
+  Add to modules/forgejo:
+  - scripts/backup.ts (on_backup): capture forgejo's state into the celilo-
+    provided backup_dir — the SQLite DB (consistent dump; mind WAL — see
+    ISS-0148), the data/repository dir, and app.ini (carries runtime-mutated
+    secrets + the OAuth auth source). Return {artifact_count, size_bytes,
+    schema_version}. Mirror the contract in modules/authentik/scripts/backup.ts.
+  - scripts/restore.ts (on_restore): restore those artifacts onto the target
+    system (stop forgejo → restore DB + data + app.ini → fix ownership → start).
+    Must work onto a DIFFERENT host/IP than the source so it can feed the
+    rehearsal orchestrator (ISS-0165).
+  - manifest.yml: declare on_backup + on_restore in the hooks section with
+    appropriate timeouts (authentik uses 300000).
+  Reference: modules/authentik/scripts/backup.ts + restore.ts,
+  apps/celilo/src/hooks/types.ts (on_backup/on_restore contract),
+  apps/celilo/src/cli/commands/module-upgrade.ts (the consumer + the warn path).
+
+  Concrete state surface (from modules/forgejo/.../app.ini.j2 + forgejo.service.j2):
+    - SQLite DB      /var/lib/forgejo/data/forgejo.db   (DB_TYPE=sqlite3)
+    - repositories   /var/lib/forgejo/repositories
+    - app data/LFS   /var/lib/forgejo/data
+    - logs           /var/lib/forgejo/log
+    - config         /etc/forgejo/app.ini   (only stateful path outside WORK_PATH)
+    - WORK_PATH      /var/lib/forgejo ; binary /opt/forgejo/forgejo (versioned, old kept)
+  Simpler than authentik (no Docker/Postgres). Prefer the built-in
+  `forgejo dump` (bundles DB + repos + config + data into one archive) over a
+  hand-rolled sqlite+tar — run it as the forgejo user with the daemon stopped (or
+  use sqlite3 `.backup` for a WAL-consistent DB snapshot; see ISS-0148). Restore
+  = stop daemon → unpack into WORK_PATH + app.ini → chown forgejo → start.
+
+acceptance:
+  - "forgejo's manifest declares on_backup and on_restore hooks, and `celilo module upgrade forgejo` on a minor/major bump takes a pre-upgrade backup (no longer logs the 'no on_backup hook' warning)."
+  - "on_backup captures the SQLite DB (WAL-consistent), the data/repo dir, and app.ini; on_restore reconstitutes a working forge from those artifacts onto a clean target, verified by health_check passing post-restore."
+  - "Restore is demonstrated onto a system other than the original (so it can back the rehearsal orchestrator, ISS-0165)."
+
+related:
+  docs: [
+    v2/CI_PIPELINE.md,
+    design/TECHNICAL_DESIGN_MODULE_LIFECYCLE.md,
+  ]
+  issues: [ISS-0136, ISS-0148, ISS-0165]
+
+notes: |
+  2026-06-27: Filed during planning for the forgejo 9→15 upgrade (ISS-0136).
+  Discovered while confirming the existing `module upgrade` backup gate — forgejo
+  hits the no-backup warn branch. This is a prerequisite for doing the 9→15
+  upgrade safely via the existing in-place flow AND for the rehearsal feature
+  (ISS-0165). The by-hand rehearsal of the forgejo upgrade will produce the exact
+  backup/restore commands these hooks should wrap, so do the hand-run first and
+  lift the steps into backup.ts/restore.ts.

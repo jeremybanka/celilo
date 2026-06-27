@@ -54,7 +54,7 @@ related:
     v2/FORGEJO_RUNNER.md,
     apps/celilo/designs/FORGEJO_BUILDER_VM.md,
   ]
-  issues: [ISS-0129, ISS-0146]
+  issues: [ISS-0129, ISS-0146, ISS-0165, ISS-0166]
 
 notes: |
   2026-06-20: Filed during ISS-0129 Phase-D step 4. Surfaced because the gitea
@@ -64,3 +64,17 @@ notes: |
   Deliberately NOT done inline with the builder work — a 9→15 forge upgrade is
   its own backed-up, staged operation. Interim: read CI logs via the runner's
   journald or reproduce tests locally.
+
+  2026-06-27: Planning session refinements. Target is v15.0 (current LTS; v14 is
+  non-LTS and EOL 2026-04). Forgejo docs confirm a DIRECT 9→15 jump is supported
+  (migrations run sequentially on restart regardless of skipped versions) — but
+  read the v10–v15 breaking-change notes and run `forgejo doctor check --all`
+  pre+post. Breaking changes that touch our binary install: v15 cookie-name
+  change forces a re-login (cosmetic, we use OIDC); v15 rootless config-path move
+  does NOT affect us (binary install, explicit /etc/forgejo/app.ini); v12 removed
+  URL-query token auth (verify runner registration + gitea MCP use header Bearer,
+  not ?token=). PREREQUISITE: forgejo has no on_backup/on_restore hook, so the
+  existing `module upgrade` would skip the pre-upgrade backup — filed ISS-0166 to
+  add them. The upgrade will be rehearsed by hand against a throwaway LXC first;
+  that hand-run prototypes both ISS-0166 (the backup/restore steps) and ISS-0165
+  (the `module rehearse` feature).
