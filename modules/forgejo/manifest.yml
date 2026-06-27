@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: forgejo
 name: Forgejo
-version: 0.2.0
+version: 0.3.0
 description: >-
   Self-hosted Forgejo git forge. Phase 1.1 of v2/CI_PIPELINE.md ships
   the bare deploy: Forgejo running on port 3000, accessible inside
@@ -108,7 +108,7 @@ variables:
         bump by editing this default once a newer release is
         verified locally.
       source: user
-      default: "9.0.0"
+      default: "15.0.0"
 
     - name: forgejo_fqdn
       type: string
@@ -257,6 +257,15 @@ hooks:
   health_check:
     script: ./scripts/health-check.ts
     timeout: 30000
+  # ISS-0166: capture/restore the forge's stateful surface (SQLite DB + data +
+  # repositories + app.ini). Gives `module upgrade` a pre-upgrade backup on
+  # minor/major bumps and backs the rehearsal orchestrator (ISS-0165).
+  on_backup:
+    script: ./scripts/backup.ts
+    timeout: 300000
+  on_restore:
+    script: ./scripts/restore.ts
+    timeout: 300000
 
 e2e:
   tests_dir: e2e

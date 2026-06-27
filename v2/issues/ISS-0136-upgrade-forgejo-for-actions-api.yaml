@@ -78,3 +78,24 @@ notes: |
   add them. The upgrade will be rehearsed by hand against a throwaway LXC first;
   that hand-run prototypes both ISS-0166 (the backup/restore steps) and ISS-0165
   (the `module rehearse` feature).
+
+  2026-06-27: REHEARSAL GREEN. Ran the 9.0.0→15.0.0 migration locally (arm64
+  container, plain ubuntu + real linux forgejo binaries) against a WAL-consistent
+  copy of the prod DB (sqlite3 .backup; integrity_check ok; 41 MB). Results:
+  `forgejo migrate` EXIT=0, schema version 303 → 305, full v10–v15 migration
+  chain applied. Post-upgrade `forgejo doctor check --all` passes. Booted v15
+  web: /api/v1/version → 15.0.0; the target endpoints now return 200
+  (actions/tasks AND actions/runs — runs was 404 on 9.0) and swagger advertises
+  /repos/{owner}/{repo}/actions/runs. ISS-0136's core hypothesis confirmed: 9→15
+  is a clean single jump that delivers the Actions REST API.
+  CAVEAT surfaced by the rehearsal (load-bearing for the real upgrade): legacy
+  migration[37] (v39.go) re-processes SECRET_KEY-encrypted Actions secrets. With
+  the throwaway SECRET_KEY used in the rehearsal it logged [E] decrypt failures
+  for two CI secrets (APT_UPLOAD_TOKEN, CELILO_PUBLISH_TOKEN) but continued
+  (EXIT=0). The real in-place upgrade keeps the real app.ini/SECRET_KEY so this
+  should decrypt cleanly — but POST-UPGRADE WE MUST VERIFY those CI secrets still
+  work (the publish pipeline depends on them). Gaps the local rehearsal did NOT
+  cover (by design; covered by the real in-place upgrade + verify): repos on disk
+  (doctor flagged broken HEADS because only the DB was copied — present in BOTH
+  v9 baseline and v15, so a harness artifact not a migration regression), runner
+  reconnection, and FQDN/Caddy/OIDC wiring.
