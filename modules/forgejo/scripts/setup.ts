@@ -446,7 +446,11 @@ function runForgejoAuthCli(args: RunForgejoAuthCliArgs): void {
     `--key ${shellQuote(clientId)} ` +
     `--secret ${shellQuote(clientSecret)} ` +
     `--auto-discover-url ${shellQuote(autoDiscoverUrl)} ` +
-    `--scopes "openid email profile groups" ` +
+    // Forgejo's --scopes is a REPEATABLE flag (one scope per occurrence), not a
+    // single space-separated string. Forgejo <=9 tolerated the space-separated
+    // form; Forgejo 15 parses only the first token and rejects the rest as
+    // "unexpected arguments". Pass each scope as its own --scopes. (ISS-0169)
+    `--scopes openid --scopes email --scopes profile --scopes groups ` +
     `--group-claim-name groups ` +
     `--admin-group forgejo-admins ` +
     `--skip-local-2fa`;
