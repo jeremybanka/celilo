@@ -1,6 +1,6 @@
 id: ISS-0169
 title: "forgejo setup hook used space-separated `--scopes` for admin auth oauth — Forgejo 15 needs a repeatable flag"
-status: in-progress
+status: resolved
 category: bug
 severity: high
 created: 2026-06-27

@@ -1,6 +1,6 @@
 id: ISS-0167
 title: forgejo role is not version-upgrade-safe — runs `forgejo admin` CLI before DB migration (web does not auto-migrate)
-status: in-progress
+status: resolved
 category: bug
 severity: high
 created: 2026-06-27

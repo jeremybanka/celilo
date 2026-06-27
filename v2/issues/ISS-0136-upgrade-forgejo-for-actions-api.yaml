@@ -99,3 +99,18 @@ notes: |
   (doctor flagged broken HEADS because only the DB was copied — present in BOTH
   v9 baseline and v15, so a harness artifact not a migration regression), runner
   reconnection, and FQDN/Caddy/OIDC wiring.
+
+  2026-06-27: UPGRADE COMPLETE on prod (forgejo module 0.3.2). celilo-mgr's forge
+  is now Forgejo 15.0.0 (schema 303→305), module VERIFIED, health 3/3 (systemd +
+  API + public https://git.celilo.computer via caddy with valid cert). Actions
+  REST API returns 200 for actions/runs AND actions/tasks (was 404 on 9.0).
+  Both runners reconnected and poll live (celilo-light-1 + celilo-builder-1,
+  act_runner 6.3.1, last_online ~1s). No SECRET_KEY decrypt errors (real app.ini
+  preserved, so the CI-secret caveat did NOT materialize). The live upgrade
+  surfaced three breaking changes the DB-only rehearsal missed, all fixed inline:
+  ISS-0167 (role ran admin CLI before migrate; Forgejo 15 web does NOT
+  auto-migrate), ISS-0169 (admin auth --scopes became a repeatable flag), and
+  ISS-0168 (module upgrade's backup gate read the stale pre-update manifest, so
+  on_backup was skipped — covered by an independent manual backup). STILL PENDING
+  full closure: a green end-to-end CI workflow run + gitea-mcp actions_run_read
+  against the upgraded forge (both now unblocked; confirm on the next CI run).
