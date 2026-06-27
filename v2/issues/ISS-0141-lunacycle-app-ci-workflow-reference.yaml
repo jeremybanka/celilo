@@ -55,3 +55,10 @@ notes: |
   shipped; lunacycle Phase-4 wiring merged (manifest source_forge/registry_publish +
   register-forge hook + workflows) with CI green. Remaining: publish + deploy lunacycle
   so register-forge runs in prod; full-loop e2e gated on the builder VM (ISS-0129).
+
+  2026-06-23: lunacycle DEPLOYED (1.0.1+4) — register-forge ran in prod:
+  registry_publish.mintScopedToken + source_forge.registerRepo set the scoped
+  CELILO_PUBLISH_TOKEN Actions secret + branch protection on celilo/lunacycle
+  (verified: main protected:true). The capability chain works end-to-end. Still
+  in-progress: builder VM (ISS-0129) for the release e2e job + the app-CD
+  stale-manifest standing answer (ISS-0149) before release.yml publishes unattended.

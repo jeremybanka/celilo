@@ -220,10 +220,15 @@ registry can't represent), the relay can be revisited — but not for this flow.
 > celilo module upgrade`). Proven in e2e: `registry-pipeline` (scoped tokens) +
 > `forgejo-deploy` (registerRepo), both green.
 >
-> **Remaining (Phase 4 tail):** publish + deploy **lunacycle** so its
-> `register-forge` hook runs in prod (provisions its scoped publish token); the
-> **builder VM** (ISS-0129) for the release e2e job; and the first end-to-end
-> demonstration of the full **merge → publish → poll → fleet** loop.
+> **Phase 4 tail — lunacycle deployed, register-forge live (2026-06-23).**
+> lunacycle@1.0.1+4 is deployed and its `register-forge` hook has run in prod:
+> `registry_publish.mintScopedToken` + `source_forge.registerRepo` set the scoped
+> `CELILO_PUBLISH_TOKEN` Actions secret + branch protection on `celilo/lunacycle`
+> (verified — main `protected:true`). So the capability chain works end-to-end in
+> prod. **Still open before the fully hands-off merge → publish → poll → fleet
+> loop:** the **builder VM** (ISS-0129) for the release e2e job, and a standing
+> answer for the app-CD stale-manifest gate (ISS-0149) so `release.yml`'s publish
+> runs unattended.
 
 1. ✅ **`celilo module upgrade` verb** (ISS-0138 — resolved) — `update → [backup,
    posture-gated] → deploy → verify`. The **posture classifier**
@@ -243,9 +248,11 @@ registry can't represent), the relay can be revisited — but not for this flow.
    reference workflows ([`reference/forgejo-workflows/`](./reference/forgejo-workflows/),
    git-native + mise) + [APP_CI_REFERENCE.md](./APP_CI_REFERENCE.md), and
    lunacycle's Phase-4 wiring (manifest `source_forge`/`registry_publish` + the
-   `register-forge` hook + workflows) is merged, with lunacycle CI green.
-   *Remaining:* publish + deploy lunacycle so `register-forge` runs in prod; the
-   full-loop e2e depends on the builder VM (ISS-0129).
+   `register-forge` hook + workflows) is merged, with lunacycle CI green. ✅
+   **lunacycle deployed (1.0.1+4)** — `register-forge` ran in prod, provisioning
+   the scoped `CELILO_PUBLISH_TOKEN` + branch protection on `celilo/lunacycle`.
+   *Remaining for the hands-off loop:* the builder VM (ISS-0129) for the release
+   e2e job + the app-CD stale-manifest answer (ISS-0149).
 5. **Close-out** — ✅ Option B (Authentik-issued tokens) filed as ISS-0137 (open).
 
 ## Testing strategy
