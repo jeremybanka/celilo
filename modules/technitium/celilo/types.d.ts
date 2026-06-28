@@ -30,6 +30,22 @@ export type TechnitiumConfig = {
   gateway?: string;
   /** VLAN tag for network (auto-derived from zone configuration) */
   vlan?: number;
+  /** DMZ zone client subnet (derived from firewall system config) */
+  dmz_subnet?: string;
+  /** App zone client subnet (derived from firewall system config) */
+  app_subnet?: string;
+  /** Secure zone client subnet (derived from firewall system config) */
+  secure_subnet?: string;
+  /** Internal (LAN) zone subnet (derived from system config) */
+  internal_subnet?: string;
+  /** DMZ zone gateway IP (derived from firewall system config) */
+  dmz_gateway?: string;
+  /** App zone gateway IP (derived from firewall system config) */
+  app_gateway?: string;
+  /** Secure zone gateway IP (derived from firewall system config) */
+  secure_gateway?: string;
+  /** Dedicated internal-subnet ingress IP DNAT'd to this resolver's :53 (IPAM-allocated) */
+  dns_ingress_ip?: string;
   /** Container hostname */
   hostname: string;
   /** DNS zone Technitium is authoritative for. Set explicitly:

@@ -3,6 +3,7 @@ import { createMockFetcher, createSilentLogger } from '@celilo/capabilities';
 import {
   buildApiUrl,
   buildLoginUrl,
+  buildSplitHorizonAppData,
   createTechnitiumDnsInternal,
   deriveZone,
   zonesFromConfig,
@@ -456,5 +457,93 @@ describe('createTechnitiumDnsInternal auto-creates zones on demand (ISS-0029)', 
     await cap.registerRecord({ host: 'api', type: 'A', value: '10.0.0.1' });
 
     expect(calls.find((c) => c.url.includes('zones/create'))).toBeUndefined();
+  });
+});
+
+describe('buildSplitHorizonAppData (ISS-0156)', () => {
+  test('protected subnets → caddy IP; gateway /32 + internal subnet + public → natIp; NO "private"', () => {
+    const json = buildSplitHorizonAppData(
+      [
+        { zone: 'dmz', subnet: '10.0.10.0/24' },
+        { zone: 'app', subnet: '10.0.20.0/24' },
+      ],
+      '10.0.10.10', // caddy's dmz IP (in-zone answer)
+      '192.168.0.253', // natIp (default)
+      ['10.0.10.1', '10.0.20.1'], // firewall zone gateways → natIp
+      '192.168.0.0/24', // internal subnet → natIp
+    );
+    const data = JSON.parse(json);
+    expect(data['10.0.10.0/24']).toEqual(['10.0.10.10']);
+    expect(data['10.0.20.0/24']).toEqual(['10.0.10.10']);
+    expect(data['10.0.10.1/32']).toEqual(['192.168.0.253']);
+    expect(data['10.0.20.1/32']).toEqual(['192.168.0.253']);
+    expect(data['192.168.0.0/24']).toEqual(['192.168.0.253']);
+    expect(data.public).toEqual(['192.168.0.253']);
+    // "private" must NOT be present — it shadows the protected 10.x CIDRs.
+    expect(data.private).toBeUndefined();
+  });
+});
+
+describe('createTechnitiumDnsInternal.registerRecord — split-horizon (ISS-0156)', () => {
+  const SUBNETS = [
+    { zone: 'dmz', subnet: '10.0.10.0/24' },
+    { zone: 'app', subnet: '10.0.20.0/24' },
+  ];
+
+  test('fronted host (zoneRoutableValue set) → APP record added + plain A deleted', async () => {
+    const { fetch, calls } = createMockFetcher([
+      loginResponse(),
+      { match: 'apps/list', body: { status: 'ok', response: { apps: [{ name: 'Split Horizon' }] } } },
+      { match: 'zones/records/add', body: { status: 'ok' } },
+      { match: 'zones/records/delete', body: { status: 'ok' } },
+    ]);
+    const cap = createTechnitiumDnsInternal({
+      fetchImpl: fetch,
+      baseUrl: 'http://srv',
+      adminPassword: 'pw',
+      defaultZone: 'iamtheinternet.org',
+      zoneSubnets: SUBNETS,
+      gatewayIps: ['10.0.10.1'],
+      logger: createSilentLogger(),
+    });
+
+    await cap.registerRecord({
+      host: 'www.iamtheinternet.org',
+      type: 'A',
+      value: '192.168.0.253', // natIp
+      zoneRoutableValue: '10.0.10.10', // caddy dmz IP
+    } as Parameters<typeof cap.registerRecord>[0]);
+
+    const addApp = calls.find((c) => c.url.includes('zones/records/add'));
+    expect(addApp?.url).toContain('type=APP');
+    expect(addApp?.url).toMatch(/appName=Split(\+|%20)Horizon/);
+    expect(addApp?.url).toContain('SplitHorizon.SimpleAddress');
+    expect(decodeURIComponent(addApp?.url ?? '')).toContain('"10.0.10.0/24":["10.0.10.10"]');
+    // The plain A is deleted so the APP record answers.
+    const delA = calls.find((c) => c.url.includes('zones/records/delete'));
+    expect(delA?.url).toContain('type=A');
+    expect(delA?.url).toContain('192.168.0.253');
+  });
+
+  test('non-fronted host (no zoneRoutableValue) → plain A, no APP record', async () => {
+    const { fetch, calls } = createMockFetcher([
+      loginResponse(),
+      { match: 'zones/records/add', body: { status: 'ok' } },
+    ]);
+    const cap = createTechnitiumDnsInternal({
+      fetchImpl: fetch,
+      baseUrl: 'http://srv',
+      adminPassword: 'pw',
+      defaultZone: 'iamtheinternet.org',
+      zoneSubnets: SUBNETS,
+      logger: createSilentLogger(),
+    });
+
+    await cap.registerRecord({ host: 'db.iamtheinternet.org', type: 'A', value: '192.168.0.253' });
+
+    const add = calls.find((c) => c.url.includes('zones/records/add'));
+    expect(add?.url).toContain('type=A');
+    expect(add?.url).not.toContain('type=APP');
+    expect(calls.some((c) => c.url.includes('apps/list'))).toBe(false);
   });
 });

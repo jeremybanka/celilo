@@ -7,14 +7,19 @@
  */
 
 import { defineHook } from '@celilo/capabilities';
-import type { DeployedSystem, DhcpServerCapability, HookLogger } from '@celilo/capabilities';
+import type {
+  DeployedSystem,
+  DhcpServerCapability,
+  FirewallCapability,
+  HookLogger,
+} from '@celilo/capabilities';
 import type { TechnitiumConfig } from '../celilo/types';
 
 export interface TechnitiumOnInstallDeps {
   config: TechnitiumConfig;
   systems: DeployedSystem[];
   logger: HookLogger;
-  capabilities: { dhcp_server?: DhcpServerCapability };
+  capabilities: { dhcp_server?: DhcpServerCapability; firewall?: FirewallCapability };
 }
 
 export async function technitiumOnInstall(deps: TechnitiumOnInstallDeps): Promise<void> {
@@ -27,6 +32,33 @@ export async function technitiumOnInstall(deps: TechnitiumOnInstallDeps): Promis
     return;
   }
 
+  // Dedicated DNS-ingress DNAT (ISS-0156). Technitium lives in a PROTECTED zone
+  // (dmz) so it can see protected-zone query sources for split-horizon. `internal`
+  // devices can't route into the 10-net, so the firewall DNATs a dedicated
+  // `internal`-subnet ingress IP (IPAM-allocated as dns_ingress_ip) → this
+  // resolver's :53 (UDP+TCP). The DNAT preserves the client source, so an
+  // `internal` query is seen as 192.168.x → natIp default.
+  const dnsIngressIp = config.dns_ingress_ip;
+  const firewall = capabilities.firewall;
+  if (firewall && dnsIngressIp) {
+    logger.info(`Exposing DNS :53 on dedicated ingress ${dnsIngressIp} -> ${containerIp}`);
+    for (const protocol of ['UDP', 'TCP'] as const) {
+      await firewall.exposeService({
+        internalIp: containerIp,
+        ports: [53],
+        protocol,
+        description: 'internal DNS resolver (dns_internal)',
+        ingressIp: dnsIngressIp,
+      });
+    }
+    logger.success(`DNS :53 reachable from the internal zone at ${dnsIngressIp}`);
+  } else if (dnsIngressIp && !firewall) {
+    logger.warn(
+      `dns_ingress_ip ${dnsIngressIp} allocated but no firewall capability -- internal-zone ` +
+        'devices cannot reach this dmz resolver. Protected zones still reach it directly.',
+    );
+  }
+
   const dhcp = capabilities.dhcp_server;
   if (!dhcp) {
     logger.info(
@@ -35,12 +67,17 @@ export async function technitiumOnInstall(deps: TechnitiumOnInstallDeps): Promis
     return;
   }
 
-  logger.info(`Configuring DHCP server to hand out ${containerIp} as DNS...`);
+  // Hand out the DNS-ingress IP, not the dmz IP (ISS-0156): DHCP clients live in
+  // the `internal` LAN and cannot route into the protected 10-net, so they must
+  // reach this dmz-resident resolver via the firewall DNS-ingress DNAT. Falls
+  // back to the resolver's own IP when no ingress is configured (no firewall).
+  const dhcpDnsServer = dnsIngressIp || containerIp;
+  logger.info(`Configuring DHCP server to hand out ${dhcpDnsServer} as DNS...`);
 
   const previousServers = await dhcp.getDnsServers();
   logger.info(`Previous DHCP DNS servers: ${previousServers.join(', ')}`);
 
-  await dhcp.setDnsServers([containerIp]);
+  await dhcp.setDnsServers([dhcpDnsServer]);
 
   const currentServers = await dhcp.getDnsServers();
   logger.success(`DHCP DNS servers updated: ${currentServers.join(', ')}`);
@@ -54,10 +91,10 @@ export async function technitiumOnInstall(deps: TechnitiumOnInstallDeps): Promis
   }
 }
 
-export default defineHook<TechnitiumConfig, [], ['dhcp_server'], 'on_install'>({
+export default defineHook<TechnitiumConfig, [], ['dhcp_server', 'firewall'], 'on_install'>({
   hook: 'on_install',
   requires: [],
-  optional: ['dhcp_server'],
+  optional: ['dhcp_server', 'firewall'],
   handler: async ({ config, systems, capabilities, logger }) =>
     technitiumOnInstall({ config, systems, logger, capabilities }),
 });
