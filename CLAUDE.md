@@ -1182,33 +1182,49 @@ Once you've answered these, I'll finalize the document.
 
 ## Issue Filing Protocol
 
+**Issues live in Forgejo, not in this repo.** As of 2026-06-27 the local
+`v2/issues/` YAML database is retired; all tracked tech-debt, audits, and design
+defects are **issues in the `celilo/celilo` Forgejo project**:
+
+> https://git.celilo.computer/celilo/celilo/issues
+
+(The historical migration is recorded in [v2/ISSUE_DATABASE.md](./v2/ISSUE_DATABASE.md).
+The old `ISS-NNNN` ids no longer exist as files but remain searchable — every
+migrated issue's body ends with `> Migrated from ISS-NNNN …`, so an old
+reference like `ISS-0143` resolves via Forgejo issue search.)
+
 **When the user says any of the following:**
 - "please file an issue..."
 - "file an issue for..."
 - "add an issue..."
-- "open an issue..." (this project's issues are local files, not GitHub issues — see below)
+- "open an issue..."
 
 **Then do exactly this — no need to ask how:**
 
-1. **Read [v2/ISSUE_DATABASE.md](./v2/ISSUE_DATABASE.md)** — it is the source of
-   truth for the schema, field rules, and conventions. Follow it exactly.
-2. **Pick the next sequential id.** List `v2/issues/` (`ls v2/issues/`), find the
-   highest `ISS-NNNN`, add one. Ids are never reused or renumbered.
-3. **Write `v2/issues/ISS-NNNN-<kebab-slug>.yaml`** with the full schema:
-   `id`, `title` (imperative), `status: open`, `category`, `severity`,
-   `created` (today, absolute ISO date), `tags`, `summary`, `scope`,
-   `acceptance` (checkable DoD — for audits, the last item is a recurrence
-   gate), `related` (docs/issues), `notes` (record who asked and why).
-4. **Capture one defect *class*, not one instance** — name concrete seed
-   instances under `scope`, but title the issue at the class level.
-5. **Cross-link** related issues in `related.issues` and add `[[…]]` wiki-links
-   in prose where relevant.
-6. **Do NOT** add a per-issue row to the roadmap (the roadmap has one row for
-   the whole database) and do NOT create a GitHub issue — these are local YAML.
-7. Report the id + title back, and commit it when the user approves commits.
+1. **Create the issue in Forgejo `celilo/celilo`** — use the `gitea`/Forgejo MCP
+   tools (`issue_write` with `method: create`, owner `celilo`, repo `celilo`) or
+   the web UI. Do NOT write a YAML file and do NOT create a GitHub issue (GitHub
+   is a read-only mirror; see Rule 9).
+2. **Title** — imperative mood, at the *defect-class* level ("Replace hand-rolled
+   hook types"), not one instance. Forgejo owns the issue number.
+3. **Body** — Markdown with these sections (carried over from the old schema):
+   - a 2–3 sentence **summary** (what the problem is and *why* it matters);
+   - **## Scope** — where to look / what to grep; name files, symbols, regexes,
+     and concrete seed instances;
+   - **## Acceptance** — a checkable DoD as a task list (`- [ ] …`); for audit
+     issues the last item is a *recurrence gate* (a lint rule / test / CI step);
+   - **## Related** — link related issues (by Forgejo `#number`) and design docs.
+4. **Labels** — apply `category:<…>` (bug/design/feature/tech-debt/docs/policy/
+   tooling/enhancement/task/codegen) and `severity:<low|medium|high>`. Add the
+   `in-progress` label if work has already started. Create a missing label first.
+5. **State** — open by default; create as closed (or close after) only when the
+   issue is already resolved/wontfix.
+6. **Do NOT** add a per-issue row to [[v2/V2_ROADMAP.md]] — the roadmap tracks
+   whole efforts, not individual tickets.
+7. Report the new Forgejo issue number + title (and URL) back.
 
-This is a BLOCKING expectation: when the user uses that phrasing, produce the
-YAML file directly rather than discussing whether/how to track it.
+This is a BLOCKING expectation: when the user uses that phrasing, create the
+Forgejo issue directly rather than discussing whether/how to track it.
 
 ## Module Development - Definition of Done
 

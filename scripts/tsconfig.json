@@ -1,5 +1,5 @@
 {
-  "//": "Editor type-checking for standalone root Bun scripts (lint-issues.ts, publish.ts). These run via `bun scripts/<x>.ts` and live outside the workspace tsconfigs; this gives the LSP Bun ambient types.",
+  "//": "Editor type-checking for standalone root Bun scripts (publish.ts). These run via `bun scripts/<x>.ts` and live outside the workspace tsconfigs; this gives the LSP Bun ambient types.",
   "compilerOptions": {
     "lib": ["ESNext"],
     "module": "ESNext",
