@@ -241,24 +241,29 @@ export async function caddySetupNetwork(
   }
 
   if (capabilities.dns_internal) {
-    // The shared internal resolver exists for the operator's UNMANAGED LAN
-    // devices (browsers/phones), which reach caddy only through the firewall's
-    // NAT ingress — so register `natIp`, not caddy's own host IP. LAN devices
-    // have no route into the 10-net zones, so the host IP would be unreachable
-    // for them (the production outage in ISS-0094).
+    // The shared internal resolver hands the operator's UNMANAGED LAN devices
+    // the firewall NAT ingress (`natIp`) — they reach caddy only through DNAT and
+    // have no route into the 10-net zones (the ISS-0094 outage was registering
+    // caddy's own host IP here).
     //
-    // Managed 10-net systems must NOT resolve caddy-fronted names via this
-    // resolver at all: they reach peers by IP, or via a celilo-injected
-    // /etc/hosts entry for OIDC/TLS-bound hostnames (ISS-0095). So there is a
-    // single correct answer here — natIp — for the resolver's one real consumer.
+    // Managed systems INSIDE the segmented zones can't route to the natIp either;
+    // they need caddy's zone-routable IP (its dmz address = systemIp). Rather than
+    // each consumer pinning /etc/hosts (the superseded ISS-0095 approach, which
+    // also didn't survive a cloud-init VM reboot — ISS-0156), we carry that IP as
+    // `zoneRoutableValue` so the resolver materializes source-based split-horizon
+    // views (v2/INTERNAL_DNS_ZONE_VIEWS.md): LAN gets natIp, in-zone gets the dmz
+    // IP. Omit it on a flat network where natIp == systemIp (no view needed).
+    const zoneRoutableValue = systemIp && natIp !== systemIp ? systemIp : undefined;
     for (const fqdn of hostnames) {
       try {
         await capabilities.dns_internal.registerRecord({
           host: fqdn,
           type: 'A',
           value: natIp,
+          zoneRoutableValue,
         });
-        logger.success(`Internal DNS registered: ${fqdn} → ${natIp}`);
+        const viewNote = zoneRoutableValue ? ` (in-zone view → ${zoneRoutableValue})` : '';
+        logger.success(`Internal DNS registered: ${fqdn} → ${natIp}${viewNote}`);
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
         logger.warn(`Internal DNS registration failed for ${fqdn} (non-fatal): ${msg}`);

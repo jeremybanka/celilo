@@ -75,29 +75,6 @@ export async function builderSetup(deps: BuilderSetupDeps): Promise<void> {
   const remote = (remoteCmd: string): RunResult =>
     run(`ssh -o StrictHostKeyChecking=no -o ConnectTimeout=10 root@${vmIp} "${remoteCmd}"`);
 
-  // 0. Pin forge_fqdn -> caddy's dmz ingress IP in the VM's /etc/hosts. The
-  //    builder lives in the dmz; the shared resolver answers the firewall natIp
-  //    for the public FQDN, which a dmz host can't route to (ISS-0095) — so
-  //    `register` (and the daemon's polling) would hang. Mirrors forgejo-runner's
-  //    pin. Must run BEFORE register, and persists for the long-running daemon.
-  const forgeDmzIp = config.forge_dmz_ip;
-  if (forgeDmzIp) {
-    logger.info(`Pinning ${forgeFqdn} -> ${forgeDmzIp} (caddy dmz ingress) in /etc/hosts`);
-    const hostsLine = `${forgeDmzIp} ${forgeFqdn}`;
-    const pin = remote(
-      `grep -qF ${shellQuote(hostsLine)} /etc/hosts || echo ${shellQuote(hostsLine)} >> /etc/hosts`,
-    );
-    if (!pin.ok) {
-      throw new Error(`Failed to pin ${forgeFqdn} in /etc/hosts: ${pin.stderr || pin.stdout}`);
-    }
-  } else {
-    logger.warn(
-      'forge_dmz_ip did not resolve from source_forge — registration may hang if the builder ' +
-        'cannot route to the forge FQDN (ISS-0095). Is forgejo redeployed with the updated ' +
-        'source_forge data block?',
-    );
-  }
-
   // 1. Obtain an org-scoped registration token (runs in this hook process).
   logger.info(`Requesting a runner registration token for org '${config.runner_org}'`);
   const { token } = await capabilities.source_forge.issue_runner_token({

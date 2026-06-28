@@ -36,6 +36,4 @@ export type ForgejoConfig = {
   ssh_external_port: number;
   /** OIDC issuer URL (derived from idp capability data — typically https://auth.<lab-domain>) */
   idp_auth_url?: string;
-  /** caddy DMZ ingress IP for auth.<domain>, pinned in /etc/hosts (derived from idp capability data) */
-  idp_dmz_ip?: string;
 };

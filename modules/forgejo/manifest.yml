@@ -54,12 +54,6 @@ provides:
         # reference (like idp's auth_url), NOT a value with embedded template
         # text. Consumers build composite URLs (https://<fqdn>/) from this.
         forge_fqdn: "$self:forgejo_fqdn"
-        # caddy's dmz ingress IP (= forgejo's own idp_dmz_ip — the same caddy
-        # terminates auth.<domain> AND git.<domain>). A dmz/10-net consumer (the
-        # forgejo-runner) pins forge_fqdn → this in /etc/hosts: the shared
-        # resolver answers the firewall natIp for the public FQDN, which a dmz
-        # host can't route to (ISS-0095). Bare $self ref — see forge_fqdn note.
-        forge_dmz_ip: "$self:idp_dmz_ip"
       functions:
         - issue_runner_token
         # Build-bus Phase 3 (ISS-0140): configure an app repo for celilo CI
@@ -164,18 +158,6 @@ variables:
       # ".data" prefix in the path. `$capability:idp.auth_url`, not
       # `$capability:idp.data.auth_url`.
       derive_from: $capability:idp.auth_url
-
-    # ISS-0095: Forgejo is in a 10-net zone and reaches auth.<domain> server-side
-    # (OIDC auto-discover + back-channel). The shared resolver answers natIp (for
-    # LAN devices), which the app zone can't route to — so we pin auth.<domain> to
-    # caddy's DMZ ingress IP in /etc/hosts. dmz_ip comes from the idp capability,
-    # which relays it from caddy's public_web data.
-    - name: idp_dmz_ip
-      type: string
-      required: false
-      description: caddy DMZ ingress IP for auth.<domain>, pinned in /etc/hosts (derived from idp capability data)
-      source: capability
-      derive_from: $capability:idp.dmz_ip
 
   imports: []
 

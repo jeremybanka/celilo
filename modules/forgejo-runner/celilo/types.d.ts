@@ -26,8 +26,6 @@ export type ForgejoRunnerConfig = {
   hostname: string;
   /** Forgejo public hostname to register against (derived from source_forge capability) */
   forge_fqdn?: string;
-  /** caddy dmz ingress IP for forge_fqdn, pinned in /etc/hosts (derived from source_forge capability) */
-  forge_dmz_ip?: string;
   /** Forgejo org the runner registers under. Org-scoped registration (Decision 2) so one runner pool serves every repo in the org. */
   runner_org: string;
   /** Stable name shown in Forgejo's runner list (e.g. celilo-light-1). */

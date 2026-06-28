@@ -66,17 +66,6 @@ variables:
       source: capability
       derive_from: $capability:source_forge.forge_fqdn
 
-    # caddy's dmz ingress IP for the forge. The builder lives in the dmz; the
-    # shared resolver answers the firewall natIp for forge_fqdn, which a dmz host
-    # can't route to (ISS-0095). setup.ts pins `forge_fqdn -> forge_dmz_ip` in the
-    # VM's /etc/hosts before registering. Mirrors forgejo-runner.
-    - name: forge_dmz_ip
-      type: string
-      required: false
-      description: caddy dmz ingress IP for forge_fqdn, pinned in /etc/hosts (derived from source_forge capability)
-      source: capability
-      derive_from: $capability:source_forge.forge_dmz_ip
-
     - name: runner_org
       type: string
       required: false
