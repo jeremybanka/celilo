@@ -29,6 +29,16 @@ export interface ExposeServiceRequest {
   protocol?: Protocol;
   /** Human-readable description, shown in firewall rule comments/names */
   description: string;
+  /**
+   * Optional DEDICATED ingress IP to DNAT these ports onto, instead of the
+   * firewall's shared natIp (ISS-0156). The firewall assigns this address to its
+   * interface and DNATs the ports on it — giving a service its own reachable
+   * address on the firewall's internal side, independent of any other service's.
+   * The dns_internal resolver uses this for `:53` (a dedicated DNS-ingress IP,
+   * IPAM-allocated from the `internal` subnet, kept distinct from caddy's natIp).
+   * Omitted → the shared natIp (default; caddy and other consumers unchanged).
+   */
+  ingressIp?: string;
 }
 
 export interface ExposeServiceResult {

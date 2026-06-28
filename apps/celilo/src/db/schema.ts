@@ -492,8 +492,17 @@ export const dnsInternalRecords = sqliteTable(
       .references(() => modules.id, { onDelete: 'cascade' }),
     /** The registered hostname (e.g. "git-ssh.git.celilo.computer"). */
     host: text('host').notNull(),
-    /** The A-record value celilo asked the resolver to serve. */
+    /** The A-record value celilo asked the resolver to serve — the LAN/default
+     *  answer (firewall natIp for a caddy-fronted host). */
     ip: text('ip').notNull(),
+    /**
+     * In-zone split-horizon answer (caddy's zone-routable IP), when this is a
+     * caddy-fronted hostname that needs source-based views (ISS-0156,
+     * v2/INTERNAL_DNS_ZONE_VIEWS.md). NULL for records with no zone override
+     * (per-system identity, plain A records). This column is the durable
+     * desired-state the resolver's view config is reconciled from.
+     */
+    zoneRoutableIp: text('zone_routable_ip'),
     registeredAt: integer('registered_at', { mode: 'timestamp' })
       .notNull()
       .default(sql`(unixepoch())`),

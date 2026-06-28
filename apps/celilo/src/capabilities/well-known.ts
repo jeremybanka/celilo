@@ -74,12 +74,20 @@ export const WELL_KNOWN_CAPABILITIES: Record<string, WellKnownCapability> = {
 
   /**
    * dns_internal - Internal DNS resolver
-   * Example: Technitium DNS server for split-horizon LAN resolution
-   * Security: Internal zone (backbone service reachable from all zones)
+   * Example: Technitium / knot-unbound for split-horizon DNS
+   * Security: a PROTECTED zone (dmz), NOT `internal` (ISS-0156,
+   * v2/INTERNAL_DNS_ZONE_VIEWS.md). The resolver must see each querying client's
+   * real source IP to serve source-based split-horizon views; fw-main NATs
+   * protected↔`internal`, so an `internal`-placed resolver sees every protected
+   * query as fw-main's address and can't tell the zones apart. Placed in `dmz`
+   * (a protected zone — protected↔protected is not NAT'd) it sees real
+   * protected-zone sources; `internal` devices reach it via a firewall
+   * DNS-ingress DNAT. The operator accepted the modest posture change (the
+   * `internal` zone is itself un-managed). zone_enforced stays true — just to dmz.
    */
   dns_internal: {
     canonical_hostname: 'dns-int',
-    required_zone: 'internal',
+    required_zone: 'dmz',
     zone_enforced: true,
     data_schema: {
       server: {

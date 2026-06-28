@@ -13,14 +13,16 @@
  * Row lifecycle is FK cascade — records die with their provider or consumer.
  */
 
-import type { DnsInternalCapability, DnsRecordRequest } from '@celilo/capabilities';
-import { and, eq } from 'drizzle-orm';
+import type { DnsInternalCapability, DnsRecordRequest, ViewOverride } from '@celilo/capabilities';
+import { and, eq, isNotNull } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
 import { dnsInternalRecords } from '../db/schema';
 
 export interface DnsInternalRecordRow {
   host: string;
   ip: string;
+  /** In-zone split-horizon answer (caddy's zone IP), or null for plain records. */
+  zoneRoutableIp: string | null;
   providerModuleId: string;
   consumerModuleId: string;
   registeredAt: Date;
@@ -34,6 +36,7 @@ export function listDnsInternalRecords(
     .select({
       host: dnsInternalRecords.host,
       ip: dnsInternalRecords.ip,
+      zoneRoutableIp: dnsInternalRecords.zoneRoutableIp,
       providerModuleId: dnsInternalRecords.providerModuleId,
       consumerModuleId: dnsInternalRecords.consumerModuleId,
       registeredAt: dnsInternalRecords.registeredAt,
@@ -44,16 +47,45 @@ export function listDnsInternalRecords(
     : query.all();
 }
 
+/**
+ * The COMPLETE set of source-based split-horizon view overrides a provider
+ * should serve — every ledger record that carries a zone-routable IP (ISS-0156).
+ * This is the desired state the resolver's view config is reconciled from; the
+ * provider's `reconcileViews` is the single writer that materializes it.
+ */
+export function listViewOverrides(db: DbClient, providerModuleId: string): ViewOverride[] {
+  return db
+    .select({ host: dnsInternalRecords.host, ip: dnsInternalRecords.zoneRoutableIp })
+    .from(dnsInternalRecords)
+    .where(
+      and(
+        eq(dnsInternalRecords.providerModuleId, providerModuleId),
+        isNotNull(dnsInternalRecords.zoneRoutableIp),
+      ),
+    )
+    .all()
+    .map((r) => ({ host: r.host, ip: r.ip as string }));
+}
+
 export function recordDnsInternalRecord(
   db: DbClient,
-  record: { providerModuleId: string; consumerModuleId: string; host: string; ip: string },
+  record: {
+    providerModuleId: string;
+    consumerModuleId: string;
+    host: string;
+    ip: string;
+    /** In-zone split-horizon answer (caddy's zone IP); null/absent for plain records. */
+    zoneRoutableIp?: string | null;
+  },
 ): void {
+  const zoneRoutableIp = record.zoneRoutableIp ?? null;
   db.insert(dnsInternalRecords)
     .values({
       providerModuleId: record.providerModuleId,
       consumerModuleId: record.consumerModuleId,
       host: record.host,
       ip: record.ip,
+      zoneRoutableIp,
       registeredAt: new Date(),
     })
     .onConflictDoUpdate({
@@ -61,6 +93,7 @@ export function recordDnsInternalRecord(
       set: {
         consumerModuleId: record.consumerModuleId,
         ip: record.ip,
+        zoneRoutableIp,
         registeredAt: new Date(),
       },
     })
@@ -93,6 +126,17 @@ export function withDnsInternalLedger(
   ctx: { db: DbClient; providerModuleId: string; consumerModuleId: string },
 ): DnsInternalCapability {
   const isA = (request: DnsRecordRequest) => request.type.toUpperCase() === 'A';
+
+  // Source-based split-horizon (ISS-0156): after the ledger changes, re-materialize
+  // the provider's view config from the COMPLETE desired set. The provider's
+  // reconcileViews is the single writer; driving it from the ledger here (which
+  // both the live public_web path and the deploy-time backfill flow through)
+  // keeps live and reconcile in agreement. No-op for providers without views.
+  const reconcileViews = async (): Promise<void> => {
+    if (typeof iface.reconcileViews !== 'function') return;
+    await iface.reconcileViews(listViewOverrides(ctx.db, ctx.providerModuleId));
+  };
+
   return {
     ...iface,
     async registerRecord(request: DnsRecordRequest): Promise<void> {
@@ -103,7 +147,10 @@ export function withDnsInternalLedger(
           consumerModuleId: ctx.consumerModuleId,
           host: request.host,
           ip: request.value,
+          zoneRoutableIp: request.zoneRoutableValue ?? null,
         });
+        // Only a fronted record (one carrying a zone-routable IP) changes views.
+        if (request.zoneRoutableValue) await reconcileViews();
       }
     },
     async deleteRecord(request: DnsRecordRequest): Promise<void> {
@@ -113,6 +160,8 @@ export function withDnsInternalLedger(
           providerModuleId: ctx.providerModuleId,
           host: request.host,
         });
+        // The removed host may have been a fronted override — recompute the set.
+        await reconcileViews();
       }
     },
   };

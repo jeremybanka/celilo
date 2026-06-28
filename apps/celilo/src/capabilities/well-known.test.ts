@@ -27,7 +27,9 @@ describe('Well-Known Capabilities Registry', () => {
     test('should have dns_internal capability', () => {
       expect(WELL_KNOWN_CAPABILITIES.dns_internal).toBeDefined();
       expect(WELL_KNOWN_CAPABILITIES.dns_internal.canonical_hostname).toBe('dns-int');
-      expect(WELL_KNOWN_CAPABILITIES.dns_internal.required_zone).toBe('internal');
+      // ISS-0156: the resolver moved to a protected zone (dmz) so it can see
+      // protected-zone query sources for split-horizon views.
+      expect(WELL_KNOWN_CAPABILITIES.dns_internal.required_zone).toBe('dmz');
       expect(WELL_KNOWN_CAPABILITIES.dns_internal.zone_enforced).toBe(true);
     });
 
@@ -140,10 +142,11 @@ describe('Well-Known Capabilities Registry', () => {
       expect(result.error).toContain("Capability 'auth' requires zone='secure'");
     });
 
-    test('should validate correct zone for dns_internal', () => {
-      const result = validateZoneRequirement('dns_internal', 'internal');
-
-      expect(result.valid).toBe(true);
+    test('should validate correct zone for dns_internal (dmz — ISS-0156)', () => {
+      expect(validateZoneRequirement('dns_internal', 'dmz').valid).toBe(true);
+      // The old `internal` placement is now rejected — the resolver must be in a
+      // protected zone to see protected-zone query sources for split-horizon.
+      expect(validateZoneRequirement('dns_internal', 'internal').valid).toBe(false);
     });
 
     test('should allow dns_registrar in any zone (zone_enforced=false)', () => {
@@ -231,8 +234,10 @@ describe('Well-Known Capabilities Registry', () => {
       expect(WELL_KNOWN_CAPABILITIES.database.required_zone).toBe('secure');
     });
 
-    test('internal services must be in internal zone', () => {
-      expect(WELL_KNOWN_CAPABILITIES.dns_internal.required_zone).toBe('internal');
+    test('the internal DNS resolver lives in the dmz (ISS-0156)', () => {
+      // Moved out of `internal`: the resolver must see protected-zone query
+      // sources for source-based split-horizon views (v2/INTERNAL_DNS_ZONE_VIEWS.md).
+      expect(WELL_KNOWN_CAPABILITIES.dns_internal.required_zone).toBe('dmz');
     });
   });
 });

@@ -85,6 +85,13 @@
       "when": 1781481660000,
       "tag": "0011_backups_name",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1782456724000,
+      "tag": "0012_dns_view_overrides",
+      "breakpoints": true
     }
   ]
 }

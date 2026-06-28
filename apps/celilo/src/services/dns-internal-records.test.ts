@@ -3,11 +3,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DnsRecordRequest } from '@celilo/capabilities';
+import type { ViewOverride } from '@celilo/capabilities';
 import type { DbClient } from '../db/client';
 import { modules } from '../db/schema';
 import { setupTestDatabase } from '../test-utils/setup-test-db';
 import {
   listDnsInternalRecords,
+  listViewOverrides,
   recordDnsInternalRecord,
   removeDnsInternalRecord,
   withDnsInternalLedger,
@@ -70,10 +72,27 @@ describe('dns-internal-records ledger', () => {
     expect(rows.map((r) => r.host)).toEqual(['b.x']);
   });
 
+  it('listViewOverrides returns only fronted records (zone IP set), as host→zoneIp', () => {
+    recordDnsInternalRecord(db, { ...ctx(), host: 'plain.x', ip: '192.168.0.253' });
+    recordDnsInternalRecord(db, {
+      ...ctx(),
+      host: 'git.celilo.computer',
+      ip: '192.168.0.253',
+      zoneRoutableIp: '10.0.10.10',
+    });
+    const overrides = listViewOverrides(db, 'technitium');
+    expect(overrides).toEqual([{ host: 'git.celilo.computer', ip: '10.0.10.10' }]);
+  });
+
   describe('withDnsInternalLedger', () => {
-    function fakeProvider() {
+    function fakeProvider(withViews = false) {
       const calls: Array<['register' | 'delete', DnsRecordRequest]> = [];
-      const iface = {
+      const reconcileCalls: ViewOverride[][] = [];
+      const iface: {
+        registerRecord(req: DnsRecordRequest): Promise<void>;
+        deleteRecord(req: DnsRecordRequest): Promise<void>;
+        reconcileViews?(o: ViewOverride[]): Promise<void>;
+      } = {
         async registerRecord(req: DnsRecordRequest) {
           calls.push(['register', req]);
         },
@@ -81,7 +100,12 @@ describe('dns-internal-records ledger', () => {
           calls.push(['delete', req]);
         },
       };
-      return { iface, calls };
+      if (withViews) {
+        iface.reconcileViews = async (o: ViewOverride[]) => {
+          reconcileCalls.push(o);
+        };
+      }
+      return { iface, calls, reconcileCalls };
     }
 
     it('records A-record registrations and passes the call through', async () => {
@@ -107,6 +131,55 @@ describe('dns-internal-records ledger', () => {
       await wrapped.registerRecord({ host: 'git-ssh.x', type: 'A', value: '192.168.0.253' });
       await wrapped.deleteRecord({ host: 'git-ssh.x', type: 'A', value: '192.168.0.253' });
       expect(listDnsInternalRecords(db)).toHaveLength(0);
+    });
+
+    it('reconciles views from the full ledger set when a fronted record is registered', async () => {
+      const { iface, reconcileCalls } = fakeProvider(true);
+      const wrapped = withDnsInternalLedger(iface, ctx());
+      // A plain (non-fronted) record must NOT trigger a view reconcile.
+      await wrapped.registerRecord({ host: 'plain.x', type: 'A', value: '192.168.0.253' });
+      expect(reconcileCalls).toHaveLength(0);
+      // A fronted record (zoneRoutableValue set) triggers a reconcile from the
+      // COMPLETE fronted set in the ledger.
+      await wrapped.registerRecord({
+        host: 'git.celilo.computer',
+        type: 'A',
+        value: '192.168.0.253',
+        zoneRoutableValue: '10.0.10.10',
+      });
+      expect(reconcileCalls).toHaveLength(1);
+      expect(reconcileCalls[0]).toEqual([{ host: 'git.celilo.computer', ip: '10.0.10.10' }]);
+    });
+
+    it('reconciles views on delete (a removed host drops from the set)', async () => {
+      const { iface, reconcileCalls } = fakeProvider(true);
+      const wrapped = withDnsInternalLedger(iface, ctx());
+      await wrapped.registerRecord({
+        host: 'git.celilo.computer',
+        type: 'A',
+        value: '192.168.0.253',
+        zoneRoutableValue: '10.0.10.10',
+      });
+      await wrapped.deleteRecord({
+        host: 'git.celilo.computer',
+        type: 'A',
+        value: '192.168.0.253',
+      });
+      // Last reconcile reflects the now-empty fronted set.
+      expect(reconcileCalls.at(-1)).toEqual([]);
+    });
+
+    it('is a no-op reconcile path for providers without view support', async () => {
+      const { iface } = fakeProvider(false);
+      const wrapped = withDnsInternalLedger(iface, ctx());
+      // Must not throw despite a fronted registration when reconcileViews is absent.
+      await wrapped.registerRecord({
+        host: 'git.celilo.computer',
+        type: 'A',
+        value: '192.168.0.253',
+        zoneRoutableValue: '10.0.10.10',
+      });
+      expect(listViewOverrides(db, 'technitium')).toHaveLength(1);
     });
 
     it('does not write the ledger if the underlying register throws', async () => {

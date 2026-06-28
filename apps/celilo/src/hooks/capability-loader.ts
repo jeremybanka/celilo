@@ -124,6 +124,28 @@ export async function resolveFirewallNatIp(db: DbClient): Promise<string | undef
   return undefined;
 }
 
+/**
+ * Caddy's zone-routable IP — its own DMZ ingress address (`target_ip`, the same
+ * value public_web exposes as `dmz_ip`). This is the in-zone split-horizon
+ * answer (ISS-0156): clients INSIDE the segmented zones reach caddy here, since
+ * they can't route to the firewall natIp. Returns undefined when no public_web
+ * provider advertises a `target_ip`. Shared by the live public_web registration
+ * and the deploy-time backfill so both write the same `zoneRoutableValue`.
+ */
+export async function resolveCaddyZoneIp(db: DbClient): Promise<string | undefined> {
+  const webProviders = db
+    .select()
+    .from(capabilities)
+    .where(eq(capabilities.capabilityName, 'public_web'))
+    .all();
+  for (const wp of webProviders) {
+    const cfg = await loadModuleConfig(wp.moduleId, db);
+    const ip = String(cfg.target_ip ?? '').split('/')[0];
+    if (ip) return ip;
+  }
+  return undefined;
+}
+
 export async function loadCapabilityFunctions(
   consumingModuleId: string,
   db: DbClient,
