@@ -16,13 +16,7 @@
     "CELILO_SUBSYSTEMS.md",
     "CELILO_CORE_MODULES.md"
   ],
-  "keywords": [
-    "celilo",
-    "homelab",
-    "orchestration",
-    "ansible",
-    "terraform"
-  ],
+  "keywords": ["celilo", "homelab", "orchestration", "ansible", "terraform"],
   "license": "MIT",
   "repository": {
     "type": "git",
