@@ -23,6 +23,7 @@ import { runBuild } from './build';
 import { runScaffold } from './scaffold';
 import { generateBashCompletion, generateZshCompletion, getCompletions } from './completion';
 import { findAllModules, findModulesWithMatchingTest } from './module-discovery';
+import { acquireRunLock, clearLock, E2eBusyError, formatBusy, lockStatus, markKept } from '../run-lock';
 
 const PKG_DIR = resolve(import.meta.dir, '../..');
 const BIN_DIR = join(PKG_DIR, 'bin');
@@ -127,7 +128,8 @@ Commands:
   clear-timing      Clear saved timing history used for test ETAs
   version           Show cele2e version
   shell [container] Shell into a running container (default: management)
-  status            Show network status and DNS health
+  status            Show run-lock holder + network status (exit 3 if busy)
+  release           Free a run-lock left by --keep/up (does not tear down)
   load              Load cached Docker images from tarball
   scaffold <name>   Generate a new test file from template
   completion <shell> Generate shell completion script (zsh|bash)
@@ -139,6 +141,7 @@ Options for \`run\`:
   --reuse           Reuse existing network if running
   --live            Use live (non-simulated) internet
   --published       Use published .netapp packages
+  --notify          Desktop notification when the run finishes (best-effort)
   --ci              Plain log output: one ✔/✗ line per step, no spinner
                     (auto-on when a CI env var is set; --no-ci forces off)
 
@@ -297,16 +300,55 @@ switch (command) {
     process.exit(0);
   }
 
-  case 'up':
+  case 'up': {
+    // `up` leaves an interactive network running, so it holds the run-lock in a
+    // kept state (cleared by `cele2e down`/`release`) to stop a concurrent run
+    // from wiping it.
+    try {
+      acquireRunLock({ test: 'up', runId: process.env.CELE2E_RUN_ID ?? crypto.randomUUID() });
+      markKept();
+    } catch (err) {
+      if (err instanceof E2eBusyError) {
+        console.error(err.message);
+        process.exit(3);
+      }
+      throw err;
+    }
     runScript('e2e-up', args);
+  }
 
   case 'down':
+    // Tearing the network down frees the (possibly kept) lock.
+    clearLock();
     runScript('e2e-down', args, { E2E_TEST_DIR: stateDir });
 
   case 'shell':
     runScript('e2e-shell', args);
 
+  case 'release': {
+    // Free a lock left by `--keep`/`up` (a `kept` stack) so the next run can
+    // proceed. Does not tear the stack down — use `cele2e down` for that.
+    const had = clearLock();
+    console.log(had ? 'Released the e2e run-lock.' : 'No e2e run-lock held.');
+    process.exit(0);
+  }
+
   case 'status': {
+    // Run-lock is the contention surface other sessions poll. Report it first;
+    // exit 0 = free, 3 = busy. `--json` emits a machine-readable snapshot.
+    const lock = lockStatus();
+    if (args.includes('--json')) {
+      console.log(JSON.stringify(lock));
+      process.exit(lock.free ? 0 : 3);
+    }
+    console.log('=== Run Lock ===');
+    if (lock.free) {
+      console.log('  free');
+    } else if (lock.holder) {
+      console.log(`  BUSY — ${formatBusy(lock.holder)}`);
+    }
+    console.log('');
+
     const persistentFile = join(stateDir, '.e2e-persistent.json');
     let projectName: string | undefined;
     if (existsSync(persistentFile)) {
@@ -332,6 +374,17 @@ switch (command) {
     const save = args.includes('--save');
     const skipModules = args.includes('--skip-modules');
     const moduleDirs = args.filter((a) => !a.startsWith('--'));
+    // build-infra mutates the shared Docker images — serialize against runs.
+    // Released via the lock's exit handler (runBuild may process.exit on failure).
+    try {
+      acquireRunLock({ test: 'build-infra', runId: process.env.CELE2E_RUN_ID ?? crypto.randomUUID() });
+    } catch (err) {
+      if (err instanceof E2eBusyError) {
+        console.error(err.message);
+        process.exit(3);
+      }
+      throw err;
+    }
     runBuild({ pkgDir: PKG_DIR, moduleDirs, save, skipModules });
     break;
   }
