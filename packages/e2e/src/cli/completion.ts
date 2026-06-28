@@ -119,6 +119,7 @@ _cele2e() {
             '--reuse[Reuse existing network if running]' \\
             '--live[Use live (non-simulated) internet]' \\
             '--published[Use published .netapp packages]' \\
+            '--notify[Desktop notification when the run finishes]' \\
             '--ci[Plain log output: one line per step, no spinner]' \\
             '--no-ci[Force spinner even when a CI env var is set]' \\
             '*::test name or module path:_cele2e_run_args'
@@ -148,7 +149,10 @@ _cele2e() {
         completion)
           _arguments '1: :_cele2e_completion_shells'
           ;;
-        status|load|clear-timing|list)
+        status)
+          _arguments '--json[Emit a machine-readable lock snapshot for polling]'
+          ;;
+        release|load|clear-timing)
           ;;
       esac
       ;;
@@ -164,7 +168,8 @@ _cele2e_commands() {
     'build-infra:Rebuild @celilo/e2e Docker images and standard module .netapps'
     'clear-timing:Clear saved timing history for test ETAs'
     'shell:Shell into a running container (default: management)'
-    'status:Show network status and DNS health'
+    'status:Show run-lock holder + network status (exit 3 if busy)'
+    'release:Free a run-lock left by --keep/up (does not tear down)'
     'load:Load cached Docker images from tarball'
     'scaffold:Generate a new test file from template'
     'version:Show cele2e version'

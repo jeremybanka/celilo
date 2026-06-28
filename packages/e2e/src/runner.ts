@@ -30,6 +30,7 @@ import {
   emitTestStarted,
 } from './bus-events';
 import { parseLine } from './parse-line';
+import { acquireRunLock, E2eBusyError, markKept } from './run-lock';
 
 // ─── Config ──────────────────────────────────────────────────────────
 
@@ -87,6 +88,26 @@ const patterns = rawArgs.filter((a) => !a.startsWith('--'));
 // run everything. Passed through from the CLI (not stripped) so the runner can
 // apply the exclusion.
 const flagCiSafe = rawArgs.includes('--ci-safe');
+// --notify: fire a desktop notification when the run finishes (handy for long
+// detached/background runs). Best-effort — never affects the exit code.
+const flagNotify = rawArgs.includes('--notify');
+
+function notify(title: string, message: string): void {
+  if (!flagNotify) return;
+  try {
+    if (process.platform === 'darwin') {
+      const r = spawnSync('terminal-notifier', ['-title', title, '-message', message, '-sound', 'Glass'], { stdio: 'ignore' });
+      if (r.error) {
+        spawnSync('osascript', ['-e', `display notification ${JSON.stringify(message)} with title ${JSON.stringify(title)} sound name "Glass"`], { stdio: 'ignore' });
+      }
+      spawnSync('say', [message], { stdio: 'ignore' });
+    } else if (process.platform === 'linux') {
+      spawnSync('notify-send', [title, message], { stdio: 'ignore' });
+    }
+  } catch {
+    // ponytail: notification is a nicety; its failure must never break a run.
+  }
+}
 
 // ─── Colors ──────────────────────────────────────────────────────────
 
@@ -94,7 +115,6 @@ const bold = '\x1b[1m';
 const dim = '\x1b[2m';
 const green = '\x1b[32m';
 const red = '\x1b[31m';
-const cyan = '\x1b[36m';
 const reset = '\x1b[0m';
 
 const interactive =
@@ -386,14 +406,6 @@ function dockerComposeShared(cmd: string): string {
   }
 }
 
-function isSharedInfraHealthy(): boolean {
-  const containers = dockerComposeShared('ps -q');
-  if (!containers) return false;
-  return dockerComposeShared(
-    'exec -T namecheap-dns dig @127.0.0.1 iamtheinternet.org SOA +short +timeout=2',
-  ).length > 0;
-}
-
 function stopSharedInfra(): void {
   dockerComposeShared('down --volumes --remove-orphans');
   try { execSync('docker network prune -f', { stdio: 'pipe', timeout: 10_000 }); } catch {}
@@ -416,6 +428,24 @@ function assertDockerAvailable(): void {
 
 async function main() {
   assertDockerAvailable();
+
+  // Serialize against other cele2e runs sharing the global Docker infra. Fail
+  // fast naming the holder; pollers use `cele2e status`. Acquire BEFORE any
+  // docker mutation so a competing run can't wipe our shared infra mid-setup.
+  const lockLabel = patterns.length ? patterns.join(',') : moduleDirs.length ? 'modules' : 'all';
+  try {
+    acquireRunLock({ test: lockLabel, runId: process.env.CELE2E_RUN_ID ?? ambientRunId, allowKept: flagReuse });
+    // A --reuse run keeps using a kept stack that stays up afterwards — hold the
+    // lock in kept state so it isn't freed out from under the reused network.
+    if (flagReuse) markKept();
+  } catch (err) {
+    if (err instanceof E2eBusyError) {
+      console.error(`\n${red}${err.message}${reset}`);
+      console.error(`${dim}Poll with: cele2e status   (machine-readable: cele2e status --json)${reset}\n`);
+      process.exit(3);
+    }
+    throw err;
+  }
 
   let testFiles: string[] = [];
 
@@ -557,9 +587,8 @@ async function main() {
   mkdirSync(resultsDir, { recursive: true });
 
   // runId scopes every event in this suite invocation. Read from env to
-  // let callers (CI, the Claude tool wrapper) inject a known id and
-  // subscribe to it before launching cele2e; otherwise generate one and
-  // print it so the operator can correlate.
+  // let callers (CI) inject a known id and subscribe to it before launching
+  // cele2e; otherwise generate one and print it so the operator can correlate.
   const runId = process.env.CELE2E_RUN_ID || crypto.randomUUID();
   if (!process.env.CELE2E_RUN_ID) {
     console.log(`${dim}runId: ${runId}${reset}`);
@@ -574,7 +603,7 @@ async function main() {
 
   // 'auto' resolves to 'render' when isTTY is true (operator at a
   // terminal sees animated spinners) and 'protocol' when isTTY is
-  // false (cele2e-run.sh wrapper / any redirected stdout gets ASCII
+  // false (a backgrounded run / any redirected stdout gets ASCII
   // `[progress:*]` markers — grep-friendly, no braille noise).
   // Prior to this change the mode was hardcoded 'render', so non-TTY
   // callers got `⣾ phase started` / `✔ phase done` lines per phase
@@ -663,6 +692,9 @@ async function main() {
       console.log(`${dim}  Persistent network: ${result.projectName}${reset}`);
       console.log(`${dim}  Reuse: ${basename(process.argv[1])} --reuse${reset}`);
       console.log(`${dim}  Tear down: cele2e down${reset}`);
+      // The kept network outlives this process — hold the lock in a `kept`
+      // state so the next run refuses to clobber it (cleared by `cele2e down`).
+      markKept();
     }
 
     if (result.status === 'pass') {
@@ -745,6 +777,7 @@ async function main() {
     resultsDir,
   });
 
+  notify('cele2e', `${passed} passed, ${failed} failed — ${formatDuration(suiteDuration)}`);
   process.exit(failed > 0 ? 1 : 0);
 }
 
@@ -762,5 +795,6 @@ main().catch((err) => {
     error: err instanceof Error ? err.message : String(err),
   });
   console.error(err);
+  notify('cele2e', 'run failed');
   process.exit(1);
 });

@@ -33,6 +33,7 @@ export const COMMANDS: CommandDef[] = [
       { name: '--reuse', description: 'Reuse existing network if running' },
       { name: '--live', description: 'Use live (non-simulated) internet' },
       { name: '--published', description: 'Use published .netapp packages' },
+      { name: '--notify', description: 'Desktop notification when the run finishes' },
     ],
   },
   {
@@ -75,7 +76,12 @@ export const COMMANDS: CommandDef[] = [
   },
   {
     name: 'status',
-    description: 'Show network status and DNS health',
+    description: 'Show run-lock holder + network status (exit 3 if busy)',
+    flags: [{ name: '--json', description: 'Emit a machine-readable lock snapshot for polling' }],
+  },
+  {
+    name: 'release',
+    description: 'Free a run-lock left by --keep/up (does not tear down)',
   },
   {
     name: 'load',
@@ -101,7 +107,7 @@ export const COMMANDS: CommandDef[] = [
 
 export const UP_PRESETS = ['--caddy', '--full-stack', '--infrastructure'];
 
-export const RUN_FLAGS = ['--all', '--complete', '--ci-safe', '--all-modules', '--keep', '--reuse', '--live', '--published'];
+export const RUN_FLAGS = ['--all', '--complete', '--ci-safe', '--all-modules', '--keep', '--reuse', '--live', '--published', '--notify'];
 
 export const DOWN_FLAGS = ['--keep', '--all'];
 
