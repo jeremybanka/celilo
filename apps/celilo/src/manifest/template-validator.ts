@@ -73,6 +73,15 @@ const AUTO_ALLOCATED_VARIABLES = new Set([
   'gateway', // Auto-derived from zone configuration
   'target_node', // Can be auto-derived from system config
   'lxc_nameserver', // Composed at generate time from dns_internal + dns.primary (v2/LXC_INTERNAL_DNS.md)
+  // Instance sizing (ISS-0150): the instance Terraform reads $self:{cores,memory,
+  // disk,storage}, which are injected during resolution from the module_systems
+  // table (falling back to requires.system.*) — see variables/context.ts. Like
+  // vmid/target_ip they are populated at generate time, not declared in the
+  // manifest, so they are auto-allocated rather than import-time validation errors.
+  'cores', // requires.system.cpu / module_systems.cpu
+  'memory', // requires.system.memory / module_systems.memory
+  'disk', // requires.system.disk / module_systems.disk
+  'storage', // storage pool name (requires.system.storage)
 ]);
 
 /**
