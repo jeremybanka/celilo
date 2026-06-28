@@ -10,6 +10,7 @@
 import { defineHook, execRunner } from '@celilo/capabilities';
 import type { HealthCheckItem, HealthCheckOutput, HookLogger, Runner } from '@celilo/capabilities';
 import type { IptablesConfig } from '../celilo/types';
+import { FIREWALL_SSH_OPTS } from './firewall-functions';
 
 export interface IptablesHealthDeps {
   run: Runner;
@@ -25,7 +26,7 @@ export async function iptablesHealthCheck(
 
   logger.info(`Checking SSH to ${config.firewall_ip}...`);
   const sshResult = run(
-    `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${config.firewall_ip} hostname`,
+    `ssh ${FIREWALL_SSH_OPTS} root@${config.firewall_ip} hostname`,
   );
   checks.push({
     name: 'ssh_access',
@@ -41,7 +42,7 @@ export async function iptablesHealthCheck(
 
   logger.info('Checking iptables...');
   const iptResult = run(
-    `ssh -o StrictHostKeyChecking=no root@${config.firewall_ip} "iptables -L -n | head -5"`,
+    `ssh ${FIREWALL_SSH_OPTS} root@${config.firewall_ip} "iptables -L -n | head -5"`,
   );
   checks.push({
     name: 'iptables_loaded',
@@ -51,7 +52,7 @@ export async function iptablesHealthCheck(
 
   logger.info('Checking NAT rules...');
   const natResult = run(
-    `ssh -o StrictHostKeyChecking=no root@${config.firewall_ip} "iptables -t nat -L PREROUTING -n"`,
+    `ssh ${FIREWALL_SSH_OPTS} root@${config.firewall_ip} "iptables -t nat -L PREROUTING -n"`,
   );
   const dnatCount = (natResult.stdout.match(/DNAT/g) || []).length;
   checks.push({

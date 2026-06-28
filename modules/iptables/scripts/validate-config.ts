@@ -8,6 +8,7 @@
 import { defineHook, execRunner } from '@celilo/capabilities';
 import type { HookLogger, Runner } from '@celilo/capabilities';
 import type { IptablesConfig } from '../celilo/types';
+import { FIREWALL_SSH_OPTS } from './firewall-functions';
 
 export interface ValidateConfigDeps {
   run: Runner;
@@ -42,7 +43,7 @@ export async function iptablesValidateConfig(deps: ValidateConfigDeps): Promise<
 
   logger.info(`Testing SSH to ${firewallIp}...`);
   const result = run(
-    `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${firewallIp} "hostname && iptables --version"`,
+    `ssh ${FIREWALL_SSH_OPTS} root@${firewallIp} "hostname && iptables --version"`,
     { timeoutMs: 10_000 },
   );
 
