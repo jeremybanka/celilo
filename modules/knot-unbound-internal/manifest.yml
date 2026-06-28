@@ -11,7 +11,14 @@ requires:
     memory: 256
     disk: 5
     storage: local-lvm
-    zone: internal
+    # dmz (a PROTECTED zone), not `internal`: source-based split-horizon views
+    # (ISS-0156, v2/INTERNAL_DNS_ZONE_VIEWS.md) require the resolver to see each
+    # querying client's real source IP. fw-main routes between protected zones
+    # (dmz/app/secure) WITHOUT NAT, so a dmz-resident resolver sees real
+    # protected-zone sources; only `internal` is NAT'd (→ natIp default). A
+    # resolver in `internal` would see every protected query as fw-main's address.
+    # `internal` devices reach this resolver via the firewall DNS-ingress DNAT.
+    zone: dmz
 
 optional:
   capabilities:
@@ -23,6 +30,11 @@ optional:
     # D1) — one authoritative Knot zone per registrar-managed domain.
     - name: dns_registrar
       version: 4.0.0
+    # Optional: used by on_install to DNAT a dedicated DNS-ingress IP (:53) so
+    # `internal`-zone devices can reach this dmz-resident resolver (ISS-0156,
+    # v2/INTERNAL_DNS_ZONE_VIEWS.md). Absent → only protected zones reach it.
+    - name: firewall
+      version: 1.0.0
 
 provides:
   capabilities:
@@ -39,6 +51,10 @@ provides:
       functions:
         - register_record
         - delete_record
+        # Source-based split-horizon: reconcile the full set of caddy-fronted
+        # in-zone view overrides into Unbound's view config (ISS-0156,
+        # v2/INTERNAL_DNS_ZONE_VIEWS.md).
+        - reconcile_views
       secrets:
         - name: tsig_key
           type: string
@@ -81,6 +97,71 @@ variables:
       type: integer
       required: false
       description: VLAN tag
+      source: infrastructure
+
+    # Segmented-zone subnets (written to system config by the firewall module as
+    # network.<zone>.subnet). Source-based split-horizon views match clients by
+    # these subnets so in-zone clients get caddy's zone-routable IP instead of the
+    # natIp (ISS-0156, v2/INTERNAL_DNS_ZONE_VIEWS.md). Optional: a zone with no
+    # configured subnet simply gets no view. Never hardcode a subnet (CLAUDE.md).
+    - name: dmz_subnet
+      type: string
+      required: false
+      description: DMZ zone client subnet (derived from firewall system config)
+      source: system
+      derive_from: "$system:network.dmz.subnet"
+
+    - name: app_subnet
+      type: string
+      required: false
+      description: App zone client subnet (derived from firewall system config)
+      source: system
+      derive_from: "$system:network.app.subnet"
+
+    - name: secure_subnet
+      type: string
+      required: false
+      description: Secure zone client subnet (derived from firewall system config)
+      source: system
+      derive_from: "$system:network.secure.subnet"
+
+    # Segmented-zone GATEWAY IPs (the firewall's per-zone addresses, written as
+    # network.<zone>.gateway). An `internal` query reaching this dmz resolver is
+    # NAT'd to the firewall's zone gateway, which falls inside a protected subnet;
+    # the resolver routes those gateway sources to a passthrough view (→ natIp)
+    # so internal clients aren't mistaken for in-zone hosts (ISS-0156).
+    - name: dmz_gateway
+      type: string
+      required: false
+      description: DMZ zone gateway IP (derived from firewall system config)
+      source: system
+      derive_from: "$system:network.dmz.gateway"
+
+    - name: app_gateway
+      type: string
+      required: false
+      description: App zone gateway IP (derived from firewall system config)
+      source: system
+      derive_from: "$system:network.app.gateway"
+
+    - name: secure_gateway
+      type: string
+      required: false
+      description: Secure zone gateway IP (derived from firewall system config)
+      source: system
+      derive_from: "$system:network.secure.gateway"
+
+    # Dedicated firewall-DNAT'd ingress IP on the `internal` subnet (ISS-0156).
+    # Declaring this infrastructure variable opts the module into IPAM allocating
+    # a free `internal`-subnet address at generate time (reserved so it's never
+    # re-handed-out). on_install passes it to firewall.exposeService({ ingressIp })
+    # so `internal` devices — which can't route into the 10-net — reach this
+    # dmz-resident resolver's :53. NOT a property of the module's own (dmz)
+    # infrastructure; allocated specially by the generator.
+    - name: dns_ingress_ip
+      type: string
+      required: false
+      description: Dedicated internal-subnet ingress IP DNAT'd to this resolver's :53 (IPAM-allocated)
       source: infrastructure
 
     - name: hostname
@@ -161,6 +242,11 @@ base_module_aspect:
     # (machine-pool path) or IPAM (container_service path) at
     # primary-install time.
     knot_server_ip: $infra:main.ipv4_address
+    # ISS-0156: the resolver now lives in `dmz`. Protected-zone systems reach it
+    # directly at knot_server_ip (its dmz IP); `internal`-zone systems can't route
+    # into the 10-net, so they use the firewall DNS-ingress DNAT. Empty when no
+    # firewall fronts the resolver — the role then falls back to knot_server_ip.
+    dns_ingress_ip: $self:dns_ingress_ip
 
 # Event-driven internal-DNS auto-registration (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D5,
 # v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md). As a dns_internal provider, this resolver

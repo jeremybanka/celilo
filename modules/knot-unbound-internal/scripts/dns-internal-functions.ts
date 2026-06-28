@@ -11,11 +11,7 @@
  */
 
 import { defineCapabilityFunction, execRunner } from '@celilo/capabilities';
-import type {
-  DnsInternalCapability,
-  HookLogger,
-  Runner,
-} from '@celilo/capabilities';
+import type { DnsInternalCapability, HookLogger, Runner } from '@celilo/capabilities';
 import type { KnotUnboundInternalConfig } from '../celilo/types';
 import {
   buildAddUpdateLine,
@@ -24,6 +20,17 @@ import {
   buildNsupdateScript,
   fqdn,
 } from './nsupdate-builder';
+// ViewOverrideEntry is structurally identical to @celilo/capabilities'
+// `ViewOverride` ({host, ip}); using the local type avoids a hard dependency on
+// an as-yet-unpublished capabilities version (ISS-0104 — modules bundle the
+// published package). The reconcileViews impl still satisfies the (optional)
+// capability interface structurally once capabilities republishes.
+import {
+  type ViewOverrideEntry,
+  type ZoneSubnet,
+  buildReconcileRemoteScript,
+  buildUnboundViewsConfig,
+} from './unbound-views-builder';
 
 interface DnsInternalSecrets {
   tsig_key: string;
@@ -43,6 +50,21 @@ export interface CreateKnotDnsInternalDeps {
    * yields NOTAUTH). Optional; absent = single-zone behaviour.
    */
   zones?: string[];
+  /**
+   * Segmented zones (dmz/app/secure) with their client subnets, for source-based
+   * split-horizon views (ISS-0156). Each becomes an Unbound `view:` matched on
+   * its subnet. Empty = no views (the provider still serves the natIp default to
+   * everyone, unchanged). Derived from the firewall's network.<zone>.subnet.
+   */
+  zoneSubnets?: ZoneSubnet[];
+  /**
+   * Firewall zone-gateway IPs to route to a passthrough view (ISS-0156). An
+   * `internal` query reaching this dmz resolver is NAT'd to the firewall's
+   * zone-gateway address, which sits inside a protected subnet and would
+   * otherwise match that zone's view; a /32 passthrough sends it to the natIp
+   * default instead. Derived from network.<zone>.gateway.
+   */
+  gatewayIps?: string[];
   tsigKey: string;
   logger: HookLogger;
 }
@@ -65,7 +87,7 @@ export function deriveZone(host: string, zones: string[]): string | undefined {
 }
 
 export function createKnotDnsInternal(deps: CreateKnotDnsInternalDeps): DnsInternalCapability {
-  const { run, serverIp, zone, zones, tsigKey, logger } = deps;
+  const { run, serverIp, zone, zones, zoneSubnets, gatewayIps, tsigKey, logger } = deps;
 
   // Full authoritative set: the primary `zone` plus any extra `zones`, deduped.
   const allZones = [...new Set([zone, ...(zones ?? [])].filter((z) => z.length > 0))];
@@ -111,6 +133,32 @@ export function createKnotDnsInternal(deps: CreateKnotDnsInternalDeps): DnsInter
       logger.info(`Deleting ${request.type} ${fqdn(request.host)} from zone ${targetZone}`);
       execNsupdate(targetZone, [buildDeleteUpdateLine(request)]);
     },
+
+    // Source-based split-horizon (ISS-0156). The natIp default stays in Knot
+    // (registerRecord/nsupdate above); this renders the COMPLETE set of in-zone
+    // overrides into Unbound's view include and reloads — durably (persistent
+    // config survives reboot, unlike runtime `unbound-control` data) and as the
+    // single writer (the passed set is authoritative). SSHes to the resolver,
+    // matching the firewall capability's pattern (the function runs on the
+    // orchestrator; Unbound's control surface is host-local).
+    async reconcileViews(overrides: ViewOverrideEntry[]): Promise<void> {
+      const subnets = zoneSubnets ?? [];
+      const config = buildUnboundViewsConfig(subnets, overrides, gatewayIps ?? []);
+      const b64 = Buffer.from(config, 'utf-8').toString('base64');
+      const script = buildReconcileRemoteScript(b64);
+      logger.info(
+        `Reconciling ${overrides.length} Unbound view override(s) across ${subnets.length} zone view(s) on ${serverIp}`,
+      );
+      const result = run(
+        `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${serverIp} ${JSON.stringify(script)}`,
+        { timeoutMs: 15_000 },
+      );
+      if (!result.ok || !result.stdout.includes('RECONCILE_OK')) {
+        throw new Error(
+          `Unbound view reconcile failed on ${serverIp}: ${result.stderr || result.stdout || 'unknown'}`,
+        );
+      }
+    },
   };
 }
 
@@ -139,11 +187,28 @@ export default defineCapabilityFunction<'dns_internal', KnotUnboundInternalConfi
       }
     }
 
+    // Segmented-zone subnets for source-based split-horizon views (ISS-0156).
+    // Derived from the firewall's network.<zone>.subnet via source:system vars;
+    // a zone with no configured subnet is simply omitted (no view).
+    const zoneSubnets: ZoneSubnet[] = [];
+    if (config.dmz_subnet) zoneSubnets.push({ zone: 'dmz', subnet: config.dmz_subnet });
+    if (config.app_subnet) zoneSubnets.push({ zone: 'app', subnet: config.app_subnet });
+    if (config.secure_subnet) zoneSubnets.push({ zone: 'secure', subnet: config.secure_subnet });
+
+    // Firewall zone-gateway IPs (ISS-0156): an `internal` query reaching this dmz
+    // resolver is NAT'd to the firewall's zone-gateway address, which would match
+    // that zone's view; route those to a passthrough → natIp instead.
+    const gatewayIps = [config.dmz_gateway, config.app_gateway, config.secure_gateway].filter(
+      (g): g is string => typeof g === 'string' && g.length > 0,
+    );
+
     return createKnotDnsInternal({
       run: execRunner,
       serverIp,
       zone: config.domain ?? '',
       zones,
+      zoneSubnets,
+      gatewayIps,
       tsigKey: secrets.tsig_key,
       logger,
     });

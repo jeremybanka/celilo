@@ -31,6 +31,69 @@ describe('deriveZone', () => {
   });
 });
 
+describe('createKnotDnsInternal.reconcileViews', () => {
+  const zoneSubnets = [
+    { zone: 'dmz', subnet: '10.0.10.0/24' },
+    { zone: 'app', subnet: '10.0.20.0/24' },
+  ];
+
+  function makeViewCap(responses: Parameters<typeof createMockRunner>[0]) {
+    const runner = createMockRunner(responses);
+    const cap = createKnotDnsInternal({
+      run: runner.run,
+      serverIp: '10.0.10.5',
+      zone: 'celilo.computer',
+      zoneSubnets,
+      tsigKey: 'SEKRET==',
+      logger: createSilentLogger(),
+    });
+    return { cap, runner };
+  }
+
+  test('SSHes the reconcile script to the resolver and embeds the full override set', async () => {
+    const { cap, runner } = makeViewCap([
+      { match: 'ssh', result: { ok: true, stdout: 'RECONCILE_OK', stderr: '' } },
+    ]);
+
+    await cap.reconcileViews?.([
+      { host: 'git.celilo.computer', ip: '10.0.10.10' },
+      { host: 'auth.celilo.computer', ip: '10.0.10.10' },
+    ]);
+
+    expect(runner.calls).toHaveLength(1);
+    const cmd = runner.calls[0].cmd;
+    expect(cmd).toContain('ssh -o StrictHostKeyChecking=no');
+    expect(cmd).toContain('root@10.0.10.5');
+    // Decode the embedded config and assert it carries both hosts + both zones.
+    const b64 = (cmd.match(/printf %s '([^']+)'/) as RegExpMatchArray)[1];
+    const config = Buffer.from(b64, 'base64').toString('utf-8');
+    expect(config).toContain('access-control-view: 10.0.10.0/24 dmz-view');
+    expect(config).toContain('access-control-view: 10.0.20.0/24 app-view');
+    expect(config).toContain('"git.celilo.computer. 300 IN A 10.0.10.10"');
+    expect(config).toContain('"auth.celilo.computer. 300 IN A 10.0.10.10"');
+  });
+
+  test('throws when the resolver does not report RECONCILE_OK', async () => {
+    const { cap } = makeViewCap([
+      { match: 'ssh', result: { ok: false, stdout: '', stderr: 'unbound-checkconf failed' } },
+    ]);
+    await expect(cap.reconcileViews?.([{ host: 'git.celilo.computer', ip: '10.0.10.10' }])).rejects.toThrow(
+      /reconcile failed on 10\.0\.10\.5/,
+    );
+  });
+
+  test('empty override set still reconciles (clears views to baseline)', async () => {
+    const { cap, runner } = makeViewCap([
+      { match: 'ssh', result: { ok: true, stdout: 'RECONCILE_OK', stderr: '' } },
+    ]);
+    await cap.reconcileViews?.([]);
+    const b64 = (runner.calls[0].cmd.match(/printf %s '([^']+)'/) as RegExpMatchArray)[1];
+    const config = Buffer.from(b64, 'base64').toString('utf-8');
+    expect(config).toContain('name: "dmz-view"');
+    expect(config).not.toContain('300 IN A');
+  });
+});
+
 function makeDeps(responses: Parameters<typeof createMockRunner>[0]) {
   const runner = createMockRunner(responses);
   const logger = createSilentLogger();

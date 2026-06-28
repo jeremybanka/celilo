@@ -30,3 +30,10 @@ stub-zone:
 forward-zone:
   name: "."
   forward-addr: {{ upstream_dns }}
+
+# Source-based split-horizon view overrides (ISS-0156,
+# v2/INTERNAL_DNS_ZONE_VIEWS.md). This include is owned by celilo's reconciler
+# (the dns_internal `reconcile_views` function), NOT by this template — so the
+# in-zone overrides it writes survive a resolver redeploy. The role seeds a
+# header-only baseline (below) so unbound starts before the first reconcile.
+include: "/etc/unbound/unbound.conf.d/celilo-views.conf"

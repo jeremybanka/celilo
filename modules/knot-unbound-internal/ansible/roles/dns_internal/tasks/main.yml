@@ -65,6 +65,33 @@
     state: started
     enabled: true
 
+- name: Ensure unbound conf.d directory exists
+  ansible.builtin.file:
+    path: /etc/unbound/unbound.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# Source-based split-horizon views (ISS-0156). celilo's reconciler
+# (reconcile_views) owns this file's CONTENT and rewrites it wholesale from the
+# desired-state ledger after deploy. Seed a header-only baseline so unbound can
+# start (the `include:` in unbound.conf would otherwise fail on a missing file),
+# and `force: false` so a redeploy never clobbers the reconciler's populated
+# views — they persist across redeploys and reboots (it's plain config, not
+# ephemeral unbound-control runtime data).
+- name: Seed baseline split-horizon view include (reconciler owns the content)
+  ansible.builtin.copy:
+    dest: /etc/unbound/unbound.conf.d/celilo-views.conf
+    content: |
+      # Managed by celilo — source-based split-horizon views
+      # (v2/INTERNAL_DNS_ZONE_VIEWS.md, ISS-0156). Seeded empty by Ansible;
+      # the dns_internal reconcile_views function rewrites this wholesale.
+    owner: root
+    group: root
+    mode: "0644"
+    force: false
+
 - name: Deploy Unbound configuration
   ansible.builtin.template:
     src: unbound.conf.j2

@@ -16,14 +16,19 @@
 
 import { execFileSync } from 'node:child_process';
 import { defineHook } from '@celilo/capabilities';
-import type { DeployedSystem, DhcpServerCapability, HookLogger } from '@celilo/capabilities';
+import type {
+  DeployedSystem,
+  DhcpServerCapability,
+  FirewallCapability,
+  HookLogger,
+} from '@celilo/capabilities';
 import type { KnotUnboundInternalConfig } from '../celilo/types';
 
 export interface KnotOnInstallDeps {
   config: KnotUnboundInternalConfig;
   systems: DeployedSystem[];
   logger: HookLogger;
-  capabilities: { dhcp_server?: DhcpServerCapability };
+  capabilities: { dhcp_server?: DhcpServerCapability; firewall?: FirewallCapability };
   /**
    * Run the celilo CLI with argv (no shell) and return stdout. Injected
    * so the core stays testable; the real hook wires execFileSync. When
@@ -100,14 +105,47 @@ export async function knotOnInstall(deps: KnotOnInstallDeps): Promise<void> {
     }
   }
 
+  // Dedicated DNS-ingress DNAT (ISS-0156). This resolver lives in a PROTECTED
+  // zone (dmz) so it can see protected-zone query sources for split-horizon
+  // views. `internal` devices can't route into the 10-net, so the firewall DNATs
+  // a dedicated `internal`-subnet ingress IP (IPAM-allocated as dns_ingress_ip) →
+  // this resolver's :53. DNS needs both UDP and TCP. The DNAT preserves the
+  // client source, so an `internal` query is seen as 192.168.x → no protected
+  // view → natIp default; protected zones reach the resolver's dmz IP directly.
+  const dnsIngressIp = config.dns_ingress_ip;
+  const firewall = capabilities.firewall;
+  if (firewall && dnsIngressIp) {
+    logger.info(`Exposing DNS :53 on dedicated ingress ${dnsIngressIp} → ${containerIp}`);
+    for (const protocol of ['UDP', 'TCP'] as const) {
+      await firewall.exposeService({
+        internalIp: containerIp,
+        ports: [53],
+        protocol,
+        description: 'internal DNS resolver (dns_internal)',
+        ingressIp: dnsIngressIp,
+      });
+    }
+    logger.success(`DNS :53 reachable from the internal zone at ${dnsIngressIp}`);
+  } else if (dnsIngressIp && !firewall) {
+    logger.warn(
+      `dns_ingress_ip ${dnsIngressIp} allocated but no firewall capability — internal-zone ` +
+        'devices cannot reach this dmz resolver. Protected zones still reach it directly.',
+    );
+  }
+
   const dhcp = capabilities.dhcp_server;
   if (!dhcp) {
     logger.info('No dhcp_server capability — configure DNS on your router manually');
     return;
   }
 
-  logger.info(`Configuring DHCP server to hand out ${containerIp} as DNS...`);
-  await dhcp.setDnsServers([containerIp]);
+  // Hand out the DNS-ingress IP, not the dmz IP (ISS-0156): DHCP clients live in
+  // the `internal` LAN and can't route into the protected 10-net, so they reach
+  // this dmz resolver via the firewall DNS-ingress DNAT. Falls back to the
+  // resolver's own IP when no ingress is configured (no firewall).
+  const dhcpDnsServer = dnsIngressIp || containerIp;
+  logger.info(`Configuring DHCP server to hand out ${dhcpDnsServer} as DNS...`);
+  await dhcp.setDnsServers([dhcpDnsServer]);
   logger.success(`DHCP DNS updated: ${(await dhcp.getDnsServers()).join(', ')}`);
 
   const domain = config.domain;
@@ -117,10 +155,10 @@ export async function knotOnInstall(deps: KnotOnInstallDeps): Promise<void> {
   }
 }
 
-export default defineHook<KnotUnboundInternalConfig, [], ['dhcp_server'], 'on_install'>({
+export default defineHook<KnotUnboundInternalConfig, [], ['dhcp_server', 'firewall'], 'on_install'>({
   hook: 'on_install',
   requires: [],
-  optional: ['dhcp_server'],
+  optional: ['dhcp_server', 'firewall'],
   handler: async ({ config, systems, capabilities, logger }) =>
     knotOnInstall({
       config,
