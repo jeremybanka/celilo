@@ -54,6 +54,13 @@ const AUTHENTIK_MODULE_DIR = join(import.meta.dir, '..', '..', 'authentik');
 const KNOT_MODULE_DIR = join(import.meta.dir, '..', '..', 'knot-unbound-internal');
 const PROBE_MODULE_DIR = join(import.meta.dir, '..', '..', 'source-forge-probe');
 const RUNNER_MODULE_DIR = join(import.meta.dir, '..', '..', 'forgejo-runner');
+// ISS-0156 touched caddy (registers hostnames with a zoneRoutableValue so the
+// resolver can build per-zone views) and iptables (deployFirewall imports it;
+// it also carries the DNS-ingress DNAT / egress-NAT changes). Publish the LOCAL
+// source for both so the import picks up the post-pin-removal code rather than
+// the registry copy that may still carry the old /etc/hosts-pin fields.
+const CADDY_MODULE_DIR = join(import.meta.dir, '..', '..', 'caddy');
+const IPTABLES_MODULE_DIR = join(import.meta.dir, '..', '..', 'iptables');
 
 const DOMAIN = 'iamtheinternet.org';
 const FORGEJO_FQDN = `forgejo.${DOMAIN}`;
@@ -67,7 +74,11 @@ const AUTH_FQDN = `auth.${DOMAIN}`;
 const GIT_SSH_FQDN = `git-ssh.${FORGEJO_FQDN}`;
 const PEBBLE_CERT = '/usr/local/share/ca-certificates/pebble-acme-root.crt';
 
-const DNS_INT_IP = '192.168.0.10';
+// ISS-0156: the internal resolver now lives in the dmz (a PROTECTED zone) so it
+// can see each querying client's real source IP for source-based split-horizon
+// views — well-known.ts enforces required_zone='dmz' for dns_internal. A dmz IP
+// that doesn't collide with caddy (10.0.10.10) or forgejo-runner (10.0.10.20).
+const DNS_INT_IP = '10.0.10.53';
 const FORGEJO_IP = '10.0.20.42';
 const RUNNER_IP = '10.0.10.20';
 // Firewall NAT IP — the LAN-reachable ingress git-ssh.<fqdn> resolves to
@@ -95,41 +106,64 @@ describe('forgejo deploy', () => {
 
   // ── Stage 1: prerequisites (network + knot + namecheap + iptables + caddy + authentik) ──
   //
-  // Phase 1b of v2/CELILO_BASE.md: deploy knot-unbound-internal
-  // FIRST so its base-module aspect (validated by aspect-fanout.test.ts)
-  // fans out internal DNS config to caddy/authentik/forgejo. This
-  // closes the gap that the earlier iteration of this test hit —
-  // forgejo couldn't reach `auth.<domain>` from inside its LXC
-  // because public DNS pointed at the firewall and the simulator
-  // doesn't hairpin-NAT. With knot in place, caddy auto-registers
-  // internal A records for every hostname it serves (caddy's
-  // setup-network.ts:222) and forgejo's OIDC issuer fetch
-  // resolves to caddy's DMZ IP via knot.
+  // ISS-0156 makes this test the integration proof that the /etc/hosts pins
+  // are no longer needed. Cross-zone resolution of caddy-fronted hostnames
+  // (forgejo-runner in dmz reaching git/forgejo.<domain>; forgejo in app
+  // reaching auth.<domain>) used to rely on each consumer pinning caddy's dmz
+  // IP into /etc/hosts. Those pins (and the forge_dmz_ip/idp_dmz_ip/
+  // caddy_dmz_ip/dmz_ip capability fields that fed them) are GONE. Resolution
+  // now flows through the dmz-resident internal resolver's source-based
+  // split-horizon views:
+  //   - caddy registers each hostname it serves with the resolver, supplying
+  //     a zoneRoutableValue (its dmz IP). The registration fires reconcile_views.
+  //   - the resolver, placed in the dmz so it sees each client's real source
+  //     IP (protected↔protected is NOT NAT'd), answers a fronted hostname with
+  //     caddy's dmz IP for protected-zone clients (dmz/app/secure) and the
+  //     firewall natIp for `internal`-zone clients.
+  //   - knot's base-module aspect rewrites /etc/resolv.conf on every fleet
+  //     system to point at this resolver, so forgejo (app) and forgejo-runner
+  //     (dmz) resolve auth/git/forgejo.<domain> → caddy's dmz IP via their
+  //     own zone view — no pins.
+  //
+  // DEPLOY ORDER is therefore load-bearing: knot (resolver) + caddy must be
+  // up, and caddy must have registered its hostnames (populating the views),
+  // BEFORE forgejo/forgejo-runner try to resolve them. The sequence below is
+  // namecheap → knot → caddy → authentik → forgejo → forgejo-runner.
 
   test('stage 1: stand up infra and deploy authentik', async () => {
     try {
       net = await network()
         .topology('direct-internet')
-        .dmz({ caddy: '10.0.10.10', 'forgejo-runner': RUNNER_IP })
+        // ISS-0156: dns-int joins caddy + forgejo-runner in the dmz (PROTECTED
+        // zone) so the resolver sees real client source IPs for split-horizon
+        // views; well-known.ts enforces dns_internal's required_zone='dmz'.
+        .dmz({ caddy: '10.0.10.10', 'forgejo-runner': RUNNER_IP, 'dns-int': DNS_INT_IP })
         .app({ authentik: AUTHENTIK_IP, forgejo: FORGEJO_IP })
-        .internal({ 'dns-int': DNS_INT_IP })
         .start();
 
-      // Honest model: the firewall provides the dmz, app, and secure
-      // zones before any service is placed in them. (internal is
-      // pre-seeded.)
-      progress('deploying firewall (provides dmz, app, secure)', 'firewall deployed');
-      await net.deployFirewall({ zones: ['dmz', 'app', 'secure'] });
-
+      // Publish every module this test deploys from LOCAL source BEFORE the
+      // firewall import. ISS-0156 removed the /etc/hosts pins (and the
+      // forge_dmz_ip/idp_dmz_ip/caddy_dmz_ip/dmz_ip capability fields) from
+      // caddy/forgejo/forgejo-runner/authentik source; cross-zone resolution
+      // now flows entirely through the dmz resolver's per-zone split-horizon
+      // views. The registry copy may still carry the old pin code, so the test
+      // MUST use local source. iptables + caddy go first because deployFirewall
+      // does `module import iptables` and caddy registers its hostnames (with a
+      // zoneRoutableValue) so the resolver can build per-zone views.
       progress('publishing modules to e2e registry', 'modules published');
-      // Knot is published from the local source so the latest
-      // base_module_aspect block + dns-client-config role land in
-      // the test registry. Same for authentik (no aspect today, but
-      // we're iterating on it locally) and forgejo.
+      await net.publishModule(IPTABLES_MODULE_DIR);
       await net.publishModule(KNOT_MODULE_DIR);
+      await net.publishModule(CADDY_MODULE_DIR);
       await net.publishModule(AUTHENTIK_MODULE_DIR);
       await net.publishModule(FORGEJO_MODULE_DIR);
       await net.publishModule(RUNNER_MODULE_DIR);
+
+      // Honest model: the firewall provides the dmz, app, and secure
+      // zones before any service is placed in them. (internal is
+      // pre-seeded.) It also installs the DNS-ingress DNAT the resolver's
+      // on_install uses to front :53 for internal-zone clients.
+      progress('deploying firewall (provides dmz, app, secure)', 'firewall deployed');
+      await net.deployFirewall({ zones: ['dmz', 'app', 'secure'] });
 
       progress('adding machines', 'machines added');
       await net.celilo('machine add 10.0.10.10 --ssh-user root');
@@ -139,7 +173,12 @@ describe('forgejo deploy', () => {
       await net.celilo(`machine add ${AUTHENTIK_IP} --ssh-user root --earmark authentik`);
       await net.celilo(`machine add ${FORGEJO_IP} --ssh-user root --earmark forgejo`);
       await net.celilo(`machine add ${RUNNER_IP} --ssh-user root --earmark forgejo-runner`);
-      await net.celilo(`machine add ${DNS_INT_IP} --ssh-user root --earmark knot-unbound-internal`);
+      // dns-int now sits in the dmz (3 dmz machines: caddy, forgejo-runner,
+      // dns-int). --zone dmz is explicit (matches the canonical split-horizon
+      // test) and the earmark steers the selector to this host for the resolver.
+      await net.celilo(
+        `machine add ${DNS_INT_IP} --ssh-user root --zone dmz --earmark knot-unbound-internal`,
+      );
 
       progress('importing modules', 'modules imported');
       // namecheap first — knot requires dns_registrar at import time
@@ -189,19 +228,24 @@ describe('forgejo deploy', () => {
       progress('deploying namecheap', 'namecheap deployed');
       await net.celilo('module deploy namecheap');
 
-      // Knot deploys early. Its base-module aspect fires on_install
-      // and writes /etc/resolv.conf on every machine in the fleet
-      // (dmz, app, secure, internal zones) — caddy, authentik,
-      // forgejo, fw-main, dns-int. From this point on those
-      // systems resolve internal FQDNs via knot.
-      progress('deploying knot-unbound-internal (fans out aspect)', 'knot deployed');
+      // Knot (the resolver) deploys early — and now lives in the dmz. Its
+      // base-module aspect fires on_install and rewrites /etc/resolv.conf on
+      // every machine in the fleet (dmz, app, secure, internal zones) — caddy,
+      // authentik, forgejo, forgejo-runner, fw-main, dns-int. From this point
+      // on those systems resolve internal FQDNs via this resolver, by their own
+      // zone view. Its generate also allocates a dns_ingress_ip and its
+      // on_install DNATs :53 onto it (via the firewall) for internal clients.
+      progress('deploying knot-unbound-internal (dmz; fans out aspect)', 'knot deployed');
       await net.celilo('module deploy knot-unbound-internal', 180_000);
 
-      // Caddy's on_install reads dns_internal from knot and
-      // auto-registers an internal A record for each hostname it
-      // serves, pointing at caddy's NAT IP. This is what closes
-      // the OIDC discovery gap for forgejo.
-      progress('deploying caddy', 'caddy deployed');
+      // Caddy registers each hostname it serves with the resolver, supplying a
+      // zoneRoutableValue (its dmz IP). The registration fires reconcile_views,
+      // so the resolver builds per-zone views that answer auth/forgejo/git.
+      // <domain> with caddy's dmz IP for protected-zone clients. This is what
+      // lets forgejo (app) discover its OIDC issuer and the runner (dmz) reach
+      // the forge — replacing the removed /etc/hosts pins. MUST be before
+      // forgejo/forgejo-runner deploy so the views exist when they resolve.
+      progress('deploying caddy (registers hostnames → resolver views)', 'caddy deployed');
       await net.celilo('module deploy caddy', 180_000);
 
       progress('deploying authentik (slow first-boot migrations)', 'authentik deployed');

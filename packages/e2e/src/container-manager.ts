@@ -434,7 +434,17 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
   // until its module deploys, so this wait would always time out. Management
   // can still resolve names via the fallback `nameserver 100.100.0.1` in
   // its resolv.conf during deploy.
-  const dnsIntReplaced = config.internalMachines.some((m) => m.name === 'dns-int');
+  //
+  // The resolver-under-test may sit in ANY zone, not just `internal`: ISS-0156
+  // places the dns_internal provider in a PROTECTED zone (dmz) so it can see
+  // protected-zone query sources for split-horizon views. So check every zone's
+  // machines for a `dns-int`, not only internalMachines.
+  const dnsIntReplaced = [
+    ...config.internalMachines,
+    ...config.dmzMachines,
+    ...config.appMachines,
+    ...config.secureMachines,
+  ].some((m) => m.name === 'dns-int');
   if (!dnsIntReplaced) {
     console.log('[progress:start] waiting for internal resolver | internal resolver ready');
     await waitFor(
