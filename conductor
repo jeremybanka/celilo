@@ -1,4 +1,0 @@
-#!/bin/bash
-echo "Error: 'conductor' has been renamed to 'celilo'."
-echo "Usage: ./celilo <command>"
-exit 1
