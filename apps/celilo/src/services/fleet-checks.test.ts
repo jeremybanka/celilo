@@ -242,7 +242,7 @@ describe('checkSubscribers + checkCapabilityProviders', () => {
         variables: {
           owns: [
             {
-              name: 'idp_dmz_ip',
+              name: 'idp_auth_url',
               type: 'string',
               required: true,
               source: 'capability',
@@ -254,21 +254,21 @@ describe('checkSubscribers + checkCapabilityProviders', () => {
       });
 
     it('fails when the consumed capability has no deployed provider', () => {
-      insertModule('forgejo', consumer('$capability:idp.dmz_ip'));
+      insertModule('forgejo', consumer('$capability:idp.auth_url'));
       const f = checkCapabilityProviders(db);
       expect(f.status).toBe('fail');
       expect(f.detail.join(' ')).toContain("no deployed module provides 'idp'");
     });
 
     it('fails when the provider lacks the referenced field', () => {
-      insertModule('forgejo', consumer('$capability:idp.dmz_ip'));
+      insertModule('forgejo', consumer('$capability:idp.auth_url'));
       insertModule('authentik', baseManifest({ id: 'authentik', name: 'Authentik' }));
       db.insert(capabilitiesTable)
         .values({
           moduleId: 'authentik',
           capabilityName: 'idp',
           version: '1.0.0',
-          data: { auth_url: 'x' },
+          data: { admin_email: 'x' },
         })
         .run();
       const f = checkCapabilityProviders(db);
@@ -277,14 +277,14 @@ describe('checkSubscribers + checkCapabilityProviders', () => {
     });
 
     it('passes when the provider carries a concrete value', () => {
-      insertModule('forgejo', consumer('$capability:idp.dmz_ip'));
+      insertModule('forgejo', consumer('$capability:idp.auth_url'));
       insertModule('authentik', baseManifest({ id: 'authentik', name: 'Authentik' }));
       db.insert(capabilitiesTable)
         .values({
           moduleId: 'authentik',
           capabilityName: 'idp',
           version: '1.0.0',
-          data: { dmz_ip: '10.0.10.10' },
+          data: { auth_url: 'https://auth.celilo.computer' },
         })
         .run();
       const f = checkCapabilityProviders(db);
@@ -292,16 +292,16 @@ describe('checkSubscribers + checkCapabilityProviders', () => {
     });
 
     it('passes but flags a derived ref for the chain trace (ISS-0114)', () => {
-      // The workstream-B case: idp.dmz_ip is present but is itself a ref
-      // ($self:caddy_dmz_ip) — we can't verify it resolves without the walker.
-      insertModule('forgejo', consumer('$capability:idp.dmz_ip'));
+      // idp.auth_url is present but is itself a ref ($self:auth_url) — we can't
+      // verify it resolves without the walker.
+      insertModule('forgejo', consumer('$capability:idp.auth_url'));
       insertModule('authentik', baseManifest({ id: 'authentik', name: 'Authentik' }));
       db.insert(capabilitiesTable)
         .values({
           moduleId: 'authentik',
           capabilityName: 'idp',
           version: '1.0.0',
-          data: { dmz_ip: '$self:caddy_dmz_ip' },
+          data: { auth_url: '$self:auth_url' },
         })
         .run();
       const f = checkCapabilityProviders(db);
@@ -442,11 +442,11 @@ describe('findBrokenCapabilityDerivations (shared predicate)', () => {
     variables: {
       owns: [
         {
-          name: 'idp_dmz_ip',
+          name: 'idp_auth_url',
           type: 'string',
           required: true,
           source: 'capability',
-          derive_from: '$capability:idp.dmz_ip',
+          derive_from: '$capability:idp.auth_url',
         },
       ],
       imports: [],
@@ -461,21 +461,23 @@ describe('findBrokenCapabilityDerivations (shared predicate)', () => {
   });
 
   it('flags empty-value when the field is present but empty', () => {
-    const problems = findBrokenCapabilityDerivations('forgejo', consumer, { idp: { dmz_ip: '' } });
+    const problems = findBrokenCapabilityDerivations('forgejo', consumer, {
+      idp: { auth_url: '' },
+    });
     expect(problems[0].reason).toBe('empty-value');
   });
 
   it('flags unresolved-ref when the resolved value is still a template', () => {
     const problems = findBrokenCapabilityDerivations('forgejo', consumer, {
-      idp: { dmz_ip: '$self:caddy_dmz_ip' },
+      idp: { auth_url: '$self:auth_url' },
     });
     expect(problems[0].reason).toBe('unresolved-ref');
-    expect(problems[0].value).toBe('$self:caddy_dmz_ip');
+    expect(problems[0].value).toBe('$self:auth_url');
   });
 
   it('returns nothing when the field resolves to a concrete value', () => {
     const problems = findBrokenCapabilityDerivations('forgejo', consumer, {
-      idp: { dmz_ip: '10.0.10.10' },
+      idp: { auth_url: 'https://auth.celilo.computer' },
     });
     expect(problems).toHaveLength(0);
   });

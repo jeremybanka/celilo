@@ -19,6 +19,26 @@ interface TechnitiumSecrets {
   [key: string]: string;
 }
 
+/**
+ * Technitium's Split Horizon DNS app — needed to serve source-based
+ * split-horizon answers (ISS-0156, v2/INTERNAL_DNS_ZONE_VIEWS.md). A
+ * caddy-fronted hostname is served by an APP record (type=APP) whose
+ * `recordData` maps client-network → answer, instead of a plain A record.
+ * The store URL is stable; the app name is what Technitium lists it under.
+ */
+export const SPLIT_HORIZON_APP_NAME = 'Split Horizon';
+export const SPLIT_HORIZON_APP_URL =
+  'https://download.technitium.com/dns/apps/SplitHorizonApp-v11.zip';
+const SPLIT_HORIZON_CLASS_PATH = 'SplitHorizon.SimpleAddress';
+
+/** A segmented zone that has a configured subnet — gets a recordData entry. */
+export interface ZoneSubnet {
+  /** Zone name (dmz/app/secure). Unused in the JSON (the subnet is the key). */
+  zone: string;
+  /** The zone's client subnet in CIDR form (operator config, never hardcoded). */
+  subnet: string;
+}
+
 export interface CreateTechnitiumDnsInternalDeps {
   fetchImpl: Fetcher;
   baseUrl: string;
@@ -31,7 +51,67 @@ export interface CreateTechnitiumDnsInternalDeps {
    * absent we fall back to `defaultZone` (single-zone behaviour).
    */
   zones?: string[];
+  /**
+   * Segmented zones (dmz/app/secure) with their client subnets, for source-based
+   * split-horizon (ISS-0156). For a caddy-fronted host each subnet becomes a
+   * Split Horizon recordData key answering caddy's zone-routable IP; in-zone
+   * clients get that instead of the natIp default. Empty = no per-zone answers
+   * (a fronted host then answers the natIp everywhere). Derived from the
+   * firewall's network.<zone>.subnet.
+   */
+  zoneSubnets?: ZoneSubnet[];
+  /**
+   * Firewall zone-gateway IPs (ISS-0156). An `internal`-zone query reaching this
+   * dmz resolver is NAT'd to the firewall's zone-gateway address, which sits
+   * inside a protected subnet and would otherwise match that zone's recordData
+   * entry; an explicit `<gw>/32` key answers the natIp instead so internal
+   * clients aren't mistaken for in-zone hosts. Derived from network.<zone>.gateway.
+   */
+  gatewayIps?: string[];
+  /** The `internal` zone subnet → answered the natIp (network.internal.subnet). */
+  internalSubnet?: string;
   logger: HookLogger;
+}
+
+/**
+ * Build the Split Horizon app's `recordData` JSON for a caddy-fronted host
+ * (ISS-0156, v2/INTERNAL_DNS_ZONE_VIEWS.md). Maps each protected-zone subnet →
+ * [caddyIp] (in-zone clients reach caddy at its zone-routable dmz IP); the
+ * built-in `private`/`public` networks → [natIp] (LAN + everyone else reach it
+ * only through the firewall DNAT); and each firewall zone-gateway as `<gw>/32` →
+ * [natIp] (a more-specific entry so NAT'd internal traffic landing on a zone
+ * gateway isn't treated as an in-zone host).
+ *
+ * Pure (Rule 10.1) and deterministic: subnet keys are emitted in zoneSubnets
+ * order, then sorted gateway /32 keys, then `private`, then `public`, so an
+ * unchanged desired state yields byte-identical JSON. Exported for unit testing.
+ */
+export function buildSplitHorizonAppData(
+  zoneSubnets: ZoneSubnet[],
+  caddyIp: string,
+  natIp: string,
+  gatewayIps: string[],
+  internalSubnet?: string,
+): string {
+  const data: Record<string, string[]> = {};
+  for (const z of zoneSubnets) {
+    if (z.subnet.length > 0) data[z.subnet] = [caddyIp];
+  }
+  // Firewall zone-gateway /32s → natIp: an `internal` query reaching this dmz
+  // resolver via the DNS-ingress DNAT is SNAT'd to the firewall's dmz gateway,
+  // which lands inside the dmz subnet; the /32 wins (most-specific) so it gets
+  // the natIp, not the in-zone answer (ISS-0156, confirmed via live probe).
+  for (const gw of [...new Set(gatewayIps.filter((g) => g.length > 0))].sort()) {
+    data[`${gw}/32`] = [natIp];
+  }
+  // The `internal` subnet → natIp (for a source-preserved internal client).
+  if (internalSubnet && internalSubnet.length > 0) data[internalSubnet] = [natIp];
+  // Catch-all for anything outside the managed zones. Deliberately NOT "private":
+  // Technitium's SimpleAddress treats "private" as the whole RFC1918 group, which
+  // SHADOWS the more-specific protected 10.x CIDRs (confirmed via live probe —
+  // a 10.0.20.x app client matched "private" → natIp instead of its zone view).
+  data.public = [natIp];
+  return JSON.stringify(data);
 }
 
 /**
@@ -141,7 +221,19 @@ async function technitiumApi(
 export function createTechnitiumDnsInternal(
   deps: CreateTechnitiumDnsInternalDeps,
 ): DnsInternalCapability {
-  const { fetchImpl, baseUrl, adminPassword, defaultZone, zones, logger } = deps;
+  const {
+    fetchImpl,
+    baseUrl,
+    adminPassword,
+    defaultZone,
+    zones,
+    zoneSubnets,
+    gatewayIps,
+    internalSubnet,
+    logger,
+  } = deps;
+  const segmentSubnets = zoneSubnets ?? [];
+  const segmentGateways = gatewayIps ?? [];
 
   // `multiZone` reflects the ORIGINAL configured set: when zones were declared
   // (domain + managed_domains), a host that matches none gets its own
@@ -197,6 +289,63 @@ export function createTechnitiumDnsInternal(
     knownZones.push(zone);
   }
 
+  // Whether the "Split Horizon" DNS app has been confirmed installed this
+  // session (cached like the token so each fronted register doesn't re-list).
+  let splitHorizonReady = false;
+  /**
+   * Idempotently install Technitium's "Split Horizon" DNS app — required before
+   * adding the APP records that serve source-based split-horizon (ISS-0156). No-op
+   * if already installed.
+   */
+  async function ensureSplitHorizonApp(token: string): Promise<void> {
+    if (splitHorizonReady) return;
+    const listed = await technitiumApi(fetchImpl, baseUrl, 'apps/list', token, {});
+    const apps = ((listed.response as { apps?: Array<{ name?: string }> })?.apps ?? []).map(
+      (a) => a.name,
+    );
+    if (!apps.includes(SPLIT_HORIZON_APP_NAME)) {
+      logger.info(`Installing Technitium "${SPLIT_HORIZON_APP_NAME}" app for split-horizon DNS`);
+      await technitiumApi(fetchImpl, baseUrl, 'apps/downloadAndInstall', token, {
+        name: SPLIT_HORIZON_APP_NAME,
+        url: SPLIT_HORIZON_APP_URL,
+      });
+    }
+    splitHorizonReady = true;
+  }
+
+  /** True on "record not found / zone missing" delete responses (tolerated). */
+  function isAlreadyGone(error: unknown): boolean {
+    const msg = error instanceof Error ? error.message : String(error);
+    return (
+      msg.includes('was not found') ||
+      msg.includes('does not exist') ||
+      msg.includes('No such zone') ||
+      msg.includes('does not exist for') ||
+      msg.includes('no such record exists') ||
+      msg.includes('Cannot delete record') ||
+      msg.includes('cannot be deleted')
+    );
+  }
+
+  /** Delete a record type for a host, tolerating "already gone". */
+  async function deleteRecordType(
+    host: string,
+    zone: string,
+    token: string,
+    params: Record<string, string>,
+  ): Promise<void> {
+    try {
+      await technitiumApi(fetchImpl, baseUrl, 'zones/records/delete', token, {
+        domain: host,
+        zone,
+        ...params,
+      });
+    } catch (error) {
+      if (!isAlreadyGone(error)) throw error;
+      logger.info(`Record already gone: ${host}`);
+    }
+  }
+
   return {
     async registerRecord(request) {
       const token = await getToken();
@@ -204,10 +353,49 @@ export function createTechnitiumDnsInternal(
       // Only auto-create a zone we RESOLVED. An explicit request.zone is the
       // caller's contract — trust it exists (matches pre-ISS-0029 behaviour).
       if (!request.zone) await ensureZone(zone, token);
+
+      // ISS-0156 split-horizon: a caddy-fronted host (zoneRoutableValue set and
+      // distinct from the natIp default) is served by a "Split Horizon" APP
+      // record — protected-zone clients get caddy's zone-routable IP, everyone
+      // else (private/public) gets the natIp. A plain A record SHADOWS the APP
+      // record (confirmed), so we add the APP record and DELETE any plain A.
+      const fronted =
+        typeof request.zoneRoutableValue === 'string' &&
+        request.zoneRoutableValue.length > 0 &&
+        request.zoneRoutableValue !== request.value;
+
+      if (fronted && request.type === 'A') {
+        await ensureSplitHorizonApp(token);
+        const appData = buildSplitHorizonAppData(
+          segmentSubnets,
+          request.zoneRoutableValue as string,
+          request.value,
+          segmentGateways,
+          internalSubnet,
+        );
+        logger.info(
+          `Registering split-horizon APP record: ${request.host} → ${request.zoneRoutableValue} (in-zone) / ${request.value} (natIp) in zone ${zone}`,
+        );
+        await technitiumApi(fetchImpl, baseUrl, 'zones/records/add', token, {
+          domain: request.host,
+          zone,
+          type: 'APP',
+          appName: SPLIT_HORIZON_APP_NAME,
+          classPath: SPLIT_HORIZON_CLASS_PATH,
+          recordData: appData,
+          overwrite: 'true',
+        });
+        // Remove the plain A so the APP record actually answers.
+        await deleteRecordType(request.host, zone, token, {
+          type: 'A',
+          ipAddress: request.value,
+        });
+        return;
+      }
+
       logger.info(
         `Registering ${request.type} record: ${request.host} → ${request.value} in zone ${zone}`,
       );
-
       try {
         await technitiumApi(fetchImpl, baseUrl, 'zones/records/add', token, {
           domain: request.host,
@@ -220,38 +408,35 @@ export function createTechnitiumDnsInternal(
         const msg = error instanceof Error ? error.message : String(error);
         if (msg.includes('already exists')) {
           logger.info(`Record already exists: ${request.host}`);
-          return;
+        } else {
+          throw error;
         }
-        throw error;
       }
+      // A host that was previously fronted keeps a stale APP record here, but a
+      // plain A record SHADOWS the APP (confirmed), so the natIp answer wins —
+      // de-fronting needs no extra cleanup call.
     },
 
     async deleteRecord(request) {
       const token = await getToken();
       // No ensureZone on delete — if the zone doesn't exist, the record is
-      // already gone (tolerated below alongside missing-record errors).
+      // already gone (tolerated by deleteRecordType).
       const zone = zoneForHost(request.host, request.zone);
       logger.info(`Deleting ${request.type} record: ${request.host} from zone ${zone}`);
 
-      try {
-        await technitiumApi(fetchImpl, baseUrl, 'zones/records/delete', token, {
-          domain: request.host,
-          zone,
-          type: request.type,
-          ipAddress: request.value,
+      // Delete the plain record AND any split-horizon APP record for the host —
+      // a fronted host has an APP record instead of an A (ISS-0156), so we must
+      // clear both to fully deregister.
+      await deleteRecordType(request.host, zone, token, {
+        type: request.type,
+        ipAddress: request.value,
+      });
+      if (request.type === 'A') {
+        await deleteRecordType(request.host, zone, token, {
+          type: 'APP',
+          appName: SPLIT_HORIZON_APP_NAME,
+          classPath: SPLIT_HORIZON_CLASS_PATH,
         });
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
-        if (
-          msg.includes('was not found') ||
-          msg.includes('does not exist') ||
-          msg.includes('No such zone') ||
-          msg.includes('does not exist for')
-        ) {
-          logger.info(`Record already gone: ${request.host}`);
-          return;
-        }
-        throw error;
       }
     },
   };
@@ -265,6 +450,17 @@ export default defineCapabilityFunction<'dns_internal', TechnitiumConfig, Techni
     const containerIp = systems[0]?.ipv4_address ?? '';
     const baseUrl = `http://${containerIp}:5380`;
 
+    // Segmented-zone subnets/gateways for split-horizon APP records (ISS-0156),
+    // derived from the firewall's network.<zone>.subnet/gateway via source:system
+    // vars. A zone with no configured subnet is simply omitted (no in-zone entry).
+    const zoneSubnets: ZoneSubnet[] = [];
+    if (config.dmz_subnet) zoneSubnets.push({ zone: 'dmz', subnet: config.dmz_subnet });
+    if (config.app_subnet) zoneSubnets.push({ zone: 'app', subnet: config.app_subnet });
+    if (config.secure_subnet) zoneSubnets.push({ zone: 'secure', subnet: config.secure_subnet });
+    const gatewayIps = [config.dmz_gateway, config.app_gateway, config.secure_gateway].filter(
+      (g): g is string => typeof g === 'string' && g.length > 0,
+    );
+
     return createTechnitiumDnsInternal({
       fetchImpl: fetch,
       baseUrl,
@@ -274,6 +470,9 @@ export default defineCapabilityFunction<'dns_internal', TechnitiumConfig, Techni
       // `www.celilo.computer` is added to the celilo.computer zone, not the
       // primary `domain` (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D2).
       zones: zonesFromConfig(config),
+      zoneSubnets,
+      gatewayIps,
+      internalSubnet: config.internal_subnet,
       logger,
     });
   },

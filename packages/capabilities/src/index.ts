@@ -114,7 +114,7 @@ export type {
   PortOrRange,
 } from './firewall';
 export type { DhcpServerCapability } from './dhcp-server';
-export type { DnsInternalCapability, DnsRecordRequest } from './dns-internal';
+export type { DnsInternalCapability, DnsRecordRequest, ViewOverride } from './dns-internal';
 export { registrableDomain } from './dns-internal';
 export type { CrossModuleReadCapability } from './cross-module-read';
 

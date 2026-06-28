@@ -764,10 +764,17 @@ export function createPublicWeb({
       // internally regardless of which route prompted us.
       if (dnsInternal && internalDnsIp && requestHostname !== defaultHostname) {
         try {
+          // Source-based split-horizon (ISS-0156): when the default answer is the
+          // natIp, in-zone clients (who can't route to it) need caddy's zone IP.
+          // Carry it so the provider materializes per-zone view overrides; omit
+          // it on a flat network where natIp == caddyIp (no override needed).
+          const zoneRoutableValue =
+            caddyIp && internalDnsIp !== caddyIp ? caddyIp : undefined;
           await dnsInternal.registerRecord({
             host: requestHostname,
             type: 'A',
             value: internalDnsIp,
+            zoneRoutableValue,
           });
         } catch (error) {
           const msg = error instanceof Error ? error.message : String(error);

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createMockRunner } from '@celilo/capabilities';
 import type { MockRunnerResponse } from '@celilo/capabilities';
-import { createFirewallWithDeps } from './firewall-functions';
+import { createFirewallWithDeps, ensureEgressNat } from './firewall-functions';
 
 const baseConfig = {
   firewallIp: '192.168.0.254',
@@ -68,6 +68,47 @@ describe('createFirewallWithDeps — direct external access', () => {
     expect(natDnat?.cmd).toContain('--to-destination 10.0.10.10:80');
     expect(natDnat?.cmd).not.toContain('-i eth1');
     expect(calls.some((c) => c.cmd.includes('ip addr add 192.168.0.253/32'))).toBe(true);
+  });
+
+  test('ingressIp: dedicated internal-only ingress — assigns the IP, DNATs it, NO public exposure (ISS-0156)', async () => {
+    const responses: MockRunnerResponse[] = [
+      // ensureIpAssigned: look up the firewall iface, then add the ingress IP.
+      { match: 'ip -o addr show to', result: { ok: true, stdout: '2: eth0 inet 192.168.0.254/24 scope global eth0', stderr: '' } },
+      { match: 'ip addr add', result: { ok: true, stdout: '', stderr: '' } },
+      { match: '-C PREROUTING', result: { ok: false, stdout: '', stderr: 'no such rule' } },
+      { match: '-A PREROUTING', result: { ok: true, stdout: '', stderr: '' } },
+      { match: '-C FORWARD', result: { ok: false, stdout: '', stderr: 'no such rule' } },
+      { match: '-A FORWARD', result: { ok: true, stdout: '', stderr: '' } },
+      { match: 'iptables-save', result: { ok: true, stdout: '', stderr: '' } },
+    ];
+    const { run, calls } = createMockRunner(responses);
+    const fw = createFirewallWithDeps({ run, config: baseConfig });
+
+    const result = await fw.exposeService({
+      internalIp: '10.0.10.53', // resolver's dmz IP
+      ports: [53],
+      protocol: 'UDP',
+      description: 'dns-internal ingress',
+      ingressIp: '192.168.0.252', // dedicated DNS-ingress IP (IPAM-allocated on internal)
+    });
+
+    // Reports the ingress IP as the single reachable address.
+    expect(result).toEqual({ externalIp: '192.168.0.252', natIp: '192.168.0.252' });
+
+    // The dedicated ingress IP is assigned to the firewall interface.
+    expect(calls.some((c) => c.cmd.includes('ip addr add 192.168.0.252/32'))).toBe(true);
+
+    // DNAT targets the ingress IP, no `-i` restriction (any zone), → resolver:53.
+    const dnat = calls.find((c) => c.cmd.includes('-A PREROUTING') && c.cmd.includes('-d 192.168.0.252'));
+    expect(dnat?.cmd).toContain('--dport 53');
+    expect(dnat?.cmd).toContain('--to-destination 10.0.10.53:53');
+    expect(dnat?.cmd).not.toContain('-i ');
+
+    // NO public exposure: never detects/uses an external interface, never DNATs
+    // an external IP, and never touches the shared natIp.
+    expect(calls.some((c) => c.cmd.includes('ip -o addr show scope global'))).toBe(false);
+    expect(calls.some((c) => c.cmd.includes('-d 203.0.113.5'))).toBe(false);
+    expect(calls.some((c) => c.cmd.includes('192.168.0.253'))).toBe(false);
   });
 
   test('skips DNAT add when rule already exists', async () => {
@@ -308,5 +349,38 @@ describe('createFirewallWithDeps.unexposeService', () => {
     );
     expect(upstreamDelete).toBeDefined();
     expect(upstreamDelete?.cmd).toContain('--dport 443');
+  });
+});
+
+describe('ensureEgressNat (ISS-0156)', () => {
+  const ipAddrExternal = [
+    '1: lo    inet 127.0.0.1/8 scope global lo',
+    '2: eth0  inet 192.168.0.254/24 scope global eth0',
+    '3: eth1  inet 203.0.113.5/24 scope global eth1',
+  ].join('\n');
+  const ipAddrNoExternal = [
+    '1: lo   inet 127.0.0.1/8 scope global lo',
+    '2: eth0 inet 192.168.0.254/24 scope global eth0',
+  ].join('\n');
+
+  test('MASQUERADEs on the external interface only (not blanket)', () => {
+    const { run, calls } = createMockRunner([
+      { match: 'ip -o addr show scope global', result: { ok: true, stdout: ipAddrExternal, stderr: '' } },
+      { match: '-C POSTROUTING', result: { ok: false, stdout: '', stderr: 'no rule' } },
+      { match: '-A POSTROUTING', result: { ok: true, stdout: '', stderr: '' } },
+      { match: 'iptables-save', result: { ok: true, stdout: '', stderr: '' } },
+    ]);
+    ensureEgressNat(run, '192.168.0.254', () => {});
+    const masq = calls.find((c) => c.cmd.includes('-A POSTROUTING') && c.cmd.includes('MASQUERADE'));
+    expect(masq?.cmd).toContain('-o eth1'); // scoped to the external interface
+    expect(masq?.cmd).toContain('-t nat');
+  });
+
+  test('no-op when there is no external interface (upstream-delegation topology)', () => {
+    const { run, calls } = createMockRunner([
+      { match: 'ip -o addr show scope global', result: { ok: true, stdout: ipAddrNoExternal, stderr: '' } },
+    ]);
+    ensureEgressNat(run, '192.168.0.254', () => {});
+    expect(calls.some((c) => c.cmd.includes('MASQUERADE'))).toBe(false);
   });
 });

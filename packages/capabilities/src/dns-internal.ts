@@ -13,10 +13,39 @@ export interface DnsRecordRequest {
   host: string;
   /** DNS record type (e.g., "A", "CNAME") */
   type: string;
-  /** Record value (e.g., IP address for A records) */
+  /** Record value (e.g., IP address for A records) — the LAN/default answer.
+   *  For a caddy-fronted service this is the firewall natIp, the only address
+   *  unmanaged LAN devices can route to (ISS-0094). */
   value: string;
-  /** Zone to register in (defaults to primary_zone if omitted) */
+  /** Zone to register in (defaults to primary_zone if omitted). Selects the
+   *  authoritative *domain* the record lives under (longest-suffix) — NOT a
+   *  source-network audience. Orthogonal to `zoneRoutableValue`. */
   zone?: string;
+  /**
+   * Optional second answer for in-zone clients (source-based split-horizon —
+   * v2/INTERNAL_DNS_ZONE_VIEWS.md). When set on an A record, the provider keeps
+   * `value` (the natIp) as the default/authoritative answer for LAN clients and
+   * materializes per-zone *view* overrides answering THIS value to clients
+   * inside the segmented zones (dmz/app/secure), which cannot route to the
+   * natIp. For a caddy-fronted hostname this is caddy's zone-routable IP (its
+   * dmz address). Ignored by providers that don't implement views, and for
+   * non-A records. Distinct from `zone`: that picks the domain, this picks the
+   * answer for a different audience of the same record.
+   */
+  zoneRoutableValue?: string;
+}
+
+/**
+ * One caddy-fronted hostname's in-zone answer for source-based split-horizon
+ * (v2/INTERNAL_DNS_ZONE_VIEWS.md). `ip` is caddy's zone-routable address (its
+ * dmz IP) — the answer given to clients inside the segmented zones, who can't
+ * route to the natIp the LAN/default record carries.
+ */
+export interface ViewOverride {
+  /** Fully qualified fronted hostname (e.g., "git.celilo.computer"). */
+  host: string;
+  /** In-zone answer — caddy's zone-routable IP. */
+  ip: string;
 }
 
 export interface DnsInternalCapability {
@@ -25,6 +54,20 @@ export interface DnsInternalCapability {
 
   /** Delete a DNS record from the internal zone. */
   deleteRecord(request: DnsRecordRequest): Promise<void>;
+
+  /**
+   * Reconcile the COMPLETE set of source-based split-horizon view overrides
+   * (ISS-0156). The provider materializes the full set durably — e.g. rewriting
+   * the Unbound view include (one `view:` clause per segmented zone, all
+   * `local-data`) and reloading — so a reboot re-reads persistent config rather
+   * than losing ephemeral state. This call is the SINGLE WRITER: the passed set
+   * is authoritative, so a host absent from it is removed. Idempotent.
+   *
+   * Optional: providers without source-zone view support omit it; callers
+   * feature-detect (`if (cap.reconcileViews)`). The natIp/default answer is
+   * still carried by `registerRecord` — this only manages the in-zone overrides.
+   */
+  reconcileViews?(overrides: ViewOverride[]): Promise<void>;
 }
 
 /**

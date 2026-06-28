@@ -13,8 +13,9 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { defineHook } from '@celilo/capabilities';
+import { defineHook, execRunner } from '@celilo/capabilities';
 import type { IptablesConfig } from '../celilo/types';
+import { ensureEgressNat } from './firewall-functions';
 
 export interface ProvidedNetwork {
   zone: string;
@@ -65,6 +66,21 @@ export default defineHook<IptablesConfig, [], [], 'on_install'>({
   requires: [],
   optional: [],
   handler: async ({ config, logger }) => {
+    // Egress NAT on the firewall's external interface (ISS-0156) — independent of
+    // zone provisioning. celilo OWNS the firewall's WAN NAT (scoped to the
+    // external interface), instead of relying on a blanket MASQUERADE that would
+    // also NAT inter-zone traffic and break source-based DNS views. No-op when
+    // there's no external interface (upstream-delegation topology).
+    if (config.firewall_ip) {
+      try {
+        ensureEgressNat(execRunner, config.firewall_ip, (m) => logger.info(`iptables: ${m}`));
+      } catch (err) {
+        logger.warn(
+          `iptables: egress NAT setup failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+
     const networks = parseProvidedNetworks(config.provided_networks);
     if (networks.length === 0) {
       logger.info(

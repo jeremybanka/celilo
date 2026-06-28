@@ -12,7 +12,13 @@ requires:
     memory: 512
     disk: 10
     storage: local-lvm
-    zone: internal
+    # dmz (a PROTECTED zone), not `internal`: source-based split-horizon views
+    # (ISS-0156, v2/INTERNAL_DNS_ZONE_VIEWS.md) require the resolver to see each
+    # querying client's real source IP. fw-main routes between protected zones
+    # without NAT, so a dmz-resident resolver sees real protected sources; only
+    # `internal` is NAT'd (→ natIp default). `internal` devices reach this
+    # resolver via the firewall DNS-ingress DNAT.
+    zone: dmz
 
 optional:
   capabilities:
@@ -23,6 +29,11 @@ optional:
     # multi-zone split-horizon (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D1).
     - name: dns_registrar
       version: 4.0.0
+    # Optional: used by on_install to DNAT a dedicated DNS-ingress IP (:53) so
+    # `internal`-zone devices can reach this dmz-resident resolver (ISS-0156,
+    # v2/INTERNAL_DNS_ZONE_VIEWS.md). Absent → only protected zones reach it.
+    - name: firewall
+      version: 1.0.0
 
 provides:
   capabilities:
@@ -40,6 +51,7 @@ provides:
           domain: $self:domain
       functions:
         - register_record
+        - delete_record
       secrets:
         - name: api_token
           type: string
@@ -83,6 +95,79 @@ variables:
       type: integer
       required: false
       description: VLAN tag for network (auto-derived from zone configuration)
+      source: infrastructure
+
+    # Segmented-zone subnets (written to system config by the firewall as
+    # network.<zone>.subnet). Split-horizon APP records map these client subnets
+    # to caddy's zone-routable IP; everyone else gets the natIp (ISS-0156,
+    # v2/INTERNAL_DNS_ZONE_VIEWS.md). Optional: a zone with no configured subnet
+    # gets no in-zone entry. Never hardcode a subnet (CLAUDE.md).
+    - name: dmz_subnet
+      type: string
+      required: false
+      description: DMZ zone client subnet (derived from firewall system config)
+      source: system
+      derive_from: "$system:network.dmz.subnet"
+
+    - name: app_subnet
+      type: string
+      required: false
+      description: App zone client subnet (derived from firewall system config)
+      source: system
+      derive_from: "$system:network.app.subnet"
+
+    - name: secure_subnet
+      type: string
+      required: false
+      description: Secure zone client subnet (derived from firewall system config)
+      source: system
+      derive_from: "$system:network.secure.subnet"
+
+    # The `internal` zone subnet → answered the natIp in split-horizon APP records
+    # (a source-preserved internal client). Distinct from the protected subnets,
+    # which get caddy's zone IP. NOT "private" (that RFC1918 group would shadow the
+    # protected 10.x CIDRs in Technitium's SimpleAddress app — ISS-0156).
+    - name: internal_subnet
+      type: string
+      required: false
+      description: Internal (LAN) zone subnet (derived from system config)
+      source: system
+      derive_from: "$system:network.internal.subnet"
+
+    # Segmented-zone GATEWAY IPs (network.<zone>.gateway). A firewall-NAT'd
+    # `internal` query that lands on a zone gateway must still get the natIp, not
+    # be treated as an in-zone host — the APP record routes those /32s to natIp
+    # (ISS-0156).
+    - name: dmz_gateway
+      type: string
+      required: false
+      description: DMZ zone gateway IP (derived from firewall system config)
+      source: system
+      derive_from: "$system:network.dmz.gateway"
+
+    - name: app_gateway
+      type: string
+      required: false
+      description: App zone gateway IP (derived from firewall system config)
+      source: system
+      derive_from: "$system:network.app.gateway"
+
+    - name: secure_gateway
+      type: string
+      required: false
+      description: Secure zone gateway IP (derived from firewall system config)
+      source: system
+      derive_from: "$system:network.secure.gateway"
+
+    # Dedicated firewall-DNAT'd ingress IP on the `internal` subnet (ISS-0156).
+    # Declaring this infrastructure variable opts the module into IPAM allocating
+    # a free `internal`-subnet address at generate time; on_install passes it to
+    # firewall.exposeService({ ingressIp }) so `internal` devices reach this
+    # dmz-resident resolver's :53.
+    - name: dns_ingress_ip
+      type: string
+      required: false
+      description: Dedicated internal-subnet ingress IP DNAT'd to this resolver's :53 (IPAM-allocated)
       source: infrastructure
 
     # User-configurable variables
@@ -164,6 +249,11 @@ base_module_aspect:
     # $infra:main.ipv4_address is technitium's own host IP (CIDR-stripped),
     # populated by IPAM (container_service) or the machine pool at install time.
     dns_server_ip: $infra:main.ipv4_address
+    # ISS-0156: technitium now lives in `dmz`. Protected-zone systems reach it
+    # directly at dns_server_ip (its dmz IP); `internal`-zone systems can't route
+    # into the 10-net, so they use the firewall DNS-ingress DNAT. Empty when no
+    # firewall fronts the resolver — the role then falls back to dns_server_ip.
+    dns_ingress_ip: $self:dns_ingress_ip
 
 # Event-driven internal-DNS auto-registration (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D5,
 # v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md). As the dns_internal provider, technitium

@@ -18,7 +18,11 @@ import type { DnsInternalCapability, HookLogger } from '@celilo/capabilities';
 import { and, eq, inArray, or } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
 import { capabilities as capabilitiesTable, modules, webRoutes } from '../db/schema';
-import { loadCapabilityFunctions, resolveFirewallNatIp } from '../hooks/capability-loader';
+import {
+  loadCapabilityFunctions,
+  resolveCaddyZoneIp,
+  resolveFirewallNatIp,
+} from '../hooks/capability-loader';
 import { runNamedHook } from '../hooks/run-named-hook';
 import type { HookName } from '../hooks/types';
 import { getModuleSystems } from './deployed-systems';
@@ -137,13 +141,21 @@ export async function backfillWebRouteDns(
     return;
   }
 
+  // caddy's zone-routable IP — the in-zone split-horizon answer (ISS-0156). When
+  // it differs from the natIp, each fronted hostname carries it as
+  // `zoneRoutableValue`; the provider's reconcileViews (driven from the ledger by
+  // the registration wrapper) materializes the per-zone view overrides.
+  const caddyZoneIp = await resolveCaddyZoneIp(db);
+  const zoneRoutableValue = caddyZoneIp && caddyZoneIp !== natIp ? caddyZoneIp : undefined;
+  const viewNote = zoneRoutableValue ? ` (in-zone view → ${zoneRoutableValue})` : '';
+
   logger.info(
-    `Backfilling ${hostnames.length} web-route hostname(s) into '${moduleId}' at ${natIp}`,
+    `Backfilling ${hostnames.length} web-route hostname(s) into '${moduleId}' at ${natIp}${viewNote}`,
   );
   const failures: string[] = [];
   for (const host of hostnames) {
     try {
-      await dnsInternal.registerRecord({ host, type: 'A', value: natIp });
+      await dnsInternal.registerRecord({ host, type: 'A', value: natIp, zoneRoutableValue });
     } catch (err) {
       failures.push(`${host}: ${err instanceof Error ? err.message : String(err)}`);
     }

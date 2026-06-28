@@ -10,9 +10,16 @@
  * Replaces: technitium-pipeline for split-horizon DNS verification
  */
 
-import { afterAll, describe, test } from 'bun:test';
+import { afterAll, describe, expect, test } from 'bun:test';
+import { join } from 'node:path';
 import { createObserverTransport, network, progress, publicResolverIp, VantageProbe } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
+
+const KNOT_MODULE_DIR = join(import.meta.dir, '..');
+// iptables too: deployFirewall does `module import iptables`, and the ISS-0156
+// egress-NAT change needs local source — publish it so the import picks up local
+// source, not the registry copy.
+const IPTABLES_MODULE_DIR = join(import.meta.dir, '..', '..', 'iptables');
 
 const DOMAIN = 'iamtheinternet.org';
 // Second registrar-managed domain. knot imports the dns_registrar computed
@@ -23,12 +30,18 @@ const DOMAIN = 'iamtheinternet.org';
 // authoritative for it can't collide with the upstream-forwarding checks
 // (which use ns1.park-your-domain.com, deliberately left un-managed).
 const SECOND_DOMAIN = 'celilo.computer';
-const DNS_IP = '192.168.0.10';
+// ISS-0156: the resolver lives in the dmz now. DNS_IP is its dmz IP, reachable
+// directly from `management` (all-VLAN routes) and localhost on dns-int. An
+// `internal`-zone client can't route into the 10-net, so it must reach the
+// resolver via the firewall's DNS-ingress DNAT (dns_ingress_ip), discovered
+// after deploy below.
+const DNS_IP = '10.0.10.53';
 const TSIG_KEY = 'Y2VsaWxvLWludGVybmFsLWRucy10ZXN0LWtleQ==';
 
 describe('knot + unbound internal DNS', () => {
   let net: NetworkHandle;
   let stageError: string | null = null;
+  let dnsIngressIp = ''; // IPAM-allocated; discovered after the resolver deploys
 
   function requireStage(stage: string) {
     if (stageError) {
@@ -43,15 +56,28 @@ describe('knot + unbound internal DNS', () => {
   test('start network and deploy knot-unbound-internal', async () => {
     try {
       net = await network()
-        .internal({ 'dns-int': DNS_IP })
+        .dmz({ 'dns-int': DNS_IP })
         .observe('internalDevice')
         .start();
 
+      // Publish the LOCAL knot + iptables modules so the test picks up current
+      // source (manifest changes, base-module-aspect tree, the iptables
+      // egress-NAT change). Without this, `module import` pulls the stale
+      // baked-into-the-registry version.
+      progress('publishing local modules', 'modules published');
+      await net.publishModule(KNOT_MODULE_DIR);
+      await net.publishModule(IPTABLES_MODULE_DIR);
+
+      // The firewall provides the dmz zone (writes network.dmz.subnet + nat_ip)
+      // and installs the DNS-ingress DNAT the resolver's on_install relies on.
+      // REQUIRED before placing the resolver in the dmz.
+      progress('deploying firewall (provides dmz + natIp)', 'firewall deployed');
+      await net.deployFirewall({ zones: ['dmz'] });
+
       progress('adding machines', 'machines added');
-      // --ssh-key-file points to the key injected into all e2e containers
-      // zone auto-detected from IP, but --zone makes it explicit
+      // --ssh-key-file points to the key injected into all e2e containers.
       await net.celilo(
-        `machine add ${DNS_IP} --ssh-user root --ssh-key-file /root/.ssh/id_ed25519`,
+        `machine add ${DNS_IP} --ssh-user root --ssh-key-file /root/.ssh/id_ed25519 --zone dmz`,
       );
 
       progress('importing modules', 'modules imported');
@@ -81,6 +107,15 @@ describe('knot + unbound internal DNS', () => {
 
       progress('deploying knot-unbound-internal', 'knot-unbound-internal deployed');
       await net.celilo('module deploy knot-unbound-internal', 120_000);
+
+      // Discover the IPAM-allocated DNS-ingress IP — the firewall natIp by which
+      // an `internal`-zone client (internalDevice) reaches the dmz resolver
+      // through the DNS-ingress DNAT (it can't route into the 10-net directly).
+      const cfg = await net.celilo('module show-config knot-unbound-internal', { check: false });
+      dnsIngressIp = (
+        cfg.stdout.match(/dns_ingress_ip[^\n]*?(\d+\.\d+\.\d+\.\d+)/)?.[1] ?? ''
+      ).trim();
+      console.log(`[dns_ingress_ip] ${dnsIngressIp || '(not found)'}`);
 
       progress.done('knot-unbound-internal deployed');
     } catch (err) {
@@ -192,13 +227,17 @@ describe('knot + unbound internal DNS', () => {
     // Vantage assertion (ISS-0117): a real internal LAN device — not just `management`,
     // which has all-VLAN routes — resolves the freshly-registered record through the
     // internal resolver. Proves the resolution works from the seat a real client occupies.
+    // ISS-0156: the resolver lives in the dmz; internalDevice can't route into the
+    // 10-net, so it must query via the firewall's DNS-ingress DNAT (dns_ingress_ip),
+    // the real production path — never the resolver's dmz IP directly.
+    expect(dnsIngressIp).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
     progress('asserting resolution from an internal device', 'internal device resolves');
     const probe = new VantageProbe(createObserverTransport(net));
     await probe.assertResolvesTo({
       from: 'internalDevice',
       name: testHost,
       method: 'dns',
-      server: DNS_IP,
+      server: dnsIngressIp,
       expected: testIp,
     });
 

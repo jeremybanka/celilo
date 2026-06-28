@@ -63,6 +63,87 @@ function makeDhcp(): DhcpServerCapability & {
   });
 }
 
+function makeFirewall(): {
+  exposeService(req: {
+    internalIp: string;
+    ports: number[];
+    protocol?: string;
+    ingressIp?: string;
+    description: string;
+  }): Promise<{ externalIp: string; natIp: string }>;
+  unexposeService(): Promise<void>;
+  listExposedServices(): Promise<[]>;
+  calls: Array<{ internalIp: string; ports: number[]; protocol?: string; ingressIp?: string }>;
+} {
+  const calls: Array<{
+    internalIp: string;
+    ports: number[];
+    protocol?: string;
+    ingressIp?: string;
+  }> = [];
+  return {
+    calls,
+    async exposeService(req) {
+      calls.push({
+        internalIp: req.internalIp,
+        ports: req.ports,
+        protocol: req.protocol,
+        ingressIp: req.ingressIp,
+      });
+      return { externalIp: req.ingressIp ?? '', natIp: req.ingressIp ?? '' };
+    },
+    async unexposeService() {},
+    async listExposedServices() {
+      return [];
+    },
+  };
+}
+
+describe('knotOnInstall DNS-ingress exposure (ISS-0156)', () => {
+  const cfg = (extra: Record<string, unknown>) =>
+    ({ domain: 'example.org', ...extra }) as unknown as KnotUnboundInternalConfig;
+
+  test('exposes :53 (UDP + TCP) on the dedicated ingress IP when firewall + dns_ingress_ip present', async () => {
+    const fw = makeFirewall();
+    await knotOnInstall({
+      config: cfg({ dns_ingress_ip: '192.168.0.252' }),
+      systems: baseSystems, // resolver at 10.0.10.5
+      logger: createSilentLogger(),
+      // biome-ignore lint/suspicious/noExplicitAny: structural fake for the (newer) firewall cap
+      capabilities: { firewall: fw as any },
+    });
+    expect(fw.calls).toHaveLength(2);
+    expect(fw.calls.map((c) => c.protocol).sort()).toEqual(['TCP', 'UDP']);
+    for (const c of fw.calls) {
+      expect(c.internalIp).toBe('10.0.10.5'); // resolver's own (dmz) IP
+      expect(c.ports).toEqual([53]);
+      expect(c.ingressIp).toBe('192.168.0.252'); // dedicated internal-subnet ingress
+    }
+  });
+
+  test('does nothing firewall-wise when no firewall capability', async () => {
+    // No throw; protected zones reach the resolver directly.
+    await knotOnInstall({
+      config: cfg({ dns_ingress_ip: '192.168.0.252' }),
+      systems: baseSystems,
+      logger: createSilentLogger(),
+      capabilities: {},
+    });
+  });
+
+  test('no exposeService when dns_ingress_ip is unset (no firewall fronting)', async () => {
+    const fw = makeFirewall();
+    await knotOnInstall({
+      config: cfg({}),
+      systems: baseSystems,
+      logger: createSilentLogger(),
+      // biome-ignore lint/suspicious/noExplicitAny: structural fake
+      capabilities: { firewall: fw as any },
+    });
+    expect(fw.calls).toHaveLength(0);
+  });
+});
+
 describe('knotOnInstall', () => {
   test('warns and no-ops when no system deployed', async () => {
     const logger = createSilentLogger();

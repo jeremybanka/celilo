@@ -41,6 +41,14 @@ export interface ExposeServiceOpts {
   ports: PortOrRange[];
   protocol?: Protocol;
   description: string;
+  /**
+   * Optional dedicated INTERNAL ingress IP (ISS-0156). When set, the firewall
+   * assigns this address and DNATs the ports onto it → internalIp, with NO
+   * external/public exposure (unlike the default natIp path, which also DNATs the
+   * external interface). Used by the dns_internal resolver for an internal-only
+   * `:53` ingress on an IPAM-allocated `internal`-subnet address.
+   */
+  ingressIp?: string;
 }
 
 export interface ExposeServiceResult {
@@ -140,6 +148,41 @@ function detectExternalInterface(
   return parseExternalInterface(result.stdout);
 }
 
+/**
+ * Ensure egress NAT (source NAT for traffic leaving to the internet) is applied
+ * to the firewall's EXTERNAL interface — and nowhere else (ISS-0156). A real
+ * firewall MASQUERADEs only on its WAN edge; it does NOT NAT inter-zone traffic
+ * (protected↔protected, or protected↔internal), which must keep its source so
+ * source-based DNS views and zone ACLs work. (The e2e sim's fw-main used to fake
+ * this with a blanket POSTROUTING MASQUERADE that NAT'd everything — this is the
+ * production code path that replaces that.)
+ *
+ * No-op when the firewall has no external interface (the upstream-delegation /
+ * two-layer topology, where egress NAT lives at the upstream firewall). Idempotent.
+ */
+export function ensureEgressNat(run: Runner, firewallIp: string, log: (m: string) => void): void {
+  const ext = detectExternalInterface(run, firewallIp);
+  if (!ext) {
+    log('No external interface — egress NAT applies at the upstream firewall (skipping)');
+    return;
+  }
+  const masqArgs = `-t nat -A POSTROUTING -o ${ext.name} -j MASQUERADE`;
+  if (iptablesCheck(run, firewallIp, toCheckArgs(masqArgs))) {
+    log(`Egress NAT already present on external interface ${ext.name}`);
+  } else {
+    iptables(run, firewallIp, masqArgs);
+    log(`Egress NAT (MASQUERADE) added on external interface ${ext.name}`);
+  }
+  try {
+    // mkdir first: on a fresh firewall /etc/iptables may not exist yet, and a
+    // failed save would leave the egress rule non-persistent across reboot — the
+    // exact reboot-wipe class ISS-0156 exists to eliminate.
+    ssh(run, firewallIp, 'mkdir -p /etc/iptables && iptables-save > /etc/iptables/rules.v4');
+  } catch {
+    log('Warning: could not persist egress NAT rule (may not survive reboot)');
+  }
+}
+
 export interface CreateFirewallDeps {
   run: Runner;
   config: FirewallConfig;
@@ -178,16 +221,14 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
   const { run, config, upstreamFirewall, logger } = deps;
   const log = makeLog(logger);
 
-  // ISS-0098: assign the natIp on the firewall's own interface so it is a
-  // reachable ingress for clients in ANY zone — the address caddy registers in
-  // the internal resolver per ISS-0094. Idempotent (a second `ip addr add`
-  // just logs "already on"). Used by BOTH exposeService paths; previously only
-  // the upstream-delegation path did this, so a firewall WITH an external
-  // interface reported a natIp it never actually created.
-  // NOTE: `ip addr add` is not reboot-persistent (matches the firewall's other
-  // runtime rules, which rely on iptables-save for the DNAT side).
-  function ensureNatIpAssigned(): void {
-    if (!config.natIp) return;
+  // Assign an ingress IP (/32) to the firewall's own interface so it is a
+  // reachable address for clients. Idempotent (`ip addr add` on an existing
+  // address just errors, logged as "already on"). Generalized from the natIp-only
+  // version so the dedicated DNS-ingress IP (ISS-0156) reuses it. NOTE: not
+  // reboot-persistent (matches the firewall's other runtime rules, which rely on
+  // iptables-save for the DNAT side).
+  function ensureIpAssigned(ip: string, label: string): void {
+    if (!ip) return;
     const ifaceResult = run(
       `ssh ${FIREWALL_SSH_OPTS} root@${config.firewallIp} ${JSON.stringify(
         `ip -o addr show to ${config.firewallIp}/32`,
@@ -195,7 +236,7 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
       { timeoutMs: 10_000 },
     );
     if (!ifaceResult.ok) {
-      log(`Warning: could not ensure NAT IP: ${ifaceResult.stderr || ifaceResult.stdout}`);
+      log(`Warning: could not ensure ${label} ${ip}: ${ifaceResult.stderr || ifaceResult.stdout}`);
       return;
     }
     const iface = parseInterfaceFromAddrShow(ifaceResult.stdout);
@@ -205,12 +246,19 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
     }
     const addResult = run(
       `ssh ${FIREWALL_SSH_OPTS} root@${config.firewallIp} ${JSON.stringify(
-        `ip addr add ${config.natIp}/32 dev ${iface}`,
+        `ip addr add ${ip}/32 dev ${iface}`,
       )}`,
       { timeoutMs: 10_000 },
     );
-    if (addResult.ok) log(`NAT IP ${config.natIp} added to ${iface}`);
-    else log(`NAT IP ${config.natIp} already on ${iface}`);
+    if (addResult.ok) log(`${label} ${ip} added to ${iface}`);
+    else log(`${label} ${ip} already on ${iface}`);
+  }
+
+  // ISS-0098: assign the natIp on the firewall's own interface so it is a
+  // reachable ingress for clients in ANY zone — the address caddy registers in
+  // the internal resolver per ISS-0094. Used by BOTH exposeService paths.
+  function ensureNatIpAssigned(): void {
+    ensureIpAssigned(config.natIp, 'NAT IP');
   }
 
   return {
@@ -238,6 +286,55 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
         );
       }
       const protocol = opts.protocol ?? 'TCP';
+
+      // Dedicated INTERNAL ingress (ISS-0156): assign the given IP to the
+      // firewall and DNAT its ports → internalIp, with NO external/public
+      // exposure (no external-interface DNAT). The DNAT carries no `-i`
+      // restriction, so any zone that can route to this IP reaches the service;
+      // conntrack un-DNATs on the return path (the firewall is the service's
+      // gateway), so client source IPs are preserved — which is exactly what the
+      // dmz-resident resolver needs to see the querying client's zone. Used by
+      // the dns_internal resolver for its `:53` ingress on an IPAM-allocated
+      // `internal`-subnet address. Returns early — none of the public-exposure
+      // paths below apply.
+      if (opts.ingressIp) {
+        ensureIpAssigned(opts.ingressIp, 'ingress IP');
+        for (const port of ports) {
+          const dnatArgs = buildDnatArgs({
+            natIp: opts.ingressIp,
+            protocol,
+            port,
+            destIp: opts.internalIp,
+          });
+          const forwardArgs = buildForwardArgs({ protocol, port, destIp: opts.internalIp });
+          if (config.dryRun) {
+            log(`[DRY RUN] Would run on ${config.firewallIp}:`);
+            log(`  iptables ${dnatArgs}`);
+            log(`  iptables ${forwardArgs}`);
+            continue;
+          }
+          if (iptablesCheck(run, config.firewallIp, toCheckArgs(dnatArgs))) {
+            log(`Rule already exists: ingress DNAT ${opts.ingressIp}:${port} → ${opts.internalIp}:${port}`);
+          } else {
+            iptables(run, config.firewallIp, dnatArgs);
+            log(`Added ingress DNAT: ${opts.ingressIp}:${port} → ${opts.internalIp}:${port}`);
+          }
+          if (!iptablesCheck(run, config.firewallIp, toCheckArgs(forwardArgs))) {
+            iptables(run, config.firewallIp, forwardArgs);
+            log(`Added FORWARD: allow ${opts.internalIp}:${port}/${protocol}`);
+          }
+        }
+        if (!config.dryRun) {
+          try {
+            ssh(run, config.firewallIp, 'iptables-save > /etc/iptables/rules.v4');
+          } catch {
+            log('Warning: could not persist rules (may not survive reboot)');
+          }
+        }
+        // externalIp is meaningless for an internal-only ingress; report the
+        // ingress IP itself so callers have a single reachable address.
+        return { externalIp: opts.ingressIp, natIp: opts.ingressIp };
+      }
 
       let externalIp: string;
 

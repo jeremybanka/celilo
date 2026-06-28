@@ -26,8 +26,6 @@ export type ForgejoBuilderConfig = {
   hostname: string;
   /** Forgejo public hostname to register against (derived from source_forge capability) */
   forge_fqdn?: string;
-  /** caddy dmz ingress IP for forge_fqdn, pinned in /etc/hosts (derived from source_forge capability) */
-  forge_dmz_ip?: string;
   /** Forgejo org the runner registers under. Org-scoped so one builder pool serves every repo in the org (celilo + lunacycle). */
   runner_org: string;
   /** Stable name shown in Forgejo's runner list (e.g. celilo-builder-1). */

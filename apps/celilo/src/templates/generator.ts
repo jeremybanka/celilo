@@ -27,7 +27,11 @@ import {
   findBrokenCapabilityDerivations,
 } from '../services/fleet-checks';
 import { selectInfrastructure } from '../services/infrastructure-selector';
-import { deleteModuleConfig, upsertModuleConfig } from '../services/module-config';
+import {
+  deleteModuleConfig,
+  getModuleConfigValue,
+  upsertModuleConfig,
+} from '../services/module-config';
 import type { InfrastructureSelection } from '../types/infrastructure';
 import { convertSecretsToJinja } from '../variables/ansible-resolver';
 import { buildResolutionContext } from '../variables/context';
@@ -727,6 +731,50 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
         success: false,
         error: `IPAM allocation failed: ${error instanceof Error ? error.message : String(error)}`,
       };
+    }
+  }
+
+  // Dedicated DNS-ingress IP (ISS-0156). A dns_internal provider now deploys into
+  // a PROTECTED zone (dmz) so it can see protected-zone query sources for
+  // split-horizon views (v2/INTERNAL_DNS_ZONE_VIEWS.md). `internal` devices have
+  // no route into the 10-net, so they reach the resolver through a firewall DNAT
+  // on a dedicated `internal`-subnet address. A module opts in by declaring a
+  // `dns_ingress_ip` infrastructure variable; we allocate a free IP from the
+  // `internal` subnet via IPAM and RESERVE it (so it's never re-handed-out),
+  // idempotently (reuse the stored value on re-generate). The resolver's
+  // on_install passes it to firewall.exposeService({ ingressIp }).
+  const wantsDnsIngress = manifest.variables?.owns?.some(
+    (v) => v.name === 'dns_ingress_ip' && v.source === 'infrastructure',
+  );
+  if (wantsDnsIngress) {
+    const existing = getModuleConfigValue(moduleId, 'dns_ingress_ip', db)?.value;
+    if (typeof existing === 'string' && existing.length > 0) {
+      log.success(`Using existing DNS-ingress IP ${existing} for ${moduleId}`);
+    } else {
+      const subnetRow = db.$client
+        .prepare('SELECT value FROM system_config WHERE key = ?')
+        .get('network.internal.subnet') as { value: string } | undefined;
+      if (!subnetRow?.value) {
+        return {
+          success: false,
+          error:
+            'network.internal.subnet is not configured — required to allocate the ' +
+            'dns_internal DNS-ingress IP (ISS-0156). Ensure the internal network is set up first.',
+        };
+      }
+      const { allocateIPFromSubnet, reserveIP } = await import('../ipam/allocator');
+      const { stripCIDR } = await import('../ipam/subnet-parser');
+      try {
+        const ip = stripCIDR(await allocateIPFromSubnet(subnetRow.value, 'internal', db));
+        await reserveIP(ip, 'internal', `dns-ingress:${moduleId}`, null, db);
+        upsertModuleConfig(db, moduleId, 'dns_ingress_ip', ip);
+        log.success(`Allocated DNS-ingress IP ${ip} (internal subnet) for ${moduleId}`);
+      } catch (error) {
+        return {
+          success: false,
+          error: `DNS-ingress IP allocation failed: ${error instanceof Error ? error.message : String(error)}`,
+        };
+      }
     }
   }
 

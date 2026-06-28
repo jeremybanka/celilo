@@ -13,13 +13,25 @@
 #                     running on. Available but not consumed here
 #                     (D3: aspects can branch on zone if needed).
 
+# Per-zone resolver address (ISS-0156, v2/INTERNAL_DNS_ZONE_VIEWS.md). The
+# resolver lives in `dmz`. Protected zones (dmz/app/secure) route to it directly
+# at knot_server_ip (its dmz IP). The `internal` zone can't route into the 10-net,
+# so it must use the firewall's dedicated DNS-ingress DNAT (dns_ingress_ip).
+# Falls back to knot_server_ip when no DNS-ingress IP exists (no firewall).
+- name: Select the resolver address for this system's zone
+  ansible.builtin.set_fact:
+    dns_client_target: >-
+      {{ dns_ingress_ip
+         if (target_zone == 'internal' and (dns_ingress_ip | default('')) | length > 0)
+         else knot_server_ip }}
+
 - name: Write /etc/resolv.conf pointing at the internal resolver
   ansible.builtin.copy:
     dest: /etc/resolv.conf
     content: |
       # Managed by celilo's base-module aspect from knot-unbound-internal.
       # Do not edit by hand — the next aspect fan-out will overwrite.
-      nameserver {{ knot_server_ip }}
+      nameserver {{ dns_client_target }}
     owner: root
     group: root
     mode: '0644'

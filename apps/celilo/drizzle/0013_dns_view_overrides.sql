@@ -1,0 +1,1 @@
+ALTER TABLE `dns_internal_records` ADD `zone_routable_ip` text;

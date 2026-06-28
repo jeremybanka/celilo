@@ -69,31 +69,6 @@ export async function runnerSetup(deps: RunnerSetupDeps): Promise<void> {
   const remote = (remoteCmd: string): RunResult =>
     run(`ssh -o StrictHostKeyChecking=no -o ConnectTimeout=10 root@${containerIp} "${remoteCmd}"`);
 
-  // 0. Pin forge_fqdn -> caddy's dmz ingress IP in the LXC's /etc/hosts. The
-  //    runner lives in the dmz; the shared resolver answers the firewall natIp
-  //    for the public FQDN, which a dmz host can't route to (ISS-0095) — so
-  //    `register` (and the daemon's subsequent polling) would hang. caddy
-  //    serves the forge on its dmz IP in the same subnet. Mirrors forgejo's
-  //    own idp_dmz_ip /etc/hosts pin. Must run BEFORE register, and persists
-  //    so the long-running daemon resolves the forge correctly too.
-  const forgeDmzIp = config.forge_dmz_ip;
-  if (forgeDmzIp) {
-    logger.info(`Pinning ${forgeFqdn} -> ${forgeDmzIp} (caddy dmz ingress) in /etc/hosts`);
-    const hostsLine = `${forgeDmzIp} ${forgeFqdn}`;
-    const pin = remote(
-      `grep -qF ${shellQuote(hostsLine)} /etc/hosts || echo ${shellQuote(hostsLine)} >> /etc/hosts`,
-    );
-    if (!pin.ok) {
-      throw new Error(`Failed to pin ${forgeFqdn} in /etc/hosts: ${pin.stderr || pin.stdout}`);
-    }
-  } else {
-    logger.warn(
-      'forge_dmz_ip did not resolve from source_forge — registration may hang if the runner ' +
-        'is in a zone that cannot route to the forge FQDN (ISS-0095). Is forgejo redeployed ' +
-        'with the updated source_forge data block?',
-    );
-  }
-
   // 1. Obtain an org-scoped registration token (runs in this hook process;
   //    can't be plumbed back into the already-finished Ansible run).
   logger.info(`Requesting a runner registration token for org '${config.runner_org}'`);
