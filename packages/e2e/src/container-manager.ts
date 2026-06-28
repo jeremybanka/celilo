@@ -692,6 +692,27 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
         gateway: ZONE_GATEWAYS[zone],
       }));
 
+      // fw-main is a firewall container, not a target machine, so the
+      // network readiness wait (target-setup) does NOT cover its sshd. Poll
+      // until the firewall accepts SSH before `machine add` — otherwise a
+      // transient first-connect times out (spawnSync ETIMEDOUT) and aborts the
+      // whole deploy, cascading into unrelated "module not found" failures
+      // (#222). This is a readiness wait on the real prerequisite, not a sleep.
+      await waitFor(
+        async () => {
+          const probe = dockerExec(
+            projectName,
+            composeDir,
+            'management',
+            `ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -i /root/.ssh/id_ed25519 root@${firewallIp} hostname`,
+            15_000,
+          );
+          return probe.exitCode === 0;
+        },
+        60_000,
+        `firewall ${firewallIp} sshd`,
+      );
+
       // fw-main is registered as an internal-zone machine; iptables
       // deploys to it and (Phase 2) writes the provided zones to system
       // config from its on_install hook.

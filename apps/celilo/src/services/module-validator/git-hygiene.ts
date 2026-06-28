@@ -85,30 +85,49 @@ export function checkModuleStale(moduleDir: string): StalenessIssue | null {
  * directory tarball, etc.) — git operations return null/empty and we
  * skip the check.
  */
-export function checkGitHygiene(modulePath: string): Check[] {
+export function checkGitHygiene(modulePath: string, versionSourceKind?: string): Check[] {
   const checks: Check[] = [];
 
-  const stale = checkModuleStale(modulePath);
-  if (stale) {
-    checks.push({
-      category: 'git_hygiene',
-      name: 'stale-version drift',
-      status: 'fail',
-      message: [
-        'src commits past last manifest.yml change',
-        `  src commit:        ${stale.lastSrcCommit.slice(0, 12)}`,
-        `  manifest.yml commit: ${stale.lastManifestCommit.slice(0, 12)}`,
-        '  Bump manifest.yml#version (semver change), or touch it',
-        '  (release-only — auto-revision picks the next +N), then commit.',
-      ].join('\n'),
-    });
-  } else {
+  // The source-after-manifest stale gate guards a HAND-MAINTAINED module's
+  // version (the default — `recipe` kind / unset version_source). For
+  // changeset-versioned modules the version is authored via .changeset/ +
+  // `celilo module version` and ordered by the +N revision, so source moving
+  // past the manifest is the NORMAL case, not drift; for pin modules the version
+  // is checked against the upstream resolver, not git ancestry. Skip the gate for
+  // both (v2/MODULE_VERSIONING.md / ISS-0151).
+  if (versionSourceKind === 'changeset' || versionSourceKind === 'pin') {
     checks.push({
       category: 'git_hygiene',
       name: 'stale-version drift',
       status: 'ok',
-      message: 'manifest.yml is current with respect to module src',
+      message:
+        versionSourceKind === 'changeset'
+          ? 'version_source: changeset — changeset-authored version, ordered by +N; source-after-manifest gate N/A'
+          : 'version_source: pin — version checked against the upstream resolver, not git ancestry',
     });
+  } else {
+    const stale = checkModuleStale(modulePath);
+    if (stale) {
+      checks.push({
+        category: 'git_hygiene',
+        name: 'stale-version drift',
+        status: 'fail',
+        message: [
+          'src commits past last manifest.yml change',
+          `  src commit:        ${stale.lastSrcCommit.slice(0, 12)}`,
+          `  manifest.yml commit: ${stale.lastManifestCommit.slice(0, 12)}`,
+          '  Bump manifest.yml#version (semver change), or touch it',
+          '  (release-only — auto-revision picks the next +N), then commit.',
+        ].join('\n'),
+      });
+    } else {
+      checks.push({
+        category: 'git_hygiene',
+        name: 'stale-version drift',
+        status: 'ok',
+        message: 'manifest.yml is current with respect to module src',
+      });
+    }
   }
 
   try {

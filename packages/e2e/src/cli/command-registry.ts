@@ -26,11 +26,14 @@ export const COMMANDS: CommandDef[] = [
     description: 'Run e2e tests — pass a module path or pattern, or --all / --all-modules',
     flags: [
       { name: '--all', description: 'Run the full regression: every module suite + top-level e2e/tests/' },
+      { name: '--complete', description: 'Alias of --all: run every test, including ci-unsafe (quarantined) ones' },
+      { name: '--ci-safe', description: 'Full regression EXCEPT tests marked cele2e-ci-unsafe (used by the nightly)' },
       { name: '--all-modules', description: 'Run e2e tests for all modules with e2e/ directories' },
       { name: '--keep', description: 'Keep network running after tests' },
       { name: '--reuse', description: 'Reuse existing network if running' },
       { name: '--live', description: 'Use live (non-simulated) internet' },
       { name: '--published', description: 'Use published .netapp packages' },
+      { name: '--notify', description: 'Desktop notification when the run finishes' },
     ],
   },
   {
@@ -73,7 +76,12 @@ export const COMMANDS: CommandDef[] = [
   },
   {
     name: 'status',
-    description: 'Show network status and DNS health',
+    description: 'Show run-lock holder + network status (exit 3 if busy)',
+    flags: [{ name: '--json', description: 'Emit a machine-readable lock snapshot for polling' }],
+  },
+  {
+    name: 'release',
+    description: 'Free a run-lock left by --keep/up (does not tear down)',
   },
   {
     name: 'load',
@@ -99,7 +107,7 @@ export const COMMANDS: CommandDef[] = [
 
 export const UP_PRESETS = ['--caddy', '--full-stack', '--infrastructure'];
 
-export const RUN_FLAGS = ['--all', '--all-modules', '--keep', '--reuse', '--live', '--published'];
+export const RUN_FLAGS = ['--all', '--complete', '--ci-safe', '--all-modules', '--keep', '--reuse', '--live', '--published', '--notify'];
 
 export const DOWN_FLAGS = ['--keep', '--all'];
 

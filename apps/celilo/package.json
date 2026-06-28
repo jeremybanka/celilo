@@ -1,6 +1,6 @@
 {
   "name": "@celilo/cli",
-  "version": "0.6.0",
+  "version": "0.8.1",
   "description": "Celilo — home lab orchestration CLI",
   "type": "module",
   "bin": {
@@ -11,7 +11,10 @@
     "src/",
     "drizzle/",
     "schemas/",
-    "tsconfig.json"
+    "tsconfig.json",
+    "AGENTS.md",
+    "CELILO_SUBSYSTEMS.md",
+    "CELILO_CORE_MODULES.md"
   ],
   "keywords": [
     "celilo",

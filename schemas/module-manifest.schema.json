@@ -27,6 +27,25 @@
     "description": {
       "type": "string"
     },
+    "version_source": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "pin",
+            "changeset",
+            "recipe"
+          ]
+        },
+        "resolver": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
     "requires": {
       "type": "object",
       "properties": {
@@ -82,6 +101,15 @@
                   "storage": {
                     "type": "string",
                     "description": "Proxmox storage backend (defaults to system config)"
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "lxc",
+                      "vm"
+                    ],
+                    "default": "lxc",
+                    "description": "Proxmox provisioning type: lxc (default) or vm (qemu, for Docker / kernel-module workloads). Modules declare this explicitly; celilo never infers it. Moot for machine-pool / external infra."
                   },
                   "zone": {
                     "type": "string",
@@ -144,7 +172,8 @@
               },
               "data": {
                 "type": "object",
-                "additionalProperties": {}
+                "additionalProperties": {},
+                "default": {}
               },
               "computed": {
                 "type": "array",

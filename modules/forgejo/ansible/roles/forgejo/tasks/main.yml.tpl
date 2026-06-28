@@ -101,6 +101,7 @@
     state: link
     owner: root
     group: forgejo
+  register: forgejo_binary_link
   notify: Restart forgejo
 
 # Config file. Secrets land here, so mode 0640 (root + forgejo only).
@@ -243,6 +244,31 @@
     group: root
     mode: "0644"
   notify: Restart forgejo
+
+# Forgejo's `web` command does NOT auto-apply pending DB migrations: a binary
+# whose schema is ahead of the on-disk DB refuses to serve, and the post-start
+# `forgejo admin` CLI tasks below run the NEW binary against the OLD schema and
+# fail ("no such column: ..."). On a version change we must therefore stop the
+# old process, run `forgejo migrate` explicitly, then start the new binary on
+# the migrated schema. Gated on the binary symlink actually changing so routine
+# same-version re-deploys stay a no-op (zero downtime). The migrate is run as
+# the forgejo user so the DB + WAL files keep forgejo:forgejo ownership.
+# @psbanka 2026-06 — ISS-0167 (verified: 15.0.0 `web` never serves a 9.0.0-schema DB).
+- name: Stop Forgejo before migrating (binary/version change only)
+  ansible.builtin.systemd:
+    name: forgejo
+    state: stopped
+  when: forgejo_binary_link is changed
+
+- name: Run Forgejo DB migrations before starting the new binary (binary/version change only)
+  ansible.builtin.command:
+    cmd: /opt/forgejo/forgejo --config /etc/forgejo/app.ini migrate
+  become: true
+  become_user: forgejo
+  environment:
+    GITEA_WORK_DIR: /var/lib/forgejo
+  changed_when: true
+  when: forgejo_binary_link is changed
 
 - name: Enable and start forgejo
   ansible.builtin.systemd:

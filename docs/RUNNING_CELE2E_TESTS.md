@@ -3,12 +3,15 @@
 ## TL;DR
 
 ```sh
-~/.claude/scripts/claude-oom-cleanup.sh   # idempotent recovery
-infra/scripts/cele2e-run.sh <test-name>   # fire ONE test detached, prints RUNID + LOG
-infra/scripts/cele2e-run.sh --all         # fire the FULL regression (every test) detached
-tail -f /tmp/cele2e-<runid>.log           # watch progress in another terminal
-celilo events tail --limit 5 | grep -A 8 "e2e.run.completed.<runid>"   # structured result
+cele2e status                  # is the shared infra free? (exit 3 = busy)
+cele2e run <test-name>         # run ONE test (foreground)
+cele2e run --all               # run the FULL regression (every test)
+cele2e run <test-name> --notify  # …and ping the desktop when it finishes
 ```
+
+Runs touch a single shared Docker resource, so cele2e serializes them with a
+machine-global lock (see **Concurrency** below). Just run `cele2e` directly —
+there is no wrapper script anymore.
 
 ## Running the full regression (all tests)
 
@@ -18,162 +21,123 @@ suites (`modules/*/e2e/*.test.ts`) and the top-level ones (`e2e/tests/*.test.ts`
 
 ```sh
 cele2e list               # see exactly what --all will run (grouped, with counts)
-cele2e run --all          # foreground, from the infra repo root
-infra/scripts/cele2e-run.sh --all   # same, but detached (the Claude-safe path)
+cele2e run --all          # every module suite + top-level e2e/tests/
+cele2e run --all-modules  # just the module suites (no top-level tests)
 ```
 
 `cele2e run --all` resolves the repo root itself (via `E2E_INVOKE_CWD`), so it
 works through the `./cele2e` wrapper's internal `cd` and is immune to which
-directory you invoke it from. `--all-modules` runs just the module suites (no
-top-level tests). The detached wrapper's `--all` mode uses the **workspace**
-`./cele2e` (not the globally-installed one) because `run --all` may not exist in
-an older published `cele2e`. A literal `cele2e-run.sh all` is accepted as an
-alias for `--all`.
+directory you invoke it from. The whole suite is ~45–60 min; a single named test
+is the right unit for iteration.
 
-## Why this script exists
+For a long run you don't want to babysit, fire it in the background (from Claude:
+`Bash` with `run_in_background: true`) and add `--notify` for a banner on
+completion.
 
-The Claude Code harness has a memory bug where the harness process swells to 20–43 GB at the moment a `Bash` task containing `cele2e` completes. We confirmed it reproducibly across three different shapes:
+## Concurrency — the run-lock
 
-- `Bash` foreground call to `cele2e run …` → harness OOMs at task reap.
-- `Bash` with `run_in_background: true` waiting on a `cele2e` command → harness OOMs when notified of done.
-- `Agent` dispatch to a `cele2e-runner` subagent → harness OOMs during subagent completion handling.
+cele2e is a **single shared resource**: the shared infra is one global compose
+project (`celilo-e2e-shared`) and each run's start-of-run cleanup tears down
+every `celilo-e2e-*` container. To stop two actors (two Claude sessions, or a
+session + a human) from clobbering each other, cele2e holds an exclusive
+**run-lock** (`~/.cache/celilo-e2e/run.lock`) for the duration of any
+`run` / `build-infra` / `up`.
 
-In every case memory was flat *throughout the test run* and only cliffed *at completion*, regardless of whether the test passed or failed. The cause appears to live in the harness's task-completion handler, upstream of our code; we don't have a fix.
+- A second invocation while one is active **fails fast (exit 3)** naming the
+  holder — its session (branch + worktree), test, and age.
+- Poll before/while waiting: `cele2e status` (human) or `cele2e status --json`
+  (`{free, holder}`; exit 0 = free, 3 = busy). When busy, wait and re-poll
+  rather than forcing.
+- A crashed holder's lock **self-heals** — on the same host, PID-liveness is
+  authoritative, so the next run reclaims a dead holder's lock automatically.
+- Override the holder label with `CELILO_E2E_SESSION=<name>` if the
+  branch+worktree default isn't descriptive enough.
 
-`scripts/cele2e-run.sh` works around the bug by **fully detaching cele2e from the Claude harness**:
-
-```sh
-nohup bash -c "cele2e run '$TEST_NAME' > '$LOG' 2>&1; echo \$? > '$EXIT_FILE'" \
-  </dev/null >/dev/null 2>&1 & disown
-```
-
-The Bash tool returns sub-second with just the RUNID/LOG/marker info. Claude (or a human script) polls a small log file for the `Full logs:` sentinel that cele2e emits at completion, then reads the structured result from the bus event payload (`e2e.run.completed.<runId>`). The harness never has a long-running task to reap.
-
-The script also handles two adjacent annoyances:
-
-- **Lunacycle's local `node_modules/.bin` shadows the global `cele2e` binary.** The wrapper forces `PATH=$HOME/.bun/bin:$PATH` so the published `cele2e` wins.
-- **macOS has no `setsid`.** `nohup … & disown` is sufficient on Darwin.
-
-## What about `cele2e-wait`?
-
-`cele2e-wait` (in `@celilo/e2e`) is a useful wrapper for non-Claude callers: CI scripts, ad-hoc tooling, anything that wants `cele2e run` plus a structured JSON exit summary. It also has an orphan-watchdog that prevents `cele2e-wait` orphans from polling forever after a parent crash.
-
-For the **Claude path** we skip it. The watchdog mistakes intentional detach for a parent crash and self-exits before emitting its JSON, so we can't rely on its return value. Plus running `cele2e` directly avoids one process layer.
-
-## How to use the wrapper
-
-### 1. Cleanup first
-
-Always run the recovery script before a test, in case a previous Claude session crashed and left orphans:
-
-```sh
-~/.claude/scripts/claude-oom-cleanup.sh
-```
-
-This is idempotent — it kills any leftover `cele2e-wait` processes, runs `cele2e down --all` to remove the shared docker network, and clears `/tmp/claude-*-cwd` scratch.
-
-### 2. Fire the test detached
-
-```sh
-infra/scripts/cele2e-run.sh <test-name> [extra-args]
-```
-
-`extra-args` get forwarded to `cele2e run` unchanged — `--keep`, `--reuse`, `--published`, etc.
-
-The wrapper prints stable `KEY=value` lines for the caller to parse:
-
-```
-RUNID=df46bf1b-…
-TEST=iptables-deploy
-LOG=/tmp/cele2e-df46bf1b-….log
-EXIT_FILE=/tmp/cele2e-df46bf1b-….exit
-WAIT_FOR_MARKER=Full logs:
-RESULT_EVENT_TYPE=e2e.run.completed.df46bf1b-…
-```
-
-The runid is also written to `/tmp/celilo-current-runid.txt` for ergonomics.
-
-### 3. Watch progress
-
-In another terminal:
-
-```sh
-tail -f /tmp/cele2e-<runid>.log
-```
-
-Or if you're driving from Claude, use the `Monitor` tool with a poll loop that greps the log for `Full logs:` and exits when found:
-
-```sh
-LOG=/tmp/cele2e-<runid>.log
-while true; do
-  [ -f "$LOG" ] && grep -q "Full logs:" "$LOG" && { echo DONE; break; }
-  echo "polling..."  # one event line per Monitor tick
-  sleep 20
-done
-```
-
-### 4. Read the result
-
-```sh
-# Exit code from cele2e itself:
-cat /tmp/cele2e-<runid>.exit
-
-# Structured result from the bus:
-celilo events tail --limit 5 | grep -A 8 "e2e.run.completed.<runid>"
-```
-
-The bus payload has `total`, `passed`, `failed`, `durationMs`, and `resultsDir` (where the rich logs live).
-
-### 5. Failure diagnosis
-
-```sh
-tail -30 /tmp/cele2e-<runid>.log | sed 's/\x1b\[[0-9;]*m//g'
-```
-
-The last line of the log is `Full logs: /Users/.../infra/results/<timestamp>/`. The `output.log` in there has the full test transcript, but **never `cat` it whole** — it can be megabytes of ANSI. `head`, `tail`, and `grep -E "fail|Error|Traceback"` are the safe shapes.
-
-## Hard rules
-
-- **Always use the wrapper.** Don't run `cele2e run`, `cele2e-wait`, or `cele2e` directly via Claude's `Bash` tool — they OOM the harness at completion.
-- **Don't use the `cele2e-runner` Claude subagent.** It exists at `~/.claude/agents/cele2e-runner.md.disabled-2026-05-02` (renamed so it's not auto-discovered) — same OOM bug.
-- **Never `cat` a result log.** `tail -30` or `grep | tail -10` is the safe shape.
-- **Never run two cele2e tests concurrently.** The start-of-run cleanup in `@celilo/e2e` force-removes every `celilo-e2e-*` container regardless of `--keep` state.
-- **If Claude OOMs anyway**, kill the harness, run `~/.claude/scripts/claude-oom-cleanup.sh`, restart Claude.
-
-## Diagnostics
+## Diagnostics — `--keep`
 
 For deep debugging, run with `--keep` so the network stays up after the test:
 
 ```sh
-infra/scripts/cele2e-run.sh caddy-direct-internet --keep
+cele2e run caddy-direct-internet --keep
 ```
 
-Then probe the kept network:
+The run-lock is then held in a **`kept` state** (it guards a stack that outlives
+the process), so a subsequent `cele2e run` refuses with exit 3 rather than
+wiping your network. When you're done:
 
 ```sh
-docker ps --format '{{.Names}}' | grep celilo-e2e-
-docker exec <project>-management-1 ...
+cele2e release   # free the lock only (leaves the stack up)
+cele2e down      # tear the stack down AND free the lock
 ```
 
-Running ANY other cele2e command afterwards will wipe the kept network, so finish your debugging before moving on.
+Iterate against the kept stack without re-running from scratch:
 
-## Implementation notes
+```sh
+cele2e run caddy-direct-internet --reuse   # reuses the kept network
+docker ps --format '{{.Names}}' | grep celilo-e2e-
+docker compose -f packages/e2e/config/docker-compose.test.yml -p <project> exec -T <container> bash -c '<cmd>'
+```
 
-- The wrapper lives at `infra/scripts/cele2e-run.sh` and is symlinked to `~/.claude/scripts/cele2e-run.sh` so both paths work.
-- The cleanup script lives at `~/.claude/scripts/claude-oom-cleanup.sh` (harness-specific, not in this repo).
-- The bus events `e2e.run.{started,completed,failed}.<runId>` are emitted by `cele2e run` itself — no custom integration required.
-- The orphan-watchdog inside `cele2e-wait` was added in `@celilo/e2e@0.7.6` to protect the unintentional-orphan case (still useful for non-Claude callers).
+## Reading the result
+
+`cele2e run` prints a summary and a `Full logs:` line pointing at
+`results/<timestamp>/`. The structured payload is on the bus:
+
+```sh
+celilo events tail --limit 5 | sed 's/\x1b\[[0-9;]*m//g' | grep -A 8 "e2e.run.completed.<runId>"
+```
+
+The payload has `total`, `passed`, `failed`, `durationMs`, and `resultsDir`.
+(cele2e generates a `runId` per invocation; CI can inject a known one via
+`CELE2E_RUN_ID` to subscribe before launching.)
+
+## Failure diagnosis
+
+Per-test transcripts live at `results/<timestamp>/<test>/output.log`. They can be
+megabytes of ANSI — **never `cat` one whole.** Safe shapes:
+
+```sh
+tail -30 results/<timestamp>/<test>/output.log | sed 's/\x1b\[[0-9;]*m//g'
+grep -E "fail|Error|Traceback" results/<timestamp>/<test>/output.log | tail -10
+```
+
+## If Docker state is wedged
+
+Start-of-run cleanup now removes **all** `celilo-e2e-*` containers, networks, and
+volumes by name prefix, so a botched-mount orphan from a crashed or
+different-path prior run self-heals on the next run. To nuke by hand anyway:
+
+```sh
+docker ps -aq --filter name=celilo-e2e | xargs -r docker rm -f
+docker network ls --format '{{.Name}}' | grep '^celilo-e2e' | xargs -r docker network rm
+docker volume prune -f
+```
+
+On macOS, run cele2e from a checkout under `~`, never `/private/tmp` — Docker
+Desktop doesn't bind-mount unshared host paths, so a worktree there gets empty
+bind-mounts and DNS never converges.
 
 ## Management image is baked from install.sh
 
-`cele2e build-infra` produces `celilo-e2e/management:latest` by running the published `install.sh` (from `modules/celilo-website/site/public/install.sh`) inside a vanilla Bun container, against simulated `celilo.computer` and a hand-rolled npm-compat registry that serves the `@celilo/*` workspace packages. If install.sh regresses, build-infra fails loudly with the script's own output.
+`cele2e build-infra` produces `celilo-e2e/management:latest` by running the
+published `install.sh` (from `modules/celilo-website/site/public/install.sh`)
+inside a vanilla Bun container, against simulated `celilo.computer` and a
+hand-rolled npm-compat registry that serves the `@celilo/*` workspace packages.
+If install.sh regresses, build-infra fails loudly with the script's own output.
 
-Side effect: the install.sh path has continuous coverage via every test run, *and* the standalone regression test at `packages/e2e/tests/install-sh.test.ts`.
+Side effect: the install.sh path has continuous coverage via every test run,
+*and* the standalone regression test at `packages/e2e/tests/install-sh.test.ts`.
 
 When build-infra fails at the bake step:
 
-1. Run `cele2e run install-sh` — the focused regression test exercises the same path with cleaner failure output.
+1. Run `cele2e run install-sh` — the focused regression test exercises the same
+   path with cleaner failure output.
 2. Inspect `modules/celilo-website/site/public/install.sh` for whatever changed.
-3. If a workspace package fails to `bun pm pack` (missing files, broken `exports`, unresolved workspace dep), fix the source and rebuild — the pack step in `e2e-build` is the same `bun pm pack` real publishing uses, so a fix here also unblocks `npm publish`.
+3. If a workspace package fails to `bun pm pack` (missing files, broken
+   `exports`, unresolved workspace dep), fix the source and rebuild — the pack
+   step in `e2e-build` is the same `bun pm pack` real publishing uses, so a fix
+   here also unblocks `npm publish`.
 
-`celilo-e2e/management:vanilla` (the un-baked starting point) is preserved on the host so the install-sh test can reproduce the bake from scratch.
+`celilo-e2e/management:vanilla` (the un-baked starting point) is preserved on the
+host so the install-sh test can reproduce the bake from scratch.
+

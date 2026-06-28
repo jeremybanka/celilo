@@ -1090,7 +1090,7 @@ export const COMMANDS: CommandDef[] = [
   },
   {
     name: 'proxmox',
-    description: 'Proxmox cluster introspection (nodes, capacity)',
+    description: 'Proxmox cluster introspection (nodes, capacity, instance sizing)',
     subcommands: [
       {
         name: 'node',
@@ -1100,6 +1100,70 @@ export const COMMANDS: CommandDef[] = [
             name: 'list',
             description: 'List cluster nodes with live capacity (RAM/CPU/disk)',
             args: [{ name: 'service-id', description: 'Proxmox service (optional if only one)' }],
+          },
+        ],
+      },
+      {
+        name: 'vm',
+        description: 'celilo-provisioned VM sizing',
+        subcommands: [
+          {
+            name: 'list',
+            description: 'List celilo VMs with desired vs actual size',
+            args: [{ name: 'service-id', description: 'Proxmox service (optional if only one)' }],
+          },
+          {
+            name: 'resize',
+            description: 'Resize a celilo VM (canonical size + reconcile)',
+            args: [{ name: 'name', description: 'Instance name (module/hostname)' }],
+            flags: [
+              { name: 'memory', description: 'New RAM in MB', takesValue: true },
+              { name: 'cpu', description: 'New vCPU count', takesValue: true },
+              { name: 'force', description: 'Override the node capacity check', takesValue: false },
+              {
+                name: 'allow-reboot',
+                description: 'Approve the stop/start a resize needs',
+                takesValue: false,
+              },
+              { name: 'skip-backup', description: 'Skip the pre-resize backup', takesValue: false },
+              {
+                name: 'yes',
+                description: 'Auto-approve reboot + backup (headless)',
+                takesValue: false,
+              },
+            ],
+          },
+        ],
+      },
+      {
+        name: 'ct',
+        description: 'celilo-provisioned container (LXC) sizing',
+        subcommands: [
+          {
+            name: 'list',
+            description: 'List celilo containers with desired vs actual size',
+            args: [{ name: 'service-id', description: 'Proxmox service (optional if only one)' }],
+          },
+          {
+            name: 'resize',
+            description: 'Resize a celilo container (canonical size + reconcile)',
+            args: [{ name: 'name', description: 'Instance name (module/hostname)' }],
+            flags: [
+              { name: 'memory', description: 'New RAM in MB', takesValue: true },
+              { name: 'cpu', description: 'New vCPU count', takesValue: true },
+              { name: 'force', description: 'Override the node capacity check', takesValue: false },
+              {
+                name: 'allow-reboot',
+                description: 'Approve the stop/start a resize needs',
+                takesValue: false,
+              },
+              { name: 'skip-backup', description: 'Skip the pre-resize backup', takesValue: false },
+              {
+                name: 'yes',
+                description: 'Auto-approve reboot + backup (headless)',
+                takesValue: false,
+              },
+            ],
           },
         ],
       },

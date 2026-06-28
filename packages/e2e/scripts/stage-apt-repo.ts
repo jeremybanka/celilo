@@ -65,11 +65,24 @@ export function stageAptRepo(repoRoot: string, pkgDir: string): boolean {
   process.stdout.write(`  ${'apt-repo (build debs)'.padEnd(28)} `);
   const t0 = Date.now();
 
+  // The deb must install the EXACT version the npm-registry-sim serves locally
+  // (= apps/celilo/package.json). Pin CELILO_VERSION so the postinst runs
+  // `bun add @celilo/cli@<version>` rather than `@celilo/cli@alpha` (build-deb.sh's
+  // default): the sim has no local `alpha` dist-tag, so an `@alpha` install leaks
+  // to the real npm uplink and pulls a stale published alpha (ISS-0153). Pinning
+  // makes the deb version, the installed npm version, and the test expectation a
+  // single source of truth.
+  const version = currentCeliloVersion(repoRoot);
+
   // Reuse the canonical build-deb scripts so versioning/contents match a
   // real release exactly. build:deb builds both arches; build:deb:bootstrap
   // builds the arch-all meta-package.
   for (const script of ['build:deb', 'build:deb:bootstrap']) {
-    const result = spawnSync('bun', ['run', script], { cwd: repoRoot, stdio: 'pipe' });
+    const result = spawnSync('bun', ['run', script], {
+      cwd: repoRoot,
+      stdio: 'pipe',
+      env: { ...process.env, CELILO_VERSION: version },
+    });
     if (result.status !== 0) {
       console.log(`${red}✗${reset}`);
       console.error(result.stderr?.toString());
@@ -81,7 +94,6 @@ export function stageAptRepo(repoRoot: string, pkgDir: string): boolean {
   // Stage every freshly-built .deb into the pool. dist/ may also hold older
   // versions; copy only the current ones so the repo doesn't advertise
   // stale celilo versions the npm-registry-sim no longer serves.
-  const version = currentCeliloVersion(repoRoot);
   const distDir = join(repoRoot, 'dist');
 
   const debs = readdirSync(distDir).filter((f) => f.endsWith('.deb') && f.includes(version));

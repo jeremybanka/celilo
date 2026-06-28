@@ -87,10 +87,22 @@ function makeLog(logger?: HookLogger): (msg: string) => void {
   };
 }
 
+/**
+ * Canonical SSH options for reaching the firewall host. Matches celilo's own
+ * SSH call sites (machine-detector, deploy-ssh): `UserKnownHostsFile=/dev/null`
+ * so a recreated host's changed key never causes a non-zero exit, and
+ * `LogLevel=ERROR` so the benign "Permanently added '<host>' to the list of
+ * known hosts" warning isn't emitted to stderr. Without these, a first-connect
+ * to the firewall could fail the health check / a command with only that
+ * harmless warning (#241).
+ */
+export const FIREWALL_SSH_OPTS =
+  '-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5';
+
 /** Run an arbitrary shell command on the firewall host via SSH. */
 function ssh(run: Runner, ip: string, cmd: string, timeoutMs = 10_000): string {
   const result = run(
-    `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${ip} ${JSON.stringify(cmd)}`,
+    `ssh ${FIREWALL_SSH_OPTS} root@${ip} ${JSON.stringify(cmd)}`,
     { timeoutMs },
   );
   if (!result.ok) {
@@ -102,7 +114,7 @@ function ssh(run: Runner, ip: string, cmd: string, timeoutMs = 10_000): string {
 /** Run iptables with the given argument string, returning false on non-zero exit. */
 function iptablesCheck(run: Runner, firewallIp: string, args: string): boolean {
   const result = run(
-    `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${firewallIp} ${JSON.stringify(
+    `ssh ${FIREWALL_SSH_OPTS} root@${firewallIp} ${JSON.stringify(
       `iptables ${args} 2>/dev/null`,
     )}`,
     { timeoutMs: 10_000 },
@@ -112,7 +124,7 @@ function iptablesCheck(run: Runner, firewallIp: string, args: string): boolean {
 
 function iptables(run: Runner, firewallIp: string, args: string): void {
   const result = run(
-    `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${firewallIp} ${JSON.stringify(
+    `ssh ${FIREWALL_SSH_OPTS} root@${firewallIp} ${JSON.stringify(
       `iptables ${args}`,
     )}`,
     { timeoutMs: 10_000 },
@@ -127,7 +139,7 @@ function detectExternalInterface(
   firewallIp: string,
 ): { name: string; ip: string } | null {
   const result = run(
-    `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${firewallIp} ${JSON.stringify(
+    `ssh ${FIREWALL_SSH_OPTS} root@${firewallIp} ${JSON.stringify(
       'ip -o addr show scope global',
     )}`,
     { timeoutMs: 10_000 },
@@ -218,7 +230,7 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
   function ensureIpAssigned(ip: string, label: string): void {
     if (!ip) return;
     const ifaceResult = run(
-      `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${config.firewallIp} ${JSON.stringify(
+      `ssh ${FIREWALL_SSH_OPTS} root@${config.firewallIp} ${JSON.stringify(
         `ip -o addr show to ${config.firewallIp}/32`,
       )}`,
       { timeoutMs: 10_000 },
@@ -233,7 +245,7 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
       return;
     }
     const addResult = run(
-      `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${config.firewallIp} ${JSON.stringify(
+      `ssh ${FIREWALL_SSH_OPTS} root@${config.firewallIp} ${JSON.stringify(
         `ip addr add ${ip}/32 dev ${iface}`,
       )}`,
       { timeoutMs: 10_000 },

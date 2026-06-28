@@ -31,6 +31,34 @@ function run(cmd: string, opts?: { cwd?: string; timeout?: number }): string {
 let sharedInfraRunning = false;
 
 /**
+ * Remove ALL celilo-e2e-* Docker resources by name prefix (#212). Used at
+ * start-of-run, where the run-lock guarantees no other session's stack is live.
+ * Graceful compose-down of the shared project first (clean network detach),
+ * then a force sweep that catches orphans from any prior invocation regardless
+ * of compose-project name or the path that created them.
+ */
+function nukeE2eResources(e2eDir: string): void {
+  try {
+    run(`docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} down --volumes --remove-orphans`,
+      { cwd: e2eDir, timeout: 30_000 });
+  } catch {}
+  try {
+    const ids = run('docker ps -aq --filter name=celilo-e2e', { timeout: 10_000 });
+    if (ids.trim()) run(`docker rm -f ${ids.replace(/\n/g, ' ')}`, { timeout: 60_000 });
+  } catch {}
+  try {
+    const nets = run('docker network ls --format "{{.Name}}"')
+      .split('\n')
+      .filter((n) => n.startsWith('celilo-e2e'));
+    for (const net of nets) {
+      try { run(`docker network rm ${net}`, { timeout: 5_000 }); } catch {}
+    }
+  } catch {}
+  try { run('docker network prune -f', { timeout: 10_000 }); } catch {}
+  try { run('docker volume prune -f', { timeout: 10_000 }); } catch {}
+}
+
+/**
  * Check if the shared infrastructure is already running and healthy.
  *
  * "Healthy" means BOTH:
@@ -104,38 +132,14 @@ export async function ensureSharedInfra(): Promise<void> {
 
   const e2eDir = getE2eDir();
 
-  // Clean up any stale shared infra resources
+  // Start-of-run cleanup. We hold the run-lock here (acquired in the runner /
+  // build path before any docker mutation), so NO other session's stack is
+  // live — it is safe to remove EVERY celilo-e2e-* resource by name prefix.
+  // This self-heals orphans left by a crashed / cross-path / cross-checkout
+  // prior run (e.g. a botched-mount container that wedges the next `up`),
+  // which the old compose-project-scoped `down` couldn't see (#212).
   console.log('[progress:start] cleaning up stale shared infrastructure | shared infra cleanup complete');
-  try {
-    run(`docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} down --volumes --remove-orphans`,
-      { cwd: e2eDir, timeout: 30_000 });
-  } catch {}
-
-  // Also clean up any per-test projects that reference our networks
-  try {
-    const networks = run('docker network ls --format "{{.Name}}"')
-      .split('\n')
-      .filter(n => n.startsWith('celilo-e2e-') && !n.startsWith(`${SHARED_PROJECT_NAME}_`));
-    if (networks.length > 0) {
-      const projects = [...new Set(networks.map(n => n.replace(/_[^_]+$/, '')))];
-      for (const project of projects) {
-        try { run(`docker compose -p ${project} down --volumes --remove-orphans`, { timeout: 30_000 }); } catch {}
-      }
-    }
-  } catch {}
-
-  try { run('docker network prune -f', { timeout: 10_000 }); } catch {}
-  try { run('docker volume prune -f', { timeout: 10_000 }); } catch {}
-
-  // Force-remove any leftover networks by name
-  try {
-    const staleNets = run('docker network ls --format "{{.Name}}"')
-      .split('\n')
-      .filter(n => n.startsWith('celilo-e2e'));
-    for (const net of staleNets) {
-      try { run(`docker network rm ${net}`, { timeout: 5_000 }); } catch {}
-    }
-  } catch {}
+  nukeE2eResources(e2eDir);
 
   // Refresh the bundled registry-server source so Dockerfile.registry's
   // COPY resolves whether we're in the monorepo (regenerated from the
@@ -172,11 +176,16 @@ export async function ensureSharedInfra(): Promise<void> {
   run(`docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} up -d`,
     { cwd: e2eDir, timeout: 120_000 });
 
-  // Wait for DNS convergence
+  // Wait for DNS convergence — robustly. The old single 60s window with no
+  // recovery was an intermittent build-infra failure on the builder (#319:
+  // namecheap-dns hadn't served its zone within 60s, and the bare throw gave
+  // no clue why). Now: a longer window, RESTART the DNS container if it's
+  // stuck (re-triggers the zone load), and DUMP diagnostics before giving up.
   console.log('[progress:start] waiting for DNS convergence | DNS converged');
+  const dnsTimeout = 180_000;
   const start = Date.now();
-  const timeout = 60_000;
-  while (Date.now() - start < timeout) {
+  let lastRestart = start;
+  while (Date.now() - start < dnsTimeout) {
     try {
       const result = run(
         `docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} exec -T namecheap-dns dig @127.0.0.1 iamtheinternet.org SOA +short +timeout=2`,
@@ -190,9 +199,34 @@ export async function ensureSharedInfra(): Promise<void> {
     } catch {
       // retry
     }
+    // Recovery: if ~45s have passed since the last (re)start without
+    // converging, the DNS container likely didn't load its zone — restart
+    // it to re-trigger the load instead of waiting out the whole window.
+    if (Date.now() - lastRestart > 45_000) {
+      console.log('[progress:sub] DNS not converged yet — restarting namecheap-dns');
+      try {
+        run(`docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} restart namecheap-dns`,
+          { cwd: e2eDir, timeout: 30_000 });
+      } catch {}
+      lastRestart = Date.now();
+    }
     await new Promise(r => setTimeout(r, 2000));
   }
-  throw new Error('Timeout waiting for shared infrastructure DNS convergence');
+  // Diagnostics before failing, so the log shows WHY it didn't converge.
+  let psOut = '';
+  try {
+    psOut = run(`docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} ps`,
+      { cwd: e2eDir, timeout: 10_000 });
+  } catch {}
+  let dnsLog = '';
+  try {
+    dnsLog = run(`docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} logs --tail 40 namecheap-dns`,
+      { cwd: e2eDir, timeout: 10_000 });
+  } catch {}
+  throw new Error(
+    `Timeout waiting for shared infrastructure DNS convergence (${dnsTimeout / 1000}s)\n` +
+      `--- compose ps ---\n${psOut}\n--- namecheap-dns logs (tail 40) ---\n${dnsLog}`,
+  );
 }
 
 /**

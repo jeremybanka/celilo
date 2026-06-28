@@ -1,6 +1,13 @@
 import { describe, expect, test } from 'bun:test';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { ModuleManifest } from './schema';
-import { type TemplateValidationError, formatTemplateValidationErrors } from './template-validator';
+import {
+  type TemplateValidationError,
+  formatTemplateValidationErrors,
+  validateModuleTemplates,
+} from './template-validator';
 
 /**
  * Create a minimal valid manifest for testing
@@ -64,6 +71,29 @@ describe('template-validator', () => {
       expect(system?.memory).toBe(2048);
       expect(system?.disk).toBe(20);
       expect(system?.storage).toBe('local-lvm');
+    });
+
+    test('accepts $self:{cores,memory,disk,storage} as auto-allocated sizing (ISS-0150)', async () => {
+      // ISS-0150 repointed instance Terraform to read $self:cores/memory/disk/
+      // storage, which are injected at generate time from module_systems (see
+      // variables/context.ts) — not declared in the manifest. They must validate
+      // at `module import` time like vmid/target_ip, or every VM/CT module fails
+      // to import. Regression guard: this previously errored "Self variable
+      // 'cores' not found in module configuration".
+      const manifest = createTestManifest();
+      const dir = await mkdtemp(join(tmpdir(), 'celilo-tpl-'));
+      try {
+        await mkdir(join(dir, 'terraform'), { recursive: true });
+        await writeFile(
+          join(dir, 'terraform/main.tf.tpl'),
+          'cores  = $self:cores\nmemory = $self:memory\ndisk   = $self:disk\nstorage = "$self:storage"\n',
+        );
+        const result = await validateModuleTemplates(dir, manifest);
+        expect(result.errors).toEqual([]);
+        expect(result.success).toBe(true);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
     });
 
     test('validates capability references', async () => {
