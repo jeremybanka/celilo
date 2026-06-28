@@ -534,40 +534,6 @@ complete -F _celilo_completion celilo
 }
 
 /**
- * Generate zsh completion script
- */
-export function generateZshCompletion(): string {
-  return `#compdef celilo
-
-_celilo() {
-    local -a completions
-    local -a words_array
-    local current_word
-
-    # Get current word index (CURRENT is 1-based)
-    current_word=\${CURRENT}
-
-    # Get words from command line
-    words_array=("\${words[@]}")
-
-    # Call celilo to get completions (returns newline-separated list)
-    local result
-    result=$(celilo --get-completions "\${words_array[@]}" "$current_word" 2>/dev/null)
-
-    # Split result into array by newlines
-    completions=("\${(@f)result}")
-
-    # Provide completions
-    if (( \${#completions} > 0 )); then
-        compadd -a completions
-    fi
-}
-
-compdef _celilo celilo
-`;
-}
-
-/**
  * Generate fish completion script.
  *
  * Fish doesn't have an equivalent of bash's `compgen -W` or zsh's `compadd`,

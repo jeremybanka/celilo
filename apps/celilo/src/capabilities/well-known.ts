@@ -227,12 +227,3 @@ export function validateZoneRequirement(
 
   return { valid: true };
 }
-
-/**
- * Get capability data schema with variables resolved
- * Note: This returns the template schema - actual variable resolution happens during generation
- */
-export function getCapabilityDataSchema(capabilityName: string): Record<string, unknown> {
-  const capability = getWellKnownCapability(capabilityName);
-  return structuredClone(capability.data_schema);
-}

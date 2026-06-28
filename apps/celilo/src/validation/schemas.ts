@@ -127,11 +127,6 @@ export const CLIServerResponseSchema = z.object({
 export type CLIServerResponse = z.infer<typeof CLIServerResponseSchema>;
 
 /**
- * Array of strings (for inventory groups, etc.)
- */
-export const StringArraySchema = z.array(z.string());
-
-/**
  * Helper: Parse JSON with Zod validation
  * Wraps JSON.parse() with schema validation and user-friendly error messages
  *
