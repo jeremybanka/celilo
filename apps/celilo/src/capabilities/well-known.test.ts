@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
   WELL_KNOWN_CAPABILITIES,
-  getCapabilityDataSchema,
   getSupportedCapabilities,
   getWellKnownCapability,
   isWellKnown,
@@ -163,64 +162,6 @@ describe('Well-Known Capabilities Registry', () => {
       expect(result.valid).toBe(false);
       expect(result.error).toContain('Unknown capability: unknown_capability');
       expect(result.error).toContain('Supported capabilities');
-    });
-  });
-
-  describe('getCapabilityDataSchema', () => {
-    test('should return data schema for public_web', () => {
-      const schema = getCapabilityDataSchema('public_web');
-
-      expect(schema).toEqual({
-        server: {
-          ip: {
-            primary: '$self:target_ip',
-          },
-          port: 443,
-        },
-      });
-    });
-
-    test('should return data schema for dns_registrar', () => {
-      const schema = getCapabilityDataSchema('dns_registrar');
-
-      expect(schema).toEqual({
-        provider: 'namecheap',
-        domains: '$self:domains',
-        supports: ['dynamic_dns_a_record'],
-      });
-    });
-
-    test('should return data schema for auth', () => {
-      const schema = getCapabilityDataSchema('auth');
-
-      // Note: oidc.issuer_url was removed in MANIFEST_V2 D9 — auth providers
-      // (e.g. authentik) now derive their issuer URL in their own manifest
-      // and expose it through provides.capabilities[].data.
-      expect(schema).toEqual({
-        server: {
-          ip: {
-            primary: '$self:target_ip',
-          },
-          port: 9000,
-        },
-      });
-    });
-
-    test('should return cloned schema (not reference)', () => {
-      const schema1 = getCapabilityDataSchema('public_web');
-      const schema2 = getCapabilityDataSchema('public_web');
-
-      // Modify one schema to test cloning
-      // biome-ignore lint/suspicious/noExplicitAny: intentionally mutating to verify independent copies
-      (schema1 as any).server.port = 8080;
-
-      // Other schema should be unchanged
-      // biome-ignore lint/suspicious/noExplicitAny: accessing mutated property for comparison
-      expect((schema2 as any).server.port).toBe(443);
-    });
-
-    test('should throw error for unknown capability', () => {
-      expect(() => getCapabilityDataSchema('unknown')).toThrow('Unknown capability: unknown');
     });
   });
 

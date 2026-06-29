@@ -32,11 +32,6 @@ export function cloneImage(img: ImageLike): ImageLike {
   };
 }
 
-export function getPixel(img: ImageLike, x: number, y: number): RGB {
-  const i = (y * img.width + x) * 4;
-  return [img.data[i], img.data[i + 1], img.data[i + 2]];
-}
-
 export function setPixel(img: ImageLike, x: number, y: number, c: RGB): void {
   const i = (y * img.width + x) * 4;
   img.data[i] = c[0];
@@ -58,27 +53,3 @@ export function coreMask(img: ImageLike, palette: Palette = DEFAULT_PALETTE): Ma
   return m;
 }
 
-// Mid-bright halo band (used for smear detection): SMEAR_LO <= g < coreMin.
-const SMEAR_LO = 70;
-export function haloMask(img: ImageLike, palette: Palette = DEFAULT_PALETTE): Mask {
-  const { data, width, height } = img;
-  const m = new Uint8Array(width * height);
-  const t = palette.coreMin;
-  for (let i = 0; i < width * height; i++) {
-    const g = data[i * 4 + 1];
-    const b = data[i * 4 + 2];
-    if (g >= SMEAR_LO && g < t && b >= SMEAR_LO) m[i] = 1;
-  }
-  return m;
-}
-
-// Very-bright pad/ring pixels: green AND blue both >= brightMin.
-export function padMask(img: ImageLike, palette: Palette = DEFAULT_PALETTE): Mask {
-  const { data, width, height } = img;
-  const m = new Uint8Array(width * height);
-  const t = palette.brightMin;
-  for (let i = 0; i < width * height; i++) {
-    if (data[i * 4 + 1] >= t && data[i * 4 + 2] >= t) m[i] = 1;
-  }
-  return m;
-}

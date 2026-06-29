@@ -16,7 +16,6 @@ export {
   runDispatcher,
   type RecoveryResult,
 } from './dispatcher';
-export { defineHandler, defineQueryHandler, type HandlerEntrypoint } from './handler';
 export {
   emitDueTimerTicks,
   TIMER_INTERVALS,

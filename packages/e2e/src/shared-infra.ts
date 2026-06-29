@@ -28,8 +28,6 @@ function run(cmd: string, opts?: { cwd?: string; timeout?: number }): string {
   }).trim();
 }
 
-let sharedInfraRunning = false;
-
 /**
  * Remove ALL celilo-e2e-* Docker resources by name prefix (#212). Used at
  * start-of-run, where the run-lock guarantees no other session's stack is live.
@@ -74,10 +72,8 @@ function nukeE2eResources(e2eDir: string): void {
  *     per-test stack failed with "network … declared as external,
  *     but could not be found" when starting per-test services).
  *
- * Source of truth is Docker, never the module-local
- * `sharedInfraRunning` flag in isolation — each test file runs in a
- * fresh bun process so that flag is always `false` at startup. The
- * flag exists only as a within-process cache for redundant calls.
+ * Source of truth is always Docker — each test file runs in a fresh
+ * bun process, so there is no reliable in-process cache to lean on.
  */
 export function isSharedInfraRunning(): boolean {
   try {
@@ -86,20 +82,16 @@ export function isSharedInfraRunning(): boolean {
       { cwd: getE2eDir() },
     );
     if (containers.trim().length === 0) {
-      sharedInfraRunning = false;
       return false;
     }
     const networks = run('docker network ls --format "{{.Name}}"');
     const networkLines = networks.split('\n');
     const haveAll = Object.values(SHARED_NETWORKS).every((n) => networkLines.includes(n));
     if (!haveAll) {
-      sharedInfraRunning = false;
       return false;
     }
-    sharedInfraRunning = true;
     return true;
   } catch {
-    sharedInfraRunning = false;
     return false;
   }
 }
@@ -192,7 +184,6 @@ export async function ensureSharedInfra(): Promise<void> {
         { cwd: e2eDir, timeout: 10_000 },
       );
       if (result.trim().length > 0) {
-        sharedInfraRunning = true;
         console.log('[progress:done] shared infrastructure ready');
         return;
       }
@@ -240,22 +231,5 @@ export async function stopSharedInfra(): Promise<void> {
       { cwd: e2eDir, timeout: 60_000 });
   } catch {
     // Best effort
-  }
-  sharedInfraRunning = false;
-}
-
-/**
- * Execute a command in a shared infrastructure container.
- */
-export function sharedExec(container: string, cmd: string, timeoutMs = 60_000): { stdout: string; exitCode: number } {
-  try {
-    const stdout = run(
-      `docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} exec -T ${container} bash -c ${JSON.stringify(cmd)}`,
-      { cwd: getE2eDir(), timeout: timeoutMs },
-    );
-    return { stdout, exitCode: 0 };
-  } catch (err: unknown) {
-    const e = err as { stdout?: string; status?: number };
-    return { stdout: e.stdout?.toString() ?? '', exitCode: e.status ?? 1 };
   }
 }
