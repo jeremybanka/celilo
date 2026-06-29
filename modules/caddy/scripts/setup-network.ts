@@ -142,12 +142,19 @@ export const defaultRemoteExec: RemoteExec = {
       }
     };
     // getent: does the caddy host resolve the name at all, and to what?
+    // listeners: was caddy actually listening on :80/:443 at the failure? This
+    //   discriminates the connection-refused (#271): caddy listening + refused =>
+    //   the firewall/DNAT/network layer flickered, NOT caddy; no listener => a
+    //   caddy problem.
     // journal: caddy logs Pebble's ACME failure reason (challenge/DNS/connref).
     const resolved = run(`getent hosts ${hostname}`);
+    const listeners = run(
+      "ss -tlnp 2>/dev/null | grep -E ':(80|443)\\b' || netstat -tlnp 2>/dev/null | grep -E ':(80|443)\\b' || echo '(no :80/:443 listener)'",
+    );
     const journal = run(
       `journalctl -u caddy --no-pager | grep -iE "ACME|challenge|obtain|tls|${hostname}" | tail -25`,
     );
-    return `resolves(getent): ${resolved}\ncaddy journal (acme/tls):\n${journal}`;
+    return `resolves(getent): ${resolved}\ncaddy :80/:443 listeners:\n${listeners}\ncaddy journal (acme/tls):\n${journal}`;
   },
 };
 

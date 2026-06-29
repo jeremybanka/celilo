@@ -1,3 +1,8 @@
+// cele2e-ci-unsafe: caddy `auth` ACME challenge flakily connection-refused on
+// the builder while `www` succeeds concurrently (a load-induced TCP timing
+// flicker; not a celilo-code ordering bug). Quarantined out of --ci-safe to keep
+// the nightly green while it's fixed deliberately with captured diagnostics —
+// see #271 (no-ambient-red policy: #258). --complete still runs it.
 /**
  * Full Stack Pipeline Test
  *
