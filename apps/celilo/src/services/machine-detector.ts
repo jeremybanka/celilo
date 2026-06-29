@@ -27,23 +27,45 @@ export class DetectionError extends Error {
 export type CommandRunner = (command: string) => string;
 
 /**
- * Execute SSH command and return output
+ * Per-command SSH timeout. Detection opens a fresh SSH connection per
+ * attribute (hostname, cpu, memory, ...); under load (e.g. the e2e builder
+ * running many containers) a single handshake + command can exceed a tight
+ * budget, surfacing as `spawnSync ... ETIMEDOUT` and failing an
+ * otherwise-healthy `machine add`. 30s gives headroom without masking a
+ * genuinely-unreachable host (which fails fast on connection refusal).
+ */
+const SSH_TIMEOUT_MS = 30_000;
+/** Retry attempts for a detection SSH command. Detection is read-only
+ * (hostname / nproc / free / ...), so retrying a transient timeout is safe. */
+const SSH_ATTEMPTS = 3;
+
+/** Synchronous sleep — detection runs synchronously (execSync), so there's no
+ * async context to await in. */
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * Execute SSH command and return output. Retries transient failures
+ * (connection timeouts under load) with linear backoff — safe because every
+ * detection command is read-only.
  */
 function sshExec(ip: string, user: string, keyPath: string, command: string): string {
-  try {
-    const output = execSync(
-      `ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -i "${keyPath}" ${user}@${ip} "${command}"`,
-      {
+  const sshCmd = `ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=10 -i "${keyPath}" ${user}@${ip} "${command}"`;
+  let lastMessage = 'Unknown error';
+  for (let attempt = 1; attempt <= SSH_ATTEMPTS; attempt++) {
+    try {
+      return execSync(sshCmd, {
         encoding: 'utf8',
         stdio: ['pipe', 'pipe', 'pipe'],
-        timeout: 10000, // 10 second timeout
-      },
-    );
-    return output.trim();
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    throw new DetectionError(`SSH command failed: ${message}`);
+        timeout: SSH_TIMEOUT_MS,
+      }).trim();
+    } catch (error) {
+      lastMessage = error instanceof Error ? error.message : 'Unknown error';
+      if (attempt < SSH_ATTEMPTS) sleepSync(1000 * attempt);
+    }
   }
+  throw new DetectionError(`SSH command failed after ${SSH_ATTEMPTS} attempts: ${lastMessage}`);
 }
 
 /** CommandRunner that SSHes to a remote machine. */

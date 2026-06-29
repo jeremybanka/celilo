@@ -99,12 +99,22 @@ function makeLog(logger?: HookLogger): (msg: string) => void {
 export const FIREWALL_SSH_OPTS =
   '-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5';
 
+/**
+ * Per-command SSH timeout. Bumped from 10s: under e2e builder load the SSH
+ * handshake + remote command can exceed 10s, surfacing as `spawnSync ...
+ * ETIMEDOUT` and failing otherwise-healthy firewall ops (the flake class that
+ * took out caddy port-exposure / validate_config on the builder). 30s gives
+ * headroom without masking a genuinely-unreachable firewall (which fails fast
+ * on connection refusal). A bump rather than a retry: the mutating `iptables
+ * -A` adds are not idempotent, so a blind retry could double-add.
+ */
+const FIREWALL_SSH_TIMEOUT_MS = 30_000;
+
 /** Run an arbitrary shell command on the firewall host via SSH. */
-function ssh(run: Runner, ip: string, cmd: string, timeoutMs = 10_000): string {
-  const result = run(
-    `ssh ${FIREWALL_SSH_OPTS} root@${ip} ${JSON.stringify(cmd)}`,
-    { timeoutMs },
-  );
+function ssh(run: Runner, ip: string, cmd: string): string {
+  const result = run(`ssh ${FIREWALL_SSH_OPTS} root@${ip} ${JSON.stringify(cmd)}`, {
+    timeoutMs: FIREWALL_SSH_TIMEOUT_MS,
+  });
   if (!result.ok) {
     throw new Error(result.stderr || result.stdout || 'ssh failed');
   }
@@ -114,20 +124,16 @@ function ssh(run: Runner, ip: string, cmd: string, timeoutMs = 10_000): string {
 /** Run iptables with the given argument string, returning false on non-zero exit. */
 function iptablesCheck(run: Runner, firewallIp: string, args: string): boolean {
   const result = run(
-    `ssh ${FIREWALL_SSH_OPTS} root@${firewallIp} ${JSON.stringify(
-      `iptables ${args} 2>/dev/null`,
-    )}`,
-    { timeoutMs: 10_000 },
+    `ssh ${FIREWALL_SSH_OPTS} root@${firewallIp} ${JSON.stringify(`iptables ${args} 2>/dev/null`)}`,
+    { timeoutMs: FIREWALL_SSH_TIMEOUT_MS },
   );
   return result.ok;
 }
 
 function iptables(run: Runner, firewallIp: string, args: string): void {
   const result = run(
-    `ssh ${FIREWALL_SSH_OPTS} root@${firewallIp} ${JSON.stringify(
-      `iptables ${args}`,
-    )}`,
-    { timeoutMs: 10_000 },
+    `ssh ${FIREWALL_SSH_OPTS} root@${firewallIp} ${JSON.stringify(`iptables ${args}`)}`,
+    { timeoutMs: FIREWALL_SSH_TIMEOUT_MS },
   );
   if (!result.ok) {
     throw new Error(result.stderr || result.stdout || `iptables ${args} failed`);
@@ -139,10 +145,8 @@ function detectExternalInterface(
   firewallIp: string,
 ): { name: string; ip: string } | null {
   const result = run(
-    `ssh ${FIREWALL_SSH_OPTS} root@${firewallIp} ${JSON.stringify(
-      'ip -o addr show scope global',
-    )}`,
-    { timeoutMs: 10_000 },
+    `ssh ${FIREWALL_SSH_OPTS} root@${firewallIp} ${JSON.stringify('ip -o addr show scope global')}`,
+    { timeoutMs: FIREWALL_SSH_TIMEOUT_MS },
   );
   if (!result.ok) return null;
   return parseExternalInterface(result.stdout);
@@ -233,7 +237,7 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
       `ssh ${FIREWALL_SSH_OPTS} root@${config.firewallIp} ${JSON.stringify(
         `ip -o addr show to ${config.firewallIp}/32`,
       )}`,
-      { timeoutMs: 10_000 },
+      { timeoutMs: FIREWALL_SSH_TIMEOUT_MS },
     );
     if (!ifaceResult.ok) {
       log(`Warning: could not ensure ${label} ${ip}: ${ifaceResult.stderr || ifaceResult.stdout}`);
@@ -248,7 +252,7 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
       `ssh ${FIREWALL_SSH_OPTS} root@${config.firewallIp} ${JSON.stringify(
         `ip addr add ${ip}/32 dev ${iface}`,
       )}`,
-      { timeoutMs: 10_000 },
+      { timeoutMs: FIREWALL_SSH_TIMEOUT_MS },
     );
     if (addResult.ok) log(`${label} ${ip} added to ${iface}`);
     else log(`${label} ${ip} already on ${iface}`);
