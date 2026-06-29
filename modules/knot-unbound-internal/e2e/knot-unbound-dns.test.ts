@@ -29,7 +29,10 @@ const DOMAIN = 'iamtheinternet.org';
 // `domain`; no other assertion resolves a name under it, so making knot
 // authoritative for it can't collide with the upstream-forwarding checks
 // (which use ns1.park-your-domain.com, deliberately left un-managed).
-const SECOND_DOMAIN = 'celilo.computer';
+// example.net, NOT celilo.computer: celilo.computer is reserved for the
+// website-sim, and DDNS-managing it here clobbers its apex (e2e-confidence #257).
+// Mirrors website-deploy-cross-domain's choice.
+const SECOND_DOMAIN = 'example.net';
 // ISS-0156: the resolver lives in the dmz now. DNS_IP is its dmz IP, reachable
 // directly from `management` (all-VLAN routes) and localhost on dns-int. An
 // `internal`-zone client can't route into the 10-net, so it must reach the
@@ -86,7 +89,9 @@ describe('knot + unbound internal DNS', () => {
 
       progress('configuring namecheap', 'namecheap configured');
       await net.celilo(
-        `module secret set namecheap ddns_passwords '${JSON.stringify({ [DOMAIN]: 'test123', [SECOND_DOMAIN]: 'test456' })}'`,
+        // example.net's password must match the simulator's DDNS_PASSWORDS env
+        // (test789); test123 is the fallback for unlisted domains.
+        `module secret set namecheap ddns_passwords '${JSON.stringify({ [DOMAIN]: 'test123', [SECOND_DOMAIN]: 'test789' })}'`,
       );
 
       progress('deploying namecheap (registers dns_registrar capability)', 'namecheap deployed');
