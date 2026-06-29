@@ -342,6 +342,15 @@ export interface ResponderValues {
       secretValues?: Record<string, string>;
     }
   >;
+  /**
+   * Aspect-consent decisions (ISS-0027 / #262). When a headless deploy emits
+   * `aspect.required.<module>.<role>`, the responder replies `{ consented }`
+   * so a module's base_module_aspect fan-out is approved without a TTY and
+   * without `--accept-aspects` at import. Lookup precedence: `<module>.<role>`,
+   * then `<module>`, then the `'*'` wildcard. Absent → skipped (never
+   * silently approved). Passed straight through to `celilo events respond`.
+   */
+  aspects?: Record<string, boolean>;
 }
 
 export const ZONE_GATEWAYS: Record<Zone, string> = {

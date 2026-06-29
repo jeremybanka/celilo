@@ -13,7 +13,12 @@
  *   sec-fleet  10.0.30.20       secure zone  — should get resolv.conf
  *
  * What the test proves:
- *   1. The knot module imports cleanly with --accept-aspects (SC2).
+ *   1. The knot module is imported WITHOUT --accept-aspects, so its
+ *      base-module aspect consent is NOT pre-recorded. At deploy time the
+ *      framework emits `aspect.required` and the HEADLESS responder
+ *      (respondWith({ aspects: { '*': true } })) approves it — the #262
+ *      path that hung the ISS-0156 production cutover until the responder
+ *      learned to answer aspect.required.
  *   2. After `module deploy knot-unbound-internal`, the framework
  *      detects the approved aspect (SC4) and fans it out (SC3) to
  *      every non-api_only system in the declared zones.
@@ -97,7 +102,13 @@ describe('base-module aspect fan-out (knot-unbound-internal)', () => {
 
       progress('importing modules', 'modules imported');
       await net.celilo('module import namecheap');
-      await net.celilo('module import knot-unbound-internal --accept-aspects');
+      // #262 repro + regression: import WITHOUT --accept-aspects, so aspect
+      // consent is NOT pre-recorded. The deploy below then emits
+      // `aspect.required.knot-unbound-internal.dns-client-config` at deploy time
+      // and the headless responder (attached just before deploy) must approve it.
+      // Before the responder handled aspect.required this deploy HUNG forever
+      // (busInterview timeoutMs:0) — the ISS-0156 cutover failure.
+      await net.celilo('module import knot-unbound-internal');
 
       progress('configuring modules', 'modules configured');
       await net.celilo(
@@ -109,6 +120,14 @@ describe('base-module aspect fan-out (knot-unbound-internal)', () => {
 
       progress('deploying namecheap (registers dns_registrar capability)', 'namecheap deployed');
       await net.celilo('module deploy namecheap');
+
+      // Attach the headless responder BEFORE deploying: knot's base_module_aspect
+      // needs deploy-time consent (aspect.required) since we did NOT
+      // --accept-aspects. `aspects: { '*': true }` approves it the way a headless
+      // CD pipeline / operator responder would — exercising the exact path that
+      // hung in production until the responder learned to answer aspect.required.
+      progress('attaching responder (approves aspect consent headlessly)', 'responder attached');
+      await net.respondWith({ aspects: { '*': true } });
 
       // Deploying knot triggers its base-module aspect's on_install
       // fan-out. The aspect runs the dns-client-config role on every
