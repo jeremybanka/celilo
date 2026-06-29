@@ -145,19 +145,49 @@ const SHARED_CONTAINERS = new Set([
  *
  * Called automatically by startNetwork unless config.skipDnsScrub is set
  * (useful for --keep debugging).
+ *
+ * Exported for the effect-proving integration test (e2e-confidence #256).
  */
-async function scrubDnsZones(): Promise<void> {
-  try {
+export async function scrubDnsZones(): Promise<void> {
+  const exec = (cmd: string): string =>
     run(
       `docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} exec -T namecheap-dns sh -c ${JSON.stringify(
-        'cp -f /seed/*.zone /config/ && knotc zone-reload',
+        cmd,
       )}`,
       { cwd: PACKAGE_ROOT },
     );
+
+  try {
+    exec('cp -f /seed/*.zone /config/ && knotc zone-reload');
   } catch (err) {
     // Non-fatal hygiene measure: log and continue. A failed reset just means a
     // test may see stale DNS — better than aborting the run.
     console.warn(`[dns-scrub] Failed to reset zones to seed: ${err}`);
+    return;
+  }
+
+  // Verify the reset ACTUALLY took effect by querying the RUNNING authoritative
+  // server (not a file): the old scrub silently wrote /seed while Knot served
+  // /config, so a file check would have looked fine while the server served
+  // stale records. Assert celilo.computer's apex now resolves to the website-sim
+  // and throw loudly on a confirmed mismatch, so a broken reset can never again
+  // silently bleed DNS state across tests. (e2e-confidence #253.)
+  const expected = SIMULATOR_IPS.WEBSITE;
+  let served: string | null = null;
+  try {
+    served = exec('kdig @127.0.0.1 celilo.computer A +short').trim();
+  } catch (err) {
+    // Couldn't run the verification query (e.g. the query tool is unavailable).
+    // Warn rather than abort the suite over a missing diagnostic — we only fail
+    // on a CONFIRMED wrong answer below.
+    console.warn(`[dns-scrub] could not verify reset (DNS query failed): ${err}`);
+  }
+  if (served !== null && !served.split(/\s+/).includes(expected)) {
+    throw new Error(
+      `[dns-scrub] post-reset verification FAILED: celilo.computer apex should serve ${expected} ` +
+        `(website-sim) after scrub, but namecheap-dns returns "${served || '(empty)'}". ` +
+        `The DNS reset did not take effect — shared DNS would bleed across tests.`,
+    );
   }
 }
 
