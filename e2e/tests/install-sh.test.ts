@@ -69,21 +69,53 @@ describe('install.sh end-to-end', () => {
     // (without pipefail) the curl-pipe-bash exits 0 silently — install
     // "succeeds" in 0s without doing anything. Poll a real HTTPS GET.
     progress('waiting for pebble CA + celilo.computer', 'celilo.computer reachable');
-    let caReady = false;
-    for (let i = 0; i < 30; i++) {
-      const probe = await net.exec(
-        'management',
-        'curl -fsSL --max-time 3 https://celilo.computer/install.sh -o /dev/null 2>&1',
+    // Wait UNTIL a real HTTPS GET succeeds (poll-on-condition via net.waitFor,
+    // not a fixed sleep): the Pebble CA fetch is backgrounded by
+    // management-routes.sh and celilo.computer must resolve + serve. If we race
+    // it, curl fails on DNS/TLS and (without pipefail below) the curl-pipe-bash
+    // exits 0 silently.
+    try {
+      await net.waitFor(
+        async () => {
+          const probe = await net.exec(
+            'management',
+            'curl -fsSL --max-time 3 https://celilo.computer/install.sh -o /dev/null 2>&1',
+          );
+          return probe.exitCode === 0;
+        },
+        30_000,
+        'celilo.computer to serve install.sh over HTTPS',
       );
-      if (probe.exitCode === 0) {
-        caReady = true;
-        break;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-    }
-    if (!caReady) {
+    } catch {
+      // Self-diagnosing failure: this is an in-suite flake (passes solo), so a
+      // --keep repro doesn't show the failing state. Dump the management
+      // container's DNS + reachability so a CI failure pinpoints the layer.
+      // install-sh resolves celilo.computer via the internal resolver
+      // (192.168.0.10) first, the public resolver (100.100.0.1) as fallback;
+      // curl -v separates DNS-resolve vs TCP-connect vs TLS vs HTTP failures.
+      const diag = async (label: string, cmd: string): Promise<string> =>
+        `--- ${label} ---\n${(await net.exec('management', cmd)).stdout.trim() || '(no output)'}`;
+      const report = [
+        await diag('resolv.conf', 'cat /etc/resolv.conf'),
+        await diag(
+          'dig @192.168.0.10 (internal resolver)',
+          'dig +time=2 +tries=1 @192.168.0.10 celilo.computer',
+        ),
+        await diag(
+          'dig @100.100.0.1 (public fallback)',
+          'dig +time=2 +tries=1 @100.100.0.1 celilo.computer',
+        ),
+        await diag(
+          'dig celilo.computer (default resolver path)',
+          'dig +time=2 +tries=1 celilo.computer',
+        ),
+        await diag(
+          'curl -v (DNS/connect/TLS/HTTP stages)',
+          'curl -v --max-time 5 https://celilo.computer/install.sh -o /dev/null 2>&1 | tail -20',
+        ),
+      ].join('\n');
       throw new Error(
-        'Timed out (30s) waiting for celilo.computer to serve install.sh over HTTPS — Pebble CA fetch likely stalled or website-sim is down',
+        `Timed out (30s) waiting for celilo.computer to serve install.sh over HTTPS.\n${report}`,
       );
     }
 

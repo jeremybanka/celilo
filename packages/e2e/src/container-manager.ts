@@ -1,5 +1,5 @@
 import { type ExecSyncOptions, execSync, spawn } from 'node:child_process';
-import { copyFileSync, existsSync, writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { startBrowser } from './browser';
@@ -126,45 +126,68 @@ const SHARED_CONTAINERS = new Set([
 ]);
 
 /**
- * Scrub DNS zone files to baseline templates before a test starts.
+ * Reset the SHARED authoritative DNS (namecheap-dns) to its pristine seed
+ * before a test starts, so a prior test's DDNS writes don't bleed forward.
  *
- * Copies slim template zones (containing only @, ns1, www) over the
- * host-side zone files (which are bind-mounted into namecheap-dns),
- * then reloads Knot to pick up the changes. This prevents DDNS-written
- * subdomains from one test leaking into the next.
+ * namecheap-dns is SHARED across the whole suite. Knot serves the WRITABLE
+ * `/config/<zone>.zone` copies, which the DDNS simulator mutates at runtime;
+ * `/seed/<zone>.zone` is the read-only pristine mount, copied to `/config` once
+ * by namecheap-startup.sh at container start. So the only correct reset is to
+ * re-copy `/seed -> /config` inside the container and reload Knot.
  *
- * Called automatically by startNetwork unless config.skipDnsScrub is
- * set (useful for --keep debugging).
+ * History: the previous implementation rewrote the HOST-side zone file (which
+ * is bind-mounted to `/seed`, not `/config`) and reloaded — Knot never re-read
+ * it, so the scrub was a silent no-op. iamtheinternet.org survived only because
+ * every test re-registers its own hosts; celilo.computer's apex is never
+ * re-registered, so once a celilo.computer-managed test clobbered it (apex ->
+ * the fw-ext source IP instead of the 100.64.0.58 website-sim) it stayed broken
+ * for the rest of the run — silently failing install-sh. (ISS: cele2e DNS bleed.)
+ *
+ * Called automatically by startNetwork unless config.skipDnsScrub is set
+ * (useful for --keep debugging).
+ *
+ * Exported for the effect-proving integration test (e2e-confidence #256).
  */
-async function scrubDnsZones(): Promise<void> {
-  const zones = ['iamtheinternet.org', 'example.net'];
-  const composeDir = PACKAGE_ROOT;
+export async function scrubDnsZones(): Promise<void> {
+  const exec = (cmd: string): string =>
+    run(
+      `docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} exec -T namecheap-dns sh -c ${JSON.stringify(
+        cmd,
+      )}`,
+      { cwd: PACKAGE_ROOT },
+    );
 
-  for (const zone of zones) {
-    const templatePath = join(PACKAGE_ROOT, 'config', 'dns', 'templates', `${zone}.zone`);
-    const liveZonePath = join(PACKAGE_ROOT, 'config', 'dns', `${zone}.zone`);
-
-    try {
-      // Copy template over the host-side zone file. The file is
-      // bind-mounted into the container, so overwriting the host file
-      // makes the new content available inside.
-      copyFileSync(templatePath, liveZonePath);
-    } catch (err) {
-      // Non-fatal: log and continue. The scrub is a hygiene measure;
-      // if it fails (template missing, permissions), tests can still run
-      // with stale DNS state.
-      console.warn(`[dns-scrub] Failed to copy ${zone} template: ${err}`);
-    }
+  try {
+    exec('cp -f /seed/*.zone /config/ && knotc zone-reload');
+  } catch (err) {
+    // Non-fatal hygiene measure: log and continue. A failed reset just means a
+    // test may see stale DNS — better than aborting the run.
+    console.warn(`[dns-scrub] Failed to reset zones to seed: ${err}`);
+    return;
   }
 
-  // Reload all zones in one shot so Knot re-reads from the bind-mount
+  // Verify the reset ACTUALLY took effect by querying the RUNNING authoritative
+  // server (not a file): the old scrub silently wrote /seed while Knot served
+  // /config, so a file check would have looked fine while the server served
+  // stale records. Assert celilo.computer's apex now resolves to the website-sim
+  // and throw loudly on a confirmed mismatch, so a broken reset can never again
+  // silently bleed DNS state across tests. (e2e-confidence #253.)
+  const expected = SIMULATOR_IPS.WEBSITE;
+  let served: string | null = null;
   try {
-    run(
-      `docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} exec -T namecheap-dns knotc zone-reload`,
-      { cwd: composeDir },
-    );
+    served = exec('kdig @127.0.0.1 celilo.computer A +short').trim();
   } catch (err) {
-    console.warn(`[dns-scrub] Failed to reload zones: ${err}`);
+    // Couldn't run the verification query (e.g. the query tool is unavailable).
+    // Warn rather than abort the suite over a missing diagnostic — we only fail
+    // on a CONFIRMED wrong answer below.
+    console.warn(`[dns-scrub] could not verify reset (DNS query failed): ${err}`);
+  }
+  if (served !== null && !served.split(/\s+/).includes(expected)) {
+    throw new Error(
+      `[dns-scrub] post-reset verification FAILED: celilo.computer apex should serve ${expected} ` +
+        `(website-sim) after scrub, but namecheap-dns returns "${served || '(empty)'}". ` +
+        `The DNS reset did not take effect — shared DNS would bleed across tests.`,
+    );
   }
 }
 
@@ -514,19 +537,40 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
   // Wait for DHCP client lease
   if (config.dhcpClient) {
     console.log('[progress:start] waiting for DHCP client lease | DHCP lease acquired');
-    await waitFor(
-      async () => {
-        const result = dockerExec(
-          projectName,
-          composeDir,
-          'dhcp-client',
-          'test -f /var/lib/dhcp/dhclient.leases && grep -c lease /var/lib/dhcp/dhclient.leases',
-        );
-        return result.exitCode === 0 && Number.parseInt(result.stdout.trim()) > 0;
-      },
-      60_000,
-      'DHCP client lease',
-    );
+    try {
+      await waitFor(
+        async () => {
+          const result = dockerExec(
+            projectName,
+            composeDir,
+            'dhcp-client',
+            'test -f /var/lib/dhcp/dhclient.leases && grep -c lease /var/lib/dhcp/dhclient.leases',
+          );
+          return result.exitCode === 0 && Number.parseInt(result.stdout.trim()) > 0;
+        },
+        60_000,
+        'DHCP client lease',
+      );
+    } catch (err) {
+      // Self-diagnosing: a DHCP-lease timeout is an intermittent in-suite flake
+      // (passes solo). Dump the dhcp-client's interface + dhclient transcript so
+      // the failure shows whether DISCOVER/OFFER/REQUEST/ACK completed (server
+      // not answering) vs. a lease that landed but wasn't recorded — instead of
+      // a bare "Timeout waiting for DHCP client lease".
+      const dump = (label: string, cmd: string): string => {
+        const r = dockerExec(projectName, composeDir, 'dhcp-client', cmd);
+        return `--- ${label} ---\n${(r.stdout || r.stderr || '(no output)').trim()}`;
+      };
+      const report = [
+        dump('ip addr', 'ip -o addr show 2>&1'),
+        dump('dhclient.leases', 'cat /var/lib/dhcp/dhclient.leases 2>&1 | tail -25'),
+        dump(
+          'dhclient transcript',
+          "journalctl -u dhclient --no-pager 2>/dev/null | tail -25 || cat /var/log/dhclient.log 2>/dev/null | tail -25 || echo '(no dhclient log)'",
+        ),
+      ].join('\n');
+      throw new Error(`${(err as Error).message}\n=== DHCP diagnostics (dhcp-client) ===\n${report}`);
+    }
   }
 
   // Wait for routing to Pebble (through shared infra networks)
