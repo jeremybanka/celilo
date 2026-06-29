@@ -24,10 +24,16 @@ export async function iptablesHealthCheck(
   const { run, config, logger } = deps;
   const checks: HealthCheckItem[] = [];
 
+  // 30s, not execRunner's 10s default: under e2e builder load the SSH handshake
+  // can exceed 10s and surface as `spawnSync ETIMEDOUT`, flaking the health check
+  // (and thus the deploy) on an otherwise-reachable firewall — the firewall-SSH
+  // flake class, here in the health check that firewall-functions' fix missed.
+  const HEALTH_SSH_TIMEOUT = 30_000;
+
   logger.info(`Checking SSH to ${config.firewall_ip}...`);
-  const sshResult = run(
-    `ssh ${FIREWALL_SSH_OPTS} root@${config.firewall_ip} hostname`,
-  );
+  const sshResult = run(`ssh ${FIREWALL_SSH_OPTS} root@${config.firewall_ip} hostname`, {
+    timeoutMs: HEALTH_SSH_TIMEOUT,
+  });
   checks.push({
     name: 'ssh_access',
     status: sshResult.ok ? 'pass' : 'fail',
@@ -43,6 +49,7 @@ export async function iptablesHealthCheck(
   logger.info('Checking iptables...');
   const iptResult = run(
     `ssh ${FIREWALL_SSH_OPTS} root@${config.firewall_ip} "iptables -L -n | head -5"`,
+    { timeoutMs: HEALTH_SSH_TIMEOUT },
   );
   checks.push({
     name: 'iptables_loaded',
@@ -53,6 +60,7 @@ export async function iptablesHealthCheck(
   logger.info('Checking NAT rules...');
   const natResult = run(
     `ssh ${FIREWALL_SSH_OPTS} root@${config.firewall_ip} "iptables -t nat -L PREROUTING -n"`,
+    { timeoutMs: HEALTH_SSH_TIMEOUT },
   );
   const dnatCount = (natResult.stdout.match(/DNAT/g) || []).length;
   checks.push({
