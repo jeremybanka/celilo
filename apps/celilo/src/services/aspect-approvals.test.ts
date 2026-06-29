@@ -247,5 +247,57 @@ describe('aspect-approvals', () => {
       const status = checkAspectApproval('knot-unbound-internal', '1.0.0', newAspect, db);
       expect(status).toBe('scope_changed');
     });
+
+    // #262 — scope-keyed carry-forward across versions. The ISS-0156 cutover
+    // hung because consent was recorded at the imported version, then a
+    // `module update` bumped the version and the deploy re-prompted (no row for
+    // the new version) — and nothing answered the prompt. Per D7, only a SCOPE
+    // change requires re-consent; a pure version bump must not.
+    it('carries approval forward to a bumped version with the SAME scope (#262 — no re-prompt)', () => {
+      insertModule('technitium', '1.0.2+4');
+      const db = getDb();
+      recordAspectApproval({
+        moduleId: 'technitium',
+        version: '1.0.2+4',
+        scopeHash: computeAspectScopeHash(baseAspect),
+        approver: null,
+        db,
+      });
+      // `module update` bumped +4 → +6; aspect scope unchanged.
+      expect(checkAspectApproval('technitium', '1.0.2+6', baseAspect, db)).toBe('approved');
+    });
+
+    it('carries a DENIAL forward to a bumped version with the same scope', () => {
+      insertModule('technitium', '1.0.2+4');
+      const db = getDb();
+      recordAspectConsent({
+        moduleId: 'technitium',
+        version: '1.0.2+4',
+        scopeHash: computeAspectScopeHash(baseAspect),
+        approver: null,
+        consented: false,
+        db,
+      });
+      expect(checkAspectApproval('technitium', '1.0.2+6', baseAspect, db)).toBe('denied');
+    });
+
+    it('does NOT carry forward to a bumped version when the scope changed', () => {
+      insertModule('technitium', '1.0.2+4');
+      const db = getDb();
+      recordAspectApproval({
+        moduleId: 'technitium',
+        version: '1.0.2+4',
+        scopeHash: computeAspectScopeHash(baseAspect),
+        approver: null,
+        db,
+      });
+      const narrowed: BaseModuleAspect = {
+        ansible_role: 'dns-client-config',
+        applicable_zones: ['dmz'],
+        triggers: ['on_install'],
+      };
+      // Bumped version AND narrowed scope → no exact row, no scope match → re-prompt.
+      expect(checkAspectApproval('technitium', '1.0.2+6', narrowed, db)).toBe('no_approval');
+    });
   });
 });

@@ -21,7 +21,7 @@
  */
 
 import { createHash, randomUUID } from 'node:crypto';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import type { getDb } from '../db/client';
 import { aspectApprovals } from '../db/schema';
 import type { BaseModuleAspect } from '../manifest/schema';
@@ -62,6 +62,26 @@ export function findAspectApproval(
     .select()
     .from(aspectApprovals)
     .where(and(eq(aspectApprovals.moduleId, moduleId), eq(aspectApprovals.version, version)))
+    .get();
+}
+
+/**
+ * Find the most recent consent row for a (moduleId, scopeHash) pair across ALL
+ * versions. Used to carry an operator's decision forward when a module version
+ * bump leaves the aspect scope (applicable_zones + triggers) unchanged — so a
+ * `module update` auto-revision doesn't force re-consent (#262). The latest
+ * decision (by approvedAt) for that scope wins.
+ */
+export function findAspectApprovalByScope(
+  moduleId: string,
+  scopeHash: string,
+  db: DbClient,
+): typeof aspectApprovals.$inferSelect | undefined {
+  return db
+    .select()
+    .from(aspectApprovals)
+    .where(and(eq(aspectApprovals.moduleId, moduleId), eq(aspectApprovals.scopeHash, scopeHash)))
+    .orderBy(desc(aspectApprovals.approvedAt))
     .get();
 }
 
@@ -132,9 +152,17 @@ export function recordAspectApproval(args: {
  *   - 'approved': a matching-scope row with `consented: true` — run.
  *   - 'denied': a matching-scope row with `consented: false` — the
  *     operator explicitly refused (ISS-0027). Skip; do NOT re-prompt.
- *   - 'scope_changed': a row exists but the manifest's scope differs
- *     (D7 — the prior decision was about a different scope; re-prompt).
- *   - 'no_approval': no row for this version — undecided; prompt.
+ *   - 'scope_changed': a row exists for THIS version but the manifest's scope
+ *     differs (D7 — the prior decision was about a different scope; re-prompt).
+ *   - 'no_approval': no row for this version AND no prior decision for this
+ *     scope at any version — undecided; prompt.
+ *
+ * #262: when there's no row for the exact version, the operator's decision is
+ * carried forward by SCOPE. A pure version bump (e.g. a `module update`
+ * auto-revision) that leaves applicable_zones + triggers unchanged must NOT
+ * re-prompt — that re-prompt, unanswerable headlessly, is what hung the
+ * ISS-0156 cutover. A genuine scope change has a different scopeHash, so it
+ * finds no match and correctly falls through to 'no_approval'.
  */
 export function checkAspectApproval(
   moduleId: string,
@@ -142,9 +170,14 @@ export function checkAspectApproval(
   aspect: BaseModuleAspect,
   db: DbClient,
 ): 'approved' | 'denied' | 'scope_changed' | 'no_approval' {
-  const existing = findAspectApproval(moduleId, version, db);
-  if (!existing) return 'no_approval';
   const currentHash = computeAspectScopeHash(aspect);
-  if (existing.scopeHash !== currentHash) return 'scope_changed';
-  return existing.consented ? 'approved' : 'denied';
+  const exact = findAspectApproval(moduleId, version, db);
+  if (exact) {
+    if (exact.scopeHash !== currentHash) return 'scope_changed';
+    return exact.consented ? 'approved' : 'denied';
+  }
+  // No row for this exact version — carry the decision forward by scope (#262).
+  const byScope = findAspectApprovalByScope(moduleId, currentHash, db);
+  if (byScope) return byScope.consented ? 'approved' : 'denied';
+  return 'no_approval';
 }
