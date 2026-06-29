@@ -31,6 +31,7 @@ import {
 } from './bus-events';
 import { parseLine } from './parse-line';
 import { acquireRunLock, E2eBusyError, markKept } from './run-lock';
+import { SIMULATOR_IPS } from './simulator-ips';
 
 // ─── Config ──────────────────────────────────────────────────────────
 
@@ -411,6 +412,31 @@ function stopSharedInfra(): void {
   try { execSync('docker network prune -f', { stdio: 'pipe', timeout: 10_000 }); } catch {}
 }
 
+/**
+ * Detect cross-test pollution of the SHARED authoritative DNS at the test
+ * boundary (e2e-confidence #254). A test that leaves a protected sim record
+ * clobbered — canonically celilo.computer's apex off the website-sim, the bug
+ * that silently broke install-sh ~15 tests downstream — has violated the shared
+ * contract. Checked AFTER each test so the polluter is named HERE, at the cause,
+ * instead of a later test failing mysteriously. On detection we re-scrub
+ * (cp /seed -> /config, mirroring scrubDnsZones) so the damage doesn't cascade.
+ *
+ * Returns a description of the violation (and heals) if polluted, else null.
+ * A query failure (infra down / tool missing) is not treated as pollution.
+ */
+function detectSharedDnsPollution(): string | null {
+  const served = dockerComposeShared(
+    `exec -T namecheap-dns sh -c ${JSON.stringify('kdig @127.0.0.1 celilo.computer A +short')}`,
+  ).trim();
+  if (!served) return null;
+  if (served.split(/\s+/).includes(SIMULATOR_IPS.WEBSITE)) return null;
+  // Polluted — heal so the next test starts from a clean baseline.
+  dockerComposeShared(
+    `exec -T namecheap-dns sh -c ${JSON.stringify('cp -f /seed/*.zone /config/ && knotc zone-reload')}`,
+  );
+  return `celilo.computer apex resolves to "${served}" (expected the website-sim ${SIMULATOR_IPS.WEBSITE})`;
+}
+
 // ─── Docker Check ────────────────────────────────────────────────────
 
 function assertDockerAvailable(): void {
@@ -664,6 +690,17 @@ async function main() {
 
     emitTestStarted({ runId, name, expectedDurationS: expected });
     const result = await runTest(file, name, expected, logDir, display);
+
+    // e2e-confidence #254: name a test that leaves shared infra polluted, at the
+    // boundary — before a later test fails mysteriously downstream. detect…()
+    // also heals (re-scrubs), so a passing-but-polluting test is failed here AND
+    // the next test still starts clean.
+    const pollution = detectSharedDnsPollution();
+    if (pollution && result.status === 'pass') {
+      result.status = 'fail';
+      result.error = `cross-test pollution (#254): this test left shared DNS dirty — ${pollution}`;
+    }
+
     emitTestCompleted({
       runId,
       name,
