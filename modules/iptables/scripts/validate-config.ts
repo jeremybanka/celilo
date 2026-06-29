@@ -42,9 +42,12 @@ export async function iptablesValidateConfig(deps: ValidateConfigDeps): Promise<
   logger.info(`NAT IP: ${natIp}`);
 
   logger.info(`Testing SSH to ${firewallIp}...`);
+  // 30s (not 10s): under e2e builder load the SSH handshake can exceed 10s and
+  // surface as `spawnSync ETIMEDOUT`, failing validate_config on an
+  // otherwise-reachable firewall. Matches firewall-functions' FIREWALL_SSH_TIMEOUT_MS.
   const result = run(
     `ssh ${FIREWALL_SSH_OPTS} root@${firewallIp} "hostname && iptables --version"`,
-    { timeoutMs: 10_000 },
+    { timeoutMs: 30_000 },
   );
 
   if (!result.ok) {
