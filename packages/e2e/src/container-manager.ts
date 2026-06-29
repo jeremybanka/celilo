@@ -16,7 +16,7 @@ import type {
   ProxyOptions,
   SocksProxyHandle,
 } from './types';
-import { CeliloCommandError, internalNatIp, ZONE_GATEWAYS, ZONE_SUBNETS } from './types';
+import { CeliloCommandError, ZONE_GATEWAYS, ZONE_SUBNETS, internalNatIp } from './types';
 
 /** Package root — where docker/, config/, simulators/ live */
 const PACKAGE_ROOT = join(__dirname, '..');
@@ -365,6 +365,284 @@ async function streamingBuild(
   });
 }
 
+/**
+ * Build the NetworkHandle shared by startNetwork (fresh network) and
+ * reconnectNetwork (--keep reuse). Both expose the identical method set;
+ * only the setup that precedes handle creation differs, so the handle
+ * methods live here once instead of being duplicated in both functions.
+ */
+function buildNetworkHandle(
+  projectName: string,
+  composeDir: string,
+  celiloRoot: string | undefined,
+): NetworkHandle {
+  // Track host-side resources spawned via the handle (SOCKS proxies,
+  // Playwright browsers). stop() tears these down before the docker
+  // network itself.
+  const activeProxies: SocksProxyHandle[] = [];
+  const activeBrowsers: BrowserHandle[] = [];
+
+  const handle: NetworkHandle = {
+    projectName,
+
+    async celilo(
+      cmd: string,
+      optsOrTimeout?: number | { check?: boolean; timeoutMs?: number },
+    ): Promise<ExecResult> {
+      const check = typeof optsOrTimeout === 'object' ? (optsOrTimeout.check ?? true) : true;
+      const timeoutMs =
+        typeof optsOrTimeout === 'number' ? optsOrTimeout : (optsOrTimeout?.timeoutMs ?? 120_000);
+
+      const result = await dockerExecAsync(
+        projectName,
+        composeDir,
+        'management',
+        `celilo ${cmd}`,
+        timeoutMs,
+      );
+
+      if (check && result.exitCode !== 0) {
+        throw new CeliloCommandError(cmd, result);
+      }
+      return result;
+    },
+
+    exec(container: string, cmd: string, timeoutMs = 60_000): Promise<ExecResult> {
+      return Promise.resolve(dockerExec(projectName, composeDir, container, cmd, timeoutMs));
+    },
+
+    async respondWith(values): Promise<void> {
+      // Write the values JSON inside the management container at a
+      // stable path, then start a detached `celilo events respond
+      // --values <path>` process. The responder polls the in-container
+      // bus and answers config/secret/ensure events as the deploy
+      // emits them. The responder dies with the container at network
+      // teardown, so no explicit cleanup hook is needed.
+      //
+      // Long timeouts: the responder's --idle-timeout has to outlast
+      // any quiet stretch between deploys (a long `module deploy`
+      // might not emit interview events for several minutes if it's
+      // building images). 1h idle / 2h max-duration covers any single
+      // test comfortably without leaking. The container goes away at
+      // network stop regardless.
+      const valuesJson = JSON.stringify(values).replace(/'/g, "'\\''");
+      const valuesPath = '/tmp/cele2e-responder-values.json';
+      const writeCmd = `printf '%s' '${valuesJson}' > ${valuesPath}`;
+      const writeResult = dockerExec(projectName, composeDir, 'management', writeCmd, 10_000);
+      if (writeResult.exitCode !== 0) {
+        throw new Error(
+          `respondWith: failed to write values file inside management container: ${writeResult.stderr}`,
+        );
+      }
+      // Kill any prior responder (idempotent: replaces prior values map).
+      dockerExec(
+        projectName,
+        composeDir,
+        'management',
+        'pkill -f "celilo events respond" 2>/dev/null || true',
+        5_000,
+      );
+      // Spawn detached. nohup + & + disown cleanly survives the
+      // dockerExec session ending.
+      const spawnCmd =
+        `nohup celilo events respond --values ${valuesPath} ` +
+        '--idle-timeout 1h --max-duration 2h ' +
+        '--emittedBy cele2e-responder ' +
+        '> /tmp/cele2e-responder.log 2>&1 < /dev/null & disown';
+      const spawnResult = dockerExec(projectName, composeDir, 'management', spawnCmd, 5_000);
+      if (spawnResult.exitCode !== 0) {
+        throw new Error(
+          `respondWith: failed to spawn responder inside management container: ${spawnResult.stderr}`,
+        );
+      }
+      // Brief settle so the responder has registered its watches
+      // before any deploy fires events. Without this, a fast deploy
+      // could emit before the responder polls.
+      await new Promise((r) => setTimeout(r, 500));
+    },
+
+    async deployFirewall(opts = {}): Promise<void> {
+      const zones = opts.zones ?? ['dmz', 'app', 'secure'];
+      const firewallIp = ZONE_GATEWAYS.internal; // fw-main on internal
+      const natIp = opts.natIp ?? internalNatIp();
+      const providedNetworks = zones.map((zone) => ({
+        zone,
+        subnet: ZONE_SUBNETS[zone],
+        gateway: ZONE_GATEWAYS[zone],
+      }));
+
+      // fw-main is a firewall container, not a target machine, so the
+      // network readiness wait (target-setup) does NOT cover its sshd. Poll
+      // until the firewall accepts SSH before `machine add` — otherwise a
+      // transient first-connect times out (spawnSync ETIMEDOUT) and aborts the
+      // whole deploy, cascading into unrelated "module not found" failures
+      // (#222). This is a readiness wait on the real prerequisite, not a sleep.
+      await waitFor(
+        async () => {
+          const probe = dockerExec(
+            projectName,
+            composeDir,
+            'management',
+            `ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -i /root/.ssh/id_ed25519 root@${firewallIp} hostname`,
+            15_000,
+          );
+          return probe.exitCode === 0;
+        },
+        60_000,
+        `firewall ${firewallIp} sshd`,
+      );
+
+      // fw-main is registered as an internal-zone machine; iptables
+      // deploys to it and (Phase 2) writes the provided zones to system
+      // config from its on_install hook.
+      await handle.celilo(
+        `machine add ${firewallIp} --ssh-user root --ssh-key-file /root/.ssh/id_ed25519 --zone internal`,
+      );
+      await handle.celilo('module import iptables');
+      await handle.celilo(`module config set iptables firewall_ip ${firewallIp}`);
+      await handle.celilo(`module config set iptables nat_ip ${natIp}`);
+      await handle.celilo(
+        `module config set iptables zones '${JSON.stringify(['internal', ...zones])}'`,
+      );
+      await handle.celilo(
+        `module config set iptables provided_networks '${JSON.stringify(providedNetworks)}'`,
+      );
+      await handle.celilo('module deploy iptables', 180_000);
+    },
+
+    async socksProxy(options: ProxyOptions = {}): Promise<SocksProxyHandle> {
+      const proxy = await startSocksProxy(projectName, options);
+      activeProxies.push(proxy);
+      return proxy;
+    },
+
+    async browser(options: BrowserOptions): Promise<BrowserHandle> {
+      const browserHandle = await startBrowser(projectName, options);
+      activeBrowsers.push(browserHandle);
+      // browser owns its proxy lifecycle; track it here too so stop()
+      // doesn't try to stop it twice (idempotent stop() handles this)
+      activeProxies.push(browserHandle.proxy);
+      return browserHandle;
+    },
+
+    async dig(name: string): Promise<string> {
+      const result = dockerExec(projectName, composeDir, 'management', `dig +short ${name}`);
+      return result.stdout
+        .split('\n')
+        .filter((l) => !l.startsWith(';;'))
+        .join('\n')
+        .trim();
+    },
+
+    async debug(container = 'management'): Promise<void> {
+      // Signal the runner to hand us the terminal
+      console.log(`[debug:pause] ${projectName} ${container}`);
+
+      // The runner intercepts [debug:pause] and spawns the interactive
+      // shell itself (since it owns the terminal). It writes a signal
+      // file when the user exits the shell.
+      const signalFile = join(composeDir, `.debug-resume-${process.pid}`);
+
+      // Wait for the runner to create the signal file
+      const start = Date.now();
+      const timeout = 86_400_000; // 24 hour max debug session
+      while (!existsSync(signalFile) && Date.now() - start < timeout) {
+        await new Promise((r) => setTimeout(r, 500));
+      }
+
+      // Clean up
+      try {
+        require('node:fs').unlinkSync(signalFile);
+      } catch {}
+
+      console.log('[debug:resumed]');
+    },
+
+    waitFor,
+
+    async publishModule(localPath: string): Promise<void> {
+      const absPath = resolve(localPath);
+      const isNetapp = absPath.endsWith('.netapp');
+      const moduleId = isNetapp ? basename(absPath).slice(0, -7) : basename(absPath);
+
+      let netappPath: string;
+      let cleanup = false;
+
+      if (isNetapp) {
+        netappPath = absPath;
+      } else {
+        // Package the module source directory using the celilo CLI
+        netappPath = join(tmpdir(), `${moduleId}-${Date.now()}.netapp`);
+        cleanup = true;
+        const celiloCliPath = join(celiloRoot ?? PACKAGE_ROOT, 'apps/celilo/src/cli/index.ts');
+        try {
+          run(
+            `bun run ${JSON.stringify(celiloCliPath)} package ${JSON.stringify(absPath)} --output ${JSON.stringify(netappPath)}`,
+            { timeout: 60_000 },
+          );
+        } catch (err) {
+          throw new Error(`Failed to package module at ${absPath}: ${String(err)}`);
+        }
+      }
+
+      try {
+        // Copy directly into the registry container's /uploads dir.
+        // The registry rebuilds its index on every request, so no HTTP handshake needed.
+        run(
+          `docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} cp ${JSON.stringify(netappPath)} registry:/uploads/${moduleId}.netapp`,
+          { cwd: composeDir, timeout: 120_000 },
+        );
+      } finally {
+        if (cleanup)
+          try {
+            execSync(`rm -f ${JSON.stringify(netappPath)}`, { stdio: 'pipe' });
+          } catch {}
+      }
+    },
+
+    async configureAcme(): Promise<void> {
+      await handle.celilo(
+        'module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir',
+      );
+    },
+
+    async stop(): Promise<void> {
+      // Tear down browsers/proxies first — they're host-side resources.
+      // Each handle's stop() respects CELILO_E2E_KEEP/REUSE itself, so
+      // we don't gate this branch on those env vars.
+      for (const browser of activeBrowsers) {
+        try {
+          await browser.close();
+        } catch {}
+      }
+      for (const proxy of activeProxies) {
+        try {
+          await proxy.stop();
+        } catch {}
+      }
+
+      // Respect --keep / --reuse: don't tear down the network
+      if (process.env.CELILO_E2E_KEEP === '1' || process.env.CELILO_E2E_REUSE === '1') {
+        console.log(`[progress:done] network kept alive (project: ${projectName})`);
+        activeProjects.delete(projectName); // don't re-teardown on exit
+        return;
+      }
+      console.log('[progress:start] stopping network | network stopped');
+      try {
+        run(`docker compose -f ${COMPOSE_FILE} -p ${projectName} down --volumes --remove-orphans`, {
+          cwd: composeDir,
+          timeout: 60_000,
+        });
+      } catch {
+        // Best effort cleanup
+      }
+      activeProjects.delete(projectName);
+    },
+  };
+
+  return handle;
+}
+
 export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle> {
   // Pre-flight: fail if live containers are running that will compete for resources.
   try {
@@ -654,271 +932,7 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
   // Emit project name so the runner can persist it if --keep is set
   console.log(`[e2e:project] ${projectName}`);
 
-  // Track host-side resources spawned via the handle (SOCKS proxies,
-  // Playwright browsers). stop() tears these down before the docker
-  // network itself.
-  const activeProxies: SocksProxyHandle[] = [];
-  const activeBrowsers: BrowserHandle[] = [];
-
-  const handle: NetworkHandle = {
-    projectName,
-
-    async celilo(
-      cmd: string,
-      optsOrTimeout?: number | { check?: boolean; timeoutMs?: number },
-    ): Promise<ExecResult> {
-      const check = typeof optsOrTimeout === 'object' ? (optsOrTimeout.check ?? true) : true;
-      const timeoutMs =
-        typeof optsOrTimeout === 'number' ? optsOrTimeout : (optsOrTimeout?.timeoutMs ?? 120_000);
-
-      const result = await dockerExecAsync(
-        projectName,
-        composeDir,
-        'management',
-        `celilo ${cmd}`,
-        timeoutMs,
-      );
-
-      if (check && result.exitCode !== 0) {
-        throw new CeliloCommandError(cmd, result);
-      }
-      return result;
-    },
-
-    exec(container: string, cmd: string, timeoutMs = 60_000): Promise<ExecResult> {
-      return Promise.resolve(dockerExec(projectName, composeDir, container, cmd, timeoutMs));
-    },
-
-    async respondWith(values): Promise<void> {
-      // Write the values JSON inside the management container at a
-      // stable path, then start a detached `celilo events respond
-      // --values <path>` process. The responder polls the in-container
-      // bus and answers config/secret/ensure events as the deploy
-      // emits them. The responder dies with the container at network
-      // teardown, so no explicit cleanup hook is needed.
-      //
-      // Long timeouts: the responder's --idle-timeout has to outlast
-      // any quiet stretch between deploys (a long `module deploy`
-      // might not emit interview events for several minutes if it's
-      // building images). 1h idle / 2h max-duration covers any single
-      // test comfortably without leaking. The container goes away at
-      // network stop regardless.
-      const valuesJson = JSON.stringify(values).replace(/'/g, "'\\''");
-      const valuesPath = '/tmp/cele2e-responder-values.json';
-      const writeCmd = `printf '%s' '${valuesJson}' > ${valuesPath}`;
-      const writeResult = dockerExec(projectName, composeDir, 'management', writeCmd, 10_000);
-      if (writeResult.exitCode !== 0) {
-        throw new Error(
-          `respondWith: failed to write values file inside management container: ${writeResult.stderr}`,
-        );
-      }
-      // Kill any prior responder (idempotent: replaces prior values map).
-      dockerExec(
-        projectName,
-        composeDir,
-        'management',
-        'pkill -f "celilo events respond" 2>/dev/null || true',
-        5_000,
-      );
-      // Spawn detached. nohup + & + disown cleanly survives the
-      // dockerExec session ending.
-      const spawnCmd =
-        `nohup celilo events respond --values ${valuesPath} ` +
-        '--idle-timeout 1h --max-duration 2h ' +
-        '--emittedBy cele2e-responder ' +
-        '> /tmp/cele2e-responder.log 2>&1 < /dev/null & disown';
-      const spawnResult = dockerExec(projectName, composeDir, 'management', spawnCmd, 5_000);
-      if (spawnResult.exitCode !== 0) {
-        throw new Error(
-          `respondWith: failed to spawn responder inside management container: ${spawnResult.stderr}`,
-        );
-      }
-      // Brief settle so the responder has registered its watches
-      // before any deploy fires events. Without this, a fast deploy
-      // could emit before the responder polls.
-      await new Promise((r) => setTimeout(r, 500));
-    },
-
-    async deployFirewall(opts = {}): Promise<void> {
-      const zones = opts.zones ?? ['dmz', 'app', 'secure'];
-      const firewallIp = ZONE_GATEWAYS.internal; // fw-main on internal
-      const natIp = opts.natIp ?? internalNatIp();
-      const providedNetworks = zones.map((zone) => ({
-        zone,
-        subnet: ZONE_SUBNETS[zone],
-        gateway: ZONE_GATEWAYS[zone],
-      }));
-
-      // fw-main is a firewall container, not a target machine, so the
-      // network readiness wait (target-setup) does NOT cover its sshd. Poll
-      // until the firewall accepts SSH before `machine add` — otherwise a
-      // transient first-connect times out (spawnSync ETIMEDOUT) and aborts the
-      // whole deploy, cascading into unrelated "module not found" failures
-      // (#222). This is a readiness wait on the real prerequisite, not a sleep.
-      await waitFor(
-        async () => {
-          const probe = dockerExec(
-            projectName,
-            composeDir,
-            'management',
-            `ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -i /root/.ssh/id_ed25519 root@${firewallIp} hostname`,
-            15_000,
-          );
-          return probe.exitCode === 0;
-        },
-        60_000,
-        `firewall ${firewallIp} sshd`,
-      );
-
-      // fw-main is registered as an internal-zone machine; iptables
-      // deploys to it and (Phase 2) writes the provided zones to system
-      // config from its on_install hook.
-      await handle.celilo(
-        `machine add ${firewallIp} --ssh-user root --ssh-key-file /root/.ssh/id_ed25519 --zone internal`,
-      );
-      await handle.celilo('module import iptables');
-      await handle.celilo(`module config set iptables firewall_ip ${firewallIp}`);
-      await handle.celilo(`module config set iptables nat_ip ${natIp}`);
-      await handle.celilo(
-        `module config set iptables zones '${JSON.stringify(['internal', ...zones])}'`,
-      );
-      await handle.celilo(
-        `module config set iptables provided_networks '${JSON.stringify(providedNetworks)}'`,
-      );
-      await handle.celilo('module deploy iptables', 180_000);
-    },
-
-    async socksProxy(options: ProxyOptions = {}): Promise<SocksProxyHandle> {
-      const proxy = await startSocksProxy(projectName, options);
-      activeProxies.push(proxy);
-      return proxy;
-    },
-
-    async browser(options: BrowserOptions): Promise<BrowserHandle> {
-      const handle = await startBrowser(projectName, options);
-      activeBrowsers.push(handle);
-      // browser owns its proxy lifecycle; track it here too so stop()
-      // doesn't try to stop it twice (idempotent stop() handles this)
-      activeProxies.push(handle.proxy);
-      return handle;
-    },
-
-    async dig(name: string): Promise<string> {
-      const result = dockerExec(projectName, composeDir, 'management', `dig +short ${name}`);
-      return result.stdout
-        .split('\n')
-        .filter((l) => !l.startsWith(';;'))
-        .join('\n')
-        .trim();
-    },
-
-    async debug(container = 'management'): Promise<void> {
-      // Signal the runner to hand us the terminal
-      console.log(`[debug:pause] ${projectName} ${container}`);
-
-      // The runner intercepts [debug:pause] and spawns the interactive
-      // shell itself (since it owns the terminal). It writes a signal
-      // file when the user exits the shell.
-      const signalFile = join(composeDir, `.debug-resume-${process.pid}`);
-
-      // Wait for the runner to create the signal file
-      const start = Date.now();
-      const timeout = 86_400_000; // 24 hour max debug session
-      while (!existsSync(signalFile) && Date.now() - start < timeout) {
-        await new Promise((r) => setTimeout(r, 500));
-      }
-
-      // Clean up
-      try {
-        require('node:fs').unlinkSync(signalFile);
-      } catch {}
-
-      console.log('[debug:resumed]');
-    },
-
-    waitFor,
-
-    async publishModule(localPath: string): Promise<void> {
-      const absPath = resolve(localPath);
-      const isNetapp = absPath.endsWith('.netapp');
-      const moduleId = isNetapp ? basename(absPath).slice(0, -7) : basename(absPath);
-
-      let netappPath: string;
-      let cleanup = false;
-
-      if (isNetapp) {
-        netappPath = absPath;
-      } else {
-        // Package the module source directory using the celilo CLI
-        netappPath = join(tmpdir(), `${moduleId}-${Date.now()}.netapp`);
-        cleanup = true;
-        const celiloCliPath = join(celiloRoot ?? PACKAGE_ROOT, 'apps/celilo/src/cli/index.ts');
-        try {
-          run(
-            `bun run ${JSON.stringify(celiloCliPath)} package ${JSON.stringify(absPath)} --output ${JSON.stringify(netappPath)}`,
-            { timeout: 60_000 },
-          );
-        } catch (err) {
-          throw new Error(`Failed to package module at ${absPath}: ${String(err)}`);
-        }
-      }
-
-      try {
-        // Copy directly into the registry container's /uploads dir.
-        // The registry rebuilds its index on every request, so no HTTP handshake needed.
-        run(
-          `docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} cp ${JSON.stringify(netappPath)} registry:/uploads/${moduleId}.netapp`,
-          { cwd: composeDir, timeout: 120_000 },
-        );
-      } finally {
-        if (cleanup)
-          try {
-            execSync(`rm -f ${JSON.stringify(netappPath)}`, { stdio: 'pipe' });
-          } catch {}
-      }
-    },
-
-    async configureAcme(): Promise<void> {
-      await handle.celilo(
-        'module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir',
-      );
-    },
-
-    async stop(): Promise<void> {
-      // Tear down browsers/proxies first — they're host-side resources.
-      // Each handle's stop() respects CELILO_E2E_KEEP/REUSE itself, so
-      // we don't gate this branch on those env vars.
-      for (const browser of activeBrowsers) {
-        try {
-          await browser.close();
-        } catch {}
-      }
-      for (const proxy of activeProxies) {
-        try {
-          await proxy.stop();
-        } catch {}
-      }
-
-      // Respect --keep / --reuse: don't tear down the network
-      if (process.env.CELILO_E2E_KEEP === '1' || process.env.CELILO_E2E_REUSE === '1') {
-        console.log(`[progress:done] network kept alive (project: ${projectName})`);
-        activeProjects.delete(projectName); // don't re-teardown on exit
-        return;
-      }
-      console.log('[progress:start] stopping network | network stopped');
-      try {
-        run(`docker compose -f ${COMPOSE_FILE} -p ${projectName} down --volumes --remove-orphans`, {
-          cwd: composeDir,
-          timeout: 60_000,
-        });
-      } catch {
-        // Best effort cleanup
-      }
-      activeProjects.delete(projectName);
-    },
-  };
-
-  return handle;
+  return buildNetworkHandle(projectName, composeDir, celiloRoot);
 }
 
 /**
@@ -952,226 +966,5 @@ export function reconnectNetwork(projectName: string): NetworkHandle {
   console.log(`[progress:done] reconnected to existing network (${projectName})`);
   console.log(`[e2e:project] ${projectName}`);
 
-  // Track host-side resources spawned via the handle (mirrors startNetwork).
-  const activeProxies: SocksProxyHandle[] = [];
-  const activeBrowsers: BrowserHandle[] = [];
-
-  const handle: NetworkHandle = {
-    projectName,
-
-    async celilo(
-      cmd: string,
-      optsOrTimeout?: number | { check?: boolean; timeoutMs?: number },
-    ): Promise<ExecResult> {
-      const check = typeof optsOrTimeout === 'object' ? (optsOrTimeout.check ?? true) : true;
-      const timeoutMs =
-        typeof optsOrTimeout === 'number' ? optsOrTimeout : (optsOrTimeout?.timeoutMs ?? 120_000);
-
-      const result = await dockerExecAsync(
-        projectName,
-        composeDir,
-        'management',
-        `celilo ${cmd}`,
-        timeoutMs,
-      );
-
-      if (check && result.exitCode !== 0) {
-        throw new CeliloCommandError(cmd, result);
-      }
-      return result;
-    },
-
-    exec(container: string, cmd: string, timeoutMs = 60_000): Promise<ExecResult> {
-      return Promise.resolve(dockerExec(projectName, composeDir, container, cmd, timeoutMs));
-    },
-
-    async respondWith(values): Promise<void> {
-      // Write the values JSON inside the management container at a
-      // stable path, then start a detached `celilo events respond
-      // --values <path>` process. The responder polls the in-container
-      // bus and answers config/secret/ensure events as the deploy
-      // emits them. The responder dies with the container at network
-      // teardown, so no explicit cleanup hook is needed.
-      //
-      // Long timeouts: the responder's --idle-timeout has to outlast
-      // any quiet stretch between deploys (a long `module deploy`
-      // might not emit interview events for several minutes if it's
-      // building images). 1h idle / 2h max-duration covers any single
-      // test comfortably without leaking. The container goes away at
-      // network stop regardless.
-      const valuesJson = JSON.stringify(values).replace(/'/g, "'\\''");
-      const valuesPath = '/tmp/cele2e-responder-values.json';
-      const writeCmd = `printf '%s' '${valuesJson}' > ${valuesPath}`;
-      const writeResult = dockerExec(projectName, composeDir, 'management', writeCmd, 10_000);
-      if (writeResult.exitCode !== 0) {
-        throw new Error(
-          `respondWith: failed to write values file inside management container: ${writeResult.stderr}`,
-        );
-      }
-      // Kill any prior responder (idempotent: replaces prior values map).
-      dockerExec(
-        projectName,
-        composeDir,
-        'management',
-        'pkill -f "celilo events respond" 2>/dev/null || true',
-        5_000,
-      );
-      // Spawn detached. nohup + & + disown cleanly survives the
-      // dockerExec session ending.
-      const spawnCmd =
-        `nohup celilo events respond --values ${valuesPath} ` +
-        '--idle-timeout 1h --max-duration 2h ' +
-        '--emittedBy cele2e-responder ' +
-        '> /tmp/cele2e-responder.log 2>&1 < /dev/null & disown';
-      const spawnResult = dockerExec(projectName, composeDir, 'management', spawnCmd, 5_000);
-      if (spawnResult.exitCode !== 0) {
-        throw new Error(
-          `respondWith: failed to spawn responder inside management container: ${spawnResult.stderr}`,
-        );
-      }
-      // Brief settle so the responder has registered its watches
-      // before any deploy fires events. Without this, a fast deploy
-      // could emit before the responder polls.
-      await new Promise((r) => setTimeout(r, 500));
-    },
-
-    async deployFirewall(opts = {}): Promise<void> {
-      const zones = opts.zones ?? ['dmz', 'app', 'secure'];
-      const firewallIp = ZONE_GATEWAYS.internal; // fw-main on internal
-      const natIp = opts.natIp ?? internalNatIp();
-      const providedNetworks = zones.map((zone) => ({
-        zone,
-        subnet: ZONE_SUBNETS[zone],
-        gateway: ZONE_GATEWAYS[zone],
-      }));
-
-      await handle.celilo(
-        `machine add ${firewallIp} --ssh-user root --ssh-key-file /root/.ssh/id_ed25519 --zone internal`,
-      );
-      await handle.celilo('module import iptables');
-      await handle.celilo(`module config set iptables firewall_ip ${firewallIp}`);
-      await handle.celilo(`module config set iptables nat_ip ${natIp}`);
-      await handle.celilo(
-        `module config set iptables zones '${JSON.stringify(['internal', ...zones])}'`,
-      );
-      await handle.celilo(
-        `module config set iptables provided_networks '${JSON.stringify(providedNetworks)}'`,
-      );
-      await handle.celilo('module deploy iptables', 180_000);
-    },
-
-    async socksProxy(options: ProxyOptions = {}): Promise<SocksProxyHandle> {
-      const proxy = await startSocksProxy(projectName, options);
-      activeProxies.push(proxy);
-      return proxy;
-    },
-
-    async browser(options: BrowserOptions): Promise<BrowserHandle> {
-      const browserHandle = await startBrowser(projectName, options);
-      activeBrowsers.push(browserHandle);
-      activeProxies.push(browserHandle.proxy);
-      return browserHandle;
-    },
-
-    async dig(name: string): Promise<string> {
-      const result = dockerExec(projectName, composeDir, 'management', `dig +short ${name}`);
-      return result.stdout
-        .split('\n')
-        .filter((l) => !l.startsWith(';;'))
-        .join('\n')
-        .trim();
-    },
-
-    async debug(container = 'management'): Promise<void> {
-      console.log(`[debug:pause] ${projectName} ${container}`);
-      const signalFile = join(composeDir, `.debug-resume-${process.pid}`);
-      const start = Date.now();
-      const timeout = 86_400_000;
-      while (!existsSync(signalFile) && Date.now() - start < timeout) {
-        await new Promise((r) => setTimeout(r, 500));
-      }
-      try {
-        require('node:fs').unlinkSync(signalFile);
-      } catch {}
-      console.log('[debug:resumed]');
-    },
-
-    waitFor,
-
-    async configureAcme(): Promise<void> {
-      await handle.celilo(
-        'module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir',
-      );
-    },
-
-    async publishModule(localPath: string): Promise<void> {
-      const absPath = resolve(localPath);
-      const isNetapp = absPath.endsWith('.netapp');
-      const moduleId = isNetapp ? basename(absPath).slice(0, -7) : basename(absPath);
-
-      let netappPath: string;
-      let cleanup = false;
-
-      if (isNetapp) {
-        netappPath = absPath;
-      } else {
-        netappPath = join(tmpdir(), `${moduleId}-${Date.now()}.netapp`);
-        cleanup = true;
-        const resolvedCeliloRoot = findCeliloRoot();
-        const celiloCliPath = join(
-          resolvedCeliloRoot ?? PACKAGE_ROOT,
-          'apps/celilo/src/cli/index.ts',
-        );
-        try {
-          run(
-            `bun run ${JSON.stringify(celiloCliPath)} package ${JSON.stringify(absPath)} --output ${JSON.stringify(netappPath)}`,
-            { timeout: 60_000 },
-          );
-        } catch (err) {
-          throw new Error(`Failed to package module at ${absPath}: ${String(err)}`);
-        }
-      }
-
-      try {
-        run(
-          `docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} cp ${JSON.stringify(netappPath)} registry:/uploads/${moduleId}.netapp`,
-          { cwd: composeDir, timeout: 120_000 },
-        );
-      } finally {
-        if (cleanup)
-          try {
-            execSync(`rm -f ${JSON.stringify(netappPath)}`, { stdio: 'pipe' });
-          } catch {}
-      }
-    },
-
-    async stop(): Promise<void> {
-      for (const browser of activeBrowsers) {
-        try {
-          await browser.close();
-        } catch {}
-      }
-      for (const proxy of activeProxies) {
-        try {
-          await proxy.stop();
-        } catch {}
-      }
-
-      // Respect --keep / --reuse: don't tear down
-      if (process.env.CELILO_E2E_KEEP === '1' || process.env.CELILO_E2E_REUSE === '1') {
-        console.log(`[progress:done] network kept alive (project: ${projectName})`);
-        activeProjects.delete(projectName);
-        return;
-      }
-      try {
-        run(`docker compose -f ${COMPOSE_FILE} -p ${projectName} down --volumes --remove-orphans`, {
-          cwd: composeDir,
-          timeout: 60_000,
-        });
-      } catch {}
-      activeProjects.delete(projectName);
-    },
-  };
-
-  return handle;
+  return buildNetworkHandle(projectName, composeDir, findCeliloRoot());
 }
