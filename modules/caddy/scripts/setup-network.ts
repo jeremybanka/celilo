@@ -78,6 +78,15 @@ export interface RemoteExec {
   installCaddyfile: (host: string, caddyfile: string) => void;
   reloadCaddy: (host: string) => void;
   certExists: (host: string, hostname: string) => boolean;
+  /**
+   * Optional: on an ACME timeout, capture WHY a hostname's cert never issued —
+   * caddy's own ACME/TLS journal (which records Pebble's reported failure mode:
+   * DNS problem, connection refused, rate limit, ...) plus the host's view of
+   * the name's resolution. Makes an intermittent in-suite ACME flake
+   * self-diagnosing instead of a bare "ACME timed out". Optional so test stubs
+   * needn't implement it.
+   */
+  diagnoseAcme?: (host: string, hostname: string) => string;
 }
 
 export const defaultRemoteExec: RemoteExec = {
@@ -114,6 +123,31 @@ export const defaultRemoteExec: RemoteExec = {
   },
   certExists(host, hostname) {
     return certExistsForHostname(host, hostname);
+  },
+  diagnoseAcme(host, hostname) {
+    const run = (cmd: string): string => {
+      try {
+        return (
+          execSync(`ssh -o StrictHostKeyChecking=no root@${host} ${shellEscape(cmd)}`, {
+            timeout: 10_000,
+            encoding: 'utf-8',
+            stdio: ['pipe', 'pipe', 'pipe'],
+          })
+            .toString()
+            .trim() || '(empty)'
+        );
+      } catch (e) {
+        const err = e as { stderr?: { toString(): string }; message?: string };
+        return (err.stderr?.toString().trim() || err.message || 'error').slice(0, 300);
+      }
+    };
+    // getent: does the caddy host resolve the name at all, and to what?
+    // journal: caddy logs Pebble's ACME failure reason (challenge/DNS/connref).
+    const resolved = run(`getent hosts ${hostname}`);
+    const journal = run(
+      `journalctl -u caddy --no-pager | grep -iE "ACME|challenge|obtain|tls|${hostname}" | tail -25`,
+    );
+    return `resolves(getent): ${resolved}\ncaddy journal (acme/tls):\n${journal}`;
   },
 };
 
@@ -340,10 +374,21 @@ export async function caddySetupNetwork(
       // error — exactly the symptom that motivated this wait loop in
       // the first place. Fail loudly so the deploy doesn't claim
       // success it can't back up.
+      //
+      // Self-diagnosing: this is an intermittent in-suite flake (one hostname
+      // of several stalls — e.g. auth while www succeeds). Capture caddy's
+      // ACME journal + the name's resolution per pending hostname so the
+      // failure pinpoints DNS-vs-challenge-vs-rate-limit without a repro.
+      const diagnostics = remoteExec.diagnoseAcme
+        ? [...stillPending]
+            .map((h) => `--- ${h} ---\n${remoteExec.diagnoseAcme?.(systemIp, h)}`)
+            .join('\n')
+        : '';
       throw new Error(
         `ACME timed out after ${Math.floor(acmeTimeoutMs / 1000)}s for: ${[...stillPending].join(', ')}. ` +
           `Caddy is still retrying in the background — re-run the deploy in a few minutes once certs are obtained, ` +
-          `or check caddy's journal for the ACME failure mode (rate limit, HTTP-01 challenge unreachable, etc.).`,
+          `or check caddy's journal for the ACME failure mode (rate limit, HTTP-01 challenge unreachable, etc.).` +
+          (diagnostics ? `\n=== ACME diagnostics ===\n${diagnostics}` : ''),
       );
     }
   }
