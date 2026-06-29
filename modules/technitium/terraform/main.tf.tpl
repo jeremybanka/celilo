@@ -34,9 +34,12 @@ resource "proxmox_lxc" "technitium" {
   network {
     name   = "eth0"
     bridge = "$system:network.bridge"
-    tag    = $system:network.internal.vlan
+    # Zone-aware: vlan/gateway are auto-derived from this module's
+    # requires.system.zone (ISS-0156 moved technitium internal->dmz). Hardcoding
+    # a literal zone's network keys breaks silently on a zone change (see #260).
+    tag    = $self:vlan
     ip     = "$infra:main.cidr"
-    gw     = "$system:network.internal.gateway"
+    gw     = "$self:gateway"
   }
 
   features {
