@@ -278,6 +278,7 @@ async function waitFor(
   check: () => Promise<boolean>,
   timeoutMs: number,
   label: string,
+  onTimeout?: () => string | Promise<string>,
 ): Promise<void> {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
@@ -288,7 +289,20 @@ async function waitFor(
     }
     await new Promise((r) => setTimeout(r, 2000));
   }
-  throw new Error(`Timeout waiting for ${label} after ${timeoutMs}ms`);
+  // Self-diagnosing timeout (e2e-confidence #255): a readiness wait must attach
+  // EVIDENCE, never speculate ("X likely stalled or Y is down"). When the caller
+  // supplies an onTimeout collector, capture the live state and append it so the
+  // failure pinpoints the layer on first occurrence — no hand-instrumentation
+  // after the fact.
+  let diagnostics = '';
+  if (onTimeout) {
+    try {
+      diagnostics = `\n${await onTimeout()}`;
+    } catch (err) {
+      diagnostics = `\n(onTimeout diagnostics failed: ${err instanceof Error ? err.message : String(err)})`;
+    }
+  }
+  throw new Error(`Timeout waiting for ${label} after ${timeoutMs}ms${diagnostics}`);
 }
 
 /**
@@ -537,40 +551,39 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
   // Wait for DHCP client lease
   if (config.dhcpClient) {
     console.log('[progress:start] waiting for DHCP client lease | DHCP lease acquired');
-    try {
-      await waitFor(
-        async () => {
-          const result = dockerExec(
-            projectName,
-            composeDir,
-            'dhcp-client',
-            'test -f /var/lib/dhcp/dhclient.leases && grep -c lease /var/lib/dhcp/dhclient.leases',
-          );
-          return result.exitCode === 0 && Number.parseInt(result.stdout.trim()) > 0;
-        },
-        60_000,
-        'DHCP client lease',
-      );
-    } catch (err) {
-      // Self-diagnosing: a DHCP-lease timeout is an intermittent in-suite flake
-      // (passes solo). Dump the dhcp-client's interface + dhclient transcript so
-      // the failure shows whether DISCOVER/OFFER/REQUEST/ACK completed (server
-      // not answering) vs. a lease that landed but wasn't recorded — instead of
-      // a bare "Timeout waiting for DHCP client lease".
-      const dump = (label: string, cmd: string): string => {
-        const r = dockerExec(projectName, composeDir, 'dhcp-client', cmd);
-        return `--- ${label} ---\n${(r.stdout || r.stderr || '(no output)').trim()}`;
-      };
-      const report = [
-        dump('ip addr', 'ip -o addr show 2>&1'),
-        dump('dhclient.leases', 'cat /var/lib/dhcp/dhclient.leases 2>&1 | tail -25'),
-        dump(
-          'dhclient transcript',
-          "journalctl -u dhclient --no-pager 2>/dev/null | tail -25 || cat /var/log/dhclient.log 2>/dev/null | tail -25 || echo '(no dhclient log)'",
-        ),
-      ].join('\n');
-      throw new Error(`${(err as Error).message}\n=== DHCP diagnostics (dhcp-client) ===\n${report}`);
-    }
+    // Self-diagnosing via waitFor's onTimeout (e2e-confidence #255): a DHCP-lease
+    // timeout is an intermittent in-suite flake (passes solo). On timeout, dump
+    // the dhcp-client's interface + dhclient transcript so the failure shows
+    // whether DISCOVER/OFFER/REQUEST/ACK completed (server silent) vs. a lease
+    // that landed but wasn't recorded.
+    await waitFor(
+      async () => {
+        const result = dockerExec(
+          projectName,
+          composeDir,
+          'dhcp-client',
+          'test -f /var/lib/dhcp/dhclient.leases && grep -c lease /var/lib/dhcp/dhclient.leases',
+        );
+        return result.exitCode === 0 && Number.parseInt(result.stdout.trim()) > 0;
+      },
+      60_000,
+      'DHCP client lease',
+      () => {
+        const dump = (label: string, cmd: string): string => {
+          const r = dockerExec(projectName, composeDir, 'dhcp-client', cmd);
+          return `--- ${label} ---\n${(r.stdout || r.stderr || '(no output)').trim()}`;
+        };
+        return [
+          '=== DHCP diagnostics (dhcp-client) ===',
+          dump('ip addr', 'ip -o addr show 2>&1'),
+          dump('dhclient.leases', 'cat /var/lib/dhcp/dhclient.leases 2>&1 | tail -25'),
+          dump(
+            'dhclient transcript',
+            "journalctl -u dhclient --no-pager 2>/dev/null | tail -25 || cat /var/log/dhclient.log 2>/dev/null | tail -25 || echo '(no dhclient log)'",
+          ),
+        ].join('\n');
+      },
+    );
   }
 
   // Wait for routing to Pebble (through shared infra networks)
