@@ -21,6 +21,7 @@ import type { DbClient } from '../db/client';
 import { generateSecret } from '../secrets/generators';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 import type {
+  AspectRequiredPayload,
   ConfigRequiredPayload,
   EnsureRequiredPayload,
   InterviewRequiredPayload,
@@ -66,6 +67,17 @@ export interface ResponderValues {
    * (string for text/select, string[] for multiselect, boolean for confirm).
    */
   interview?: Record<string, unknown>;
+  /**
+   * Aspect-consent decisions for a module's `base_module_aspect`
+   * (ISS-0027 / #262). When a HEADLESS deploy emits
+   * `aspect.required.<module>.<role>`, the responder replies
+   * `{ consented }` so the fan-out is approved/denied without a TTY —
+   * the gap that hung the ISS-0156 cutover. Lookup precedence:
+   * `<module>.<role>`, then `<module>`, then the `'*'` wildcard.
+   * Absent → the responder skips (onMissing), exactly like an unmapped
+   * config value — it never silently approves an un-policied aspect.
+   */
+  aspects?: Record<string, boolean>;
 }
 
 export interface ProgrammaticResponderOptions {
@@ -117,6 +129,7 @@ export interface ProgrammaticResponderHandle {
   seenSecretPayloads(): SecretRequiredPayload[];
   seenEnsurePayloads(): EnsureRequiredPayload[];
   seenInterviewPayloads(): InterviewRequiredPayload[];
+  seenAspectPayloads(): AspectRequiredPayload[];
   /** Stop watching. Caller still owns the db client. */
   close(): void;
 }
@@ -136,6 +149,7 @@ export function startProgrammaticResponder(
   const seenSecret: SecretRequiredPayload[] = [];
   const seenEnsure: EnsureRequiredPayload[] = [];
   const seenInterview: InterviewRequiredPayload[] = [];
+  const seenAspect: AspectRequiredPayload[] = [];
   let lastActivityAt = Date.now();
 
   const me = opts.emittedBy ?? 'programmatic';
@@ -308,6 +322,41 @@ export function startProgrammaticResponder(
     answered.push({ type: event.type, key: lookupKey });
   });
 
+  // Aspect consent (ISS-0027 / #262): a headless deploy about to fan out a
+  // module's base_module_aspect emits `aspect.required.<module>.<role>` and
+  // waits (busInterview, timeoutMs:0). Without this watch the responder never
+  // replied → the deploy hung forever (the ISS-0156 cutover failure). We reply
+  // per the `aspects` policy; an un-policied aspect is skipped, never approved.
+  const aspectWatch = bus.watch('aspect.required.*.*', async (event) => {
+    if (event.replyFor !== null) return;
+    lastActivityAt = Date.now();
+
+    const payload = event.payload as AspectRequiredPayload;
+    if (!payload || typeof payload.module !== 'string' || typeof payload.role !== 'string') {
+      missed.push({ type: event.type, key: '?', reason: 'malformed payload' });
+      return;
+    }
+    seenAspect.push(payload);
+
+    // Precedence: exact "<module>.<role>", then "<module>", then "*" wildcard.
+    const lookupKey = `${payload.module}.${payload.role}`;
+    const decision =
+      opts.values.aspects?.[lookupKey] ??
+      opts.values.aspects?.[payload.module] ??
+      opts.values.aspects?.['*'];
+    if (decision === undefined) {
+      handleMissing(event.type, lookupKey, `no aspect decision for "${lookupKey}"`);
+      return;
+    }
+
+    bus.emitRaw(
+      `${event.type}.reply`,
+      { consented: decision },
+      { replyFor: event.id, emittedBy: me },
+    );
+    answered.push({ type: event.type, key: lookupKey });
+  });
+
   // Liveness probe: a non-interactive caller (e.g. `module generate`
   // with no TTY) emits `responder.probe` to detect whether any
   // responder is listening before calling busInterview (which waits
@@ -331,11 +380,13 @@ export function startProgrammaticResponder(
     seenSecretPayloads: () => [...seenSecret],
     seenEnsurePayloads: () => [...seenEnsure],
     seenInterviewPayloads: () => [...seenInterview],
+    seenAspectPayloads: () => [...seenAspect],
     close: () => {
       configWatch.close();
       secretWatch.close();
       ensureWatch.close();
       interviewWatch.close();
+      aspectWatch.close();
       probeWatch.close();
       bus.close();
     },
