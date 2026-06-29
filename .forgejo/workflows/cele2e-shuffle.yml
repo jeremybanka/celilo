@@ -1,0 +1,79 @@
+# Weekly cele2e run in RANDOMIZED test order (e2e-confidence #258).
+#
+# The install-sh DNS-pollution bug only manifested in a specific test order — it
+# passed solo and in some orderings. A shuffled lane flushes out that class of
+# order-dependent bug that the fixed-order nightly can't see. The seed is logged
+# in the suite output; replay a failing order locally with:
+#   cele2e run --ci-safe --shuffle --seed=<n>
+#
+# Same builder + steps as cele2e-nightly; differs only in --shuffle and a weekly
+# (not nightly) schedule so it adds little load. Also dispatchable manually.
+name: cele2e-shuffle
+
+on:
+  schedule:
+    - cron: "0 5 * * 0" # Sundays 05:00 UTC
+  workflow_dispatch:
+
+jobs:
+  cele2e:
+    runs-on: celilo-builder
+
+    steps:
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          host="${GITHUB_SERVER_URL#http*://}"
+          git init -q .
+          git remote add origin "https://token:${TOKEN}@${host}/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git checkout -q "${GITHUB_SHA}"
+
+      - name: Materialize toolchain (mise -> bun)
+        run: mise install --yes
+
+      # See cele2e-nightly.yml for why this pre-seed is needed before install.
+      - name: Pre-seed @celilo/e2e registry-server bundle
+        run: |
+          mkdir -p packages/e2e/registry-server
+          cp packages/registry-server/package.json packages/e2e/registry-server/
+          cp packages/registry-server/tsconfig.json packages/e2e/registry-server/
+          cp -r packages/registry-server/src packages/e2e/registry-server/
+
+      - name: Install dependencies
+        run: mise exec -- bun install --frozen-lockfile
+
+      - name: Build e2e infrastructure
+        run: mise exec -- packages/e2e/bin/cele2e build-infra
+
+      # --shuffle randomizes test order (seed logged for replay); --ci-safe keeps
+      # the same quarantine set as the nightly so this lane measures ORDER, not a
+      # different test set.
+      - name: Run CI-safe cele2e suite (shuffled)
+        run: |
+          set -o pipefail
+          DIAG="${HOME}/cele2e-diag/${GITHUB_RUN_NUMBER:-manual}"
+          mkdir -p "${DIAG}"
+          echo "cele2e diagnostics will be preserved at builder:${DIAG}"
+          mise exec -- packages/e2e/bin/cele2e run --ci-safe --shuffle --ci 2>&1 \
+            | tee "${DIAG}/suite.log"
+
+      # Preserve diagnostics outside the workspace (survives the runner wipe) —
+      # see cele2e-nightly.yml. The shuffle SEED is in suite.log for replay.
+      - name: Preserve diagnostics
+        if: always()
+        run: |
+          DIAG="${HOME}/cele2e-diag/${GITHUB_RUN_NUMBER:-manual}"
+          mkdir -p "${DIAG}"
+          LATEST=$(ls -td infra/results/*/ 2>/dev/null | head -1)
+          if [ -n "${LATEST}" ]; then
+            cp -r "${LATEST}" "${DIAG}/results" 2>/dev/null || true
+          fi
+          echo "=== preserved diagnostics at builder:${DIAG} ==="
+          ls -laR "${DIAG}" 2>/dev/null | head -120 || true
+          if [ -f "${DIAG}/suite.log" ]; then
+            echo "=== suite.log tail (last 150 lines) ==="
+            tail -150 "${DIAG}/suite.log"
+          fi
