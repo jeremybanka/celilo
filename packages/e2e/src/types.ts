@@ -193,11 +193,17 @@ export interface NetworkHandle {
   /** Resolve a DNS name from the management machine */
   dig(name: string): Promise<string>;
 
-  /** Wait for a condition with timeout */
+  /**
+   * Wait for a condition with timeout. On timeout, `onTimeout` (if given) is
+   * invoked to collect live-state diagnostics that are appended to the error —
+   * so a readiness failure self-diagnoses instead of speculating
+   * (e2e-confidence #255).
+   */
   waitFor(
     check: () => Promise<boolean>,
     timeoutMs: number,
     label: string,
+    onTimeout?: () => string | Promise<string>,
   ): Promise<void>;
 
   /**
