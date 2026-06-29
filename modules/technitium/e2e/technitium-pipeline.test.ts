@@ -126,14 +126,17 @@ describe('technitium DNS pipeline', () => {
     // Two registrar-managed domains. technitium imports the dns_registrar
     // computed `domain_list` (= keys of this map) and must create a Primary
     // split-horizon zone for EACH — the multi-domain path
-    // (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md step 3). celilo.computer is
-    // the second zone: it is NOT technitium's own `domain`, and no other
-    // assertion in this test resolves a name under it — so making technitium
-    // authoritative for it can't collide with the recursive-resolution checks
-    // (which use ns1.park-your-domain.com, deliberately left un-managed so it
-    // still forwards upstream; strict-shadowing vs forward-on-miss is D4/step 6).
+    // (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md step 3). example.net is the
+    // second zone: it is NOT technitium's own `domain`, and no other assertion
+    // in this test resolves a name under it — so making technitium authoritative
+    // for it can't collide with the recursive-resolution checks (which use
+    // ns1.park-your-domain.com, deliberately left un-managed so it still forwards
+    // upstream; strict-shadowing vs forward-on-miss is D4/step 6).
+    // example.net, NOT celilo.computer: celilo.computer is reserved for the
+    // website-sim, and DDNS-managing it here clobbers its apex (e2e-confidence
+    // #257). example.net's password matches the simulator's env (test789).
     await net.celilo(
-      `module secret set namecheap ddns_passwords '{"iamtheinternet.org":"test123","celilo.computer":"test456"}'`,
+      `module secret set namecheap ddns_passwords '{"iamtheinternet.org":"test123","example.net":"test789"}'`,
     );
     await net.celilo(`module config set greenwave router_ip ${greenwaveRouterIp()}`);
     await net.celilo('module secret set greenwave router_username admin');
@@ -279,7 +282,7 @@ describe('technitium DNS pipeline', () => {
       progress('verifying second managed zone', 'second managed zone authoritative');
       const secondZone = await net.exec(
         'dns-int',
-        'dig @127.0.0.1 celilo.computer SOA +short +time=5',
+        'dig @127.0.0.1 example.net SOA +short +time=5',
       );
       expect(secondZone.exitCode).toBe(0);
       expect(secondZone.stdout.trim().length).toBeGreaterThan(0);
@@ -288,7 +291,7 @@ describe('technitium DNS pipeline', () => {
       // on_system_event hook (run by the provider's deploy-time backfill)
       // registers technitium's own per-system identity A record in EVERY managed
       // zone, namespaced under <host>.infra.<domain> (ISS-0101) — and the
-      // infra.celilo.computer record comes ONLY from that hook (Ansible seeds the
+      // infra.example.net record comes ONLY from that hook (Ansible seeds the
       // primary `domain` zone only). So this directly exercises multi-zone
       // auto-registration; it would catch a regression where records land in
       // the wrong zone (v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md,
@@ -297,7 +300,7 @@ describe('technitium DNS pipeline', () => {
       progress('verifying multi-zone DNS registration', 'second-zone A record registered');
       const secondZoneRecord = await net.exec(
         'dns-int',
-        'dig @127.0.0.1 dns-int.infra.celilo.computer +short +time=5',
+        'dig @127.0.0.1 dns-int.infra.example.net +short +time=5',
       );
       expect(secondZoneRecord.exitCode).toBe(0);
       expect(secondZoneRecord.stdout.trim()).toBe(DNS_DMZ_IP);
@@ -471,12 +474,12 @@ describe('technitium DNS pipeline', () => {
         async () => {
           const r = await net.exec(
             'dns-int',
-            'dig @127.0.0.1 homebridge.infra.celilo.computer +short +time=5',
+            'dig @127.0.0.1 homebridge.infra.example.net +short +time=5',
           );
           return r.exitCode === 0 && r.stdout.trim() === HOMEBRIDGE_APP_IP;
         },
         15_000,
-        'homebridge.infra.celilo.computer registered via the event path',
+        'homebridge.infra.example.net registered via the event path',
       );
 
       // Remove homebridge → system.destroyed → dispatcher → on_system_event
