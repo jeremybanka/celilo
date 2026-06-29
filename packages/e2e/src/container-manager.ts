@@ -1,5 +1,5 @@
 import { type ExecSyncOptions, execSync, spawn } from 'node:child_process';
-import { copyFileSync, existsSync, writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { startBrowser } from './browser';
@@ -126,45 +126,38 @@ const SHARED_CONTAINERS = new Set([
 ]);
 
 /**
- * Scrub DNS zone files to baseline templates before a test starts.
+ * Reset the SHARED authoritative DNS (namecheap-dns) to its pristine seed
+ * before a test starts, so a prior test's DDNS writes don't bleed forward.
  *
- * Copies slim template zones (containing only @, ns1, www) over the
- * host-side zone files (which are bind-mounted into namecheap-dns),
- * then reloads Knot to pick up the changes. This prevents DDNS-written
- * subdomains from one test leaking into the next.
+ * namecheap-dns is SHARED across the whole suite. Knot serves the WRITABLE
+ * `/config/<zone>.zone` copies, which the DDNS simulator mutates at runtime;
+ * `/seed/<zone>.zone` is the read-only pristine mount, copied to `/config` once
+ * by namecheap-startup.sh at container start. So the only correct reset is to
+ * re-copy `/seed -> /config` inside the container and reload Knot.
  *
- * Called automatically by startNetwork unless config.skipDnsScrub is
- * set (useful for --keep debugging).
+ * History: the previous implementation rewrote the HOST-side zone file (which
+ * is bind-mounted to `/seed`, not `/config`) and reloaded — Knot never re-read
+ * it, so the scrub was a silent no-op. iamtheinternet.org survived only because
+ * every test re-registers its own hosts; celilo.computer's apex is never
+ * re-registered, so once a celilo.computer-managed test clobbered it (apex ->
+ * the fw-ext source IP instead of the 100.64.0.58 website-sim) it stayed broken
+ * for the rest of the run — silently failing install-sh. (ISS: cele2e DNS bleed.)
+ *
+ * Called automatically by startNetwork unless config.skipDnsScrub is set
+ * (useful for --keep debugging).
  */
 async function scrubDnsZones(): Promise<void> {
-  const zones = ['iamtheinternet.org', 'example.net'];
-  const composeDir = PACKAGE_ROOT;
-
-  for (const zone of zones) {
-    const templatePath = join(PACKAGE_ROOT, 'config', 'dns', 'templates', `${zone}.zone`);
-    const liveZonePath = join(PACKAGE_ROOT, 'config', 'dns', `${zone}.zone`);
-
-    try {
-      // Copy template over the host-side zone file. The file is
-      // bind-mounted into the container, so overwriting the host file
-      // makes the new content available inside.
-      copyFileSync(templatePath, liveZonePath);
-    } catch (err) {
-      // Non-fatal: log and continue. The scrub is a hygiene measure;
-      // if it fails (template missing, permissions), tests can still run
-      // with stale DNS state.
-      console.warn(`[dns-scrub] Failed to copy ${zone} template: ${err}`);
-    }
-  }
-
-  // Reload all zones in one shot so Knot re-reads from the bind-mount
   try {
     run(
-      `docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} exec -T namecheap-dns knotc zone-reload`,
-      { cwd: composeDir },
+      `docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} exec -T namecheap-dns sh -c ${JSON.stringify(
+        'cp -f /seed/*.zone /config/ && knotc zone-reload',
+      )}`,
+      { cwd: PACKAGE_ROOT },
     );
   } catch (err) {
-    console.warn(`[dns-scrub] Failed to reload zones: ${err}`);
+    // Non-fatal hygiene measure: log and continue. A failed reset just means a
+    // test may see stale DNS — better than aborting the run.
+    console.warn(`[dns-scrub] Failed to reset zones to seed: ${err}`);
   }
 }
 
