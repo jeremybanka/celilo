@@ -399,3 +399,29 @@ e2e/
     smoke.test.ts           # Basic connectivity verification
     ...
 ```
+
+## Suite health policy (e2e-confidence)
+
+The suite must never be tolerated as ambient-red — a regression hiding in chronic
+red is how the install-sh DNS-pollution bug survived for weeks. Two rules:
+
+- **No ambient red.** A flaky or failing test is either *fixed* or *quarantined
+  with a tracking issue*, never left standing-red. Quarantine by adding a
+  `cele2e-ci-unsafe` marker comment to the test file (with the issue id); the
+  nightly runs `--ci-safe`, which skips quarantined tests, so it stays green on
+  the supported set. `--complete` / `--all` run everything including quarantined.
+
+- **Randomized-order lane.** Order-dependent bugs (a test polluting shared infra
+  for a *later* test) pass in fixed order and solo. The weekly `cele2e-shuffle`
+  workflow runs `--ci-safe --shuffle` to flush them out. The shuffle is seeded
+  and the seed is logged; replay a failing order exactly with:
+
+  ```bash
+  cele2e run --ci-safe --shuffle --seed=<n>
+  ```
+
+Supporting guards (so a future bug is caught at the cause, not 15 tests later):
+the shared-DNS reset verifies its own postcondition, the namecheap-ddns sim
+refuses overwrites of protected seeded records, the runner names any test that
+leaves shared DNS polluted, and readiness waits attach live-state diagnostics on
+timeout instead of speculating.

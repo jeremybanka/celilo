@@ -34,6 +34,8 @@ export const COMMANDS: CommandDef[] = [
       { name: '--live', description: 'Use live (non-simulated) internet' },
       { name: '--published', description: 'Use published .netapp packages' },
       { name: '--notify', description: 'Desktop notification when the run finishes' },
+      { name: '--shuffle', description: 'Randomize test order to surface order-dependent bugs (seed is logged)' },
+      { name: '--seed=', description: 'Replay a specific --shuffle order (e.g. --seed=12345)' },
     ],
   },
   {

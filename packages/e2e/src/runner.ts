@@ -92,6 +92,32 @@ const flagCiSafe = rawArgs.includes('--ci-safe');
 // --notify: fire a desktop notification when the run finishes (handy for long
 // detached/background runs). Best-effort — never affects the exit code.
 const flagNotify = rawArgs.includes('--notify');
+// --shuffle [--seed=N]: randomize test order to surface order-dependent bugs
+// (e2e-confidence #258). The install-sh DNS-pollution bug only manifested in a
+// specific order — a shuffle lane flushes that class out. Seeded + logged so a
+// failing order is reproducible: replay with the printed --seed=N.
+const flagShuffle = rawArgs.includes('--shuffle');
+const seedFlag = rawArgs.find((a) => a.startsWith('--seed='));
+const seedArg = seedFlag ? Number.parseInt(seedFlag.split('=')[1] ?? '', 10) : undefined;
+
+/** Deterministic Fisher-Yates shuffle seeded by a 32-bit value (mulberry32), so
+ * a randomized test order is reproducible via --seed=<n>. */
+function seededShuffle<T>(arr: readonly T[], seed: number): T[] {
+  let s = seed >>> 0;
+  const rand = (): number => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const out = [...arr];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
 
 function notify(title: string, message: string): void {
   if (!flagNotify) return;
@@ -569,6 +595,17 @@ async function main() {
   if (testFiles.length === 0) {
     console.error(`${red}No test files matched${reset}`);
     process.exit(1);
+  }
+
+  // e2e-confidence #258: optionally randomize order to surface order-dependent
+  // bugs (the install-sh DNS bleed only manifested in a specific order). Seeded
+  // + logged so a failing order replays exactly via --seed=<n>.
+  if (flagShuffle) {
+    const seed = (seedArg !== undefined && Number.isFinite(seedArg) ? seedArg : Date.now()) >>> 0;
+    testFiles = seededShuffle(testFiles, seed);
+    console.log(
+      `${dim}--shuffle: randomized test order (seed=${seed}) — replay this exact order with --seed=${seed}${reset}`,
+    );
   }
 
   // --keep keeps a single test network alive after the run; only one network
