@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { probe, remoteExec } from './remote';
+import { probe, remoteExec, runAppCommand, serviceCtl } from './remote';
 import { createMockRunner } from './testing';
 import type { DeployedSystem } from './types';
 
@@ -28,6 +28,43 @@ describe('remoteExec', () => {
     remoteExec(system, 'cat', { input: 'payload', timeoutMs: 99 }, mock.run);
     expect(mock.calls[0].input).toBe('payload');
     expect(mock.calls[0].timeoutMs).toBe(99);
+  });
+});
+
+describe('serviceCtl', () => {
+  test('builds `systemctl <action> <unit>` over ssh and returns the result', () => {
+    const mock = createMockRunner([
+      { match: 'systemctl restart caddy', result: { ok: true, stdout: '', stderr: '' } },
+    ]);
+    const r = serviceCtl(system, 'caddy', 'restart', mock.run);
+    expect(r.ok).toBe(true);
+    expect(mock.calls[0].cmd).toContain('systemctl restart caddy');
+  });
+
+  test('non-zero exit surfaces as ok:false (caller decides if fatal)', () => {
+    const mock = createMockRunner([
+      { match: 'systemctl', result: { ok: false, stdout: '', stderr: 'Unit not found' } },
+    ]);
+    expect(serviceCtl(system, 'nope', 'stop', mock.run).ok).toBe(false);
+  });
+
+  test('passes opts (timeout) through', () => {
+    const mock = createMockRunner([
+      { match: 'systemctl', result: { ok: true, stdout: '', stderr: '' } },
+    ]);
+    serviceCtl(system, 'caddy', 'disable', mock.run, { timeoutMs: 15_000 });
+    expect(mock.calls[0].timeoutMs).toBe(15_000);
+  });
+});
+
+describe('runAppCommand', () => {
+  test('runs the command on the box and returns stdout', () => {
+    const mock = createMockRunner([
+      { match: 'rm -rf /etc/caddy', result: { ok: true, stdout: '', stderr: '' } },
+    ]);
+    const r = runAppCommand(system, 'rm -rf /etc/caddy/Caddyfile', mock.run);
+    expect(r.ok).toBe(true);
+    expect(mock.calls[0].cmd).toContain('rm -rf /etc/caddy/Caddyfile');
   });
 });
 

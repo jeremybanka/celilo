@@ -50,6 +50,49 @@ export function remoteExec(
   return runner(ssh, opts);
 }
 
+/** systemd actions a module may drive on a unit via `serviceCtl`. */
+export type ServiceAction = 'start' | 'stop' | 'restart' | 'reload' | 'enable' | 'disable';
+
+/**
+ * Control a systemd unit on a system (start/stop/restart/reload/enable/disable).
+ * Replaces hand-built `ssh … systemctl …`. Returns the `RunResult` (a non-zero
+ * exit is `ok: false`, never a throw) so the caller decides whether a failure is
+ * fatal (a deploy) or best-effort (a teardown).
+ *
+ * MUTATING — for read-only liveness use `probe`; for app-native reloads that
+ * aren't systemd (`caddy reload`, `docker compose up`) the desired-state path is
+ * `converge`, with `runAppCommand` as the escape hatch.
+ */
+export function serviceCtl(
+  target: RemoteTarget,
+  unit: string,
+  action: ServiceAction,
+  runner: Runner = execRunner,
+  opts: RunOptions = {},
+): RunResult {
+  return remoteExec(target, `systemctl ${action} ${unit}`, opts, runner);
+}
+
+/**
+ * Run an arbitrary command on a system and return its result. **The escape
+ * hatch.** Reach for a capability method, `converge`, `serviceCtl`, or `probe`
+ * first; use this only when an app exposes no HTTP API and the work is neither
+ * desired-state nor a service action (e.g. removing app state on teardown).
+ *
+ * Every call site MUST carry an inline `// escape-hatch: <why no capability /
+ * HTTP / converge path exists>` comment — the recurrence-gate lint flags an
+ * uncommented one. For a secret on the command line (token mint, credential
+ * register), use `runAppCommandWithSecret` instead so it never lands on argv.
+ */
+export function runAppCommand(
+  target: RemoteTarget,
+  command: string,
+  runner: Runner = execRunner,
+  opts: RunOptions = {},
+): RunResult {
+  return remoteExec(target, command, opts, runner);
+}
+
 /**
  * A read-only health check to run against a system. Discriminated so each
  * variant carries only the fields it needs.
