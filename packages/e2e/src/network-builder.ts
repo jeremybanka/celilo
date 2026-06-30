@@ -2,7 +2,7 @@ import { execSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { startNetwork } from './container-manager';
-import type { NetworkConfig, NetworkHandle, TopologyPreset, Vantage } from './types';
+import type { MachineSpec, NetworkConfig, NetworkHandle, TopologyPreset, Vantage, Zone } from './types';
 
 /**
  * If a mounted path looks like a celilo module (has scripts/package.json),
@@ -51,53 +51,45 @@ export class NetworkBuilder {
     return this;
   }
 
-  dmz(machines: Record<string, string>): this {
+  /** Append `{name, ip, zone, ...extra}` for each entry to a zone's machine list. */
+  private addMachines(
+    target: MachineSpec[],
+    zone: Zone,
+    machines: Record<string, string>,
+    extra?: Pick<MachineSpec, 'docker' | 'dockerfile'>,
+  ): this {
     for (const [name, ip] of Object.entries(machines)) {
-      this.config.dmzMachines.push({ name, ip, zone: 'dmz' });
+      target.push({ name, ip, zone, ...extra });
     }
     return this;
+  }
+
+  dmz(machines: Record<string, string>): this {
+    return this.addMachines(this.config.dmzMachines, 'dmz', machines);
   }
 
   app(machines: Record<string, string>): this {
-    for (const [name, ip] of Object.entries(machines)) {
-      this.config.appMachines.push({ name, ip, zone: 'app' });
-    }
-    return this;
+    return this.addMachines(this.config.appMachines, 'app', machines);
   }
 
   secure(machines: Record<string, string>): this {
-    for (const [name, ip] of Object.entries(machines)) {
-      this.config.secureMachines.push({ name, ip, zone: 'secure' });
-    }
-    return this;
+    return this.addMachines(this.config.secureMachines, 'secure', machines);
   }
 
   internal(machines: Record<string, string>): this {
-    for (const [name, ip] of Object.entries(machines)) {
-      this.config.internalMachines.push({ name, ip, zone: 'internal' });
-    }
-    return this;
+    return this.addMachines(this.config.internalMachines, 'internal', machines);
   }
 
   /** Add internal-zone machines that need the Docker-capable image (e.g., Technitium) */
   internalDocker(machines: Record<string, string>): this {
-    for (const [name, ip] of Object.entries(machines)) {
-      this.config.internalMachines.push({ name, ip, zone: 'internal', docker: true });
-    }
-    return this;
+    return this.addMachines(this.config.internalMachines, 'internal', machines, { docker: true });
   }
 
   /** Add a Technitium DNS machine using the dedicated pre-installed image */
   technitium(machines: Record<string, string>): this {
-    for (const [name, ip] of Object.entries(machines)) {
-      this.config.internalMachines.push({
-        name,
-        ip,
-        zone: 'internal',
-        dockerfile: 'docker/Dockerfile.target-technitium',
-      });
-    }
-    return this;
+    return this.addMachines(this.config.internalMachines, 'internal', machines, {
+      dockerfile: 'docker/Dockerfile.target-technitium',
+    });
   }
 
   withDhcpClient(): this {
