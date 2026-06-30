@@ -31,7 +31,13 @@ export { wrapWithLogging } from './logging';
 
 // Remote-ops primitives — the SSH seam (v2/UNIFIED_MANAGEMENT.md). Module
 // hooks reach a remote box through these, never a hand-built ssh string.
-export { remoteExec, probe, serviceCtl, runAppCommand } from './remote';
+export {
+  remoteExec,
+  probe,
+  serviceCtl,
+  runAppCommand,
+  runAppCommandWithSecret,
+} from './remote';
 export type { ProbeCheck, ProbeResult, RemoteTarget, ServiceAction } from './remote';
 
 // Structured errors capability implementations throw to signal that

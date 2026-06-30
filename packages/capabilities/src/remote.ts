@@ -94,6 +94,33 @@ export function runAppCommand(
 }
 
 /**
+ * Like `runAppCommand`, but for a command that needs a SECRET on its command
+ * line (a token mint, a credential register) where the app exposes no HTTP API.
+ * The secret is delivered on the remote command's STDIN and read into the shell
+ * variable `SECRET` before the command runs — so the plaintext never appears in
+ * the ssh invocation (and thus not in logs, shell history, or the recorded
+ * runner call). Reference it as `"$SECRET"` in `command`.
+ *
+ * Same escape-hatch discipline as `runAppCommand`: every call site MUST carry an
+ * inline `// escape-hatch: <why>` comment.
+ *
+ *   runAppCommandWithSecret(sys, 'act_runner register --token "$SECRET"', token, run)
+ */
+export function runAppCommandWithSecret(
+  target: RemoteTarget,
+  command: string,
+  secret: string,
+  runner: Runner = execRunner,
+  opts: RunOptions = {},
+): RunResult {
+  // `IFS= read -r SECRET` consumes one stdin line into SECRET (preserving any
+  // whitespace) before the command runs; the command references "$SECRET". The
+  // plaintext travels via stdin, never argv — so the ssh string is secret-free.
+  const wrapped = `IFS= read -r SECRET; ${command}`;
+  return remoteExec(target, wrapped, { ...opts, input: `${secret}\n` }, runner);
+}
+
+/**
  * A read-only health check to run against a system. Discriminated so each
  * variant carries only the fields it needs.
  */

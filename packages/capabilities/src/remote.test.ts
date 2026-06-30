@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { probe, remoteExec, runAppCommand, serviceCtl } from './remote';
+import { probe, remoteExec, runAppCommand, runAppCommandWithSecret, serviceCtl } from './remote';
 import { createMockRunner } from './testing';
 import type { DeployedSystem } from './types';
 
@@ -65,6 +65,24 @@ describe('runAppCommand', () => {
     const r = runAppCommand(system, 'rm -rf /etc/caddy/Caddyfile', mock.run);
     expect(r.ok).toBe(true);
     expect(mock.calls[0].cmd).toContain('rm -rf /etc/caddy/Caddyfile');
+  });
+});
+
+describe('runAppCommandWithSecret', () => {
+  test('keeps the secret OFF the ssh string and delivers it on stdin', () => {
+    const mock = createMockRunner([
+      { match: /^ssh /, result: { ok: true, stdout: 'ok', stderr: '' } },
+    ]);
+    const secret = 'super-secret-token-123';
+    const r = runAppCommandWithSecret(system, 'app register --token "$SECRET"', secret, mock.run);
+    expect(r.ok).toBe(true);
+    // the plaintext must NOT appear in the ssh invocation
+    expect(mock.calls[0].cmd).not.toContain(secret);
+    // ...but it IS delivered on stdin (with a trailing newline for `read`)
+    expect(mock.calls[0].input).toBe(`${secret}\n`);
+    // the command reads it into $SECRET before running
+    expect(mock.calls[0].cmd).toContain('IFS= read -r SECRET');
+    expect(mock.calls[0].cmd).toContain('--token "$SECRET"');
   });
 });
 
