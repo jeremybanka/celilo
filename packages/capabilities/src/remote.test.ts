@@ -19,7 +19,7 @@ describe('remoteExec', () => {
     const r = remoteExec(system, 'echo hi', {}, mock.run);
     expect(r.stdout).toBe('hi');
     expect(mock.calls[0].cmd).toBe(
-      "ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@10.0.0.5 'echo hi'",
+      "ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 root@10.0.0.5 'echo hi'",
     );
   });
 
@@ -34,18 +34,23 @@ describe('remoteExec', () => {
 describe('probe', () => {
   test('systemd: active unit is healthy', () => {
     const mock = createMockRunner([
-      { match: 'systemctl is-active', result: { ok: true, stdout: 'active\n', stderr: '' } },
+      {
+        match: 'systemctl is-active',
+        result: { ok: true, stdout: 'active\n', stderr: '' },
+      },
     ]);
     const r = probe(system, { kind: 'systemd', unit: 'caddy.service' }, mock.run);
     expect(r.healthy).toBe(true);
     expect(r.detail).toContain('active');
-    // unit name is escaped for the remote shell
-    expect(mock.calls[0].cmd).toContain("systemctl is-active '\\''caddy.service'\\''");
+    expect(mock.calls[0].cmd).toContain('systemctl is-active caddy.service');
   });
 
   test('systemd: inactive unit is unhealthy with state in detail', () => {
     const mock = createMockRunner([
-      { match: 'systemctl is-active', result: { ok: false, stdout: 'inactive', stderr: '' } },
+      {
+        match: 'systemctl is-active',
+        result: { ok: false, stdout: 'inactive', stderr: '' },
+      },
     ]);
     const r = probe(system, { kind: 'systemd', unit: 'caddy.service' }, mock.run);
     expect(r.healthy).toBe(false);
@@ -59,6 +64,24 @@ describe('probe', () => {
     const r = probe(system, { kind: 'http', url: 'http://localhost:3000/-/ping' }, mock.run);
     expect(r.healthy).toBe(true);
     expect(r.detail).toContain('200');
+  });
+
+  test('http: accepts a status list and sends Host header', () => {
+    const mock = createMockRunner([
+      { match: 'curl', result: { ok: true, stdout: '308', stderr: '' } },
+    ]);
+    const r = probe(
+      system,
+      {
+        kind: 'http',
+        url: 'http://localhost',
+        headers: { Host: 'app.example.com' },
+        expectStatus: [200, 308],
+      },
+      mock.run,
+    );
+    expect(r.healthy).toBe(true);
+    expect(mock.calls[0].cmd).toContain("-H '\\''Host: app.example.com'\\''");
   });
 
   test('http: wrong status is unhealthy and reports wanted', () => {
@@ -76,22 +99,36 @@ describe('probe', () => {
 
   test('command: expectStdoutIncludes gates health', () => {
     const mock = createMockRunner([
-      { match: 'iptables', result: { ok: true, stdout: 'Chain PREROUTING', stderr: '' } },
+      {
+        match: 'iptables',
+        result: { ok: true, stdout: 'Chain PREROUTING', stderr: '' },
+      },
     ]);
     expect(
       probe(
         system,
-        { kind: 'command', command: 'iptables -L', expectStdoutIncludes: 'PREROUTING' },
+        {
+          kind: 'command',
+          command: 'iptables -L',
+          expectStdoutIncludes: 'PREROUTING',
+        },
         mock.run,
       ).healthy,
     ).toBe(true);
     const mock2 = createMockRunner([
-      { match: 'iptables', result: { ok: true, stdout: 'nothing', stderr: '' } },
+      {
+        match: 'iptables',
+        result: { ok: true, stdout: 'nothing', stderr: '' },
+      },
     ]);
     expect(
       probe(
         system,
-        { kind: 'command', command: 'iptables -L', expectStdoutIncludes: 'PREROUTING' },
+        {
+          kind: 'command',
+          command: 'iptables -L',
+          expectStdoutIncludes: 'PREROUTING',
+        },
         mock2.run,
       ).healthy,
     ).toBe(false);

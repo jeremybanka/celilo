@@ -32,7 +32,7 @@ export { wrapWithLogging } from './logging';
 // Remote-ops primitives — the SSH seam (v2/UNIFIED_MANAGEMENT.md). Module
 // hooks reach a remote box through these, never a hand-built ssh string.
 export { remoteExec, probe } from './remote';
-export type { ProbeCheck, ProbeResult } from './remote';
+export type { ProbeCheck, ProbeResult, RemoteTarget } from './remote';
 
 // Structured errors capability implementations throw to signal that
 // another module's config is missing a value the consumer needs.
@@ -119,7 +119,11 @@ export type {
   PortOrRange,
 } from './firewall';
 export type { DhcpServerCapability } from './dhcp-server';
-export type { DnsInternalCapability, DnsRecordRequest, ViewOverride } from './dns-internal';
+export type {
+  DnsInternalCapability,
+  DnsRecordRequest,
+  ViewOverride,
+} from './dns-internal';
 export { registrableDomain } from './dns-internal';
 export type { CrossModuleReadCapability } from './cross-module-read';
 

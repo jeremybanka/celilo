@@ -12,16 +12,27 @@
  */
 
 import { type RunOptions, type RunResult, type Runner, execRunner } from './testing';
-import type { DeployedSystem } from './types';
 import { shellEscape } from './utils';
 
 /**
- * SSH options shared by every primitive: skip host-key prompts (celilo
- * provisions ephemeral hosts whose keys it doesn't pre-trust) and cap connect
- * time so a dead host fails fast instead of hanging the hook on its
- * idle-timeout.
+ * The minimum a primitive needs to reach a host: its IPv4 address. A full
+ * `DeployedSystem` satisfies this structurally (the common case), but a module
+ * that addresses a machine by config (e.g. iptables' `firewall_ip`) can pass a
+ * bare `{ ipv4_address }` — those hosts have no `DeployedSystem`.
  */
-const SSH_OPTS = '-o StrictHostKeyChecking=no -o ConnectTimeout=5';
+export interface RemoteTarget {
+  ipv4_address: string;
+}
+
+/**
+ * SSH options shared by every primitive. celilo provisions ephemeral hosts
+ * whose keys rotate, so we skip host-key prompts AND keep no known_hosts entry
+ * (otherwise a reprovisioned host trips a key-mismatch), silence ssh's own
+ * warnings, and cap connect time so a dead host fails fast rather than hanging
+ * the hook on its idle-timeout.
+ */
+const SSH_OPTS =
+  '-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5';
 
 /**
  * Run a command on a deployed system over SSH, returning the outcome as data
@@ -30,12 +41,12 @@ const SSH_OPTS = '-o StrictHostKeyChecking=no -o ConnectTimeout=5';
  * `ssh root@…` invocation; every other primitive routes through it.
  */
 export function remoteExec(
-  system: DeployedSystem,
+  target: RemoteTarget,
   command: string,
   opts: RunOptions = {},
   runner: Runner = execRunner,
 ): RunResult {
-  const ssh = `ssh ${SSH_OPTS} root@${system.ipv4_address} ${shellEscape(command)}`;
+  const ssh = `ssh ${SSH_OPTS} root@${target.ipv4_address} ${shellEscape(command)}`;
   return runner(ssh, opts);
 }
 
@@ -45,7 +56,16 @@ export function remoteExec(
  */
 export type ProbeCheck =
   | { kind: 'systemd'; unit: string }
-  | { kind: 'http'; url: string; expectStatus?: number }
+  | {
+      kind: 'http';
+      url: string;
+      /** Acceptable HTTP status(es). Default 200. Pass a list for e.g. a
+       *  reverse proxy that may answer 200 or 308 (HTTPS redirect). */
+      expectStatus?: number | number[];
+      /** Extra request headers, e.g. `{ Host: 'app.example.com' }` to probe a
+       *  named vhost via `curl http://localhost`. */
+      headers?: Record<string, string>;
+    }
   | { kind: 'command'; command: string; expectStdoutIncludes?: string };
 
 export interface ProbeResult {
@@ -65,13 +85,16 @@ export interface ProbeResult {
  * doesn't depend on Caddy or public DNS being up.
  */
 export function probe(
-  system: DeployedSystem,
+  target: RemoteTarget,
   check: ProbeCheck,
   runner: Runner = execRunner,
+  opts: RunOptions = {},
 ): ProbeResult {
   switch (check.kind) {
     case 'systemd': {
-      const r = remoteExec(system, `systemctl is-active ${shellEscape(check.unit)}`, {}, runner);
+      // unit is a controlled systemd identifier (no shell metachars); the outer
+      // remoteExec escape covers the local→ssh layer.
+      const r = remoteExec(target, `systemctl is-active ${check.unit}`, opts, runner);
       const state = r.stdout.trim();
       return state === 'active'
         ? { healthy: true, detail: `${check.unit} is active` }
@@ -82,24 +105,33 @@ export function probe(
     }
     case 'http': {
       const want = check.expectStatus ?? 200;
-      const cmd = `curl -s --connect-timeout 5 --max-time 10 -o /dev/null -w '%{http_code}' ${shellEscape(check.url)}`;
-      const r = remoteExec(system, cmd, {}, runner);
+      const accepted = Array.isArray(want) ? want.map(String) : [String(want)];
+      const headerArgs = Object.entries(check.headers ?? {})
+        .map(([k, v]) => `-H ${shellEscape(`${k}: ${v}`)}`)
+        .join(' ');
+      const cmd = `curl -s --connect-timeout 5 --max-time 10 -o /dev/null -w '%{http_code}'${
+        headerArgs ? ` ${headerArgs}` : ''
+      } ${shellEscape(check.url)}`;
+      const r = remoteExec(target, cmd, opts, runner);
       const code = r.stdout.trim();
-      return code === String(want)
+      return accepted.includes(code)
         ? { healthy: true, detail: `GET ${check.url} → ${code}` }
         : {
             healthy: false,
-            detail: `GET ${check.url} → ${code || 'unreachable'} (wanted ${want})`,
+            detail: `GET ${check.url} → ${code || 'unreachable'} (wanted ${accepted.join('/')})`,
           };
     }
     case 'command': {
-      const r = remoteExec(system, check.command, {}, runner);
+      const r = remoteExec(target, check.command, opts, runner);
       const ok =
         r.ok &&
         (check.expectStdoutIncludes === undefined || r.stdout.includes(check.expectStdoutIncludes));
       return ok
         ? { healthy: true, detail: r.stdout.trim() || 'ok' }
-        : { healthy: false, detail: r.stdout.trim() || r.stderr.trim() || 'command failed' };
+        : {
+            healthy: false,
+            detail: r.stdout.trim() || r.stderr.trim() || 'command failed',
+          };
     }
   }
 }

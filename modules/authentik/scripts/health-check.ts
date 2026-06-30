@@ -9,7 +9,7 @@
  * Production uses the real execSync + fetch. Tests pass mocks of both.
  */
 
-import { defineHook, execRunner } from '@celilo/capabilities';
+import { defineHook, execRunner, probe } from '@celilo/capabilities';
 import type {
   DeployedSystem,
   Fetcher,
@@ -43,19 +43,18 @@ export function parseDockerComposePs(output: string): {
   };
 }
 
-export async function authentikHealthCheck(
-  deps: AuthentikHealthDeps,
-): Promise<HealthCheckOutput> {
+export async function authentikHealthCheck(deps: AuthentikHealthDeps): Promise<HealthCheckOutput> {
   const { run, fetchImpl, systems, secrets, logger } = deps;
   const checks: HealthCheckItem[] = [];
 
-  const containerIp = systems[0]?.ipv4_address ?? '';
-  if (!containerIp) {
+  const system = systems[0];
+  if (!system) {
     return {
       status: 'unhealthy',
       checks: [{ name: 'config', status: 'fail', message: 'No deployed system found' }],
     };
   }
+  const containerIp = system.ipv4_address;
 
   logger.info('Checking Authentik API...');
   const token = secrets.authentik_bootstrap_token || '';
@@ -80,18 +79,28 @@ export async function authentikHealthCheck(
   }
 
   logger.info('Checking Docker containers...');
-  const dockerResult = run(
-    `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${containerIp} "docker compose -f /opt/authentik/docker-compose.yml ps --format json 2>/dev/null || docker compose -f /opt/authentik/docker-compose.yml ps"`,
+  // Read-only capture of `docker compose ps`; probe's command kind returns the
+  // raw stdout as `detail`, which we parse for the three container states.
+  const dockerResult = probe(
+    system,
+    {
+      kind: 'command',
+      command:
+        'docker compose -f /opt/authentik/docker-compose.yml ps --format json 2>/dev/null || docker compose -f /opt/authentik/docker-compose.yml ps',
+    },
+    run,
   );
 
-  if (dockerResult.ok) {
+  if (dockerResult.healthy) {
     const { serverRunning, postgresRunning, redisRunning } = parseDockerComposePs(
-      dockerResult.stdout,
+      dockerResult.detail,
     );
     checks.push({
       name: 'docker_server',
       status: serverRunning ? 'pass' : 'fail',
-      message: serverRunning ? 'Authentik server container running' : 'Authentik server not running',
+      message: serverRunning
+        ? 'Authentik server container running'
+        : 'Authentik server not running',
     });
     checks.push({
       name: 'docker_postgresql',
@@ -107,22 +116,24 @@ export async function authentikHealthCheck(
     checks.push({
       name: 'docker_containers',
       status: 'fail',
-      message: `Cannot check Docker: ${dockerResult.stderr}`,
+      message: `Cannot check Docker: ${dockerResult.detail}`,
     });
   }
 
   logger.info('Checking web UI...');
-  const webResult = run(
-    `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${containerIp} "curl -s --connect-timeout 5 --max-time 10 -o /dev/null -w '%{http_code}' http://localhost:9000/"`,
+  const web = probe(
+    system,
+    {
+      kind: 'http',
+      url: 'http://localhost:9000/',
+      expectStatus: [200, 301, 302],
+    },
+    run,
   );
-  const statusCode = webResult.stdout.trim();
-  const webHealthy = statusCode === '200' || statusCode === '302' || statusCode === '301';
   checks.push({
     name: 'web_ui',
-    status: webHealthy ? 'pass' : 'fail',
-    message: webHealthy
-      ? `Web UI responding (HTTP ${statusCode})`
-      : `Web UI returned HTTP ${statusCode || 'unreachable'}`,
+    status: web.healthy ? 'pass' : 'fail',
+    message: web.healthy ? `Web UI responding (${web.detail})` : web.detail,
   });
 
   const hasFail = checks.some((c) => c.status === 'fail');

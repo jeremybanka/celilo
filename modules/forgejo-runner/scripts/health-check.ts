@@ -4,7 +4,7 @@
  * SSHes into the runner LXC and asserts (1) the systemd daemon is active and
  * (2) the runner is registered (.runner state file present).
  */
-import { defineHook, execRunner } from '@celilo/capabilities';
+import { defineHook, execRunner, probe } from '@celilo/capabilities';
 import type {
   DeployedSystem,
   HealthCheckItem,
@@ -22,39 +22,42 @@ export interface RunnerHealthDeps {
 }
 
 export async function runnerHealthCheck(deps: RunnerHealthDeps): Promise<HealthCheckOutput> {
-  const containerIp = deps.systems[0]?.ipv4_address ?? '';
-  if (!containerIp) {
+  const system = deps.systems[0];
+  if (!system) {
     return {
       status: 'unhealthy',
       checks: [
-        { name: 'system', status: 'fail', message: 'No deployed system found for forgejo-runner' },
+        {
+          name: 'system',
+          status: 'fail',
+          message: 'No deployed system found for forgejo-runner',
+        },
       ],
     };
   }
 
-  const ssh = (remoteCmd: string) =>
-    deps.run(
-      `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${containerIp} "${remoteCmd}"`,
-    );
-
   const checks: HealthCheckItem[] = [];
 
-  const unit = ssh('systemctl is-active forgejo-runner.service');
-  const active = unit.stdout.trim() === 'active';
+  const unit = probe(system, { kind: 'systemd', unit: 'forgejo-runner.service' }, deps.run);
   checks.push({
     name: 'systemd_unit',
-    status: active ? 'pass' : 'fail',
-    message: active
-      ? 'forgejo-runner.service is active'
-      : `forgejo-runner.service is ${unit.stdout.trim() || 'inactive'}`,
+    status: unit.healthy ? 'pass' : 'fail',
+    message: unit.healthy ? 'forgejo-runner.service is active' : unit.detail,
   });
 
-  const reg = ssh('test -f /var/lib/forgejo-runner/.runner && echo PRESENT || echo ABSENT');
-  const registered = reg.stdout.includes('PRESENT');
+  const reg = probe(
+    system,
+    {
+      kind: 'command',
+      command: 'test -f /var/lib/forgejo-runner/.runner && echo PRESENT || echo ABSENT',
+      expectStdoutIncludes: 'PRESENT',
+    },
+    deps.run,
+  );
   checks.push({
     name: 'registration',
-    status: registered ? 'pass' : 'fail',
-    message: registered
+    status: reg.healthy ? 'pass' : 'fail',
+    message: reg.healthy
       ? 'runner is registered (.runner present)'
       : 'runner is not registered (.runner missing)',
   });
