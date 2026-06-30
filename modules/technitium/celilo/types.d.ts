@@ -38,6 +38,8 @@ export type TechnitiumConfig = {
   secure_subnet?: string;
   /** Internal (LAN) zone subnet (derived from system config) */
   internal_subnet?: string;
+  /** WireGuard VPN client subnet (in-zone split-horizon view, derived from system config) */
+  vpn_subnet?: string;
   /** DMZ zone gateway IP (derived from firewall system config) */
   dmz_gateway?: string;
   /** App zone gateway IP (derived from firewall system config) */
