@@ -40,14 +40,116 @@ const SSH_OPTS =
  * failure as data). This is the one place in the codebase that builds an
  * `ssh root@…` invocation; every other primitive routes through it.
  */
+/** Build the `ssh root@<host> <escaped-cmd>` invocation shared by every primitive. */
+function sshInvocation(target: RemoteTarget, command: string): string {
+  return `ssh ${SSH_OPTS} root@${target.ipv4_address} ${shellEscape(command)}`;
+}
+
 export function remoteExec(
   target: RemoteTarget,
   command: string,
   opts: RunOptions = {},
   runner: Runner = execRunner,
 ): RunResult {
-  const ssh = `ssh ${SSH_OPTS} root@${target.ipv4_address} ${shellEscape(command)}`;
-  return runner(ssh, opts);
+  return runner(sshInvocation(target, command), opts);
+}
+
+/**
+ * Run a producer command on the box and stream its stdout to a LOCAL file. The
+ * redirect (`> localPath`) happens in the local shell, so the bytes flow
+ * ssh→file and never pass through Node's string capture — binary (tar, pg_dump,
+ * sqlite snapshots) is preserved byte-for-byte. Use for backups.
+ *
+ *   streamBackup(sys, 'tar -cf - -C /var/lib/forgejo repositories', '/backup/repos.tar')
+ */
+export function streamBackup(
+  target: RemoteTarget,
+  producerCommand: string,
+  localPath: string,
+  runner: Runner = execRunner,
+  opts: RunOptions = {},
+): RunResult {
+  return runner(`${sshInvocation(target, producerCommand)} > ${shellEscape(localPath)}`, opts);
+}
+
+/**
+ * Stream a LOCAL file into a consumer command's stdin on the box. The pipe
+ * (`cat localPath | ssh …`) happens in the local shell, so the bytes flow
+ * file→ssh→remote-stdin and never pass through Node — binary-safe. Use for
+ * restores.
+ *
+ *   streamRestore(sys, '/restore/repos.tar', 'tar -xf - -C /var/lib/forgejo')
+ */
+export function streamRestore(
+  target: RemoteTarget,
+  localPath: string,
+  consumerCommand: string,
+  runner: Runner = execRunner,
+  opts: RunOptions = {},
+): RunResult {
+  return runner(`cat ${shellEscape(localPath)} | ${sshInvocation(target, consumerCommand)}`, opts);
+}
+
+/** Pull a remote file to a local path (binary-safe). Sugar over streamBackup. */
+export function fetchFile(
+  target: RemoteTarget,
+  remotePath: string,
+  localPath: string,
+  runner: Runner = execRunner,
+  opts: RunOptions = {},
+): RunResult {
+  return streamBackup(target, `cat ${shellEscape(remotePath)}`, localPath, runner, opts);
+}
+
+/** Push a local file to a remote path (binary-safe). Sugar over streamRestore. */
+export function pushFile(
+  target: RemoteTarget,
+  localPath: string,
+  remotePath: string,
+  runner: Runner = execRunner,
+  opts: RunOptions = {},
+): RunResult {
+  return streamRestore(target, localPath, `cat > ${shellEscape(remotePath)}`, runner, opts);
+}
+
+export interface WaitForOptions {
+  /** Max number of polls before giving up. Default 30. */
+  attempts?: number;
+  /** Delay between polls, in ms. Default 5000. */
+  intervalMs?: number;
+  /**
+   * Called after each failed poll with the 1-based attempt number — use it to
+   * emit a heartbeat log so the hook's idle-timeout doesn't fire during a long
+   * wait. `waitFor` takes no logger dependency of its own.
+   */
+  onAttempt?: (attempt: number) => void;
+}
+
+/**
+ * Poll an async predicate until it returns true or the attempts are exhausted.
+ * A combinator over the other primitives — `waitFor` itself never touches the
+ * remote; pass a thunk that wraps `probe` (or `runAppCommand`):
+ *
+ *   await waitFor(() => probe(sys, { kind: 'http', url }, run).healthy,
+ *                 { onAttempt: (n) => logger.info(`waiting… ${n * 5}s`) });
+ *
+ * Checks the predicate first (an already-ready condition returns at once), then
+ * sleeps `intervalMs` between further checks. Returns whether it succeeded.
+ */
+export async function waitFor(
+  predicate: () => boolean | Promise<boolean>,
+  opts: WaitForOptions = {},
+): Promise<boolean> {
+  const attempts = opts.attempts ?? 30;
+  const intervalMs = opts.intervalMs ?? 5000;
+  for (let i = 0; i < attempts; i++) {
+    if (await predicate()) return true;
+    opts.onAttempt?.(i + 1);
+    if (i < attempts - 1) {
+      await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    }
+  }
+  return false;
 }
 
 /** systemd actions a module may drive on a unit via `serviceCtl`. */

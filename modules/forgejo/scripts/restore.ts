@@ -10,56 +10,47 @@
  * sequential DB migrations on startup, so restoring an older DB onto a newer
  * binary auto-migrates forward — which is exactly the upgrade-rollback path.
  *
- * Runs ON the management host and reaches the forge LXC over SSH as root.
+ * Runs ON the management host and reaches the forge LXC via the remote-ops
+ * primitives. Binary artifacts stream from the restore dir through the streaming
+ * primitives' local-shell pipe (binary-safe — never captured in JS).
  *
  * Contract: returns `{ restored_items }`.
  */
 
-import { execSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { defineHook } from '@celilo/capabilities';
+import {
+  defineHook,
+  execRunner,
+  probe,
+  pushFile,
+  runAppCommand,
+  serviceCtl,
+  streamRestore,
+  waitFor,
+} from '@celilo/capabilities';
 import type { ForgejoConfig } from '../celilo/types';
 
-const SSH = 'ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=no';
 const DB_PATH = '/var/lib/forgejo/data/forgejo.db';
 const WORK_PATH = '/var/lib/forgejo';
-
-function run(cmd: string, timeoutMs = 60000): { ok: boolean; stdout: string; stderr: string } {
-  try {
-    const stdout = execSync(cmd, {
-      encoding: 'utf-8',
-      timeout: timeoutMs,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    }).trim();
-    return { ok: true, stdout, stderr: '' };
-  } catch (e) {
-    const err = e as { stdout?: string; stderr?: string; message?: string };
-    return {
-      ok: false,
-      stdout: (err.stdout || '').toString().trim(),
-      stderr: (err.stderr || err.message || '').toString().trim(),
-    };
-  }
-}
 
 export default defineHook<ForgejoConfig, [], [], 'on_restore'>({
   hook: 'on_restore',
   requires: [],
   handler: async (ctx) => {
     const { systems, logger } = ctx;
+    const run = execRunner;
     const restoreDir = ctx.restore_dir as string;
     const schemaVersion = (ctx.schema_version as string) || '';
 
-    const containerIp = systems[0]?.ipv4_address ?? '';
-    if (!containerIp) {
+    const self = systems[0];
+    if (!self) {
       throw new Error('No deployed system found');
     }
     if (!restoreDir) {
       throw new Error('No restore_dir provided');
     }
 
-    const ssh = `${SSH} root@${containerIp}`;
     const restored: string[] = [];
 
     if (schemaVersion) {
@@ -68,7 +59,7 @@ export default defineHook<ForgejoConfig, [], [], 'on_restore'>({
 
     // Stop the daemon so the DB + repos can be replaced atomically.
     logger.info('Stopping forgejo.service...');
-    const stop = run(`${ssh} "systemctl stop forgejo.service"`, 30000);
+    const stop = serviceCtl(self, 'forgejo.service', 'stop', run, { timeoutMs: 30000 });
     if (!stop.ok) {
       logger.warn(`Failed to stop forgejo cleanly: ${stop.stderr}`);
     }
@@ -78,7 +69,9 @@ export default defineHook<ForgejoConfig, [], [], 'on_restore'>({
     const dataFile = join(restoreDir, 'data.tar');
     if (existsSync(dataFile)) {
       logger.info('Restoring data directory...');
-      const r = run(`cat "${dataFile}" | ${ssh} "tar -xf - -C ${WORK_PATH}"`, 180000);
+      const r = streamRestore(self, dataFile, `tar -xf - -C ${WORK_PATH}`, run, {
+        timeoutMs: 180000,
+      });
       if (r.ok) {
         restored.push('data');
         logger.success('Data directory restored');
@@ -91,7 +84,9 @@ export default defineHook<ForgejoConfig, [], [], 'on_restore'>({
     const repoFile = join(restoreDir, 'repositories.tar');
     if (existsSync(repoFile)) {
       logger.info('Restoring repositories...');
-      const r = run(`cat "${repoFile}" | ${ssh} "tar -xf - -C ${WORK_PATH}"`, 180000);
+      const r = streamRestore(self, repoFile, `tar -xf - -C ${WORK_PATH}`, run, {
+        timeoutMs: 180000,
+      });
       if (r.ok) {
         restored.push('repositories');
         logger.success('Repositories restored');
@@ -105,8 +100,9 @@ export default defineHook<ForgejoConfig, [], [], 'on_restore'>({
     const dbFile = join(restoreDir, 'forgejo.db');
     if (existsSync(dbFile)) {
       logger.info('Restoring SQLite database...');
-      run(`${ssh} "rm -f ${DB_PATH}-wal ${DB_PATH}-shm"`, 15000);
-      const r = run(`cat "${dbFile}" | ${ssh} "cat > ${DB_PATH}"`, 120000);
+      // escape-hatch: clear stale WAL/SHM sidecars before swapping the DB file.
+      runAppCommand(self, `rm -f ${DB_PATH}-wal ${DB_PATH}-shm`, run, { timeoutMs: 15000 });
+      const r = pushFile(self, dbFile, DB_PATH, run, { timeoutMs: 120000 });
       if (!r.ok) {
         throw new Error(`Database restore failed: ${r.stderr}`);
       }
@@ -120,7 +116,7 @@ export default defineHook<ForgejoConfig, [], [], 'on_restore'>({
     const iniFile = join(restoreDir, 'app.ini');
     if (existsSync(iniFile)) {
       logger.info('Restoring app.ini...');
-      const r = run(`cat "${iniFile}" | ${ssh} "cat > /etc/forgejo/app.ini"`, 30000);
+      const r = pushFile(self, iniFile, '/etc/forgejo/app.ini', run, { timeoutMs: 30000 });
       if (r.ok) {
         restored.push('app.ini');
       } else {
@@ -130,33 +126,40 @@ export default defineHook<ForgejoConfig, [], [], 'on_restore'>({
 
     // Fix ownership: the daemon runs as `forgejo`; app.ini is root:forgejo 0660.
     logger.info('Fixing ownership...');
-    run(`${ssh} "chown -R forgejo:forgejo ${WORK_PATH}"`, 60000);
-    run(`${ssh} "chown root:forgejo /etc/forgejo/app.ini && chmod 0660 /etc/forgejo/app.ini"`, 15000);
+    // escape-hatch: post-restore ownership/permission fixups on freshly-written
+    // files; not desired-state (one-shot after a data restore), no capability.
+    runAppCommand(self, `chown -R forgejo:forgejo ${WORK_PATH}`, run, { timeoutMs: 60000 });
+    runAppCommand(
+      self,
+      `chown root:forgejo /etc/forgejo/app.ini && chmod 0660 /etc/forgejo/app.ini`,
+      run,
+      { timeoutMs: 15000 },
+    );
 
     // Start the daemon (runs any forward migrations on the restored DB).
     logger.info('Starting forgejo.service...');
-    const start = run(`${ssh} "systemctl start forgejo.service"`, 60000);
+    const start = serviceCtl(self, 'forgejo.service', 'start', run, { timeoutMs: 60000 });
     if (!start.ok) {
       throw new Error(`Failed to start forgejo: ${start.stderr}`);
     }
 
-    // Wait for the API to come back up.
+    // Wait for the API to come back up (30 × 5s = ~150s).
     logger.info('Waiting for Forgejo API...');
-    let apiReady = false;
-    for (let i = 0; i < 30; i++) {
-      await new Promise((resolve) => setTimeout(resolve, 5000));
-      const check = run(
-        `${ssh} "curl -sf --connect-timeout 3 --max-time 5 http://localhost:3000/api/v1/version"`,
-        10000,
-      );
-      if (check.ok) {
-        apiReady = true;
-        break;
-      }
-      if (i % 6 === 5) {
-        logger.info(`Still waiting for API... (${(i + 1) * 5}s)`);
-      }
-    }
+    const apiReady = await waitFor(
+      () =>
+        probe(self, { kind: 'http', url: 'http://localhost:3000/api/v1/version' }, run, {
+          timeoutMs: 10000,
+        }).healthy,
+      {
+        attempts: 30,
+        intervalMs: 5000,
+        onAttempt: (n) => {
+          if (n % 6 === 0) {
+            logger.info(`Still waiting for API... (${n * 5}s)`);
+          }
+        },
+      },
+    );
     if (!apiReady) {
       logger.warn('API did not become ready within 150s — forgejo may still be starting');
     } else {

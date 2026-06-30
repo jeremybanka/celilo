@@ -1,5 +1,16 @@
 import { describe, expect, test } from 'bun:test';
-import { probe, remoteExec, runAppCommand, runAppCommandWithSecret, serviceCtl } from './remote';
+import {
+  fetchFile,
+  probe,
+  pushFile,
+  remoteExec,
+  runAppCommand,
+  runAppCommandWithSecret,
+  serviceCtl,
+  streamBackup,
+  streamRestore,
+  waitFor,
+} from './remote';
 import { createMockRunner } from './testing';
 import type { DeployedSystem } from './types';
 
@@ -83,6 +94,106 @@ describe('runAppCommandWithSecret', () => {
     // the command reads it into $SECRET before running
     expect(mock.calls[0].cmd).toContain('IFS= read -r SECRET');
     expect(mock.calls[0].cmd).toContain('--token "$SECRET"');
+  });
+});
+
+describe('streaming primitives', () => {
+  test('streamBackup redirects the producer stdout to a local file (shell-level)', () => {
+    const mock = createMockRunner([
+      { match: /^ssh /, result: { ok: true, stdout: '', stderr: '' } },
+    ]);
+    streamBackup(
+      system,
+      'tar -cf - -C /var/lib/forgejo repositories',
+      '/backup/repos.tar',
+      mock.run,
+    );
+    const cmd = mock.calls[0].cmd;
+    expect(cmd).toContain('tar -cf - -C /var/lib/forgejo repositories');
+    // local-shell redirect, OUTSIDE the ssh-quoted command, to the escaped path
+    expect(cmd).toContain("> '/backup/repos.tar'");
+    expect(cmd.indexOf('root@')).toBeLessThan(cmd.indexOf('>')); // redirect is appended after the ssh invocation
+  });
+
+  test('streamRestore pipes a local file into the consumer stdin (shell-level)', () => {
+    const mock = createMockRunner([
+      { match: /^cat /, result: { ok: true, stdout: '', stderr: '' } },
+    ]);
+    streamRestore(system, '/restore/repos.tar', 'tar -xf - -C /var/lib/forgejo', mock.run);
+    const cmd = mock.calls[0].cmd;
+    expect(cmd).toStartWith("cat '/restore/repos.tar' | ssh ");
+    expect(cmd).toContain('tar -xf - -C /var/lib/forgejo');
+  });
+
+  test('fetchFile is cat-sugar over streamBackup', () => {
+    const mock = createMockRunner([
+      { match: /^ssh /, result: { ok: true, stdout: '', stderr: '' } },
+    ]);
+    fetchFile(system, '/etc/forgejo/app.ini', '/backup/app.ini', mock.run);
+    const cmd = mock.calls[0].cmd;
+    expect(cmd).toContain('cat '); // remote cat of the source
+    expect(cmd).toContain('/etc/forgejo/app.ini');
+    expect(cmd).toContain("> '/backup/app.ini'");
+  });
+
+  test('pushFile is cat>-sugar over streamRestore', () => {
+    const mock = createMockRunner([
+      { match: /^cat /, result: { ok: true, stdout: '', stderr: '' } },
+    ]);
+    pushFile(system, '/restore/forgejo.db', '/var/lib/forgejo/data/forgejo.db', mock.run);
+    const cmd = mock.calls[0].cmd;
+    expect(cmd).toStartWith("cat '/restore/forgejo.db' | ssh ");
+    expect(cmd).toContain('cat > '); // remote write
+    expect(cmd).toContain('/var/lib/forgejo/data/forgejo.db');
+  });
+
+  test('streaming passes opts (long timeout) through', () => {
+    const mock = createMockRunner([
+      { match: /ssh|cat/, result: { ok: true, stdout: '', stderr: '' } },
+    ]);
+    streamBackup(system, 'pg_dump', '/b.sql', mock.run, { timeoutMs: 180_000 });
+    expect(mock.calls[0].timeoutMs).toBe(180_000);
+  });
+});
+
+describe('waitFor', () => {
+  test('returns true as soon as the predicate passes (no sleep when already ready)', async () => {
+    let calls = 0;
+    const ok = await waitFor(
+      () => {
+        calls++;
+        return true;
+      },
+      { attempts: 5, intervalMs: 1 },
+    );
+    expect(ok).toBe(true);
+    expect(calls).toBe(1); // checked once, never slept
+  });
+
+  test('polls until the predicate flips, firing onAttempt heartbeats', async () => {
+    let n = 0;
+    const beats: number[] = [];
+    const ok = await waitFor(() => ++n >= 3, {
+      attempts: 10,
+      intervalMs: 1,
+      onAttempt: (a) => beats.push(a),
+    });
+    expect(ok).toBe(true);
+    expect(n).toBe(3);
+    expect(beats).toEqual([1, 2]); // heartbeat after each of the two failed polls
+  });
+
+  test('gives up after the attempt budget and returns false', async () => {
+    let n = 0;
+    const ok = await waitFor(
+      () => {
+        n++;
+        return false;
+      },
+      { attempts: 3, intervalMs: 1 },
+    );
+    expect(ok).toBe(false);
+    expect(n).toBe(3); // exactly `attempts` checks
   });
 });
 

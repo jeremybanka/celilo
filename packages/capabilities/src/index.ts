@@ -37,8 +37,19 @@ export {
   serviceCtl,
   runAppCommand,
   runAppCommandWithSecret,
+  streamBackup,
+  streamRestore,
+  fetchFile,
+  pushFile,
+  waitFor,
 } from './remote';
-export type { ProbeCheck, ProbeResult, RemoteTarget, ServiceAction } from './remote';
+export type {
+  ProbeCheck,
+  ProbeResult,
+  RemoteTarget,
+  ServiceAction,
+  WaitForOptions,
+} from './remote';
 
 // Structured errors capability implementations throw to signal that
 // another module's config is missing a value the consumer needs.
