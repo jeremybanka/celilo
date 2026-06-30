@@ -22,6 +22,7 @@ import type {
   PublicWebCapability,
   RegisterHostRequest,
   RegisterReverseProxyRequest,
+  Runner,
   UnexposeServiceRequest,
 } from '@celilo/capabilities';
 import type { ForgejoConfig } from '../celilo/types';
@@ -84,7 +85,10 @@ function makeFirewall(
     externalIp: '203.0.113.42',
     natIp: '10.0.0.1',
   },
-): FirewallCapability & { exposeCalls: ExposeServiceRequest[]; unexposeCalls: UnexposeServiceRequest[] } {
+): FirewallCapability & {
+  exposeCalls: ExposeServiceRequest[];
+  unexposeCalls: UnexposeServiceRequest[];
+} {
   const exposeCalls: ExposeServiceRequest[] = [];
   const unexposeCalls: UnexposeServiceRequest[] = [];
   return {
@@ -153,11 +157,14 @@ function makeIdp(
  */
 function makeRun(handler?: (cmd: string) => { stdout: string; stderr: string }) {
   const commands: string[] = [];
-  const run = (cmd: string) => {
+  const inputs: (string | undefined)[] = [];
+  const run: Runner = (cmd, opts) => {
     commands.push(cmd);
-    return handler ? handler(cmd) : { stdout: '', stderr: '' };
+    inputs.push(opts?.input);
+    const r = handler ? handler(cmd) : { stdout: '', stderr: '' };
+    return { ok: true, ...r };
   };
-  return { run, commands };
+  return { run, commands, inputs };
 }
 
 /**
@@ -332,7 +339,7 @@ describe('forgejo setup hook (Phase 1.4 — Authentik OIDC wiring)', () => {
   });
 
   test('runs add-oauth (not update-oauth) when no source exists', async () => {
-    const { run, commands } = makeRun((cmd) => {
+    const { run, commands, inputs } = makeRun((cmd) => {
       if (cmd.includes('admin auth list')) {
         // List shows no rows — fresh install.
         return { stdout: 'ID  Name  Type  Enabled\n', stderr: '' };
@@ -347,17 +354,21 @@ describe('forgejo setup hook (Phase 1.4 — Authentik OIDC wiring)', () => {
       run,
     });
 
-    const cliCmd = commands.find((c) => c.includes('admin auth add-oauth'));
+    const cliIdx = commands.findIndex((c) => c.includes('admin auth add-oauth'));
+    const cliCmd = commands[cliIdx];
     expect(cliCmd).toBeDefined();
     expect(cliCmd).toContain('--name authentik');
     expect(cliCmd).toContain('--provider openidConnect');
-    expect(cliCmd).toContain("--key 'forgejo-client-id'");
-    expect(cliCmd).toContain("--secret 'forgejo-client-secret'");
+    expect(cliCmd).toContain('forgejo-client-id'); // --key value (shell-escaped)
     expect(cliCmd).toContain(
-      "--auto-discover-url 'https://auth.lab.example.com/application/o/forgejo/.well-known/openid-configuration'",
+      'https://auth.lab.example.com/application/o/forgejo/.well-known/openid-configuration',
     );
     expect(cliCmd).toContain('--admin-group forgejo-admins');
     expect(cliCmd).toContain('--skip-local-2fa');
+    // The client secret is NOT on the command line — it rides stdin as $SECRET.
+    expect(cliCmd).toContain('--secret "$SECRET"');
+    expect(cliCmd).not.toContain('forgejo-client-secret');
+    expect(inputs[cliIdx]).toBe('forgejo-client-secret\n');
     expect(commands.some((c) => c.includes('admin auth update-oauth'))).toBe(false);
   });
 
@@ -408,14 +419,14 @@ describe('forgejo setup hook (Phase 1.4 — Authentik OIDC wiring)', () => {
     ).rejects.toThrow('idp capability not available');
   });
 
-  test('escapes shell-special characters in OIDC secret', async () => {
+  test('OIDC client secret rides stdin verbatim — no shell-escaping even with quotes', async () => {
     const idp = makeIdp({
       client_id: "id-with-'-quote",
       client_secret: "secret-with-'-quote",
       provider_id: 42,
       application_slug: 'forgejo',
     });
-    const { run, commands } = makeRun((cmd) => {
+    const { run, commands, inputs } = makeRun((cmd) => {
       if (cmd.includes('admin auth list')) return { stdout: '', stderr: '' };
       return { stdout: '', stderr: '' };
     });
@@ -427,10 +438,13 @@ describe('forgejo setup hook (Phase 1.4 — Authentik OIDC wiring)', () => {
       run,
     });
 
-    const cliCmd = commands.find((c) => c.includes('admin auth add-oauth'));
-    // The single-quote-escape strategy: 'value-with-'\''-quote'
-    expect(cliCmd).toContain(`'id-with-'\\''-quote'`);
-    expect(cliCmd).toContain(`'secret-with-'\\''-quote'`);
+    const cliIdx = commands.findIndex((c) => c.includes('admin auth add-oauth'));
+    // The secret with a single quote NEVER touches the command line (stdin is
+    // binary-safe, so no escaping is needed) — it arrives on stdin verbatim.
+    expect(commands[cliIdx]).not.toContain("secret-with-'-quote");
+    expect(inputs[cliIdx]).toBe("secret-with-'-quote\n");
+    // The non-secret --key value is still passed (shell-escaped) on the command.
+    expect(commands[cliIdx]).toContain('id-with-');
   });
 
   test('forgejo CLI stderr (other than Warnings) is surfaced as an error', async () => {
@@ -636,41 +650,50 @@ describe('forgejo setup hook (Phase 1.5 — SSH + DNS wiring)', () => {
 });
 
 describe('forgejo setup hook — celilo-bot bootstrap (ISS-0123)', () => {
-  function makeBootstrapRun(options: {
-    botExists?: boolean;
-    tokenOutput?: string;
-    createFails?: string;
-  } = {}) {
+  function makeBootstrapRun(
+    options: {
+      botExists?: boolean;
+      tokenOutput?: string;
+      createFails?: string;
+    } = {},
+  ) {
     const commands: string[] = [];
-    const run = (cmd: string) => {
+    const run: Runner = (cmd) => {
       commands.push(cmd);
       if (cmd.includes('admin user list')) {
         return {
-          stdout: options.botExists ? 'ID  Username     Email\n1  celilo-bot  celilo-bot@forgejo.lab.example.com\n' : '',
+          ok: true,
+          stdout: options.botExists
+            ? 'ID  Username     Email\n1  celilo-bot  celilo-bot@forgejo.lab.example.com\n'
+            : '',
           stderr: '',
         };
       }
       if (cmd.includes('admin user create')) {
         return {
+          ok: true,
           stdout: '',
           stderr: options.createFails ?? '',
         };
       }
       if (cmd.includes('generate-access-token')) {
         return {
+          ok: true,
           stdout: options.tokenOutput ?? 'glpat-fresh-bot-token\n',
           stderr: '',
         };
       }
       // Pass all other commands (auth list, add-oauth, etc.) silently.
-      return { stdout: '', stderr: '' };
+      return { ok: true, stdout: '', stderr: '' };
     };
     return { run, commands };
   }
 
   test('creates celilo-bot on first deploy (user not in list)', async () => {
     const stored: Record<string, string> = {};
-    const setSecret = async (name: string, value: string) => { stored[name] = value; };
+    const setSecret = async (name: string, value: string) => {
+      stored[name] = value;
+    };
     const { run, commands } = makeBootstrapRun({ botExists: false, tokenOutput: 'glpat-tok\n' });
 
     await forgejoSetup({
@@ -683,13 +706,17 @@ describe('forgejo setup hook — celilo-bot bootstrap (ISS-0123)', () => {
       setSecret,
     });
 
-    expect(commands.some((c) => c.includes('admin user create') && c.includes('celilo-bot'))).toBe(true);
+    expect(commands.some((c) => c.includes('admin user create') && c.includes('celilo-bot'))).toBe(
+      true,
+    );
     expect(stored.forge_api_token).toBe('glpat-tok');
   });
 
   test('skips user creation when celilo-bot already exists', async () => {
     const stored: Record<string, string> = {};
-    const setSecret = async (name: string, value: string) => { stored[name] = value; };
+    const setSecret = async (name: string, value: string) => {
+      stored[name] = value;
+    };
     const { run, commands } = makeBootstrapRun({ botExists: true, tokenOutput: 'glpat-tok2\n' });
 
     await forgejoSetup({
@@ -708,7 +735,9 @@ describe('forgejo setup hook — celilo-bot bootstrap (ISS-0123)', () => {
 
   test('skips token mint when forge_api_token is already set', async () => {
     const stored: Record<string, string> = {};
-    const setSecret = async (name: string, value: string) => { stored[name] = value; };
+    const setSecret = async (name: string, value: string) => {
+      stored[name] = value;
+    };
     const { run, commands } = makeBootstrapRun({ botExists: true });
 
     await forgejoSetup({
@@ -776,8 +805,13 @@ describe('forgejo setup hook — celilo-bot bootstrap (ISS-0123)', () => {
 
   test('token stored uses the trimmed output (no trailing newline)', async () => {
     const stored: Record<string, string> = {};
-    const setSecret = async (name: string, value: string) => { stored[name] = value; };
-    const { run } = makeBootstrapRun({ botExists: true, tokenOutput: '   glpat-trimmed-token   \n' });
+    const setSecret = async (name: string, value: string) => {
+      stored[name] = value;
+    };
+    const { run } = makeBootstrapRun({
+      botExists: true,
+      tokenOutput: '   glpat-trimmed-token   \n',
+    });
 
     await forgejoSetup({
       config: baseConfig,

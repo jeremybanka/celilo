@@ -5,7 +5,8 @@
  *
  *   1.2 (handled in this file) — public_web.registerReverseProxy
  *   1.4 (this phase)           — idp.create_oidc_client + `forgejo
- *                                admin auth add-oauth` via SSH
+ *                                admin auth add-oauth` via the runAppCommand
+ *                                primitive (forgejo has no HTTP API for this)
  *   1.5 (future)               — firewall.exposeService for SSH +
  *                                dns_registrar.registerHost for DNS
  *
@@ -13,8 +14,9 @@
  * the client credentials come back from the idp capability call,
  * which runs IN THIS HOOK PROCESS. We could plumb them back to a
  * follow-up Ansible run but that doubles the deploy moving parts.
- * Instead the hook SSHes into the LXC and runs `forgejo admin auth
- * add-oauth` (or `update-oauth` if the source exists) directly.
+ * Instead the hook runs `forgejo admin auth add-oauth` (or
+ * `update-oauth` if the source exists) on the box via the runAppCommand
+ * primitives — forgejo exposes no HTTP API for OIDC-source management.
  *
  * Authentik side: the OIDC client is named "forgejo" (the
  * application_slug returned from create_oidc_client is the slug
@@ -30,8 +32,13 @@
  * redirect URIs.
  */
 
-import { execSync } from 'node:child_process';
-import { defineHook } from '@celilo/capabilities';
+import {
+  defineHook,
+  execRunner,
+  runAppCommand,
+  runAppCommandWithSecret,
+  shellEscape,
+} from '@celilo/capabilities';
 import type {
   DeployedSystem,
   DnsInternalCapability,
@@ -40,6 +47,7 @@ import type {
   HookLogger,
   IdpCapability,
   PublicWebCapability,
+  Runner,
 } from '@celilo/capabilities';
 import type { ForgejoConfig } from '../celilo/types';
 
@@ -56,11 +64,10 @@ export interface ForgejoSetupDeps {
     dns_internal?: DnsInternalCapability;
   };
   /**
-   * Shell runner — defaults to execSync. Tests pass a stub to
-   * intercept SSH invocations and forgejo CLI commands without
-   * needing a live LXC.
+   * Shell runner for the remote-ops primitives — defaults to execRunner. Tests
+   * pass a mock to intercept the on-box forgejo CLI commands without a live LXC.
    */
-  run?: (cmd: string, opts?: { input?: string }) => { stdout: string; stderr: string };
+  run?: Runner;
   /** Module secrets (decrypted). Used by the bot bootstrap to check if forge_api_token is set. */
   secrets?: Record<string, string>;
   /**
@@ -79,6 +86,10 @@ const FORGEJO_HTTP_PORT = 3000;
  * redirect URI Authentik accepts.
  */
 const AUTH_SOURCE_NAME = 'authentik';
+
+/** The forgejo admin CLI, invoked as the forgejo service user with its work dir. */
+const FORGEJO_CLI =
+  'sudo -u forgejo GITEA_WORK_DIR=/var/lib/forgejo /opt/forgejo/forgejo --config /etc/forgejo/app.ini';
 
 /**
  * Compute the dedicated SSH hostname (e.g. `git-ssh.forgejo.lab.example.com`).
@@ -107,29 +118,9 @@ function gitSshHostname(forgejoFqdn: string): string {
   return `git-ssh.${forgejoFqdn}`;
 }
 
-function defaultRun(
-  cmd: string,
-  opts: { input?: string } = {},
-): { stdout: string; stderr: string } {
-  try {
-    const stdout = execSync(cmd, {
-      input: opts.input,
-      encoding: 'utf-8',
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-    return { stdout, stderr: '' };
-  } catch (err) {
-    const e = err as { stdout?: string; stderr?: string; message?: string };
-    return {
-      stdout: e.stdout ?? '',
-      stderr: e.stderr ?? e.message ?? String(err),
-    };
-  }
-}
-
 export async function forgejoSetup(deps: ForgejoSetupDeps): Promise<void> {
   const { config, logger, capabilities } = deps;
-  const run = deps.run ?? defaultRun;
+  const run = deps.run ?? execRunner;
 
   // The forgejo container's own IPv4, from the deployed-systems model
   // (already CIDR-stripped). v2/MODULE_SYSTEMS_ADDRESSING.md.
@@ -144,7 +135,7 @@ export async function forgejoSetup(deps: ForgejoSetupDeps): Promise<void> {
   // Skipped when setSecret is absent (unit tests that don't exercise bootstrap).
   if (deps.setSecret) {
     await bootstrapCeliloBot({
-      containerIp,
+      system: self,
       forgejoFqdn: fqdn,
       secrets: deps.secrets ?? {},
       setSecret: deps.setSecret,
@@ -191,7 +182,7 @@ export async function forgejoSetup(deps: ForgejoSetupDeps): Promise<void> {
 
   // 2. Authentik OIDC client + Forgejo auth source. (Phase 1.4)
   if (capabilities.idp) {
-    await wireOidc({ config, logger, idp: capabilities.idp, containerIp, run });
+    await wireOidc({ config, logger, idp: capabilities.idp, system: self, run });
   } else {
     throw new Error(
       'idp capability not available — deploy an Authentik module first, or check that authentik finished initializing',
@@ -258,11 +249,11 @@ export async function forgejoSetup(deps: ForgejoSetupDeps): Promise<void> {
 }
 
 interface BotBootstrapDeps {
-  containerIp: string;
+  system: DeployedSystem;
   forgejoFqdn: string;
   secrets: Record<string, string>;
   setSecret: (name: string, value: string) => Promise<void>;
-  run: (cmd: string) => { stdout: string; stderr: string };
+  run: Runner;
   logger: HookLogger;
 }
 
@@ -278,25 +269,24 @@ interface BotBootstrapDeps {
  * forge_api_token ""` then redeploy — a new token is minted.
  */
 async function bootstrapCeliloBot(deps: BotBootstrapDeps): Promise<void> {
-  const { containerIp, forgejoFqdn, secrets, setSecret, run, logger } = deps;
-
-  const FORGEJO_CLI =
-    'sudo -u forgejo GITEA_WORK_DIR=/var/lib/forgejo /opt/forgejo/forgejo --config /etc/forgejo/app.ini';
-  const ssh = (innerCmd: string) =>
-    run(
-      `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=10 root@${containerIp} "${innerCmd}"`,
-    );
+  const { system, forgejoFqdn, secrets, setSecret, run, logger } = deps;
 
   // 1. Ensure celilo-bot exists. `admin user list` output contains the username
   //    in the Username column; a simple includes() is reliable given the name is
   //    long enough to be unambiguous.
   logger.info('Checking celilo-bot service account');
-  const listResult = ssh(`${FORGEJO_CLI} admin user list 2>/dev/null`);
+  // escape-hatch: forgejo admin-user management is CLI-only on the box — the
+  // forgejo HTTP API has no equivalent for creating a site-admin service account
+  // or minting a scoped token. No secret on argv here (the token is OUTPUT).
+  const listResult = runAppCommand(system, `${FORGEJO_CLI} admin user list 2>/dev/null`, run);
   if (!listResult.stdout.includes('celilo-bot')) {
     logger.info('Creating celilo-bot service account (site-admin, random password)');
-    const email = shellQuote(`celilo-bot@${forgejoFqdn}`);
-    const createResult = ssh(
+    const email = shellEscape(`celilo-bot@${forgejoFqdn}`);
+    // escape-hatch: forgejo admin user create — CLI-only, no HTTP API path.
+    const createResult = runAppCommand(
+      system,
       `${FORGEJO_CLI} admin user create --username celilo-bot --email ${email} --random-password --must-change-password=false --admin`,
+      run,
     );
     const createError = createResult.stderr
       .split('\n')
@@ -320,8 +310,12 @@ async function bootstrapCeliloBot(deps: BotBootstrapDeps): Promise<void> {
   // write:organization → org runner registration tokens (source_forge.issue_runner_token).
   // write:repository   → set a repo's CELILO_PUBLISH_TOKEN Actions secret + branch
   //                      protection (source_forge.registerRepo, build-bus Phase 3).
-  const tokenResult = ssh(
+  // escape-hatch: token mint is a forgejo admin CLI op whose --raw output IS the
+  // secret (captured from stdout); no HTTP API, and nothing secret on the argv.
+  const tokenResult = runAppCommand(
+    system,
     `${FORGEJO_CLI} admin user generate-access-token --username celilo-bot --token-name celilo-ops --scopes write:organization,write:repository --raw`,
+    run,
   );
   const token = tokenResult.stdout.trim();
   if (!token) {
@@ -338,12 +332,12 @@ interface WireOidcDeps {
   config: ForgejoConfig;
   logger: HookLogger;
   idp: IdpCapability;
-  containerIp: string;
-  run: (cmd: string, opts?: { input?: string }) => { stdout: string; stderr: string };
+  system: DeployedSystem;
+  run: Runner;
 }
 
 async function wireOidc(deps: WireOidcDeps): Promise<void> {
-  const { config, logger, idp, containerIp, run } = deps;
+  const { config, logger, idp, system, run } = deps;
   const fqdn = config.forgejo_fqdn;
   const redirectUri = `https://${fqdn}/user/oauth2/${AUTH_SOURCE_NAME}/callback`;
 
@@ -375,10 +369,9 @@ async function wireOidc(deps: WireOidcDeps): Promise<void> {
   // the source already exists. Re-deploys + secret rotations
   // both end up here; the only difference is which CLI verb fires.
   logger.info(`Checking for existing 'authentik' OAuth source on Forgejo`);
-  const listResult = run(
-    `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=10 root@${containerIp} ` +
-      `"sudo -u forgejo GITEA_WORK_DIR=/var/lib/forgejo /opt/forgejo/forgejo --config /etc/forgejo/app.ini admin auth list"`,
-  );
+  // escape-hatch: forgejo OIDC-source management is CLI-only (no HTTP API). Read
+  // the source list to decide add vs update; no secret involved in this read.
+  const listResult = runAppCommand(system, `${FORGEJO_CLI} admin auth list`, run);
 
   // `admin auth list` output format (Forgejo 9.x):
   //   ID  Name        Type        Enabled
@@ -400,7 +393,7 @@ async function wireOidc(deps: WireOidcDeps): Promise<void> {
     logger.info(`OAuth source exists (id=${idMatch[1]}); rotating credentials via update-oauth`);
     runForgejoAuthCli({
       run,
-      containerIp,
+      system,
       verb,
       sourceId: Number(idMatch[1]),
       clientId: oidc.client_id,
@@ -411,7 +404,7 @@ async function wireOidc(deps: WireOidcDeps): Promise<void> {
     logger.info(`OAuth source new; registering via add-oauth`);
     runForgejoAuthCli({
       run,
-      containerIp,
+      system,
       verb,
       clientId: oidc.client_id,
       clientSecret: oidc.client_secret,
@@ -422,8 +415,8 @@ async function wireOidc(deps: WireOidcDeps): Promise<void> {
 }
 
 interface RunForgejoAuthCliArgs {
-  run: (cmd: string, opts?: { input?: string }) => { stdout: string; stderr: string };
-  containerIp: string;
+  run: Runner;
+  system: DeployedSystem;
   verb: 'add-oauth' | 'update-oauth';
   sourceId?: number;
   clientId: string;
@@ -432,20 +425,18 @@ interface RunForgejoAuthCliArgs {
 }
 
 function runForgejoAuthCli(args: RunForgejoAuthCliArgs): void {
-  const { run, containerIp, verb, sourceId, clientId, clientSecret, autoDiscoverUrl } = args;
-  // Forgejo's admin auth CLI takes the secret via --secret flag. Pass
-  // through SSH; the secret appears in `ps` on the LXC briefly. For
-  // a celilo-managed LXC where only root has shell, the exposure is
-  // acceptable. Better hygiene (stdin / a temp file) would require
-  // forgejo CLI to grow a --secret-file flag — out of scope here.
+  const { run, system, verb, sourceId, clientId, clientSecret, autoDiscoverUrl } = args;
   const idFlag = verb === 'update-oauth' && sourceId !== undefined ? `--id ${sourceId} ` : '';
+  // The OIDC client secret rides STDIN ($SECRET) via runAppCommandWithSecret, so
+  // it never appears on the ssh command line / argv (only briefly in `ps` on the
+  // LXC during the register, which is acceptable for a root-only celilo LXC).
   const cli =
-    `/opt/forgejo/forgejo --config /etc/forgejo/app.ini admin auth ${verb} ${idFlag}` +
+    `${FORGEJO_CLI} admin auth ${verb} ${idFlag}` +
     `--name ${AUTH_SOURCE_NAME} ` +
     `--provider openidConnect ` +
-    `--key ${shellQuote(clientId)} ` +
-    `--secret ${shellQuote(clientSecret)} ` +
-    `--auto-discover-url ${shellQuote(autoDiscoverUrl)} ` +
+    `--key ${shellEscape(clientId)} ` +
+    `--secret "$SECRET" ` +
+    `--auto-discover-url ${shellEscape(autoDiscoverUrl)} ` +
     // Forgejo's --scopes is a REPEATABLE flag (one scope per occurrence), not a
     // single space-separated string. Forgejo <=9 tolerated the space-separated
     // form; Forgejo 15 parses only the first token and rejects the rest as
@@ -454,24 +445,19 @@ function runForgejoAuthCli(args: RunForgejoAuthCliArgs): void {
     `--group-claim-name groups ` +
     `--admin-group forgejo-admins ` +
     `--skip-local-2fa`;
-  const result = run(
-    `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=10 root@${containerIp} ` +
-      `"sudo -u forgejo GITEA_WORK_DIR=/var/lib/forgejo ${cli}"`,
-  );
+  // escape-hatch: forgejo OIDC-source config is CLI-only (no HTTP API); the
+  // client secret is delivered on stdin (never argv) via runAppCommandWithSecret.
+  // 30s timeout: add-oauth fetches the OIDC discovery URL (network I/O).
+  const result = runAppCommandWithSecret(system, cli, clientSecret, run, { timeoutMs: 30_000 });
   // Forgejo CLI: warnings can appear on stderr but real failures land
   // on stdout as "Command error: …" with a non-zero exit code. SSH
-  // surfaces the remote exit code as its own, and our defaultRun
-  // populates stderr from the thrown error. Check both channels so we
-  // don't silently log "success" for a remote failure.
+  // surfaces the remote exit code as its own, and execRunner populates
+  // stderr from the failure. Check both channels so we don't silently
+  // log "success" for a remote failure.
   //
-  // The Warning filter must operate LINE-BY-LINE: ssh itself writes
-  // "Warning: Permanently added '10.0.20.42' (ED25519) to the list of
-  // known hosts." to stderr on first contact, and a whole-string
-  // .includes('Warning') used to mask the actual forgejo error on the
-  // same stderr stream (e.g. when the OIDC discovery URL's cert
-  // wasn't yet trusted by the LXC). Filter SSH's own noise out and
-  // surface anything else — forgejo's own warnings start with "[W]",
-  // not "Warning", so they pass through.
+  // The Warning filter operates LINE-BY-LINE: forgejo's own warnings start with
+  // "[W]", not "Warning", so they pass through. (The seam's LogLevel=ERROR
+  // suppresses ssh's own "Warning: Permanently added …" noise.)
   const stderrError = result.stderr
     .split('\n')
     .map((l) => l.trim())
@@ -486,15 +472,6 @@ function runForgejoAuthCli(args: RunForgejoAuthCliArgs): void {
   if (stderrError || stdoutError) {
     throw new Error(`forgejo admin auth ${verb} failed: ${stderrError || stdoutError}`);
   }
-}
-
-/**
- * Single-quote a value for inclusion inside an outer double-quoted
- * SSH command argument. Escapes embedded single quotes by closing
- * the quote, emitting an escaped quote, and reopening.
- */
-function shellQuote(value: string): string {
-  return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
 interface WireSshExposureDeps {
@@ -613,12 +590,16 @@ export default defineHook<
   requires: [],
   optional: ['public_web', 'idp', 'firewall', 'dns_registrar', 'dns_internal'],
   handler: async ({ config, systems, logger, capabilities, secrets }) => {
+    // LOCAL (not remote): writes the minted token into celilo's own secret store
+    // by shelling the celilo CLI on the orchestrator. This is the LOCAL category
+    // from v2/UNIFIED_MANAGEMENT.md and should become a framework-injected
+    // `setSecret` rather than a CLI shell-out — tracked as follow-up.
     const { execSync } = await import('node:child_process');
     const setSecret = async (name: string, value: string): Promise<void> => {
-      execSync(
-        `celilo module secret set forgejo ${shellQuote(name)} ${shellQuote(value)}`,
-        { encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] },
-      );
+      execSync(`celilo module secret set forgejo ${shellEscape(name)} ${shellEscape(value)}`, {
+        encoding: 'utf-8',
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
     };
     return forgejoSetup({ config, systems, logger, capabilities, secrets, setSecret });
   },
