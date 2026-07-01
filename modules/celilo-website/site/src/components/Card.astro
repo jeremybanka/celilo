@@ -3,24 +3,29 @@ interface Props {
   icon: string;
   title: string;
   description: string;
+  href?: string;
 }
 
-const { icon, title, description } = Astro.props;
+const { icon, title, description, href } = Astro.props;
+const Tag = href ? 'a' : 'div';
 ---
 
-<div class="card">
+<Tag class="card" href={href}>
   <div class="card-icon">{icon}</div>
   <h3>{title}</h3>
   <p>{description}</p>
-</div>
+</Tag>
 
 <style>
   .card {
+    display: block;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 12px;
     padding: 1.75rem;
     transition: border-color 0.15s;
+    text-decoration: none;
+    color: inherit;
   }
 
   .card:hover {

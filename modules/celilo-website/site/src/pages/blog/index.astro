@@ -1,7 +1,12 @@
 ---
+import { getCollection } from 'astro:content';
 import Base from '../../layouts/Base.astro';
 import Card from '../../components/Card.astro';
 import CardGrid from '../../components/CardGrid.astro';
+
+const posts = (await getCollection('blog')).sort(
+  (a, b) => b.data.date.valueOf() - a.data.date.valueOf()
+);
 ---
 
 <Base title="Blog" description="Celilo blog posts and updates.">
@@ -34,10 +39,13 @@ import CardGrid from '../../components/CardGrid.astro';
   </div>
 
   <CardGrid>
-    <Card
-      icon="📝"
-      title="Coming soon"
-      description="We'll be sharing updates, tutorials, and insights here soon."
-    />
+    {posts.map((post) => (
+      <Card
+        icon="📝"
+        title={post.data.title}
+        description={post.data.summary}
+        href={`/blog/${post.id}`}
+      />
+    ))}
   </CardGrid>
 </Base>
