@@ -10,7 +10,7 @@
  * been produced.
  */
 
-import { defineCapabilityFunction, execRunner } from '@celilo/capabilities';
+import { applyRenderedConfig, defineCapabilityFunction, execRunner } from '@celilo/capabilities';
 import type { DnsInternalCapability, HookLogger, Runner } from '@celilo/capabilities';
 import type { KnotUnboundInternalConfig } from '../celilo/types';
 import {
@@ -26,9 +26,9 @@ import {
 // published package). The reconcileViews impl still satisfies the (optional)
 // capability interface structurally once capabilities republishes.
 import {
+  VIEWS_INCLUDE_PATH,
   type ViewOverrideEntry,
   type ZoneSubnet,
-  buildReconcileRemoteScript,
   buildUnboundViewsConfig,
 } from './unbound-views-builder';
 
@@ -144,16 +144,23 @@ export function createKnotDnsInternal(deps: CreateKnotDnsInternalDeps): DnsInter
     async reconcileViews(overrides: ViewOverrideEntry[]): Promise<void> {
       const subnets = zoneSubnets ?? [];
       const config = buildUnboundViewsConfig(subnets, overrides, gatewayIps ?? []);
-      const b64 = Buffer.from(config, 'utf-8').toString('base64');
-      const script = buildReconcileRemoteScript(b64);
       logger.info(
         `Reconciling ${overrides.length} Unbound view override(s) across ${subnets.length} zone view(s) on ${serverIp}`,
       );
-      const result = run(
-        `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${serverIp} ${JSON.stringify(script)}`,
-        { timeoutMs: 15_000 },
-      );
-      if (!result.ok || !result.stdout.includes('RECONCILE_OK')) {
+      // Converge the rendered views include: write it, validate the WHOLE unbound
+      // config, reload (fall back to restart), and roll back on failure — all
+      // owned by applyRenderedConfig. Replaces the base64+JSON.stringify SSH
+      // script (the primitive ships content newline-safe via stdin).
+      const result = applyRenderedConfig({
+        target: { ipv4_address: serverIp },
+        path: VIEWS_INCLUDE_PATH,
+        content: config,
+        validate: 'unbound-checkconf',
+        apply: 'systemctl reload unbound 2>/dev/null || systemctl restart unbound',
+        runner: run,
+        timeoutMs: 15_000,
+      });
+      if (!result.ok) {
         throw new Error(
           `Unbound view reconcile failed on ${serverIp}: ${result.stderr || result.stdout || 'unknown'}`,
         );
@@ -162,7 +169,11 @@ export function createKnotDnsInternal(deps: CreateKnotDnsInternalDeps): DnsInter
   };
 }
 
-export default defineCapabilityFunction<'dns_internal', KnotUnboundInternalConfig, DnsInternalSecrets>({
+export default defineCapabilityFunction<
+  'dns_internal',
+  KnotUnboundInternalConfig,
+  DnsInternalSecrets
+>({
   capability: 'dns_internal',
   handler: ({ config, secrets, systems, logger }) => {
     const cfg = config as unknown as Record<string, unknown>;

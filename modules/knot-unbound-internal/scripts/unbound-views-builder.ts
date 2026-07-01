@@ -119,45 +119,14 @@ export function buildUnboundViewsConfig(
   // The passthrough view (for firewall-NAT'd `internal` traffic): NO overrides,
   // so queries fall through to Knot → natIp. The placeholder keeps it valid.
   if (sortedGateways.length > 0) {
-    lines.push('', 'view:', `  name: "${PASSTHROUGH_VIEW}"`, '  view-first: yes', PLACEHOLDER_LOCAL_ZONE);
+    lines.push(
+      '',
+      'view:',
+      `  name: "${PASSTHROUGH_VIEW}"`,
+      '  view-first: yes',
+      PLACEHOLDER_LOCAL_ZONE,
+    );
   }
 
   return `${lines.join('\n')}\n`;
-}
-
-/**
- * The remote shell script that durably installs a rendered views config and
- * reloads Unbound. Single-line (semicolon-separated, NO embedded newlines) so it
- * survives `ssh root@host <JSON.stringify(script)>` — a literal `\n` inside the
- * double-quoted ssh arg would reach the remote shell as backslash-n, not a
- * newline (CLAUDE.md). The config travels base64-encoded for the same reason.
- *
- * Fail-safe: it backs up the current include, writes the new one, runs
- * `unbound-checkconf`, and only reloads if the WHOLE config still validates;
- * on failure it restores the backup and exits non-zero, so a bad render can
- * never wedge the resolver. Prints `RECONCILE_OK` on success.
- */
-export function buildReconcileRemoteScript(
-  configBase64: string,
-  includePath: string = VIEWS_INCLUDE_PATH,
-): string {
-  const p = includePath;
-  const bak = `${p}.bak`;
-  return [
-    `mkdir -p ${dirOf(p)} 2>/dev/null || true`,
-    `cp -f ${p} ${bak} 2>/dev/null || true`,
-    `printf %s '${configBase64}' | base64 -d > ${p}`,
-    `if unbound-checkconf >/dev/null 2>&1; then ` +
-      `(systemctl reload unbound 2>/dev/null || systemctl restart unbound) && echo RECONCILE_OK; ` +
-      `else ` +
-      `if [ -f ${bak} ]; then mv -f ${bak} ${p}; else rm -f ${p}; fi; ` +
-      `echo RECONCILE_INVALID >&2; unbound-checkconf 2>&1 | tail -3 >&2; exit 1; ` +
-      `fi`,
-  ].join('; ');
-}
-
-/** Parent directory of a path (POSIX). `/a/b/c.conf` -> `/a/b`. */
-function dirOf(p: string): string {
-  const i = p.lastIndexOf('/');
-  return i <= 0 ? '/' : p.slice(0, i);
 }

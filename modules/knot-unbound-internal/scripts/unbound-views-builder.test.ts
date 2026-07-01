@@ -1,10 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import {
-  VIEWS_INCLUDE_PATH,
-  buildReconcileRemoteScript,
-  buildUnboundViewsConfig,
-  viewName,
-} from './unbound-views-builder';
+import { buildUnboundViewsConfig, viewName } from './unbound-views-builder';
 
 const ZONES = [
   { zone: 'dmz', subnet: '10.0.10.0/24' },
@@ -103,40 +98,5 @@ describe('buildUnboundViewsConfig', () => {
 
   test('viewName is the stable per-zone name', () => {
     expect(viewName('dmz')).toBe('dmz-view');
-  });
-});
-
-describe('buildReconcileRemoteScript', () => {
-  const b64 = Buffer.from('server:\n', 'utf-8').toString('base64');
-
-  test('is a single line with NO embedded newline (ssh-quote-safe)', () => {
-    const script = buildReconcileRemoteScript(b64);
-    expect(script).not.toContain('\n');
-  });
-
-  test('writes the include via base64 decode, validates, reloads, and is fail-safe', () => {
-    const script = buildReconcileRemoteScript(b64);
-    expect(script).toContain(`base64 -d > ${VIEWS_INCLUDE_PATH}`);
-    expect(script).toContain('unbound-checkconf');
-    expect(script).toContain('systemctl reload unbound');
-    expect(script).toContain('echo RECONCILE_OK');
-    // Fail-safe: backup is taken and restored on invalid config.
-    expect(script).toContain(`cp -f ${VIEWS_INCLUDE_PATH} ${VIEWS_INCLUDE_PATH}.bak`);
-    expect(script).toContain(`mv -f ${VIEWS_INCLUDE_PATH}.bak ${VIEWS_INCLUDE_PATH}`);
-    expect(script).toContain('exit 1');
-  });
-
-  test('ensures the include directory exists', () => {
-    const script = buildReconcileRemoteScript('Zm9v', '/etc/unbound/unbound.conf.d/celilo-views.conf');
-    expect(script).toContain('mkdir -p /etc/unbound/unbound.conf.d');
-  });
-
-  test('decoding the embedded base64 round-trips the config content', () => {
-    const cfg = buildUnboundViewsConfig(ZONES, [{ host: 'git.celilo.computer', ip: '10.0.10.10' }]);
-    const script = buildReconcileRemoteScript(Buffer.from(cfg, 'utf-8').toString('base64'));
-    const m = script.match(/printf %s '([^']+)'/);
-    expect(m).not.toBeNull();
-    const decoded = Buffer.from((m as RegExpMatchArray)[1], 'base64').toString('utf-8');
-    expect(decoded).toBe(cfg);
   });
 });

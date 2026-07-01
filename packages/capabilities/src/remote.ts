@@ -223,6 +223,106 @@ export function runAppCommandWithSecret(
 }
 
 /**
+ * Converge a runtime-computed config file onto a system: write it, validate it,
+ * activate it, and roll back on failure — all in one atomic on-box script (one
+ * SSH round-trip). This is the "converge" primitive of v2/UNIFIED_MANAGEMENT.md
+ * for config whose *content* is computed at hook-time from celilo's DB (caddy's
+ * Caddyfile from `web_routes`, knot's Unbound views from the DNS ledger, the
+ * firewall's ruleset from the port-forward registry) — content a static Ansible
+ * render can't know.
+ *
+ * The rendered `content` rides STDIN (never a heredoc or base64 hack — newline-
+ * safe). Sequence on the box: back up the existing file → write the new one →
+ * run `validate`; if that fails, restore the backup and stop (a broken config is
+ * never activated) → run `apply`; if that fails, restore the backup. `{path}` in
+ * `validate`/`apply` is substituted with the (escaped) target path.
+ */
+export interface ApplyRenderedConfigOptions {
+  /** Which box to write to. */
+  target: RemoteTarget;
+  /** Canonical remote path to write, e.g. `/etc/caddy/Caddyfile`. */
+  path: string;
+  /** The hook-rendered config content (delivered via stdin). */
+  content: string;
+  /**
+   * REQUIRED check run after the file is written — the config is never activated
+   * (and is rolled back) unless it passes. `{path}` → the written path. Examples:
+   * `caddy validate --config {path} --adapter caddyfile`, `unbound-checkconf`,
+   * `iptables-restore --test < {path}`.
+   */
+  validate: string;
+  /**
+   * Activation command run after a passing validate. `{path}` → the written path.
+   * Examples: `caddy reload --config {path} --force`, `systemctl reload unbound`,
+   * `iptables-restore < {path}`.
+   */
+  apply: string;
+  /** Injectable runner (default execRunner). */
+  runner?: Runner;
+  /** Per-command timeout. */
+  timeoutMs?: number;
+}
+
+export function applyRenderedConfig(o: ApplyRenderedConfigOptions): RunResult {
+  const runner = o.runner ?? execRunner;
+  const q = shellEscape(o.path);
+  const bak = shellEscape(`${o.path}.celilo-bak`);
+  const validate = o.validate.replaceAll('{path}', q);
+  const apply = o.apply.replaceAll('{path}', q);
+  // One-shot script: backup → write (stdin) → validate → apply, restoring the
+  // backup if validate or apply fails so the live service never runs a broken
+  // config. Explicit exit codes (no `set -e`) so each failure is attributable.
+  const script = [
+    `mkdir -p "$(dirname ${q})" 2>/dev/null || true`,
+    `cp -a ${q} ${bak} 2>/dev/null || true`,
+    `if ! cat > ${q}; then echo CELILO_WRITE_FAILED >&2; exit 2; fi`,
+    `if ! { ${validate} ; }; then cp -a ${bak} ${q} 2>/dev/null || rm -f ${q}; echo CELILO_VALIDATE_FAILED >&2; exit 3; fi`,
+    `if ! { ${apply} ; }; then cp -a ${bak} ${q} 2>/dev/null || true; echo CELILO_APPLY_FAILED >&2; exit 4; fi`,
+    `rm -f ${bak}`,
+    'echo CELILO_APPLY_OK',
+  ].join('\n');
+  return remoteExec(o.target, script, { input: o.content, timeoutMs: o.timeoutMs }, runner);
+}
+
+/** A journal query against a systemd unit on a system. */
+export interface LogQuery {
+  target: RemoteTarget;
+  /** systemd unit whose journal to read, e.g. `caddy`. */
+  unit: string;
+  /** Only lines containing this fixed string (grep -F). */
+  grep?: string;
+  /** journalctl `--since` window, e.g. `5 min ago`. */
+  since?: string;
+  runner?: Runner;
+  timeoutMs?: number;
+}
+
+/**
+ * Read the last N lines of a systemd unit's journal (optionally grep-filtered).
+ * Replaces hand-built `ssh … journalctl -u … | grep … | tail`. Read-only. The
+ * text is returned in `stdout` — callers use it for diagnostics (e.g. caddy's
+ * ACME failure attribution). A grep with no matches yields empty stdout.
+ */
+export function tailLog(q: LogQuery & { lines?: number }): RunResult {
+  const runner = q.runner ?? execRunner;
+  const since = q.since ? ` --since ${shellEscape(q.since)}` : '';
+  const grep = q.grep ? ` | grep -F ${shellEscape(q.grep)}` : '';
+  const cmd = `journalctl -u ${q.unit} --no-pager -n ${q.lines ?? 50}${since}${grep}`;
+  return remoteExec(q.target, cmd, { timeoutMs: q.timeoutMs }, runner);
+}
+
+/**
+ * Search a systemd unit's whole journal for lines containing `grep` (no tail
+ * limit). Read-only; matching lines returned in `stdout` (empty if none).
+ */
+export function grepLog(q: LogQuery & { grep: string }): RunResult {
+  const runner = q.runner ?? execRunner;
+  const since = q.since ? ` --since ${shellEscape(q.since)}` : '';
+  const cmd = `journalctl -u ${q.unit} --no-pager${since} | grep -F ${shellEscape(q.grep)}`;
+  return remoteExec(q.target, cmd, { timeoutMs: q.timeoutMs }, runner);
+}
+
+/**
  * A read-only health check to run against a system. Discriminated so each
  * variant carries only the fields it needs.
  */

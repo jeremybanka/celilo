@@ -42,6 +42,9 @@ export {
   fetchFile,
   pushFile,
   waitFor,
+  applyRenderedConfig,
+  tailLog,
+  grepLog,
 } from './remote';
 export type {
   ProbeCheck,
@@ -49,6 +52,8 @@ export type {
   RemoteTarget,
   ServiceAction,
   WaitForOptions,
+  ApplyRenderedConfigOptions,
+  LogQuery,
 } from './remote';
 
 // Structured errors capability implementations throw to signal that

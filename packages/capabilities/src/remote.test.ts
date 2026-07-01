@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  applyRenderedConfig,
   fetchFile,
+  grepLog,
   probe,
   pushFile,
   remoteExec,
@@ -9,6 +11,7 @@ import {
   serviceCtl,
   streamBackup,
   streamRestore,
+  tailLog,
   waitFor,
 } from './remote';
 import { createMockRunner } from './testing';
@@ -153,6 +156,93 @@ describe('streaming primitives', () => {
     ]);
     streamBackup(system, 'pg_dump', '/b.sql', mock.run, { timeoutMs: 180_000 });
     expect(mock.calls[0].timeoutMs).toBe(180_000);
+  });
+});
+
+describe('applyRenderedConfig', () => {
+  test('backs up, writes content via stdin, validates, then applies (one round-trip)', () => {
+    const mock = createMockRunner([
+      { match: /^ssh /, result: { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '' } },
+    ]);
+    const r = applyRenderedConfig({
+      target: system,
+      path: '/etc/caddy/Caddyfile',
+      content: 'example.com {\n  respond "hi"\n}\n',
+      validate: 'caddy validate --config {path} --adapter caddyfile',
+      apply: 'caddy reload --config {path} --force',
+      runner: mock.run,
+    });
+    expect(r.ok).toBe(true);
+    const cmd = mock.calls[0].cmd;
+    // content rides stdin (newline-safe), never the command line
+    expect(mock.calls[0].input).toBe('example.com {\n  respond "hi"\n}\n');
+    expect(cmd).not.toContain('respond');
+    // the on-box script (path bare-substring survives the outer ssh escaping):
+    // backup, write, validate (with {path} substituted), apply, rollback markers
+    expect(cmd).toContain('cp -a');
+    expect(cmd).toContain('/etc/caddy/Caddyfile.celilo-bak');
+    expect(cmd).toContain('cat >');
+    expect(cmd).toContain('caddy validate --config');
+    expect(cmd).toContain('/etc/caddy/Caddyfile');
+    expect(cmd).toContain('caddy reload --config');
+    expect(cmd).toContain('CELILO_VALIDATE_FAILED');
+  });
+
+  test('surfaces a validate failure as ok:false (config not activated)', () => {
+    const mock = createMockRunner([
+      { match: /^ssh /, result: { ok: false, stdout: '', stderr: 'CELILO_VALIDATE_FAILED' } },
+    ]);
+    const r = applyRenderedConfig({
+      target: system,
+      path: '/etc/unbound/celilo-views.conf',
+      content: 'view: bad',
+      validate: 'unbound-checkconf',
+      apply: 'systemctl reload unbound',
+      runner: mock.run,
+    });
+    expect(r.ok).toBe(false);
+    expect(r.stderr).toContain('CELILO_VALIDATE_FAILED');
+  });
+
+  test('knot-style validate needs no {path} (checks the assembled config)', () => {
+    const mock = createMockRunner([
+      { match: /^ssh /, result: { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '' } },
+    ]);
+    applyRenderedConfig({
+      target: system,
+      path: '/etc/unbound/unbound.conf.d/celilo-views.conf',
+      content: 'view:\n  name: x\n',
+      validate: 'unbound-checkconf',
+      apply: 'systemctl reload unbound',
+      runner: mock.run,
+    });
+    expect(mock.calls[0].cmd).toContain('unbound-checkconf');
+    expect(mock.calls[0].cmd).toContain('systemctl reload unbound');
+  });
+});
+
+describe('tailLog / grepLog', () => {
+  test('tailLog reads the last N journal lines with an optional grep', () => {
+    const mock = createMockRunner([
+      { match: /^ssh /, result: { ok: true, stdout: 'ACME error…', stderr: '' } },
+    ]);
+    tailLog({ target: system, unit: 'caddy', grep: 'ACME', lines: 25, runner: mock.run });
+    const cmd = mock.calls[0].cmd;
+    expect(cmd).toContain('journalctl -u caddy --no-pager -n 25');
+    expect(cmd).toContain('grep -F'); // pattern is escaped; bare token survives
+    expect(cmd).toContain('ACME');
+  });
+
+  test('grepLog searches the whole journal for a pattern', () => {
+    const mock = createMockRunner([
+      { match: /^ssh /, result: { ok: true, stdout: '', stderr: '' } },
+    ]);
+    grepLog({ target: system, unit: 'caddy', grep: 'certificate obtained', runner: mock.run });
+    const cmd = mock.calls[0].cmd;
+    expect(cmd).toContain('journalctl -u caddy --no-pager');
+    expect(cmd).toContain('grep -F');
+    expect(cmd).toContain('certificate obtained');
+    expect(cmd).not.toContain('-n '); // no tail limit
   });
 });
 
