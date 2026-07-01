@@ -1,6 +1,7 @@
 ---
 import Base from '../layouts/Base.astro';
 import Card from '../components/Card.astro';
+import CardGrid from '../components/CardGrid.astro';
 ---
 
 <Base title="Roadmap" description="Celilo development roadmap and upcoming features.">
@@ -25,13 +26,6 @@ import Card from '../components/Card.astro';
       max-width: 46rem;
       margin: 0 auto;
     }
-
-    .card-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
-      gap: 1.5rem;
-      padding: 2rem 0;
-    }
   </style>
 
   <div class="page-header">
@@ -39,11 +33,11 @@ import Card from '../components/Card.astro';
     <p>What we're building next for Celilo.</p>
   </div>
 
-  <div class="card-grid">
+  <CardGrid>
     <Card
       icon="📋"
       title="Upcoming features"
       description="Check back soon for our development roadmap and planned features."
     />
-  </div>
+  </CardGrid>
 </Base>

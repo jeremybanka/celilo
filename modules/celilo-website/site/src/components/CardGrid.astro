@@ -1,0 +1,18 @@
+---
+// Reusable responsive grid for Card.astro (extracted from the .features
+// precedent on index.astro). Wrap <Card/>s in <CardGrid>; workstreams B
+// (roadmap groups) and D (blog list) render into this same grid.
+---
+
+<div class="card-grid">
+  <slot />
+</div>
+
+<style>
+  .card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+    gap: 1.5rem;
+    padding: 2rem 0;
+  }
+</style>
