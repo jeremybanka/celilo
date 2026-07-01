@@ -16,28 +16,10 @@
  * diffable against a golden `iptables-restore --test`.
  */
 
-import {
-  type DnatRuleOpts,
-  type Protocol,
-  buildDnatArgs,
-  buildForwardArgs,
-} from './iptables-rules';
+import type { PortForward } from '@celilo/capabilities';
+import { type DnatRuleOpts, buildDnatArgs, buildForwardArgs } from './iptables-rules';
 
-/** One desired port-forward — the registry's record. External port == internal port (no translation today). */
-export interface PortForward {
-  /** Backend (destination) IP the traffic is forwarded to. */
-  internalIp: string;
-  /** Port (external and internal — no translation). */
-  port: number;
-  protocol: Protocol;
-  /**
-   * Dedicated INTERNAL ingress IP (ISS-0156). When set, this forward is
-   * internal-only: DNAT `ingressIp:port → internalIp` with NO external exposure.
-   */
-  ingressIp?: string;
-  /** Human description (also recorded in the registry). */
-  description: string;
-}
+export type { PortForward };
 
 /** The firewall's runtime state that shapes the rendered rules (detected at render time). */
 export interface FirewallRenderState {

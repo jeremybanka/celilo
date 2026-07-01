@@ -66,6 +66,43 @@ export interface ExposedService {
 }
 
 /**
+ * One desired port-forward — the registry's record shape (the `port_forwards`
+ * DB table). External port == internal port (no translation today). Also the
+ * render input for the firewall ruleset renderer.
+ */
+export interface PortForward {
+  /** Backend (destination) IP the forward targets. */
+  internalIp: string;
+  /** Port — external and internal. */
+  port: number;
+  protocol: Protocol;
+  /** Dedicated INTERNAL ingress IP (ISS-0156); omitted for the normal public path. */
+  ingressIp?: string;
+  description: string;
+}
+
+/**
+ * The desired-state port-forward store, injected framework-side into a firewall
+ * provider (the DB-backed shared-core registry — v2/UNIFIED_MANAGEMENT.md).
+ * `exposeService` upserts, `unexposeService` removes, and converge `list`s to
+ * render the complete ruleset. Keyed by `firewallIp` (the converge target).
+ */
+export interface PortForwardStore {
+  /** All forwards for one firewall — drives converge's render. */
+  list(firewallIp: string): PortForward[];
+  /** Idempotent upsert of one forward. */
+  add(firewallIp: string, forward: PortForward): void;
+  /** Remove one forward by its tuple. `ingressIp` omitted matches the NULL (public) rows. */
+  remove(
+    firewallIp: string,
+    internalIp: string,
+    port: number,
+    protocol: Protocol,
+    ingressIp?: string,
+  ): void;
+}
+
+/**
  * Public interface exposed by the `firewall` capability to consuming
  * modules.
  */

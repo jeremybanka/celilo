@@ -139,6 +139,8 @@ export type {
   ExposedService,
   Protocol,
   PortOrRange,
+  PortForward,
+  PortForwardStore,
 } from './firewall';
 export type { DhcpServerCapability } from './dhcp-server';
 export type {
