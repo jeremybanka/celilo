@@ -1,0 +1,113 @@
+import { describe, expect, test } from 'bun:test';
+import { buildDnatArgs, buildForwardArgs } from './iptables-rules';
+import { type FirewallRenderState, type PortForward, renderRuleset } from './ruleset-renderer';
+
+const EXT: FirewallRenderState = {
+  natIp: '192.168.0.253',
+  externalIface: { name: 'eth0', ip: '100.100.0.100' },
+};
+const UPSTREAM: FirewallRenderState = { natIp: '192.168.0.253', externalIface: null };
+
+function fw(partial: Partial<PortForward> = {}): PortForward {
+  return {
+    internalIp: '10.0.20.5',
+    port: 443,
+    protocol: 'TCP',
+    description: 'test',
+    ...partial,
+  };
+}
+
+describe('renderRuleset — structure', () => {
+  test('emits a valid iptables-restore skeleton (nat + filter, chain policies, COMMIT)', () => {
+    const out = renderRuleset([], EXT);
+    expect(out).toContain('*nat');
+    expect(out).toContain(':PREROUTING ACCEPT [0:0]');
+    expect(out).toContain(':POSTROUTING ACCEPT [0:0]');
+    expect(out).toContain('*filter');
+    expect(out).toContain(':FORWARD ACCEPT [0:0]'); // faithful: default-ACCEPT (default-DROP is the follow-up)
+    expect(out.match(/^COMMIT$/gm)).toHaveLength(2); // one per table
+    expect(out.endsWith('\n')).toBe(true);
+  });
+});
+
+describe('renderRuleset — direct-external path', () => {
+  const out = renderRuleset([fw()], EXT);
+
+  test('MASQUERADEs only on the external interface', () => {
+    expect(out).toContain('-A POSTROUTING -o eth0 -j MASQUERADE');
+  });
+
+  test('renders the interface-scoped external DNAT identical to buildDnatArgs', () => {
+    const expected = buildDnatArgs({
+      natIp: '',
+      externalIface: 'eth0',
+      externalIp: '100.100.0.100',
+      protocol: 'TCP',
+      port: 443,
+      destIp: '10.0.20.5',
+    }).replace(/^-t nat /, '');
+    expect(out).toContain(expected);
+    expect(expected).toBe(
+      '-A PREROUTING -i eth0 -d 100.100.0.100 -p tcp --dport 443 -j DNAT --to-destination 10.0.20.5:443',
+    );
+  });
+
+  test('also renders the natIp DNAT (no -i) for any-zone ingress (ISS-0098)', () => {
+    expect(out).toContain(
+      '-A PREROUTING -d 192.168.0.253 -p tcp --dport 443 -j DNAT --to-destination 10.0.20.5:443',
+    );
+  });
+
+  test('renders the dest-based FORWARD allow identical to buildForwardArgs', () => {
+    expect(out).toContain(buildForwardArgs({ protocol: 'TCP', port: 443, destIp: '10.0.20.5' }));
+    expect(out).toContain('-A FORWARD -d 10.0.20.5 -p tcp --dport 443 -j ACCEPT');
+  });
+});
+
+describe('renderRuleset — upstream-delegation path (no external iface)', () => {
+  const out = renderRuleset([fw()], UPSTREAM);
+
+  test('no MASQUERADE and no interface-scoped DNAT (external is upstream)', () => {
+    expect(out).not.toContain('MASQUERADE');
+    expect(out).not.toContain('-i eth0');
+  });
+
+  test('renders only the natIp DNAT + FORWARD', () => {
+    expect(out).toContain(
+      '-A PREROUTING -d 192.168.0.253 -p tcp --dport 443 -j DNAT --to-destination 10.0.20.5:443',
+    );
+    expect(out).toContain('-A FORWARD -d 10.0.20.5 -p tcp --dport 443 -j ACCEPT');
+  });
+});
+
+describe('renderRuleset — internal ingressIp path (ISS-0156)', () => {
+  const out = renderRuleset([fw({ ingressIp: '10.0.10.53', port: 53, protocol: 'UDP' })], EXT);
+
+  test('single DNAT on the ingress IP, no external/natIp DNAT for this forward', () => {
+    expect(out).toContain(
+      '-A PREROUTING -d 10.0.10.53 -p udp --dport 53 -j DNAT --to-destination 10.0.20.5:53',
+    );
+    // no external-iface DNAT and no natIp DNAT for the ingress forward
+    expect(out).not.toContain(
+      '--dport 53 -j DNAT --to-destination 10.0.20.5:53\n-A PREROUTING -d 192.168',
+    );
+    expect(out).toContain('-A FORWARD -d 10.0.20.5 -p udp --dport 53 -j ACCEPT');
+  });
+});
+
+describe('renderRuleset — multiple forwards + idempotence', () => {
+  test('renders every forward and is deterministic (same input → identical output)', () => {
+    const forwards = [
+      fw({ port: 80 }),
+      fw({ port: 443 }),
+      fw({ internalIp: '10.0.20.42', port: 2222 }),
+    ];
+    const a = renderRuleset(forwards, EXT);
+    const b = renderRuleset(forwards, EXT);
+    expect(a).toBe(b);
+    expect(a).toContain('--dport 80 -j DNAT');
+    expect(a).toContain('--dport 443 -j DNAT');
+    expect(a).toContain('--to-destination 10.0.20.42:2222');
+  });
+});
