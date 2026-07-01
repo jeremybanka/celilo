@@ -2,6 +2,7 @@
 import Base from '../layouts/Base.astro';
 import Card from '../components/Card.astro';
 import CardGrid from '../components/CardGrid.astro';
+import { roadmapGroups } from '../data/roadmap';
 
 // Build-time fetch of Forgejo issues
 interface ForgejoIssue {
@@ -31,6 +32,13 @@ try {
 } catch (err) {
   errorMessage = err instanceof Error ? err.message : 'Network error';
 }
+
+// Status chip styles mapping
+const statusStyles = {
+  'shipped': 'status-chip status-shipped',
+  'in-progress': 'status-chip status-in-progress',
+  'upcoming': 'status-chip status-upcoming',
+};
 ---
 
 <Base title="Roadmap" description="Celilo development roadmap and upcoming features.">
@@ -96,12 +104,95 @@ try {
     .all-issues-link a:hover {
       text-decoration: underline;
     }
+
+    .roadmap-section {
+      margin: 3rem 0;
+    }
+
+    .roadmap-section h2 {
+      font-size: 1.75rem;
+      font-weight: 700;
+      margin-bottom: 0.5rem;
+    }
+
+    .roadmap-section .section-description {
+      color: var(--muted);
+      font-size: 1rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .status-chip {
+      display: inline-block;
+      padding: 0.25rem 0.75rem;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      margin-top: 0.5rem;
+    }
+
+    .status-shipped {
+      background: var(--green);
+      color: var(--bg);
+    }
+
+    .status-in-progress {
+      background: var(--accent);
+      color: var(--bg);
+    }
+
+    .status-upcoming {
+      background: var(--muted);
+      color: var(--bg);
+    }
+
+    .roadmap-card-wrapper {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .roadmap-card-wrapper .status-chip {
+      align-self: flex-start;
+      margin-left: 1.75rem;
+      margin-top: -0.5rem;
+      margin-bottom: 1rem;
+    }
   </style>
 
   <div class="page-header">
     <h1>Roadmap</h1>
     <p>What we're building next for Celilo.</p>
   </div>
+
+  {roadmapGroups.map((group) => (
+    <section class="roadmap-section">
+      <h2>{group.title}</h2>
+      <p class="section-description">{group.description}</p>
+      <CardGrid>
+        {group.cards.map((card) => {
+          const statusLabel = card.status === 'shipped' ? '✓ Shipped' :
+                             card.status === 'in-progress' ? '⚡ In Progress' :
+                             '⏳ Upcoming';
+          return (
+            <div class="roadmap-card-wrapper">
+              <Card
+                icon={card.icon}
+                title={card.title}
+                description={card.description}
+              />
+              <span class={statusStyles[card.status]}>
+                {statusLabel}
+              </span>
+            </div>
+          );
+        })}
+      </CardGrid>
+    </section>
+  ))}
+
+  <section class="roadmap-section">
+    <h2>OPEN ISSUES</h2>
+    <p class="section-description">Live issues from our Forgejo tracker</p>
 
   {errorMessage && (
     <div class="error-message">
@@ -137,4 +228,5 @@ try {
       </div>
     </>
   )}
+  </section>
 </Base>
