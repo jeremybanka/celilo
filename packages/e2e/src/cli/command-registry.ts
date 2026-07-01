@@ -25,16 +25,31 @@ export const COMMANDS: CommandDef[] = [
     name: 'run',
     description: 'Run e2e tests — pass a module path or pattern, or --all / --all-modules',
     flags: [
-      { name: '--all', description: 'Run the full regression: every module suite + top-level e2e/tests/' },
-      { name: '--complete', description: 'Alias of --all: run every test, including ci-unsafe (quarantined) ones' },
-      { name: '--ci-safe', description: 'Full regression EXCEPT tests marked cele2e-ci-unsafe (used by the nightly)' },
+      {
+        name: '--all',
+        description:
+          'Full regression: every module suite + top-level e2e/tests/ (quarantined cele2e-ci-unsafe tests skipped)',
+      },
+      {
+        name: '--complete',
+        description:
+          'Run EVERYTHING including quarantined (cele2e-ci-unsafe) tests — the only mode that opts into them',
+      },
+      {
+        name: '--ci-safe',
+        description:
+          'Alias for the default full regression (quarantined tests skipped); kept for the nightly',
+      },
       { name: '--all-modules', description: 'Run e2e tests for all modules with e2e/ directories' },
       { name: '--keep', description: 'Keep network running after tests' },
       { name: '--reuse', description: 'Reuse existing network if running' },
       { name: '--live', description: 'Use live (non-simulated) internet' },
       { name: '--published', description: 'Use published .netapp packages' },
       { name: '--notify', description: 'Desktop notification when the run finishes' },
-      { name: '--shuffle', description: 'Randomize test order to surface order-dependent bugs (seed is logged)' },
+      {
+        name: '--shuffle',
+        description: 'Randomize test order to surface order-dependent bugs (seed is logged)',
+      },
       { name: '--seed=', description: 'Replay a specific --shuffle order (e.g. --seed=12345)' },
     ],
   },
@@ -65,7 +80,10 @@ export const COMMANDS: CommandDef[] = [
     description: 'Rebuild Docker images and package all modules as .netapps',
     flags: [
       { name: '--save', description: 'Save Docker images to tarball after build' },
-      { name: '--skip-modules', description: 'Skip .netapp packaging (only rebuild Docker images)' },
+      {
+        name: '--skip-modules',
+        description: 'Skip .netapp packaging (only rebuild Docker images)',
+      },
     ],
   },
   {
@@ -109,7 +127,17 @@ export const COMMANDS: CommandDef[] = [
 
 export const UP_PRESETS = ['--caddy', '--full-stack', '--infrastructure'];
 
-export const RUN_FLAGS = ['--all', '--complete', '--ci-safe', '--all-modules', '--keep', '--reuse', '--live', '--published', '--notify'];
+export const RUN_FLAGS = [
+  '--all',
+  '--complete',
+  '--ci-safe',
+  '--all-modules',
+  '--keep',
+  '--reuse',
+  '--live',
+  '--published',
+  '--notify',
+];
 
 export const DOWN_FLAGS = ['--keep', '--all'];
 
