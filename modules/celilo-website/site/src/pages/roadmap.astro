@@ -2,6 +2,7 @@
 import Base from '../layouts/Base.astro';
 import Card from '../components/Card.astro';
 import CardGrid from '../components/CardGrid.astro';
+import RoadmapHeroMark from '../components/RoadmapHeroMark.astro';
 import { roadmapGroups } from '../data/roadmap';
 
 // Status chip styles mapping
@@ -31,6 +32,8 @@ function groupByMonth(cards: any[]) {
 ---
 
 <Base title="Roadmap" description="Celilo development roadmap and upcoming features.">
+  <RoadmapHeroMark />
+
   <style>
     .page-header {
       text-align: center;
