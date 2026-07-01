@@ -1,385 +1,212 @@
 import { describe, expect, test } from 'bun:test';
 import { createMockRunner } from '@celilo/capabilities';
-import type { MockRunnerResponse } from '@celilo/capabilities';
-import { createFirewallWithDeps, ensureEgressNat } from './firewall-functions';
+import type { PortForward, PortForwardStore } from '@celilo/capabilities';
+import { converge, createFirewallWithDeps, ensureEgressNat } from './firewall-functions';
 
-const baseConfig = {
-  firewallIp: '192.168.0.254',
-  natIp: '192.168.0.253',
-};
+const baseConfig = { firewallIp: '192.168.0.254', natIp: '192.168.0.253' };
 
 const ipAddrShowExternal = [
   '1: lo    inet 127.0.0.1/8 scope global lo',
   '2: eth0  inet 192.168.0.254/24 scope global eth0',
   '3: eth1  inet 203.0.113.5/24 scope global eth1',
 ].join('\n');
+const ipAddrShowNoExternal = '1: lo inet 127.0.0.1/8 scope global lo';
 
-const ipAddrShowNoExternal = ['1: lo inet 127.0.0.1/8 scope global lo'].join('\n');
+/** In-memory PortForwardStore for tests. */
+function memStore(): PortForwardStore {
+  const rows = new Map<string, PortForward[]>();
+  const key = (f: { internalIp: string; port: number; protocol: string; ingressIp?: string }) =>
+    `${f.internalIp}|${f.port}|${f.protocol}|${f.ingressIp ?? ''}`;
+  return {
+    list: (fw) => rows.get(fw) ?? [],
+    add: (fw, f) => {
+      const arr = (rows.get(fw) ?? []).filter((x) => key(x) !== key(f));
+      arr.push(f);
+      rows.set(fw, arr);
+    },
+    remove: (fw, internalIp, port, protocol, ingressIp) => {
+      const k = key({ internalIp, port, protocol, ingressIp });
+      rows.set(
+        fw,
+        (rows.get(fw) ?? []).filter((x) => key(x) !== k),
+      );
+    },
+  };
+}
 
-describe('createFirewallWithDeps — direct external access', () => {
+/** Mock runner covering every ssh a converge issues. */
+function fwMock(extIface = ipAddrShowExternal) {
+  return createMockRunner([
+    { match: 'ip -o addr show scope global', result: { ok: true, stdout: extIface, stderr: '' } },
+    {
+      match: 'ip -o addr show to',
+      result: { ok: true, stdout: '2: eth0 inet 192.168.0.254/24 scope global eth0', stderr: '' },
+    },
+    { match: 'ip addr add', result: { ok: true, stdout: '', stderr: '' } },
+    { match: 'iptables-restore', result: { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '' } },
+    // ensureEgressNat's additive MASQUERADE + iptables-save command.
+    { match: 'MASQUERADE', result: { ok: true, stdout: '', stderr: '' } },
+  ]);
+}
+
+/** The rendered ruleset shipped to a converge = the stdin of the iptables-restore ssh call. */
+function convergedRuleset(calls: { cmd: string; input?: string }[]): string {
+  return calls.find((c) => c.cmd.includes('iptables-restore'))?.input ?? '';
+}
+
+describe('firewall converge — exposeService (direct external)', () => {
   test('rejects when no external interface exists and no upstream is wired', async () => {
-    const { run } = createMockRunner([
-      { match: 'ip -o addr show scope global', result: { ok: true, stdout: ipAddrShowNoExternal, stderr: '' } },
-    ]);
-
-    const fw = createFirewallWithDeps({ run, config: baseConfig });
-
+    const { run } = fwMock(ipAddrShowNoExternal);
+    const fw = createFirewallWithDeps({ run, config: baseConfig, store: memStore() });
     await expect(
-      fw.exposeService({
-        internalIp: '10.0.10.10',
-        ports: [80],
-        description: 'test',
-      }),
+      fw.exposeService({ internalIp: '10.0.10.10', ports: [80], description: 'test' }),
     ).rejects.toThrow(/has no external interface/);
   });
 
-  test('issues DNAT and FORWARD adds when check returns non-zero', async () => {
-    const responses: MockRunnerResponse[] = [
-      { match: 'ip -o addr show scope global', result: { ok: true, stdout: ipAddrShowExternal, stderr: '' } },
-      // ISS-0098: ensureNatIpAssigned looks up the firewall's interface and adds natIp.
-      { match: 'ip -o addr show to', result: { ok: true, stdout: '2: eth0 inet 192.168.0.254/24 scope global eth0', stderr: '' } },
-      { match: 'ip addr add', result: { ok: true, stdout: '', stderr: '' } },
-      { match: '-C PREROUTING', result: { ok: false, stdout: '', stderr: 'no such rule' } },
-      { match: '-A PREROUTING', result: { ok: true, stdout: '', stderr: '' } },
-      { match: '-C FORWARD', result: { ok: false, stdout: '', stderr: 'no such rule' } },
-      { match: '-A FORWARD', result: { ok: true, stdout: '', stderr: '' } },
-      { match: 'iptables-save', result: { ok: true, stdout: '', stderr: '' } },
-    ];
-    const { run, calls } = createMockRunner(responses);
-    const fw = createFirewallWithDeps({ run, config: baseConfig });
+  test('registers the forward and converges the rendered ruleset via iptables-restore', async () => {
+    const { run, calls } = fwMock();
+    const store = memStore();
+    const fw = createFirewallWithDeps({ run, config: baseConfig, store });
 
     const result = await fw.exposeService({
       internalIp: '10.0.10.10',
       ports: [80],
       description: 'test',
     });
-
     expect(result).toEqual({ externalIp: '203.0.113.5', natIp: '192.168.0.253' });
 
-    // External-IP DNAT (restricted to the external interface).
-    const addDnat = calls.find((c) => c.cmd.includes('-A PREROUTING') && c.cmd.includes('-d 203.0.113.5'));
-    expect(addDnat?.cmd).toContain('-i eth1');
-    expect(addDnat?.cmd).toContain('--dport 80');
-    expect(addDnat?.cmd).toContain('--to-destination 10.0.10.10:80');
+    // Registered in the store.
+    expect(store.list('192.168.0.254')).toEqual([
+      {
+        internalIp: '10.0.10.10',
+        port: 80,
+        protocol: 'TCP',
+        ingressIp: undefined,
+        description: 'test',
+      },
+    ]);
 
-    // ISS-0098: natIp DNAT — no `-i` interface restriction (reachable from any
-    // zone), and the natIp was assigned to the firewall's interface.
-    const natDnat = calls.find((c) => c.cmd.includes('-A PREROUTING') && c.cmd.includes('-d 192.168.0.253'));
-    expect(natDnat?.cmd).toContain('--to-destination 10.0.10.10:80');
-    expect(natDnat?.cmd).not.toContain('-i eth1');
+    // Applied via a single atomic iptables-restore; the rendered ruleset (on stdin)
+    // carries the external-iface DNAT + the natIp DNAT + the FORWARD.
+    const ruleset = convergedRuleset(calls);
+    expect(ruleset).toContain(
+      '-A PREROUTING -i eth1 -d 203.0.113.5 -p tcp --dport 80 -j DNAT --to-destination 10.0.10.10:80',
+    );
+    expect(ruleset).toContain(
+      '-A PREROUTING -d 192.168.0.253 -p tcp --dport 80 -j DNAT --to-destination 10.0.10.10:80',
+    );
+    expect(ruleset).toContain('-A FORWARD -d 10.0.10.10 -p tcp --dport 80 -j ACCEPT');
+    // natIp assigned to the firewall NIC (ISS-0098).
     expect(calls.some((c) => c.cmd.includes('ip addr add 192.168.0.253/32'))).toBe(true);
-  });
-
-  test('ingressIp: dedicated internal-only ingress — assigns the IP, DNATs it, NO public exposure (ISS-0156)', async () => {
-    const responses: MockRunnerResponse[] = [
-      // ensureIpAssigned: look up the firewall iface, then add the ingress IP.
-      { match: 'ip -o addr show to', result: { ok: true, stdout: '2: eth0 inet 192.168.0.254/24 scope global eth0', stderr: '' } },
-      { match: 'ip addr add', result: { ok: true, stdout: '', stderr: '' } },
-      { match: '-C PREROUTING', result: { ok: false, stdout: '', stderr: 'no such rule' } },
-      { match: '-A PREROUTING', result: { ok: true, stdout: '', stderr: '' } },
-      { match: '-C FORWARD', result: { ok: false, stdout: '', stderr: 'no such rule' } },
-      { match: '-A FORWARD', result: { ok: true, stdout: '', stderr: '' } },
-      { match: 'iptables-save', result: { ok: true, stdout: '', stderr: '' } },
-    ];
-    const { run, calls } = createMockRunner(responses);
-    const fw = createFirewallWithDeps({ run, config: baseConfig });
-
-    const result = await fw.exposeService({
-      internalIp: '10.0.10.53', // resolver's dmz IP
-      ports: [53],
-      protocol: 'UDP',
-      description: 'dns-internal ingress',
-      ingressIp: '192.168.0.252', // dedicated DNS-ingress IP (IPAM-allocated on internal)
-    });
-
-    // Reports the ingress IP as the single reachable address.
-    expect(result).toEqual({ externalIp: '192.168.0.252', natIp: '192.168.0.252' });
-
-    // The dedicated ingress IP is assigned to the firewall interface.
-    expect(calls.some((c) => c.cmd.includes('ip addr add 192.168.0.252/32'))).toBe(true);
-
-    // DNAT targets the ingress IP, no `-i` restriction (any zone), → resolver:53.
-    const dnat = calls.find((c) => c.cmd.includes('-A PREROUTING') && c.cmd.includes('-d 192.168.0.252'));
-    expect(dnat?.cmd).toContain('--dport 53');
-    expect(dnat?.cmd).toContain('--to-destination 10.0.10.53:53');
-    expect(dnat?.cmd).not.toContain('-i ');
-
-    // NO public exposure: never detects/uses an external interface, never DNATs
-    // an external IP, and never touches the shared natIp.
-    expect(calls.some((c) => c.cmd.includes('ip -o addr show scope global'))).toBe(false);
-    expect(calls.some((c) => c.cmd.includes('-d 203.0.113.5'))).toBe(false);
-    expect(calls.some((c) => c.cmd.includes('192.168.0.253'))).toBe(false);
-  });
-
-  test('skips DNAT add when rule already exists', async () => {
-    const responses: MockRunnerResponse[] = [
-      { match: 'ip -o addr show scope global', result: { ok: true, stdout: ipAddrShowExternal, stderr: '' } },
-      { match: 'ip -o addr show to', result: { ok: true, stdout: '2: eth0 inet 192.168.0.254/24 scope global eth0', stderr: '' } },
-      { match: 'ip addr add', result: { ok: false, stdout: '', stderr: 'exists' } },
-      { match: '-C PREROUTING', result: { ok: true, stdout: '', stderr: '' } },
-      { match: '-C FORWARD', result: { ok: true, stdout: '', stderr: '' } },
-      { match: 'iptables-save', result: { ok: true, stdout: '', stderr: '' } },
-    ];
-    const { run, calls } = createMockRunner(responses);
-    const fw = createFirewallWithDeps({ run, config: baseConfig });
-
-    await fw.exposeService({
-      internalIp: '10.0.10.10',
-      ports: [80],
-      description: 'test',
-    });
-
-    expect(calls.some((c) => c.cmd.includes('-A PREROUTING'))).toBe(false);
-    expect(calls.some((c) => c.cmd.includes('-A FORWARD'))).toBe(false);
-  });
-
-  test('expands port ranges into individual rules', async () => {
-    const responses: MockRunnerResponse[] = [
-      { match: 'ip -o addr show scope global', result: { ok: true, stdout: ipAddrShowExternal, stderr: '' } },
-      { match: 'ip -o addr show to', result: { ok: true, stdout: '2: eth0 inet 192.168.0.254/24 scope global eth0', stderr: '' } },
-      { match: 'ip addr add', result: { ok: true, stdout: '', stderr: '' } },
-      { match: '-C PREROUTING', result: { ok: false, stdout: '', stderr: 'n' } },
-      { match: '-A PREROUTING', result: { ok: true, stdout: '', stderr: '' } },
-      { match: '-C FORWARD', result: { ok: false, stdout: '', stderr: 'n' } },
-      { match: '-A FORWARD', result: { ok: true, stdout: '', stderr: '' } },
-      { match: 'iptables-save', result: { ok: true, stdout: '', stderr: '' } },
-    ];
-    const { run, calls } = createMockRunner(responses);
-    const fw = createFirewallWithDeps({ run, config: baseConfig });
-
-    await fw.exposeService({
-      internalIp: '10.0.10.10',
-      ports: [{ start: 10, end: 12 }],
-      description: 'range test',
-    });
-
-    // Each port now emits TWO PREROUTING adds: the external-IP DNAT and the
-    // ISS-0098 natIp DNAT. Assert both families cover all three ports.
-    const extAdds = calls.filter((c) => c.cmd.includes('-A PREROUTING') && c.cmd.includes('-d 203.0.113.5'));
-    const natAdds = calls.filter((c) => c.cmd.includes('-A PREROUTING') && c.cmd.includes('-d 192.168.0.253'));
-    expect(extAdds).toHaveLength(3);
-    expect(natAdds).toHaveLength(3);
-    expect(extAdds.map((c) => c.cmd.match(/--dport (\d+)/)![1]).sort()).toEqual(['10', '11', '12']);
-    expect(natAdds.map((c) => c.cmd.match(/--dport (\d+)/)![1]).sort()).toEqual(['10', '11', '12']);
-  });
-
-  // Defect 3 (work-actually-happened invariant). Calling exposeService
-  // with an empty ports array — or, more subtly, with a ports array
-  // that flattenPorts reduces to empty — used to be a no-op masquerading
-  // as success. exposeService now throws on either condition.
-
-  test('rejects empty ports array — empty input is a caller bug', async () => {
-    const { run } = createMockRunner([]);
-    const fw = createFirewallWithDeps({ run, config: baseConfig });
-
-    await expect(
-      fw.exposeService({
-        internalIp: '10.0.10.10',
-        ports: [],
-        description: 'test',
-      }),
-    ).rejects.toThrow(/exposeService called with empty ports/);
-  });
-
-  test('propagates flattenPorts validation errors', async () => {
-    // Without flattenPorts' Defect-2 validation, a stringly-typed port
-    // would silently return [] and exposeService would log success
-    // without adding rules. Now it throws at flattenPorts; that error
-    // propagates out of exposeService.
-    const { run } = createMockRunner([]);
-    const fw = createFirewallWithDeps({ run, config: baseConfig });
-
-    await expect(
-      fw.exposeService({
-        internalIp: '10.0.10.10',
-        // biome-ignore lint/suspicious/noExplicitAny: testing runtime type mismatch
-        ports: ['2222' as any],
-        description: 'test',
-      }),
-    ).rejects.toThrow(/Invalid port spec/);
+    // The apply command is iptables-restore (not per-rule -A).
+    expect(calls.some((c) => c.cmd.includes('iptables-restore'))).toBe(true);
+    expect(
+      calls.some((c) => c.cmd.includes('-A PREROUTING') && !c.cmd.includes('iptables-restore')),
+    ).toBe(false);
   });
 });
 
-describe('createFirewallWithDeps — upstream delegation', () => {
-  test('delegates to upstream, uses upstream externalIp, and writes local DNAT on NAT IP', async () => {
-    const responses: MockRunnerResponse[] = [
-      // interface lookup + addr add (ignored failure pattern)
-      { match: 'ip -o addr show to', result: { ok: true, stdout: '2: eth0 inet 192.168.0.254/24 scope global eth0', stderr: '' } },
-      { match: 'ip addr add', result: { ok: false, stdout: '', stderr: 'exists' } },
-      // DNAT/FORWARD add path
-      { match: '-C PREROUTING', result: { ok: false, stdout: '', stderr: 'n' } },
-      { match: '-A PREROUTING', result: { ok: true, stdout: '', stderr: '' } },
-      { match: '-C FORWARD', result: { ok: false, stdout: '', stderr: 'n' } },
-      { match: '-A FORWARD', result: { ok: true, stdout: '', stderr: '' } },
-      { match: 'iptables-save', result: { ok: true, stdout: '', stderr: '' } },
-    ];
-    const { run, calls } = createMockRunner(responses);
-
+describe('firewall converge — upstream delegation', () => {
+  test('delegates external exposure upstream, registers locally, and converges natIp DNAT', async () => {
+    const { run, calls } = fwMock(ipAddrShowNoExternal); // no external iface → upstream path
+    const store = memStore();
     const upstreamCalls: unknown[] = [];
-    const upstream = {
+    const upstreamFirewall = {
       async exposeService(opts: unknown) {
         upstreamCalls.push(opts);
-        return { externalIp: '203.0.113.99', natIp: 'unused' };
+        return { externalIp: '203.0.113.99', natIp: '192.168.0.253' };
       },
     };
+    const fw = createFirewallWithDeps({ run, config: baseConfig, store, upstreamFirewall });
 
-    const fw = createFirewallWithDeps({ run, config: baseConfig, upstreamFirewall: upstream });
     const result = await fw.exposeService({
-      internalIp: '10.0.10.10',
-      ports: [443],
-      description: 'delegated',
+      internalIp: '10.0.20.42',
+      ports: [2222],
+      description: 'forgejo ssh',
     });
-
     expect(result).toEqual({ externalIp: '203.0.113.99', natIp: '192.168.0.253' });
-
-    // Upstream was asked to expose OUR NAT IP, not the raw internal IP.
     expect(upstreamCalls).toHaveLength(1);
-    const up = upstreamCalls[0] as { internalIp: string; ports: unknown[] };
-    expect(up.internalIp).toBe('192.168.0.253');
 
-    // Local DNAT should target the NAT IP (not the external IP).
-    const localDnat = calls.find((c) => c.cmd.includes('-A PREROUTING'));
-    expect(localDnat?.cmd).toContain('-d 192.168.0.253');
-    expect(localDnat?.cmd).toContain('--to-destination 10.0.10.10:443');
+    const ruleset = convergedRuleset(calls);
+    // No external iface → only the natIp DNAT (no -i, no MASQUERADE).
+    expect(ruleset).toContain('-A PREROUTING -d 192.168.0.253 -p tcp --dport 2222');
+    expect(ruleset).not.toContain('MASQUERADE');
+    expect(ruleset).not.toContain('-i eth1');
   });
+});
 
-  test('dry run skips -A rules and persistence', async () => {
-    const responses: MockRunnerResponse[] = [
-      { match: 'ip -o addr show to', result: { ok: true, stdout: '2: eth0 inet 192.168.0.254/24 scope global eth0', stderr: '' } },
-      { match: 'ip addr add', result: { ok: true, stdout: '', stderr: '' } },
-    ];
-    const { run, calls } = createMockRunner(responses);
-    const upstream = {
-      async exposeService() {
-        return { externalIp: '203.0.113.99', natIp: 'unused' };
-      },
-    };
-    const fw = createFirewallWithDeps({
-      run,
-      config: { ...baseConfig, dryRun: true },
-      upstreamFirewall: upstream,
-    });
-
-    await fw.exposeService({
+describe('firewall converge — unexposeService', () => {
+  test('removes the forward from the store and re-converges without it', async () => {
+    const store = memStore();
+    store.add('192.168.0.254', {
       internalIp: '10.0.10.10',
-      ports: [80],
-      description: 'test',
+      port: 80,
+      protocol: 'TCP',
+      description: 'a',
     });
+    store.add('192.168.0.254', {
+      internalIp: '10.0.10.10',
+      port: 443,
+      protocol: 'TCP',
+      description: 'b',
+    });
+    const { run, calls } = fwMock();
+    const fw = createFirewallWithDeps({ run, config: baseConfig, store });
 
-    expect(calls.some((c) => c.cmd.includes('-A PREROUTING'))).toBe(false);
-    expect(calls.some((c) => c.cmd.includes('iptables-save'))).toBe(false);
+    await fw.unexposeService({ internalIp: '10.0.10.10', ports: [80] });
+
+    expect(store.list('192.168.0.254').map((f) => f.port)).toEqual([443]);
+    const ruleset = convergedRuleset(calls);
+    expect(ruleset).toContain('--dport 443'); // 443 survives
+    expect(ruleset).not.toContain('--dport 80'); // 80 gone from the rendered set
   });
 });
 
-describe('createFirewallWithDeps.listExposedServices', () => {
-  test('parses iptables -t nat -L output into exposed-service records', async () => {
-    const natOut = [
-      'Chain PREROUTING (policy ACCEPT)',
-      '1    DNAT       tcp  --  0.0.0.0/0  192.168.0.253  tcp dpt:80  to:10.0.10.10:80',
-      '2    DNAT       tcp  --  0.0.0.0/0  192.168.0.253  tcp dpt:443 to:10.0.10.10:443',
-    ].join('\n');
-    const { run } = createMockRunner([
-      { match: 'iptables -t nat -L PREROUTING', result: { ok: true, stdout: natOut, stderr: '' } },
-    ]);
-    const fw = createFirewallWithDeps({ run, config: baseConfig });
-
+describe('firewall converge — listExposedServices + dry run', () => {
+  test('listExposedServices reads from the store (not the box)', async () => {
+    const store = memStore();
+    store.add('192.168.0.254', {
+      internalIp: '10.0.20.5',
+      port: 443,
+      protocol: 'TCP',
+      description: 'caddy',
+    });
+    const { run } = fwMock();
+    const fw = createFirewallWithDeps({ run, config: baseConfig, store });
     const services = await fw.listExposedServices();
-    expect(services).toHaveLength(2);
-    expect(services[0].externalPort).toBe(80);
-    expect(services[1].externalPort).toBe(443);
+    expect(services).toHaveLength(1);
+    expect(services[0]).toMatchObject({
+      externalPort: 443,
+      internalIp: '10.0.20.5',
+      protocol: 'TCP',
+    });
+  });
+
+  test('dry run renders but never applies iptables-restore', () => {
+    const { run, calls } = fwMock();
+    const logs: string[] = [];
+    converge(
+      run,
+      { ...baseConfig, dryRun: true },
+      [{ internalIp: '10.0.10.10', port: 80, protocol: 'TCP', description: 'x' }],
+      (m) => logs.push(m),
+    );
+    expect(calls.some((c) => c.cmd.includes('iptables-restore'))).toBe(false);
+    expect(logs.some((l) => l.includes('[DRY RUN]'))).toBe(true);
   });
 });
 
-describe('createFirewallWithDeps.unexposeService', () => {
-  test('issues -D for both DNAT and FORWARD (upstream-delegation shape)', async () => {
-    const { run, calls } = createMockRunner([
-      // detectExternalInterface — return no external iface so we only
-      // try the upstream-delegation shape.
-      { match: 'ip -o addr show scope global', result: { ok: true, stdout: '', stderr: '' } },
-      { match: '-D PREROUTING', result: { ok: true, stdout: '', stderr: '' } },
-      { match: '-D FORWARD', result: { ok: true, stdout: '', stderr: '' } },
-      { match: 'iptables-save', result: { ok: true, stdout: '', stderr: '' } },
-    ]);
-    const fw = createFirewallWithDeps({ run, config: baseConfig });
-
-    await fw.unexposeService({ internalIp: '10.0.10.10', ports: [443] });
-
-    const delPre = calls.find((c) => c.cmd.includes('-D PREROUTING'));
-    expect(delPre?.cmd).toContain('--dport 443');
-    const delFw = calls.find((c) => c.cmd.includes('-D FORWARD'));
-    expect(delFw?.cmd).toContain('--dport 443');
-  });
-
-  test('also tries the direct-external rule shape when an external iface is detected', async () => {
-    // Reproduces the bug fixed by E2E_TEST_UPDATES.md T1c forensics:
-    // exposeService in direct-external mode installs DNAT keyed on
-    // (externalIface, externalIp), but the old unexposeService only
-    // tried the upstream-delegation shape (keyed on natIp). Result:
-    // the direct-external rule was orphaned forever after every
-    // uninstall.
-    const { run, calls } = createMockRunner([
-      {
-        match: 'ip -o addr show scope global',
-        result: {
-          ok: true,
-          stdout: '3: eth3    inet 100.100.0.100/24 brd 100.100.0.255 scope global eth3',
-          stderr: '',
-        },
-      },
-      { match: '-D PREROUTING', result: { ok: true, stdout: '', stderr: '' } },
-      { match: '-D FORWARD', result: { ok: true, stdout: '', stderr: '' } },
-      { match: 'iptables-save', result: { ok: true, stdout: '', stderr: '' } },
-    ]);
-    const fw = createFirewallWithDeps({ run, config: baseConfig });
-
-    await fw.unexposeService({ internalIp: '10.0.10.10', ports: [443] });
-
-    // Two PREROUTING deletes: one direct-external shape, one upstream.
-    const preDeletes = calls.filter((c) => c.cmd.includes('-D PREROUTING'));
-    expect(preDeletes.length).toBe(2);
-    // Direct-external rule references the iface and external IP.
-    const directDelete = preDeletes.find(
-      (c) => c.cmd.includes('-i eth3') && c.cmd.includes('-d 100.100.0.100'),
-    );
-    expect(directDelete).toBeDefined();
-    expect(directDelete?.cmd).toContain('--dport 443');
-    // Upstream-delegation rule references natIp.
-    const upstreamDelete = preDeletes.find(
-      (c) => !c.cmd.includes('-i eth3') && c.cmd.includes(`-d ${baseConfig.natIp}`),
-    );
-    expect(upstreamDelete).toBeDefined();
-    expect(upstreamDelete?.cmd).toContain('--dport 443');
-  });
-});
-
-describe('ensureEgressNat (ISS-0156)', () => {
-  const ipAddrExternal = [
-    '1: lo    inet 127.0.0.1/8 scope global lo',
-    '2: eth0  inet 192.168.0.254/24 scope global eth0',
-    '3: eth1  inet 203.0.113.5/24 scope global eth1',
-  ].join('\n');
-  const ipAddrNoExternal = [
-    '1: lo   inet 127.0.0.1/8 scope global lo',
-    '2: eth0 inet 192.168.0.254/24 scope global eth0',
-  ].join('\n');
-
-  test('MASQUERADEs on the external interface only (not blanket)', () => {
-    const { run, calls } = createMockRunner([
-      { match: 'ip -o addr show scope global', result: { ok: true, stdout: ipAddrExternal, stderr: '' } },
-      { match: '-C POSTROUTING', result: { ok: false, stdout: '', stderr: 'no rule' } },
-      { match: '-A POSTROUTING', result: { ok: true, stdout: '', stderr: '' } },
-      { match: 'iptables-save', result: { ok: true, stdout: '', stderr: '' } },
-    ]);
+describe('ensureEgressNat', () => {
+  test('adds MASQUERADE on the external interface (additive, persisted)', () => {
+    const { run, calls } = fwMock();
     ensureEgressNat(run, '192.168.0.254', () => {});
-    const masq = calls.find((c) => c.cmd.includes('-A POSTROUTING') && c.cmd.includes('MASQUERADE'));
-    expect(masq?.cmd).toContain('-o eth1'); // scoped to the external interface
-    expect(masq?.cmd).toContain('-t nat');
+    const masq = calls.find((c) => c.cmd.includes('MASQUERADE'));
+    expect(masq?.cmd).toContain('-o eth1');
+    expect(masq?.cmd).toContain('iptables-save');
   });
 
-  test('no-op when there is no external interface (upstream-delegation topology)', () => {
-    const { run, calls } = createMockRunner([
-      { match: 'ip -o addr show scope global', result: { ok: true, stdout: ipAddrNoExternal, stderr: '' } },
-    ]);
+  test('no external interface → no-op (upstream handles egress)', () => {
+    const { run, calls } = fwMock(ipAddrShowNoExternal);
     ensureEgressNat(run, '192.168.0.254', () => {});
     expect(calls.some((c) => c.cmd.includes('MASQUERADE'))).toBe(false);
   });

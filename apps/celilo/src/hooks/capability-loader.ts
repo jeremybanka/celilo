@@ -21,6 +21,7 @@ import type {
   DnsInternalCapability,
   DnsRegistrarCapability,
   HookLogger,
+  PortForwardStore,
   RouteOps,
   RouteReadView,
 } from '@celilo/capabilities';
@@ -33,6 +34,7 @@ import { emitWebRoutesChangedAndWait } from '../services/celilo-events';
 import { getModuleSystems } from '../services/deployed-systems';
 import { withDnsInternalLedger } from '../services/dns-internal-records';
 import { withDnsRegistrationLedger } from '../services/dns-registrations';
+import { buildPortForwardStore } from '../services/port-forwards';
 import { resolveComputedFields } from '../variables/computed/evaluate';
 import { containsComputedMarker } from '../variables/computed/marker';
 import { buildProviderLookup } from '../variables/computed/provider-lookup';
@@ -525,16 +527,22 @@ function buildCapabilityInterface(
   factory: (...args: unknown[]) => unknown,
   config: Record<string, unknown>,
   _secrets: Record<string, string>,
+  store?: PortForwardStore,
 ): unknown {
   if (capabilityName === 'firewall') {
-    // iptables firewall factory: SSH access + NAT config (upstream is
-    // injected by buildFirewallChain when this module is downstream of
-    // another firewall provider).
+    // iptables firewall factory: NAT config + the injected port-forward store
+    // (createFirewall(config, store, upstream?, logger?)). Upstream is injected
+    // by buildFirewallChain when this module is downstream of another provider.
+    // The firewall is only built through buildFirewallChain, which always passes
+    // a store — guard so a mis-route surfaces loudly rather than as store=undefined.
     if (config.firewall_ip && config.nat_ip) {
-      return factory({
-        firewallIp: config.firewall_ip as string,
-        natIp: config.nat_ip as string,
-      });
+      if (!store) {
+        throw new Error('firewall capability requires an injected port-forward store');
+      }
+      return factory(
+        { firewallIp: config.firewall_ip as string, natIp: config.nat_ip as string },
+        store,
+      );
     }
     return null;
   }
@@ -638,6 +646,11 @@ async function buildFirewallChain(
   logger: HookLogger,
   debugLog: (msg: string) => void,
 ): Promise<unknown> {
+  // The shared-core port-forward registry, injected into every firewall provider
+  // in the chain so exposeService/converge reconcile against the one canonical
+  // store (v2/UNIFIED_MANAGEMENT.md).
+  const store = buildPortForwardStore(db);
+
   // Find the provider with has_external (the leaf — has direct internet access)
   const hasExternal = allProviders.find((p) => {
     const data = (typeof p.data === 'string' ? JSON.parse(p.data) : p.data) as Record<
@@ -686,7 +699,13 @@ async function buildFirewallChain(
     );
   } else {
     // Legacy factory path
-    leafFirewall = buildCapabilityInterface('firewall', leafExported, leafConfig, leafSecrets);
+    leafFirewall = buildCapabilityInterface(
+      'firewall',
+      leafExported,
+      leafConfig,
+      leafSecrets,
+      store,
+    );
     if (leafFirewall) {
       leafFirewall = wrapWithLogging(leafFirewall as object, logger, 'firewall');
     }
@@ -741,7 +760,12 @@ async function buildFirewallChain(
     // celilo's ProgressDisplay instead of dumping to stderr. Older
     // iptables modules ignore it — the factory's signature is
     // backward-compatible.
-    const downstreamFirewall = provFactory({ firewallIp, natIp, dryRun }, currentUpstream, logger);
+    const downstreamFirewall = provFactory(
+      { firewallIp, natIp, dryRun },
+      store,
+      currentUpstream,
+      logger,
+    );
 
     debugLog(`firewall chain: wired ${provider.moduleId} → ${hasExternal.moduleId}`);
     // Wrap each downstream layer with auto-logging.
