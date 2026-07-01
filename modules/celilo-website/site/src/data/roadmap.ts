@@ -6,6 +6,7 @@ export interface RoadmapCard {
   description: string;
   status: 'shipped' | 'in-progress' | 'upcoming';
   icon: string;
+  date: string; // YYYY-MM format for ordering and month markers
   doc?: string; // v2/*.md filename
   label?: string; // Forgejo label filter
 }
@@ -16,7 +17,12 @@ export interface RoadmapGroup {
   cards: RoadmapCard[];
 }
 
-export const roadmapGroups: RoadmapGroup[] = [
+// ponytail: sort by date string (YYYY-MM naturally sorts chronologically)
+function sortByDate(cards: RoadmapCard[]): RoadmapCard[] {
+  return [...cards].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+const roadmapGroupsRaw: RoadmapGroup[] = [
   {
     title: 'COMPLETED',
     description: 'v2 completion — the spine is built',
@@ -26,6 +32,7 @@ export const roadmapGroups: RoadmapGroup[] = [
         description: 'celilo now manages itself; the control plane is just another celilo module.',
         status: 'shipped',
         icon: '🎛️',
+        date: '2025-03',
         doc: 'MANAGEMENT_AS_NETAPP.md',
       },
       {
@@ -33,6 +40,7 @@ export const roadmapGroups: RoadmapGroup[] = [
         description: 'A self-describing, encrypted backup envelope and a one-command `celilo restore`.',
         status: 'shipped',
         icon: '💾',
+        date: '2025-03',
         doc: 'SYSTEM_BACKUP_TERRAFORM_STATE.md',
       },
       {
@@ -40,6 +48,7 @@ export const roadmapGroups: RoadmapGroup[] = [
         description: 'A signed Debian package and apt repo; the canonical production install path.',
         status: 'shipped',
         icon: '📦',
+        date: '2025-04',
         doc: 'CELILO_APT_PACKAGE.md',
       },
       {
@@ -47,6 +56,7 @@ export const roadmapGroups: RoadmapGroup[] = [
         description: 'celilo stopped guessing your network; it discovers zones as a firewall reveals them.',
         status: 'shipped',
         icon: '🔍',
+        date: '2025-04',
         doc: 'NETWORK_CONFIG_TO_FIREWALL.md',
       },
       {
@@ -54,6 +64,7 @@ export const roadmapGroups: RoadmapGroup[] = [
         description: 'Modules react to fleet events by running their own hooks, fault-isolated.',
         status: 'shipped',
         icon: '⚡',
+        date: '2025-04',
         doc: 'EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md',
       },
       {
@@ -61,6 +72,7 @@ export const roadmapGroups: RoadmapGroup[] = [
         description: 'Per-zone fleet configuration by module composition (e.g. every box in a zone gets the internal resolver).',
         status: 'shipped',
         icon: '🧩',
+        date: '2025-04',
         doc: 'CELILO_BASE.md',
       },
       {
@@ -68,6 +80,7 @@ export const roadmapGroups: RoadmapGroup[] = [
         description: "celilo's source code now lives on celilo's own Forgejo. We host our own code.",
         status: 'shipped',
         icon: '🏛️',
+        date: '2025-05',
         doc: 'CI_PIPELINE.md',
       },
       {
@@ -75,6 +88,7 @@ export const roadmapGroups: RoadmapGroup[] = [
         description: 'A celilo-deployed runner + builder VM; every PR tests itself.',
         status: 'shipped',
         icon: '🔧',
+        date: '2025-05',
         doc: 'FORGEJO_RUNNER.md',
       },
       {
@@ -82,6 +96,7 @@ export const roadmapGroups: RoadmapGroup[] = [
         description: 'Untangled split-horizon and the firewall `natIp` so LAN devices reach celilo sites without a VPN.',
         status: 'shipped',
         icon: '🔧',
+        date: '2025-05',
         label: 'dns',
       },
       {
@@ -89,6 +104,7 @@ export const roadmapGroups: RoadmapGroup[] = [
         description: 'Test assertions from multiple network perspectives; shipped in cele2e suite.',
         status: 'shipped',
         icon: '👁️',
+        date: '2025-06',
       },
     ],
   },
@@ -101,6 +117,7 @@ export const roadmapGroups: RoadmapGroup[] = [
         description: 'The e2e-confidence push; a suite that can\'t lie.',
         status: 'in-progress',
         icon: '✅',
+        date: '2025-06',
         label: 'e2e-confidence',
       },
       {
@@ -108,18 +125,21 @@ export const roadmapGroups: RoadmapGroup[] = [
         description: 'Making self-hosted CI reliable on real hardware.',
         status: 'in-progress',
         icon: '🔨',
+        date: '2025-06',
       },
       {
         title: 'Unified Management',
         description: 'Modules stop hand-writing SSH; remote work goes through typed primitives.',
         status: 'in-progress',
         icon: '🎯',
+        date: '2025-06',
       },
       {
         title: 'Celilo as a Server',
         description: 'A typed API the CLI, MCP, and e2e all speak.',
         status: 'in-progress',
         icon: '🌐',
+        date: '2025-06',
       },
     ],
   },
@@ -132,6 +152,7 @@ export const roadmapGroups: RoadmapGroup[] = [
         description: 'Automated CI workflow to publish packages on merge.',
         status: 'upcoming',
         icon: '🔄',
+        date: '2025-07',
         doc: 'CI_PIPELINE.md',
       },
       {
@@ -139,6 +160,7 @@ export const roadmapGroups: RoadmapGroup[] = [
         description: 'CI automatically builds and publishes Debian packages.',
         status: 'upcoming',
         icon: '📦',
+        date: '2025-07',
         doc: 'CELILO_APT_PACKAGE.md',
       },
       {
@@ -146,12 +168,14 @@ export const roadmapGroups: RoadmapGroup[] = [
         description: 'lunacycle CD demo showing the full build-bus in action.',
         status: 'upcoming',
         icon: '🎯',
+        date: '2025-08',
       },
       {
         title: 'npm: Write-Through Publish',
         description: 'The npm cache becomes a publishing endpoint.',
         status: 'upcoming',
         icon: '📝',
+        date: '2025-08',
         doc: 'NPM_CACHE_NODE.md',
       },
       {
@@ -159,6 +183,7 @@ export const roadmapGroups: RoadmapGroup[] = [
         description: 'Automated vulnerability scanning for cached packages.',
         status: 'upcoming',
         icon: '🔒',
+        date: '2025-08',
         doc: 'NPM_CACHE_NODE.md',
       },
       {
@@ -166,6 +191,7 @@ export const roadmapGroups: RoadmapGroup[] = [
         description: 'Modules can declare npm registry dependencies.',
         status: 'upcoming',
         icon: '🔗',
+        date: '2025-08',
         doc: 'NPM_CACHE_NODE.md',
       },
       {
@@ -173,6 +199,7 @@ export const roadmapGroups: RoadmapGroup[] = [
         description: 'Safe resize, node cordon, LXC migration.',
         status: 'upcoming',
         icon: '⚙️',
+        date: '2025-09',
         doc: 'PROXMOX_CAPACITY_AND_LIFECYCLE.md',
       },
       {
@@ -180,12 +207,14 @@ export const roadmapGroups: RoadmapGroup[] = [
         description: 'Make `manifest.yml#version` the sourced payload version.',
         status: 'upcoming',
         icon: '📋',
+        date: '2025-09',
       },
       {
         title: 'Modules Ship Their e2e Fixtures',
         description: 'Modules own their e2e variants; cele2e fetches from celilo.computer.',
         status: 'upcoming',
         icon: '🧪',
+        date: '2025-09',
         doc: 'MODULES_SHIP_E2E_FIXTURES.md',
       },
       {
@@ -193,6 +222,7 @@ export const roadmapGroups: RoadmapGroup[] = [
         description: 'Catch ordering/config mistakes before Docker boots.',
         status: 'upcoming',
         icon: '🔍',
+        date: '2025-10',
         doc: 'E2E_STATIC_CHECK.md',
       },
       {
@@ -200,19 +230,28 @@ export const roadmapGroups: RoadmapGroup[] = [
         description: 'Automated backup scheduling via event system.',
         status: 'upcoming',
         icon: '⏰',
+        date: '2025-10',
       },
       {
         title: 'celilo-bot Service Account',
         description: 'Automated service account for CI/CD operations.',
         status: 'upcoming',
         icon: '🤖',
+        date: '2025-10',
       },
       {
         title: 'Fleet Drift Detection',
         description: 'Detect when deployed state drifts from desired state.',
         status: 'upcoming',
         icon: '📊',
+        date: '2025-11',
       },
     ],
   },
 ];
+
+// Export with cards sorted chronologically by date
+export const roadmapGroups = roadmapGroupsRaw.map(group => ({
+  ...group,
+  cards: sortByDate(group.cards),
+}));

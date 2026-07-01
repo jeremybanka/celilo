@@ -10,6 +10,24 @@ const statusStyles = {
   'in-progress': 'status-chip status-in-progress',
   'upcoming': 'status-chip status-upcoming',
 };
+
+// ponytail: format YYYY-MM to "Month YYYY"
+function formatMonth(date: string): string {
+  const [year, month] = date.split('-');
+  const monthName = new Date(Number(year), Number(month) - 1).toLocaleDateString('en-US', { month: 'long' });
+  return `${monthName} ${year}`;
+}
+
+// Group cards by month within each roadmap group
+function groupByMonth(cards: any[]) {
+  const grouped = new Map<string, any[]>();
+  for (const card of cards) {
+    const month = card.date;
+    if (!grouped.has(month)) grouped.set(month, []);
+    grouped.get(month)!.push(card);
+  }
+  return Array.from(grouped.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+}
 ---
 
 <Base title="Roadmap" description="Celilo development roadmap and upcoming features.">
@@ -54,11 +72,11 @@ const statusStyles = {
 
     .status-chip {
       display: inline-block;
-      padding: 0.25rem 0.75rem;
-      border-radius: 6px;
-      font-size: 0.8rem;
+      padding: 0.2rem 0.6rem;
+      border-radius: 5px;
+      font-size: 0.75rem;
       font-weight: 600;
-      margin-top: 0.5rem;
+      margin-top: 0.4rem;
     }
 
     .status-shipped {
@@ -84,9 +102,26 @@ const statusStyles = {
 
     .roadmap-card-wrapper .status-chip {
       align-self: flex-start;
-      margin-left: 1.75rem;
-      margin-top: -0.5rem;
-      margin-bottom: 1rem;
+      margin-left: 1.25rem;
+      margin-top: -0.4rem;
+      margin-bottom: 0.75rem;
+    }
+
+    .month-marker {
+      grid-column: 1 / -1;
+      padding: 1.5rem 0 0.5rem;
+      margin-top: 1rem;
+      border-top: 2px solid var(--border);
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: var(--muted);
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+
+    .month-marker:first-child {
+      margin-top: 0;
+      border-top: none;
     }
   </style>
 
@@ -95,29 +130,37 @@ const statusStyles = {
     <p>What we're building next for Celilo.</p>
   </div>
 
-  {roadmapGroups.map((group) => (
-    <section class="roadmap-section">
-      <h2>{group.title}</h2>
-      <p class="section-description">{group.description}</p>
-      <CardGrid>
-        {group.cards.map((card) => {
-          const statusLabel = card.status === 'shipped' ? '✓ Shipped' :
-                             card.status === 'in-progress' ? '⚡ In Progress' :
-                             '⏳ Upcoming';
-          return (
-            <div class="roadmap-card-wrapper">
-              <Card
-                icon={card.icon}
-                title={card.title}
-                description={card.description}
-              />
-              <span class={statusStyles[card.status]}>
-                {statusLabel}
-              </span>
-            </div>
-          );
-        })}
-      </CardGrid>
-    </section>
-  ))}
+  {roadmapGroups.map((group) => {
+    const monthGroups = groupByMonth(group.cards);
+    return (
+      <section class="roadmap-section">
+        <h2>{group.title}</h2>
+        <p class="section-description">{group.description}</p>
+        <CardGrid>
+          {monthGroups.map(([month, cards]) => (
+            <>
+              <div class="month-marker">{formatMonth(month)}</div>
+              {cards.map((card) => {
+                const statusLabel = card.status === 'shipped' ? '✓ Shipped' :
+                                   card.status === 'in-progress' ? '⚡ In Progress' :
+                                   '⏳ Upcoming';
+                return (
+                  <div class="roadmap-card-wrapper">
+                    <Card
+                      icon={card.icon}
+                      title={card.title}
+                      description={card.description}
+                    />
+                    <span class={statusStyles[card.status]}>
+                      {statusLabel}
+                    </span>
+                  </div>
+                );
+              })}
+            </>
+          ))}
+        </CardGrid>
+      </section>
+    );
+  })}
 </Base>
