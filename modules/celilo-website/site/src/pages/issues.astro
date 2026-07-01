@@ -1,0 +1,314 @@
+---
+import Base from '../layouts/Base.astro';
+import { fetchOpenIssues } from '../data/forgejo';
+
+const { issues, error } = await fetchOpenIssues();
+const allLabels = Array.from(
+  new Set(issues.flatMap(issue => issue.labels.map(l => l.name)))
+).sort();
+---
+
+<Base title="Issues" description="Open issues from the Celilo Forgejo tracker.">
+  <style>
+    .page-header {
+      text-align: center;
+      padding: 3rem 0 2rem;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 2rem;
+    }
+
+    .page-header h1 {
+      font-size: 2.25rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin-bottom: 0.75rem;
+    }
+
+    .page-header p {
+      color: var(--muted);
+      font-size: 1.05rem;
+      max-width: 46rem;
+      margin: 0 auto;
+    }
+
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-bottom: 2rem;
+      padding: 1rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+
+    .filter-bar label {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.9rem;
+      margin-right: 0.5rem;
+    }
+
+    .filter-chip {
+      display: inline-block;
+      padding: 0.4rem 0.75rem;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--muted);
+      transition: all 0.15s;
+    }
+
+    .filter-chip:hover {
+      border-color: var(--accent);
+      color: var(--text);
+    }
+
+    .filter-chip.active {
+      background: var(--accent);
+      color: var(--bg);
+      border-color: var(--accent);
+    }
+
+    .issue-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+    }
+
+    .issue-item {
+      border-bottom: 1px solid var(--border);
+      transition: background 0.15s;
+    }
+
+    .issue-item:last-child {
+      border-bottom: none;
+    }
+
+    .issue-item:hover {
+      background: var(--surface);
+    }
+
+    .issue-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 1rem;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .issue-title-row {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      flex: 1;
+    }
+
+    .issue-number {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.9rem;
+      min-width: 3rem;
+    }
+
+    .issue-title {
+      color: var(--text);
+      font-weight: 500;
+      flex: 1;
+    }
+
+    .issue-labels {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+    }
+
+    .label-tag {
+      display: inline-block;
+      padding: 0.2rem 0.5rem;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      border: 1px solid;
+    }
+
+    .expand-icon {
+      color: var(--muted);
+      transition: transform 0.2s;
+      width: 1.25rem;
+      height: 1.25rem;
+      margin-left: 0.5rem;
+    }
+
+    .issue-item.expanded .expand-icon {
+      transform: rotate(180deg);
+    }
+
+    .issue-detail {
+      display: none;
+      padding: 0 1rem 1rem 4.75rem;
+      color: var(--muted);
+      font-size: 0.9rem;
+      line-height: 1.6;
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .issue-item.expanded .issue-detail {
+      display: block;
+    }
+
+    .issue-detail a {
+      color: var(--link);
+      text-decoration: none;
+    }
+
+    .issue-detail a:hover {
+      text-decoration: underline;
+    }
+
+    .empty-state, .error-message {
+      text-align: center;
+      padding: 3rem 2rem;
+      margin: 2rem 0;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--surface);
+    }
+
+    .error-message p:first-child {
+      color: var(--accent);
+      font-weight: 600;
+      margin-bottom: 0.5rem;
+    }
+
+    .empty-state p:first-child {
+      font-weight: 600;
+      margin-bottom: 0.5rem;
+    }
+
+    .all-issues-link {
+      text-align: center;
+      margin: 2rem 0;
+    }
+
+    .all-issues-link a {
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 600;
+    }
+
+    .all-issues-link a:hover {
+      text-decoration: underline;
+    }
+  </style>
+
+  <div class="page-header">
+    <h1>Open Issues</h1>
+    <p>Live issues from the Celilo Forgejo tracker.</p>
+  </div>
+
+  {error && (
+    <div class="error-message">
+      <p>⚠️ Unable to load issues: {error}</p>
+      <p><a href="https://git.celilo.computer/celilo/celilo/issues">View all issues →</a></p>
+    </div>
+  )}
+
+  {!error && issues.length === 0 && (
+    <div class="empty-state">
+      <p>✅ No open issues! Check back soon for upcoming features.</p>
+      <p><a href="https://git.celilo.computer/celilo/celilo/issues">View all issues →</a></p>
+    </div>
+  )}
+
+  {!error && issues.length > 0 && (
+    <>
+      <div class="filter-bar">
+        <label>Filter by label:</label>
+        <button class="filter-chip active" data-filter="all">All</button>
+        {allLabels.map(label => (
+          <button class="filter-chip" data-filter={label}>{label}</button>
+        ))}
+      </div>
+
+      <ul class="issue-list">
+        {issues.map(issue => {
+          const labelNames = issue.labels.map(l => l.name).join(',');
+          return (
+            <li class="issue-item" data-labels={labelNames}>
+              <div class="issue-header">
+                <div class="issue-title-row">
+                  <span class="issue-number">#{issue.number}</span>
+                  <span class="issue-title">{issue.title}</span>
+                </div>
+                <div class="issue-labels">
+                  {issue.labels.map(label => (
+                    <span
+                      class="label-tag"
+                      style={`border-color: #${label.color}; color: #${label.color};`}
+                    >
+                      {label.name}
+                    </span>
+                  ))}
+                </div>
+                <svg class="expand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+              </div>
+              <div class="issue-detail">
+                <p>
+                  <a href={issue.html_url} target="_blank" rel="noopener">
+                    View on Forgejo →
+                  </a>
+                </p>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+
+      <div class="all-issues-link">
+        <a href="https://git.celilo.computer/celilo/celilo/issues">View all issues on Forgejo →</a>
+      </div>
+    </>
+  )}
+
+  <script>
+    // Issue expand/collapse
+    document.querySelectorAll('.issue-header').forEach(header => {
+      header.addEventListener('click', () => {
+        const item = header.closest('.issue-item');
+        item?.classList.toggle('expanded');
+      });
+    });
+
+    // Label filter
+    const filterChips = document.querySelectorAll('.filter-chip');
+    const issueItems = document.querySelectorAll('.issue-item');
+
+    filterChips.forEach(chip => {
+      chip.addEventListener('click', () => {
+        const filter = chip.getAttribute('data-filter');
+
+        // Update active state
+        filterChips.forEach(c => c.classList.remove('active'));
+        chip.classList.add('active');
+
+        // Filter issues
+        issueItems.forEach(item => {
+          const labels = item.getAttribute('data-labels') || '';
+          if (filter === 'all' || labels.split(',').includes(filter)) {
+            item.style.display = '';
+          } else {
+            item.style.display = 'none';
+          }
+        });
+      });
+    });
+  </script>
+</Base>
