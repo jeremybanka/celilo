@@ -22,13 +22,6 @@ export const roadmapGroups: RoadmapGroup[] = [
     description: 'v2 completion — the spine is built',
     cards: [
       {
-        title: 'The Publish Pipeline',
-        description: '`bun run publish` grew into a real plan/execute CLI with changesets, dry-run, and stale-detection.',
-        status: 'shipped',
-        icon: '📦',
-        doc: 'PUBLILO_CLI.md',
-      },
-      {
         title: 'Management as a Module',
         description: 'celilo now manages itself; the control plane is just another celilo module.',
         status: 'shipped',
@@ -43,25 +36,11 @@ export const roadmapGroups: RoadmapGroup[] = [
         doc: 'SYSTEM_BACKUP_TERRAFORM_STATE.md',
       },
       {
-        title: 'The Great Migration',
-        description: 'The fleet moved off a dev laptop onto a real management server (celilo-mgr), live, 7/7.',
-        status: 'shipped',
-        icon: '🚚',
-        doc: 'CELILO_MGMT_MIGRATION.md',
-      },
-      {
         title: '`apt install celilo`',
         description: 'A signed Debian package and apt repo; the canonical production install path.',
         status: 'shipped',
         icon: '📦',
         doc: 'CELILO_APT_PACKAGE.md',
-      },
-      {
-        title: 'One-Command Bootstrap',
-        description: '`apt install celilo-bootstrap` self-deploys a working management box, zero prompts.',
-        status: 'shipped',
-        icon: '🚀',
-        doc: 'CELILO_BOOTSTRAP_VIRTUAL_PACKAGE.md',
       },
       {
         title: 'Progressive Zone Disclosure',
@@ -99,25 +78,17 @@ export const roadmapGroups: RoadmapGroup[] = [
         doc: 'FORGEJO_RUNNER.md',
       },
       {
-        title: 'The Build Bus',
-        description: 'Merge to the forge, and the fleet upgrades itself via a registry poll.',
+        title: 'It Was DNS',
+        description: 'Untangled split-horizon and the firewall `natIp` so LAN devices reach celilo sites without a VPN.',
         status: 'shipped',
-        icon: '🚌',
-        doc: 'BUILD_BUS.md',
+        icon: '🔧',
+        label: 'dns',
       },
       {
-        title: 'Systems, Not Machines',
-        description: 'A module relates to any number of deployed systems; the old `target_ip` is gone.',
+        title: 'Vantage-Point Network Assertions',
+        description: 'Test assertions from multiple network perspectives; shipped in cele2e suite.',
         status: 'shipped',
-        icon: '🖥️',
-        doc: 'MODULE_SYSTEMS_ADDRESSING.md',
-      },
-      {
-        title: 'The npm Cache',
-        description: 'A self-hosted read-through npm proxy.',
-        status: 'shipped',
-        icon: '📚',
-        doc: 'NPM_CACHE_NODE.md',
+        icon: '👁️',
       },
     ],
   },
@@ -125,13 +96,6 @@ export const roadmapGroups: RoadmapGroup[] = [
     title: 'NOW',
     description: "What we're doing — the five active fronts",
     cards: [
-      {
-        title: 'It Was DNS',
-        description: 'Untangling split-horizon and the firewall `natIp` so LAN devices reach celilo sites without a VPN.',
-        status: 'in-progress',
-        icon: '🔧',
-        label: 'dns',
-      },
       {
         title: 'Honest Tests',
         description: 'The e2e-confidence push; a suite that can\'t lie.',
@@ -146,12 +110,6 @@ export const roadmapGroups: RoadmapGroup[] = [
         icon: '🔨',
       },
       {
-        title: 'Finishing the Migration',
-        description: 'Closing the reactive/derived-state gaps the cutover exposed.',
-        status: 'in-progress',
-        icon: '🚚',
-      },
-      {
         title: 'Unified Management',
         description: 'Modules stop hand-writing SSH; remote work goes through typed primitives.',
         status: 'in-progress',
@@ -162,12 +120,6 @@ export const roadmapGroups: RoadmapGroup[] = [
         description: 'A typed API the CLI, MCP, and e2e all speak.',
         status: 'in-progress',
         icon: '🌐',
-      },
-      {
-        title: 'The Ponytail Pass',
-        description: 'Deleting what we don\'t need.',
-        status: 'in-progress',
-        icon: '✂️',
       },
     ],
   },
@@ -254,12 +206,6 @@ export const roadmapGroups: RoadmapGroup[] = [
         description: 'Automated service account for CI/CD operations.',
         status: 'upcoming',
         icon: '🤖',
-      },
-      {
-        title: 'Vantage-Point Network Assertions',
-        description: 'Test assertions from multiple network perspectives.',
-        status: 'upcoming',
-        icon: '👁️',
       },
       {
         title: 'Fleet Drift Detection',

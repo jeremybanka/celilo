@@ -42,7 +42,16 @@ cat modules/celilo-website/site/src/pages/roadmap.astro
 
 Look for the `<CardGrid>` section containing `<Card>` components.
 
-### 2. Gather card data
+### 2. Check exclusion list FIRST
+
+**CRITICAL: Before adding ANY card, check the denylist:**
+```bash
+cat modules/celilo-website/site/src/data/roadmap-exclude.ts
+```
+
+This file lists titles removed per operator review. NEVER re-add an excluded card during regeneration. The exclusion list exists to prevent cut items from resurfacing.
+
+### 3. Gather card data
 
 **Option A: From beads issues**
 ```bash
@@ -58,7 +67,7 @@ Operator provides card content directly:
 - Title (feature/theme name)
 - Description (1-2 sentence summary)
 
-### 3. Update the page
+### 4. Update the page
 
 Edit `roadmap.astro` and replace the `<CardGrid>` contents:
 
@@ -82,7 +91,7 @@ Edit `roadmap.astro` and replace the `<CardGrid>` contents:
 </CardGrid>
 ```
 
-### 4. Card guidelines
+### 5. Card guidelines
 
 - **Icon**: Use a single emoji that represents the theme
 - **Title**: Short, clear theme/feature name (3-5 words)
@@ -90,7 +99,7 @@ Edit `roadmap.astro` and replace the `<CardGrid>` contents:
 - **Grouping**: Related features go in one card (don't create 10 cards for 10 related issues)
 - **Order**: Most important/imminent features first
 
-### 5. Verify syntax
+### 6. Verify syntax
 
 ```bash
 # Check Astro file parses
