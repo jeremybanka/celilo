@@ -1,8 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import { createSilentLogger } from '@celilo/capabilities';
+import { createMockRunner, createSilentLogger } from '@celilo/capabilities';
 import type { WebRoute } from '@celilo/capabilities';
 import { reconcileCaddyfile, servedHostnames } from './reconcile';
-import type { RemoteExec } from './setup-network';
 
 const logger = createSilentLogger();
 
@@ -48,48 +47,64 @@ describe('servedHostnames', () => {
 });
 
 describe('reconcileCaddyfile (ISS-0032)', () => {
-  test('renders REAL reverse_proxy blocks from routes and ships them', () => {
-    const shipped: string[] = [];
-    const reloaded: string[] = [];
-    const remoteExec: RemoteExec = {
-      installCaddyfile: (_host, caddyfile) => shipped.push(caddyfile),
-      reloadCaddy: (host) => reloaded.push(host),
-      certExists: () => true,
-    };
+  test('renders REAL reverse_proxy blocks from routes and converges them', () => {
+    const runner = createMockRunner([
+      { match: /^ssh /, result: { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '' } },
+    ]);
 
     const served = reconcileCaddyfile({
       routes: [route({ hostname: 'apt.example.com', targetHost: '10.0.20.50', targetPort: 8080 })],
       extraHostnames: ['www.example.com'],
       email: 'admin@example.com',
       caddyIp: '10.0.10.10',
-      remoteExec,
+      run: runner.run,
       logger,
     });
 
     expect(served).toEqual(['apt.example.com', 'www.example.com']);
-    expect(reloaded).toEqual(['10.0.10.10']);
-    expect(shipped).toHaveLength(1);
+    expect(runner.calls).toHaveLength(1);
+    const cmd = runner.calls[0].cmd;
+    expect(cmd).toContain('root@10.0.10.10');
+    // The converge writes /etc/caddy/Caddyfile, validates, then hot-reloads.
+    expect(cmd).toContain('caddy validate --config');
+    expect(cmd).toContain('caddy reload --config');
+    // The rendered Caddyfile rides stdin (not the command line).
+    const caddyfile = runner.calls[0].input ?? '';
     // The routed hostname gets a real reverse_proxy — NOT the placeholder that
     // generateCaddyfile([], …) produced in the ISS-0032 outage.
-    expect(shipped[0]).toContain('apt.example.com');
-    expect(shipped[0]).toContain('reverse_proxy 10.0.20.50:8080');
+    expect(caddyfile).toContain('apt.example.com');
+    expect(caddyfile).toContain('reverse_proxy 10.0.20.50:8080');
     // The route-less extra still gets a site block (its own cert), placeholder body.
-    expect(shipped[0]).toContain('www.example.com');
+    expect(caddyfile).toContain('www.example.com');
+  });
+
+  test('throws when the converge fails on the caddy host', () => {
+    const runner = createMockRunner([
+      { match: /^ssh /, result: { ok: false, stdout: '', stderr: 'CELILO_VALIDATE_FAILED' } },
+    ]);
+    expect(() =>
+      reconcileCaddyfile({
+        routes: [route({ hostname: 'apt.example.com' })],
+        extraHostnames: [],
+        email: 'admin@example.com',
+        caddyIp: '10.0.10.10',
+        run: runner.run,
+        logger,
+      }),
+    ).toThrow(/Caddyfile converge failed/);
   });
 
   test('throws when there are no served hostnames at all', () => {
-    const remoteExec: RemoteExec = {
-      installCaddyfile: () => {},
-      reloadCaddy: () => {},
-      certExists: () => true,
-    };
+    const runner = createMockRunner([
+      { match: /^ssh /, result: { ok: true, stdout: '', stderr: '' } },
+    ]);
     expect(() =>
       reconcileCaddyfile({
         routes: [],
         extraHostnames: [],
         email: 'admin@example.com',
         caddyIp: '10.0.10.10',
-        remoteExec,
+        run: runner.run,
         logger,
       }),
     ).toThrow(/no served hostnames/);

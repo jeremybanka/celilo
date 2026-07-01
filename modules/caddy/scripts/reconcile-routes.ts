@@ -14,11 +14,10 @@
  * static assets are already on the caddy host (ISS-0041); we only render blocks.
  */
 
-import { defineHook } from '@celilo/capabilities';
+import { defineHook, execRunner } from '@celilo/capabilities';
 import type { RouteReadView } from '@celilo/capabilities';
 import type { CaddyConfig } from '../celilo/types';
 import { reconcileCaddyfile } from './reconcile';
-import { defaultRemoteExec } from './setup-network';
 
 export default defineHook<CaddyConfig, [], [], 'reconcile_routes'>({
   hook: 'reconcile_routes',
@@ -49,7 +48,7 @@ export default defineHook<CaddyConfig, [], [], 'reconcile_routes'>({
       email: String(looseConfig.acme_email ?? ''),
       acmeCa: String(looseConfig.acme_ca ?? '') || undefined,
       caddyIp,
-      remoteExec: defaultRemoteExec,
+      run: execRunner,
       logger,
     });
 

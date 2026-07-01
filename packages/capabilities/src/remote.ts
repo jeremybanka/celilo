@@ -289,12 +289,22 @@ export interface LogQuery {
   target: RemoteTarget;
   /** systemd unit whose journal to read, e.g. `caddy`. */
   unit: string;
-  /** Only lines containing this fixed string (grep -F). */
+  /** Only lines matching this pattern (fixed string by default; see `regex`). */
   grep?: string;
+  /** Treat `grep` as an extended regex (`grep -E`) instead of a fixed string. */
+  regex?: boolean;
+  /** Case-insensitive match (`grep -i`). */
+  ignoreCase?: boolean;
   /** journalctl `--since` window, e.g. `5 min ago`. */
   since?: string;
   runner?: Runner;
   timeoutMs?: number;
+}
+
+function grepClause(q: LogQuery): string {
+  if (!q.grep) return '';
+  const flags = `-${q.regex ? 'E' : 'F'}${q.ignoreCase ? 'i' : ''}`;
+  return ` | grep ${flags} ${shellEscape(q.grep)}`;
 }
 
 /**
@@ -306,19 +316,18 @@ export interface LogQuery {
 export function tailLog(q: LogQuery & { lines?: number }): RunResult {
   const runner = q.runner ?? execRunner;
   const since = q.since ? ` --since ${shellEscape(q.since)}` : '';
-  const grep = q.grep ? ` | grep -F ${shellEscape(q.grep)}` : '';
-  const cmd = `journalctl -u ${q.unit} --no-pager -n ${q.lines ?? 50}${since}${grep}`;
+  const cmd = `journalctl -u ${q.unit} --no-pager -n ${q.lines ?? 50}${since}${grepClause(q)}`;
   return remoteExec(q.target, cmd, { timeoutMs: q.timeoutMs }, runner);
 }
 
 /**
- * Search a systemd unit's whole journal for lines containing `grep` (no tail
+ * Search a systemd unit's whole journal for lines matching `grep` (no tail
  * limit). Read-only; matching lines returned in `stdout` (empty if none).
  */
 export function grepLog(q: LogQuery & { grep: string }): RunResult {
   const runner = q.runner ?? execRunner;
   const since = q.since ? ` --since ${shellEscape(q.since)}` : '';
-  const cmd = `journalctl -u ${q.unit} --no-pager${since} | grep -F ${shellEscape(q.grep)}`;
+  const cmd = `journalctl -u ${q.unit} --no-pager${since}${grepClause(q)}`;
   return remoteExec(q.target, cmd, { timeoutMs: q.timeoutMs }, runner);
 }
 

@@ -233,6 +233,21 @@ describe('tailLog / grepLog', () => {
     expect(cmd).toContain('ACME');
   });
 
+  test('tailLog supports a case-insensitive regex grep (caddy ACME diagnose)', () => {
+    const mock = createMockRunner([
+      { match: /^ssh /, result: { ok: true, stdout: '', stderr: '' } },
+    ]);
+    tailLog({
+      target: system,
+      unit: 'caddy',
+      grep: 'ACME|tls',
+      regex: true,
+      ignoreCase: true,
+      runner: mock.run,
+    });
+    expect(mock.calls[0].cmd).toContain('grep -Ei');
+  });
+
   test('grepLog searches the whole journal for a pattern', () => {
     const mock = createMockRunner([
       { match: /^ssh /, result: { ok: true, stdout: '', stderr: '' } },

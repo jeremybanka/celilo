@@ -14,15 +14,16 @@
  * mock capabilities directly.
  */
 
-import { execSync } from 'node:child_process';
-import { defineHook, shellEscape } from '@celilo/capabilities';
+import { defineHook, execRunner, runAppCommand, tailLog } from '@celilo/capabilities';
 import type {
   DeployedSystem,
   DnsInternalCapability,
   DnsRegistrarCapability,
   FirewallCapability,
   HookLogger,
+  RemoteTarget,
   RouteReadView,
+  Runner,
   SecretCapturingHookOutput,
   WebRoute,
 } from '@celilo/capabilities';
@@ -49,114 +50,55 @@ export function buildCertExistsCommand(hostname: string): string {
 }
 
 /**
- * Check whether Caddy has obtained an ACME cert for `hostname` on the
- * remote caddy host. Returns true if at least one matching `.crt`
- * file exists.
- *
- * Defensive: SSH non-zero exit (e.g. empty glob) is treated as
- * "no cert yet" rather than a hard failure.
+ * Whether Caddy has obtained an ACME cert for `hostname` on the caddy host —
+ * true if at least one matching `.crt` file exists. A non-zero exit / empty
+ * glob is treated as "no cert yet".
  */
-function certExistsForHostname(caddyIp: string, hostname: string): boolean {
-  try {
-    const remoteCmd = buildCertExistsCommand(hostname);
-    const out = execSync(
-      `ssh -o StrictHostKeyChecking=no root@${caddyIp} ${shellEscape(remoteCmd)}`,
-      { timeout: 5_000, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] },
-    );
-    return out.toString().trim().length > 0;
-  } catch {
-    return false;
-  }
+function certExists(target: RemoteTarget, hostname: string, run: Runner): boolean {
+  // escape-hatch: cert-file presence is an on-box `ls` whose STDOUT (not exit
+  // code) signals a hit — probe's exit-code health doesn't fit. Read-only.
+  const r = runAppCommand(target, buildCertExistsCommand(hostname), run, { timeoutMs: 5_000 });
+  return r.ok && r.stdout.trim().length > 0;
 }
 
 /**
- * Single seam for everything that touches the remote caddy host: shipping
- * the Caddyfile, hot-reloading it, and probing for ACME-issued certs.
- * Default implementation shells out via SSH; tests override with a stub.
+ * On an ACME timeout, capture WHY a hostname's cert never issued: does the caddy
+ * host resolve the name (getent), was caddy actually listening on :80/:443, and
+ * what did caddy's ACME/TLS journal say (Pebble's reported failure mode). Makes
+ * an intermittent in-suite ACME flake self-diagnosing. Best-effort.
  */
-export interface RemoteExec {
-  installCaddyfile: (host: string, caddyfile: string) => void;
-  reloadCaddy: (host: string) => void;
-  certExists: (host: string, hostname: string) => boolean;
-  /**
-   * Optional: on an ACME timeout, capture WHY a hostname's cert never issued —
-   * caddy's own ACME/TLS journal (which records Pebble's reported failure mode:
-   * DNS problem, connection refused, rate limit, ...) plus the host's view of
-   * the name's resolution. Makes an intermittent in-suite ACME flake
-   * self-diagnosing instead of a bare "ACME timed out". Optional so test stubs
-   * needn't implement it.
-   */
-  diagnoseAcme?: (host: string, hostname: string) => string;
+function diagnoseAcme(target: RemoteTarget, hostname: string, run: Runner): string {
+  const text = (r: RunResultLike): string => r.stdout.trim() || r.stderr.trim() || '(empty)';
+  // escape-hatch: best-effort diagnostic reads (name resolution + :80/:443
+  // listeners) with no capability; the journal read uses tailLog.
+  const resolved = runAppCommand(target, `getent hosts ${hostname}`, run, { timeoutMs: 10_000 });
+  const listeners = runAppCommand(
+    target,
+    "ss -tlnp 2>/dev/null | grep -E ':(80|443)\\b' || netstat -tlnp 2>/dev/null | grep -E ':(80|443)\\b' || echo '(no :80/:443 listener)'",
+    run,
+    { timeoutMs: 10_000 },
+  );
+  const journal = tailLog({
+    target,
+    unit: 'caddy',
+    grep: `ACME|challenge|obtain|tls|${hostname}`,
+    regex: true,
+    ignoreCase: true,
+    lines: 25,
+    runner: run,
+    timeoutMs: 10_000,
+  });
+  return (
+    `resolves(getent): ${text(resolved)}\n` +
+    `caddy :80/:443 listeners:\n${text(listeners)}\n` +
+    `caddy journal (acme/tls):\n${text(journal)}`
+  );
 }
 
-export const defaultRemoteExec: RemoteExec = {
-  installCaddyfile(host, caddyfile) {
-    // stdio:'pipe' captures stderr so any caddy/ssh chatter is held
-    // until the process completes. On a non-zero exit, execSync throws
-    // with the stderr included in the error — better diagnostics than
-    // letting it dribble into the user's terminal.
-    execSync(
-      `ssh -o StrictHostKeyChecking=no root@${host} "cat > /etc/caddy/Caddyfile" <<'CADDYFILE_EOF'\n${caddyfile}\nCADDYFILE_EOF`,
-      { timeout: 30_000, stdio: 'pipe' },
-    );
-  },
-  reloadCaddy(host) {
-    // Use `caddy reload` over SSH. (We tried `systemctl reload caddy`,
-    // but with the bootstrap Caddyfile's `:2019 { bind 127.0.0.1 }`
-    // block creating a SO_REUSEPORT race against the admin endpoint,
-    // POSTs to /load were landing on an empty server-block listener and
-    // silently no-op'ing — same bug, different layer. With that block
-    // dropped from both Caddyfile.j2 and generateCaddyfile, the admin
-    // endpoint owns localhost:2019 cleanly and `caddy reload` reliably
-    // reaches it.)
-    //
-    // stdio:'pipe' suppresses caddy's own JSON log output ("using
-    // config from file", "adapted config to JSON", "Caddyfile input
-    // is not formatted") that would otherwise leak into the parent
-    // terminal during deploy.
-    execSync(
-      `ssh -o StrictHostKeyChecking=no root@${host} ${shellEscape(
-        'caddy reload --config /etc/caddy/Caddyfile --force',
-      )}`,
-      { timeout: 30_000, stdio: 'pipe' },
-    );
-  },
-  certExists(host, hostname) {
-    return certExistsForHostname(host, hostname);
-  },
-  diagnoseAcme(host, hostname) {
-    const run = (cmd: string): string => {
-      try {
-        return (
-          execSync(`ssh -o StrictHostKeyChecking=no root@${host} ${shellEscape(cmd)}`, {
-            timeout: 10_000,
-            encoding: 'utf-8',
-            stdio: ['pipe', 'pipe', 'pipe'],
-          })
-            .toString()
-            .trim() || '(empty)'
-        );
-      } catch (e) {
-        const err = e as { stderr?: { toString(): string }; message?: string };
-        return (err.stderr?.toString().trim() || err.message || 'error').slice(0, 300);
-      }
-    };
-    // getent: does the caddy host resolve the name at all, and to what?
-    // listeners: was caddy actually listening on :80/:443 at the failure? This
-    //   discriminates the connection-refused (#271): caddy listening + refused =>
-    //   the firewall/DNAT/network layer flickered, NOT caddy; no listener => a
-    //   caddy problem.
-    // journal: caddy logs Pebble's ACME failure reason (challenge/DNS/connref).
-    const resolved = run(`getent hosts ${hostname}`);
-    const listeners = run(
-      "ss -tlnp 2>/dev/null | grep -E ':(80|443)\\b' || netstat -tlnp 2>/dev/null | grep -E ':(80|443)\\b' || echo '(no :80/:443 listener)'",
-    );
-    const journal = run(
-      `journalctl -u caddy --no-pager | grep -iE "ACME|challenge|obtain|tls|${hostname}" | tail -25`,
-    );
-    return `resolves(getent): ${resolved}\ncaddy :80/:443 listeners:\n${listeners}\ncaddy journal (acme/tls):\n${journal}`;
-  },
-};
+interface RunResultLike {
+  stdout: string;
+  stderr: string;
+}
 
 export interface CaddySetupNetworkDeps {
   config: CaddyConfig;
@@ -174,8 +116,8 @@ export interface CaddySetupNetworkDeps {
     dns_registrar?: DnsRegistrarCapability;
     dns_internal?: DnsInternalCapability;
   };
-  /** Seam for SSH/cert-probe side effects. Defaults to real shell-outs. */
-  remoteExec?: RemoteExec;
+  /** Injectable runner for the remote-ops primitives. Defaults to execRunner. */
+  run?: Runner;
   /**
    * Sleep used between ACME poll iterations. Defaults to 3000ms; tests
    * pass `0` to keep the wait loop fast.
@@ -197,7 +139,7 @@ export async function caddySetupNetwork(
     systems,
     logger,
     capabilities,
-    remoteExec = defaultRemoteExec,
+    run = execRunner,
     pollIntervalMs = 3_000,
     acmeTimeoutMs = 90_000,
   } = deps;
@@ -255,9 +197,7 @@ export async function caddySetupNetwork(
       try {
         const result = await capabilities.dns_registrar.registerHost({ fqdn, ip: publicIp });
         if (result.success) {
-          logger.success(
-            `DNS registered: ${fqdn} → ${result.outputs.registered_ip || publicIp}`,
-          );
+          logger.success(`DNS registered: ${fqdn} → ${result.outputs.registered_ip || publicIp}`);
         } else {
           throw new Error(
             `DNS registration failed for ${fqdn}: ${result.error}\n\nRecovery: fix the issue above, then run:\n  celilo module run-hook caddy on_install`,
@@ -330,7 +270,7 @@ export async function caddySetupNetwork(
       email: acmeEmail,
       acmeCa: acmeCa || undefined,
       caddyIp: systemIp,
-      remoteExec,
+      run,
       logger,
     });
   } catch (error) {
@@ -352,12 +292,13 @@ export async function caddySetupNetwork(
     logger.info(`Waiting for ACME certs (${hostnames.length} hostname(s))`);
     const certStart = Date.now();
     const certDeadline = certStart + acmeTimeoutMs;
+    const caddyTarget: RemoteTarget = { ipv4_address: systemIp };
     const stillPending = new Set(hostnames);
     let pollIteration = 0;
     while (stillPending.size > 0 && Date.now() < certDeadline) {
       pollIteration++;
       for (const h of [...stillPending]) {
-        if (remoteExec.certExists(systemIp, h)) {
+        if (certExists(caddyTarget, h, run)) {
           stillPending.delete(h);
           logger.success(`Cert ready: ${h}`);
         }
@@ -386,11 +327,9 @@ export async function caddySetupNetwork(
       // of several stalls — e.g. auth while www succeeds). Capture caddy's
       // ACME journal + the name's resolution per pending hostname so the
       // failure pinpoints DNS-vs-challenge-vs-rate-limit without a repro.
-      const diagnostics = remoteExec.diagnoseAcme
-        ? [...stillPending]
-            .map((h) => `--- ${h} ---\n${remoteExec.diagnoseAcme?.(systemIp, h)}`)
-            .join('\n')
-        : '';
+      const diagnostics = [...stillPending]
+        .map((h) => `--- ${h} ---\n${diagnoseAcme(caddyTarget, h, run)}`)
+        .join('\n');
       throw new Error(
         `ACME timed out after ${Math.floor(acmeTimeoutMs / 1000)}s for: ${[...stillPending].join(', ')}. ` +
           `Caddy is still retrying in the background — re-run the deploy in a few minutes once certs are obtained, ` +
@@ -403,7 +342,12 @@ export async function caddySetupNetwork(
   return { public_ip: publicIp };
 }
 
-export default defineHook<CaddyConfig, [], ['firewall', 'dns_registrar', 'dns_internal'], 'on_install'>({
+export default defineHook<
+  CaddyConfig,
+  [],
+  ['firewall', 'dns_registrar', 'dns_internal'],
+  'on_install'
+>({
   hook: 'on_install',
   requires: [],
   optional: ['firewall', 'dns_registrar', 'dns_internal'],
