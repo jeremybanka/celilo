@@ -33,7 +33,7 @@ const SPLIT_HORIZON_CLASS_PATH = 'SplitHorizon.SimpleAddress';
 
 /** A segmented zone that has a configured subnet — gets a recordData entry. */
 export interface ZoneSubnet {
-  /** Zone name (dmz/app/secure). Unused in the JSON (the subnet is the key). */
+  /** Zone name (dmz/app/secure/vpn). Unused in the JSON (the subnet is the key). */
   zone: string;
   /** The zone's client subnet in CIDR form (operator config, never hardcoded). */
   subnet: string;
@@ -457,6 +457,10 @@ export default defineCapabilityFunction<'dns_internal', TechnitiumConfig, Techni
     if (config.dmz_subnet) zoneSubnets.push({ zone: 'dmz', subnet: config.dmz_subnet });
     if (config.app_subnet) zoneSubnets.push({ zone: 'app', subnet: config.app_subnet });
     if (config.secure_subnet) zoneSubnets.push({ zone: 'secure', subnet: config.secure_subnet });
+    // WireGuard VPN clients route into the 10-net to reach this dmz resolver, so
+    // they get the in-zone (caddy dmz) split-horizon view — same as a protected
+    // zone — not the natIp hairpin (#275). Derived from network.vpn.subnet.
+    if (config.vpn_subnet) zoneSubnets.push({ zone: 'vpn', subnet: config.vpn_subnet });
     const gatewayIps = [config.dmz_gateway, config.app_gateway, config.secure_gateway].filter(
       (g): g is string => typeof g === 'string' && g.length > 0,
     );
