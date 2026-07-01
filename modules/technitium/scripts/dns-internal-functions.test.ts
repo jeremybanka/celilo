@@ -482,6 +482,27 @@ describe('buildSplitHorizonAppData (ISS-0156)', () => {
     // "private" must NOT be present — it shadows the protected 10.x CIDRs.
     expect(data.private).toBeUndefined();
   });
+
+  test('VPN client subnet → caddy IP (in-zone view), not natIp (#275)', () => {
+    // WireGuard clients route into the 10-net (they reach the dmz resolver
+    // directly), so they get caddy's dmz IP — same as a protected-zone client —
+    // not the natIp hairpin. The VPN subnet is just another in-zone ZoneSubnet.
+    const json = buildSplitHorizonAppData(
+      [
+        { zone: 'dmz', subnet: '10.0.10.0/24' },
+        { zone: 'vpn', subnet: '10.255.255.0/24' },
+      ],
+      '10.0.10.10', // caddy's dmz IP (in-zone answer)
+      '192.168.0.253', // natIp (default)
+      [],
+      '192.168.0.0/24',
+    );
+    const data = JSON.parse(json);
+    expect(data['10.255.255.0/24']).toEqual(['10.0.10.10']);
+    expect(data['10.0.10.0/24']).toEqual(['10.0.10.10']);
+    // internal LAN still gets the natIp; the VPN range is NOT lumped with it.
+    expect(data['192.168.0.0/24']).toEqual(['192.168.0.253']);
+  });
 });
 
 describe('createTechnitiumDnsInternal.registerRecord — split-horizon (ISS-0156)', () => {

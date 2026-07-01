@@ -134,6 +134,17 @@ variables:
       source: system
       derive_from: "$system:network.internal.subnet"
 
+    # WireGuard VPN client subnet → caddy's zone IP (in-zone view) in split-horizon
+    # APP records (#275). VPN clients route into the 10-net to reach the dmz
+    # resolver, so they get caddy directly, not the natIp hairpin. Distinct from
+    # internal_subnet (LAN → natIp).
+    - name: vpn_subnet
+      type: string
+      required: false
+      description: WireGuard VPN client subnet (in-zone split-horizon view, derived from system config)
+      source: system
+      derive_from: "$system:network.vpn.subnet"
+
     # Segmented-zone GATEWAY IPs (network.<zone>.gateway). A firewall-NAT'd
     # `internal` query that lands on a zone gateway must still get the natIp, not
     # be treated as an in-zone host — the APP record routes those /32s to natIp
