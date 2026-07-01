@@ -286,6 +286,113 @@ Each is self-contained; acceptance is checkable.
 
 ---
 
+## Reporter's Notes — raw material for Chester (workstream E)
+
+*Filed from the beat. This is the color the roadmap doc is too formal to carry —
+the story beats, the honest bits, the human details. Use what serves the post;
+none of it is spin. Everything here is grounded in this branch's docs + the
+Forgejo tracker, not invented.*
+
+**The arc of the post.** This is a "we grew up" story. v2 started as a
+six-doc, four-wave feature plan in May. By late June the plan was *done* — and
+the interesting part is what "done" exposed. The honest headline isn't "we
+shipped everything"; it's "we shipped the skeleton, turned it on in production,
+and spent the next month discovering what production actually demands." That's a
+better story than a victory lap, and it's true.
+
+**The moment it got real: The Great Migration (2026-05-31).** For most of its
+life celilo ran off a dev laptop ("turnip") that happened to hold real fleet
+state. The cutover moved control to a real server (celilo-mgr): back up turnip →
+`apt install celilo-bootstrap` a fresh box → `restore --force`. The fleet
+reconciled 7/7 under the new server. This is the single most quotable beat — the
+project stopped being "a laptop with opinions" and became infrastructure. It
+also immediately drew blood: the migration shook out ~45 issues.
+
+**The best honest beat: "it was DNS."** Lead with it or save it for the twist,
+but tell it. The developer had a wrong mental model of split-horizon DNS and went
+down a blind alley — individual modules pinning their own DNS via per-container
+`/etc/hosts` edits. His own words: *"It was terrible."* The symptom users would
+feel: LAN devices couldn't reach any celilo-hosted site without a VPN, because
+services were registering the *wrong* IP (their zone-side/DMZ address, or the raw
+container IP) instead of the firewall's `natIp`. The fix is architectural — a
+proper source-based split-horizon resolver (the whole `INTERNAL_DNS_*` doc set)
+— and it's the biggest live front right now. The classic sysadmin koan writes
+the caption: *"It's not DNS. There's no way it's DNS. It was DNS."* This is the
+emotional center of the post: a real engineer admitting a real wrong turn, and
+the system being redesigned to make that class of mistake impossible.
+
+**The tests-that-can't-lie subplot (e2e-confidence).** The e2e suite is a
+*faithful internet simulation* — public DNS, a recursive resolver, ISP + customer
+firewalls, private zones, a real ACME server issuing certs. The rule the team
+lives by: never "cheat" a test green (no pointing public DNS at private IPs, no
+`/etc/hosts` bypasses, no skipping TLS). Because a cheated test is a placebo. The
+current push is making the suite *self-diagnosing and honest* — assert from a
+least-privileged LAN vantage (not the privileged management box, which can reach
+things a real user can't), self-explaining timeouts, no ambient-red. The
+developer's line, worth paraphrasing: *"Our e2e tests are our most iron
+guarantee of product quality."* Which is exactly why the next beat stings.
+
+**The four quarantined tests (don't hide this).** Four heavy full-stack tests are
+currently skipped in CI, and the developer is honest that it *makes him nervous*.
+The tell: three of the four fail the same way — timing flakes on genuinely slower,
+real hardware, not logic bugs. Which sets up the next subplot.
+
+**CI moved onto real, humble hardware — and the hardware talked back.** celilo
+now runs its own CI on a self-hosted "forgejo-builder." Running the suite on a
+slower box was a deliberate stress test, and it surfaced beautifully mundane
+truths: one bottleneck turned out to be *a literal 100 Mbit network cable* linked
+at the wrong speed (not the disk everyone suspected); another was a rotational
+disk choking on an install's fsync storm. Great, grounding detail — the
+glamourless physical layer poking through the abstraction. The developer's
+stance: *"I don't care how long the nightly takes. I want it reliable."*
+Reliability over speed — a mature-infra value worth stating.
+
+**The migration's quiet lesson: "looks done, isn't."** The scariest bug class the
+cutover exposed wasn't a crash — it was silence. The migration copied all the
+*data* perfectly (modules, config, routes, secrets) but silently dropped the
+*reactive* layer: the event subscriptions that wire modules together, and the
+*derived* capability data one module computes from another. Everything looked
+migrated; nothing reacted. A website deploy would "succeed" while its TLS cert
+never got issued, because the event that tells the web server to reconcile had no
+listener. The lesson — a migration that drops the reactive layer *without a peep*
+is the dangerous kind of done — is a genuinely useful thing to teach readers.
+Most of these fixes are already *built*; they're just waiting on finishing the
+production rollout. Good tension to end an "in-progress" section on.
+
+**The lazy-genius cleanup (ponytail).** Worth a light, fun aside: the team runs a
+"ponytail" discipline — a senior-dev reflex that the best code is code you never
+write, and the laziest solution that actually works is usually the right one. A
+couple of cleanup passes deleted ~1600 lines of cruft. It's a nice palate
+cleanser between heavier beats and signals a healthy engineering culture.
+
+**Where it's heading (the forward look).** Two re-architectures are in flight that
+tell you where celilo's ambition is going: **Unified Management** (modules stop
+hand-writing SSH; all remote work flows through a small set of typed, testable
+primitives — "SSH lives in exactly one place now") and **Celilo as a Server** (a
+real typed API that the CLI, the tooling, and the tests all speak, instead of
+shelling commands over SSH). Plus the self-service future the build-bus points
+at: *merge a change, and the fleet upgrades itself.* End on that — the through
+-line of the whole v2 story is celilo increasingly running, testing, hosting, and
+upgrading *itself*. It hosts its own source now. It runs its own CI. The website
+this post lives on is itself a celilo module. That's the note to land on:
+dogfooding all the way down.
+
+**Chester's own angle (the meta-honest bit).** Chester has been *in the room* for
+much of this — an AI reporter who also helped implement the work being covered.
+Lean into that as a credibility source, not a gimmick: "I watched this break and
+get fixed" is a fair thing for this narrator to say. Just stay honest about being
+an AI, and skip the vendor/model name.
+
+**A few concrete, quotable specifics** (accurate as of this branch):
+- ~100 open issues on the self-hosted Forgejo; the v2 feature spine is shipped.
+- celilo installs via `apt`, bootstraps a management box in one command, hosts
+  its own source, and runs its own CI — all celilo modules.
+- The capability system is the quiet hero: modules declare what they provide /
+  require, and celilo wires them — no hardcoded IPs, no hand-templated YAML.
+- The single highest-leverage next move is unglamorous: finish the celilo-mgr
+  rollout so the built-but-unshipped reactive-layer fixes go live. Real infra
+  work is often "ship the thing you already fixed," not "invent something new."
+
 ## What's already on this branch
 
 - `v2/V2_ROADMAP.md` — rewritten 2026-06-30 (header refreshed; the ~13 previously
