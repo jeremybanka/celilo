@@ -290,6 +290,9 @@ export async function loadCapabilityFunctions(
         exported,
         providerConfig,
         providerSecrets,
+        // Single firewall provider (no upstream chain) still needs the injected
+        // port-forward store — the chain path isn't taken when there's one provider.
+        capName === 'firewall' ? buildPortForwardStore(db) : undefined,
       );
 
       if (capabilityInterface) {
