@@ -24,23 +24,33 @@ Updates the roadmap page (`modules/celilo-website/site/src/pages/roadmap.astro`)
 The roadmap page uses:
 - **CardGrid** component: responsive grid (18rem min, auto-fit columns, 1.5rem gap)
 - **Card** component: individual feature cards with icon, title, description
-- Cards are defined inline in the page's `<CardGrid>` section
+- Card **data** lives in `src/data/roadmap.ts` (the `roadmapGroupsRaw` array,
+  grouped COMPLETED / NOW / UPCOMING). `roadmap.astro` renders that array — it does
+  NOT contain inline `<Card>` elements. Regenerate by editing the data file.
 
 ## Files edited
 
 **Primary file:**
-- `modules/celilo-website/site/src/pages/roadmap.astro`
+- `modules/celilo-website/site/src/data/roadmap.ts` — the card data array.
+
+**⚠️ Do NOT touch (human-owned):**
+- `modules/celilo-website/site/src/content/roadmap/<slug>.md` — per-card long-form
+  detail pages, hand-written. A card auto-links to `/roadmap/<slug>` when a file
+  here matches its `slugify(title)`. Regeneration must **never** create, edit, or
+  delete these; changing a card's title here orphans its detail file, so avoid
+  gratuitous title churn.
 
 ## How to regenerate
 
 ### 1. Review current content
 
-Read the current roadmap page:
+Read the current card data:
 ```bash
-cat modules/celilo-website/site/src/pages/roadmap.astro
+cat modules/celilo-website/site/src/data/roadmap.ts
 ```
 
-Look for the `<CardGrid>` section containing `<Card>` components.
+Look for the `roadmapGroupsRaw` array — each group holds a `cards` array of
+`{ title, description, status, icon, date, doc?, label? }` objects.
 
 ### 2. Check exclusion list FIRST
 
@@ -67,28 +77,19 @@ Operator provides card content directly:
 - Title (feature/theme name)
 - Description (1-2 sentence summary)
 
-### 4. Update the page
+### 4. Update the data
 
-Edit `roadmap.astro` and replace the `<CardGrid>` contents:
+Edit `src/data/roadmap.ts` — add/remove/update entries in the relevant group's
+`cards` array (each card also needs a `date` in `YYYY-MM` for ordering):
 
-```astro
-<CardGrid>
-  <Card
-    icon="🔐"
-    title="Security enhancements"
-    description="OIDC authentication, vault integration, and secrets management improvements."
-  />
-  <Card
-    icon="🚀"
-    title="Deploy automation"
-    description="One-command deployments with pre-verification and fast-path merge queue."
-  />
-  <Card
-    icon="📊"
-    title="Observability"
-    description="Metrics, logging, and health monitoring for the entire fleet."
-  />
-</CardGrid>
+```ts
+{
+  title: 'Security enhancements',
+  description: 'OIDC authentication, vault integration, and secrets management improvements.',
+  status: 'upcoming',
+  icon: '🔐',
+  date: '2025-09',
+},
 ```
 
 ### 5. Card guidelines
@@ -102,9 +103,9 @@ Edit `roadmap.astro` and replace the `<CardGrid>` contents:
 ### 6. Verify syntax
 
 ```bash
-# Check Astro file parses
+# Build validates the data types, collection schema, and routes
 cd modules/celilo-website/site
-bun astro check --minimumSeverity warning
+bun run build
 ```
 
 ## Inputs

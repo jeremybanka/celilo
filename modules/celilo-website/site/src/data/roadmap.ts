@@ -255,3 +255,16 @@ export const roadmapGroups = roadmapGroupsRaw.map(group => ({
   ...group,
   cards: sortByDate(group.cards),
 }));
+
+// Flat list for the detail route's getStaticPaths / slug lookups.
+export const allRoadmapCards: RoadmapCard[] = roadmapGroups.flatMap(g => g.cards);
+
+// ponytail: slug derived from title; renaming a card's title orphans its
+// detail md (filename won't match). Add an explicit `slug` field if titles churn.
+export function slugify(title: string): string {
+  return title
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
