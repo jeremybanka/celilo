@@ -3,6 +3,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { startBrowser } from './browser';
+import { MIN_CLI_VERSION, checkCliVersion } from './cli-version-contract';
 import { SHARED_PROJECT_NAME, generateTestComposeYaml } from './docker-compose-generator';
 import { ensureSharedInfra } from './shared-infra';
 import { SIMULATOR_IPS } from './simulator-ips';
@@ -210,13 +211,46 @@ function dockerExec(
     );
     return { stdout, stderr: '', exitCode: 0 };
   } catch (err: unknown) {
-    const e = err as { stdout?: string; stderr?: string; status?: number };
+    const e = err as {
+      stdout?: string;
+      stderr?: string;
+      status?: number;
+      code?: string;
+      signal?: string;
+      killed?: boolean;
+    };
+    // execSync's timeout surfaces as an opaque error (ETIMEDOUT / SIGTERM /
+    // Bun's "canceled") with empty stderr — the classic e2e time-sink where a
+    // hung command reads as a mystery. Replace it with what actually happened.
+    const timedOut = e.code === 'ETIMEDOUT' || e.signal === 'SIGTERM' || e.killed === true;
+    const stderr = timedOut
+      ? `timed out after ${Math.round(timeoutMs / 1000)}s running: ${cmd}`
+      : (e.stderr?.toString() ?? '');
     return {
       stdout: e.stdout?.toString() ?? '',
-      stderr: e.stderr?.toString() ?? '',
-      exitCode: e.status ?? 1,
+      stderr,
+      exitCode: e.status ?? (timedOut ? 124 : 1),
     };
   }
+}
+
+/**
+ * Fail fast if the management image's baked celilo CLI is older than the
+ * harness needs (ce-5qp). Runs before `system init` so a version mismatch
+ * surfaces in <10s with an actionable message instead of a 90s hang ending
+ * in "canceled".
+ */
+function assertCliVersion(projectName: string, composeDir: string): void {
+  const result = dockerExec(projectName, composeDir, 'management', 'celilo --version', 8_000);
+  if (result.exitCode !== 0) {
+    throw new Error(
+      `Could not read celilo version from the management image ` +
+        `(harness requires >=${MIN_CLI_VERSION}). ` +
+        `\`celilo --version\` exited ${result.exitCode}: ${result.stderr || result.stdout || '(no output)'}`,
+    );
+  }
+  const problem = checkCliVersion(result.stdout);
+  if (problem) throw new Error(problem);
 }
 
 function dockerExecAsync(
@@ -886,6 +920,7 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
   // responsible for installing it (typically by running install.sh)
   // and then calling `celilo system init` themselves.
   if (config.managementVariant !== 'vanilla') {
+    assertCliVersion(projectName, composeDir);
     console.log('[progress:start] initializing celilo | celilo initialized');
     // Honest harness (v2/NETWORK_CONFIG_TO_FIREWALL.md): seed ONLY the
     // `internal` zone — the network the management box is genuinely on —
