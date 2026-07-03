@@ -87,12 +87,19 @@ jobs:
       - name: Start local npm registry (serves freshly-packed @celilo/*)
         run: |
           set -eu
+          # Kill any stragglers from a cancelled/failed prior run so the bind
+          # below can't hit EADDRINUSE on this persistent builder.
+          pkill -f 'npm-registry-server/src/server.ts' 2>/dev/null || true
+          # setsid: detach into a new session so the server survives THIS step's
+          # docker-exec teardown and is still listening for the install /
+          # build-infra steps that follow. A bare `... &` process is reaped at
+          # the step boundary — that's why every prior run got ConnectionRefused
+          # on `bun add` despite the health check below passing (ce-22d).
           PACKUMENT_DIR="${TARBALLS_DIR}" \
           PORT="${REGISTRY_PORT}" \
           REGISTRY_URL="http://localhost:${REGISTRY_PORT}" \
-            bun run packages/e2e/npm-registry-server/src/server.ts \
-            > "${GITHUB_WORKSPACE}/../registry.log" 2>&1 &
-          echo "$!" > "${GITHUB_WORKSPACE}/../registry.pid"
+            setsid bun run packages/e2e/npm-registry-server/src/server.ts \
+            > "${GITHUB_WORKSPACE}/../registry.log" 2>&1 < /dev/null &
           # Wait for the packument endpoint to answer before continuing.
           for i in $(seq 1 30); do
             if curl -sf "http://localhost:${REGISTRY_PORT}/@celilo/e2e" >/dev/null; then
@@ -160,5 +167,6 @@ jobs:
       - name: Stop local npm registry
         if: always()
         run: |
-          PID_FILE="${GITHUB_WORKSPACE}/../registry.pid"
-          [ -f "${PID_FILE}" ] && kill "$(cat "${PID_FILE}")" 2>/dev/null || true
+          # Kill by script path — the server runs in its own setsid session
+          # (no tracked pid), and this also reaps any straggler holding :4873.
+          pkill -f 'npm-registry-server/src/server.ts' 2>/dev/null || true
