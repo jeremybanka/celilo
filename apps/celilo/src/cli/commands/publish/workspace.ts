@@ -17,18 +17,8 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  statSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs';
-import { join, relative } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   ALPHA_TAG,
   alphaSkipDecision,
@@ -74,13 +64,15 @@ export interface PlanWorkspaceOutput {
 
 /**
  * Pre-publish hooks that fire for @celilo/e2e (the only package that
- * needs them today). Listed in the WorkspaceItem so dry-run can show
- * "@celilo/e2e (will rebuild netapps, stage caches)" without executing
- * anything.
+ * needs one today): refresh the bundled npm-compat registry-server source.
+ * Sim-content caches and standard-module netapps are no longer staged into
+ * the tarball at publish — a monorepo-free consumer fetches them from the
+ * public celilo sources at `cele2e build-infra` time (ce-qwz Decisions
+ * 2B + 3, ce-i2i).
  */
 function workspaceHooksFor(pkg: string): WorkspaceItem['hooks'] {
   if (pkg !== 'packages/e2e') return [];
-  return ['registryServerBundle', 'rebuildE2eNetapps', 'stageE2ePublishCaches'];
+  return ['registryServerBundle'];
 }
 
 /**
@@ -328,149 +320,6 @@ export async function verifyPublishedDeps(
   }
 }
 
-// ─── Per-package pre-publish hooks ─────────────────────────────────
-
-/**
- * Modules excluded from the @celilo/e2e netapps shipment:
- *   - celilo-registry: bundles the bun-compiled registry server
- *     binaries (~76 MB packed). Not used by typical consumer e2e
- *     tests; including it would bloat the npm tarball past the SSL
- *     transport's reliable window.
- *   - archive: not a real module dir.
- */
-const E2E_NETAPP_EXCLUDES = new Set(['archive', 'celilo-registry']);
-
-/**
- * Pre-publish step for @celilo/e2e: package each (non-excluded)
- * module under `<root>/modules/` into `packages/e2e/netapps/`. Replaces
- * whatever was last left there by a local `cele2e build-infra` so the
- * shipped tarball is always built from the current branch, not the
- * publisher's last local development build.
- */
-export function rebuildE2eNetapps(repoRoot: string): void {
-  const modulesDir = join(repoRoot, 'modules');
-  const netappsDir = join(repoRoot, 'packages/e2e/netapps');
-  const celiloWrapper = join(repoRoot, 'celilo');
-
-  if (!existsSync(modulesDir)) {
-    console.warn(
-      `⚠ ${modulesDir} not found — skipping netapp rebuild. The published tarball will reuse whatever's currently in packages/e2e/netapps/.`,
-    );
-    return;
-  }
-  if (!existsSync(celiloWrapper)) {
-    console.warn(
-      `⚠ ${celiloWrapper} not found — skipping netapp rebuild. Same staleness risk as above.`,
-    );
-    return;
-  }
-
-  console.log('Rebuilding packages/e2e/netapps/ from infra/modules/...');
-
-  for (const existing of readdirSync(netappsDir).filter((f) => f.endsWith('.netapp'))) {
-    try {
-      unlinkSync(join(netappsDir, existing));
-    } catch {
-      // Best effort
-    }
-  }
-
-  const moduleDirs = readdirSync(modulesDir).filter((name) => {
-    if (E2E_NETAPP_EXCLUDES.has(name)) return false;
-    const dir = join(modulesDir, name);
-    try {
-      return statSync(dir).isDirectory() && existsSync(join(dir, 'manifest.yml'));
-    } catch {
-      return false;
-    }
-  });
-
-  let okCount = 0;
-  const failures: Array<{ name: string; stderr: string }> = [];
-  for (const name of moduleDirs) {
-    const moduleDir = join(modulesDir, name);
-    const out = join(netappsDir, `${name}.netapp`);
-    const r = spawnSync(celiloWrapper, ['package', moduleDir, '--output', out], {
-      cwd: repoRoot,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      encoding: 'utf-8',
-    });
-    if (r.status === 0) {
-      okCount++;
-    } else {
-      failures.push({ name, stderr: (r.stderr ?? '').trim() || `exit ${r.status}` });
-    }
-  }
-
-  if (failures.length > 0) {
-    console.error(`✗ Failed to package ${failures.length} module(s):`);
-    for (const f of failures) {
-      console.error(`  ${f.name}: ${f.stderr}`);
-    }
-    console.error(
-      'Aborting publish — shipping with missing netapps would silently break consumer e2e tests.',
-    );
-    process.exit(1);
-  }
-
-  console.log(
-    `Refreshed ${okCount} netapp(s) in packages/e2e/netapps/ (excluded: ${[...E2E_NETAPP_EXCLUDES].join(', ')}).\n`,
-  );
-}
-
-/**
- * Pre-publish step for @celilo/e2e: stage `.celilo-website-cache/` and
- * `.npm-registry-cache/` inside packages/e2e/ so the tarball ships with
- * everything Dockerfile.celilo-website-sim and Dockerfile.npm-registry-sim
- * need to COPY at docker-build time.
- */
-export function stageE2ePublishCaches(repoRoot: string): void {
-  const websiteSrc = join(repoRoot, 'modules', 'celilo-website', 'site');
-  const e2eDir = join(repoRoot, 'packages', 'e2e');
-  const websiteCache = join(e2eDir, '.celilo-website-cache');
-  const npmCache = join(e2eDir, '.npm-registry-cache');
-  const packScript = join(e2eDir, 'scripts', 'pack-celilo-packages.ts');
-
-  if (!existsSync(websiteSrc)) {
-    console.error(`✗ ${websiteSrc} not found — cannot stage .celilo-website-cache.`);
-    process.exit(1);
-  }
-  if (!existsSync(packScript)) {
-    console.error(`✗ ${packScript} not found — cannot stage .npm-registry-cache.`);
-    process.exit(1);
-  }
-
-  console.log('Staging .celilo-website-cache/ from modules/celilo-website/site/...');
-  const installResult = spawnSync('bun', ['install'], { cwd: websiteSrc, stdio: 'pipe' });
-  if (installResult.status !== 0) {
-    console.error('✗ bun install for celilo-website failed:');
-    console.error(installResult.stderr?.toString());
-    process.exit(1);
-  }
-  const buildResult = spawnSync('bun', ['run', 'build'], { cwd: websiteSrc, stdio: 'pipe' });
-  if (buildResult.status !== 0) {
-    console.error('✗ bun run build for celilo-website failed:');
-    console.error(buildResult.stderr?.toString());
-    process.exit(1);
-  }
-  rmSync(websiteCache, { recursive: true, force: true });
-  mkdirSync(websiteCache, { recursive: true });
-  cpSync(join(websiteSrc, 'dist'), websiteCache, { recursive: true });
-  console.log(`✓ Staged .celilo-website-cache/ (from ${relative(repoRoot, websiteSrc)}/dist/)\n`);
-
-  console.log('Staging .npm-registry-cache/ from @celilo/* workspace tarballs...');
-  const packResult = spawnSync('bun', ['run', packScript], { cwd: repoRoot, stdio: 'pipe' });
-  if (packResult.status !== 0) {
-    console.error('✗ pack-celilo-packages.ts failed:');
-    console.error(packResult.stderr?.toString());
-    process.exit(1);
-  }
-  const packed = existsSync(npmCache)
-    ? readdirSync(npmCache).filter((f) => f.endsWith('.tgz'))
-    : [];
-  console.log(`✓ Staged .npm-registry-cache/ with ${packed.length} workspace tarball(s)\n`);
-}
-
 // ─── Executor ──────────────────────────────────────────────────────
 
 export interface ExecuteWorkspaceInput {
@@ -510,12 +359,6 @@ export async function executeWorkspace(input: ExecuteWorkspaceInput): Promise<Pu
       console.log(
         'Refreshed packages/e2e/registry-server/ bundle from packages/registry-server.\n',
       );
-    }
-    if (item.hooks.includes('rebuildE2eNetapps')) {
-      rebuildE2eNetapps(REPO_ROOT);
-    }
-    if (item.hooks.includes('stageE2ePublishCaches')) {
-      stageE2ePublishCaches(REPO_ROOT);
     }
 
     const { original: pkgJsonOriginal, rewrites: workspaceRewrites } = rewriteWorkspaceDeps(
