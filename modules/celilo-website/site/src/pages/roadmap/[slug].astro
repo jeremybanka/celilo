@@ -1,0 +1,95 @@
+---
+import { getCollection } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import { allRoadmapCards, slugify } from '../../data/roadmap';
+
+// One page per detail file in src/content/roadmap/. Card metadata is joined
+// from roadmap.ts by matching the file's slug against slugify(card.title).
+export async function getStaticPaths() {
+  const details = await getCollection('roadmap');
+  return details.map((entry) => {
+    const card = allRoadmapCards.find((c) => slugify(c.title) === entry.slug);
+    return { params: { slug: entry.slug }, props: { entry, card } };
+  });
+}
+
+const { entry, card } = Astro.props;
+const { Content } = await entry.render();
+
+const title = card?.title ?? entry.data.title ?? entry.slug;
+const statusLabel =
+  card?.status === 'shipped' ? '✓ Shipped' :
+  card?.status === 'in-progress' ? '⚡ In Progress' :
+  card?.status === 'upcoming' ? '⏳ Upcoming' : null;
+---
+
+<Base title={title} description={card?.description}>
+  <a class="back" href="/roadmap">← Roadmap</a>
+
+  <header class="detail-header">
+    {card?.icon && <span class="detail-icon">{card.icon}</span>}
+    <h1>{title}</h1>
+  </header>
+
+  {statusLabel && <span class={`status-chip status-${card!.status}`}>{statusLabel}</span>}
+
+  <article class="prose">
+    <Content />
+  </article>
+
+  <style>
+    .back {
+      display: inline-block;
+      margin: 1.5rem 0;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.9rem;
+    }
+    .back:hover { color: var(--accent); }
+
+    .detail-header {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      margin-bottom: 0.5rem;
+    }
+    .detail-icon { font-size: 2rem; line-height: 1; }
+    .detail-header h1 {
+      font-size: 2rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .status-chip {
+      display: inline-block;
+      padding: 0.2rem 0.6rem;
+      border-radius: 5px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--bg);
+    }
+    .status-shipped { background: var(--green); }
+    .status-in-progress { background: var(--accent); }
+    .status-upcoming { background: var(--muted); }
+
+    .prose {
+      margin-top: 2rem;
+      max-width: 46rem;
+      line-height: 1.7;
+    }
+    .prose :global(h2) {
+      font-size: 1.35rem;
+      font-weight: 700;
+      margin: 2rem 0 0.75rem;
+    }
+    .prose :global(p) { margin-bottom: 1rem; color: var(--text); }
+    .prose :global(code) {
+      background: var(--surface);
+      padding: 0.1rem 0.35rem;
+      border-radius: 4px;
+      font-size: 0.9em;
+    }
+    .prose :global(ul) { margin: 0 0 1rem 1.25rem; }
+    .prose :global(li) { margin-bottom: 0.35rem; }
+  </style>
+</Base>

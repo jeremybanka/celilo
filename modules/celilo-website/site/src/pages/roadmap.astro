@@ -1,49 +1,165 @@
 ---
+import { getCollection } from 'astro:content';
 import Base from '../layouts/Base.astro';
 import Card from '../components/Card.astro';
+import CardGrid from '../components/CardGrid.astro';
+import HeroMark from '../components/HeroMark.astro';
+import { roadmapGroups, slugify } from '../data/roadmap';
+
+// A card links to its detail page only when a matching detail file exists.
+const detailSlugs = new Set((await getCollection('roadmap')).map((e) => e.slug));
+
+// Status chip styles mapping
+const statusStyles = {
+  'shipped': 'status-chip status-shipped',
+  'in-progress': 'status-chip status-in-progress',
+  'upcoming': 'status-chip status-upcoming',
+};
+
+// ponytail: format YYYY-MM to "Month YYYY"
+function formatMonth(date: string): string {
+  const [year, month] = date.split('-');
+  const monthName = new Date(Number(year), Number(month) - 1).toLocaleDateString('en-US', { month: 'long' });
+  return `${monthName} ${year}`;
+}
+
+// Group cards by month within each roadmap group
+function groupByMonth(cards: any[]) {
+  const grouped = new Map<string, any[]>();
+  for (const card of cards) {
+    const month = card.date;
+    if (!grouped.has(month)) grouped.set(month, []);
+    grouped.get(month)!.push(card);
+  }
+  return Array.from(grouped.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+}
+
+// Render items for a section: month markers interleaved with cards, EXCEPT
+// UPCOMING — its dates are aspirational, so it's just a flat wall of cards.
+function sectionItems(group: any): any[] {
+  if (group.title === 'UPCOMING') {
+    return group.cards.map((card: any) => ({ type: 'card', card }));
+  }
+  const items: any[] = [];
+  for (const [month, cards] of groupByMonth(group.cards)) {
+    items.push({ type: 'marker', label: formatMonth(month) });
+    for (const card of cards) items.push({ type: 'card', card });
+  }
+  return items;
+}
 ---
 
 <Base title="Roadmap" description="Celilo development roadmap and upcoming features.">
+  <HeroMark text="Roadmap" />
+
   <style>
-    .page-header {
-      text-align: center;
-      padding: 3rem 0 2rem;
-      border-bottom: 1px solid var(--border);
-      margin-bottom: 3rem;
+    .roadmap-section {
+      margin: 3rem 0;
     }
 
-    .page-header h1 {
-      font-size: 2.25rem;
+    .roadmap-section:first-of-type {
+      margin-top: 1rem;
+    }
+
+    .roadmap-section h2 {
+      font-size: 1.75rem;
       font-weight: 700;
-      letter-spacing: -0.02em;
+      margin-bottom: 0.5rem;
+    }
+
+    .roadmap-section .section-description {
+      color: var(--muted);
+      font-size: 1rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .status-chip {
+      display: inline-block;
+      padding: 0.2rem 0.6rem;
+      border-radius: 5px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      margin-top: 0.4rem;
+    }
+
+    .status-shipped {
+      background: var(--green);
+      color: var(--bg);
+    }
+
+    .status-in-progress {
+      background: var(--accent);
+      color: var(--bg);
+    }
+
+    .status-upcoming {
+      background: var(--muted);
+      color: var(--bg);
+    }
+
+    .roadmap-card-wrapper {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .roadmap-card-wrapper .status-chip {
+      align-self: flex-start;
+      margin-left: 1.25rem;
+      margin-top: -0.4rem;
       margin-bottom: 0.75rem;
     }
 
-    .page-header p {
+    .month-marker {
+      grid-column: 1 / -1;
+      padding: 1.5rem 0 0.5rem;
+      margin-top: 1rem;
+      border-top: 2px solid var(--border);
+      font-size: 0.95rem;
+      font-weight: 600;
       color: var(--muted);
-      font-size: 1.05rem;
-      max-width: 46rem;
-      margin: 0 auto;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
     }
 
-    .card-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
-      gap: 1.5rem;
-      padding: 2rem 0;
+    .month-marker:first-child {
+      margin-top: 0;
+      border-top: none;
     }
   </style>
 
-  <div class="page-header">
-    <h1>Roadmap</h1>
-    <p>What we're building next for Celilo.</p>
-  </div>
-
-  <div class="card-grid">
-    <Card
-      icon="📋"
-      title="Upcoming features"
-      description="Check back soon for our development roadmap and planned features."
-    />
-  </div>
+  {roadmapGroups.map((group) => (
+    <section class="roadmap-section">
+      <h2>{group.title}</h2>
+      <p class="section-description">{group.description}</p>
+      <CardGrid>
+        {sectionItems(group).map((item) =>
+          item.type === 'marker' ? (
+            <div class="month-marker">{item.label}</div>
+          ) : (
+            (() => {
+              const card = item.card;
+              const statusLabel = card.status === 'shipped' ? '✓ Shipped' :
+                                 card.status === 'in-progress' ? '⚡ In Progress' :
+                                 '⏳ Upcoming';
+              const slug = slugify(card.title);
+              return (
+                <div class="roadmap-card-wrapper">
+                  <Card
+                    icon={card.icon}
+                    title={card.title}
+                    description={card.description}
+                    href={detailSlugs.has(slug) ? `/roadmap/${slug}` : undefined}
+                  />
+                  <span class={statusStyles[card.status]}>
+                    {statusLabel}
+                  </span>
+                </div>
+              );
+            })()
+          )
+        )}
+      </CardGrid>
+    </section>
+  ))}
 </Base>

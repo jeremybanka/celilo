@@ -1,49 +1,26 @@
 ---
+import { getCollection } from 'astro:content';
 import Base from '../../layouts/Base.astro';
 import Card from '../../components/Card.astro';
+import CardGrid from '../../components/CardGrid.astro';
+import HeroMark from '../../components/HeroMark.astro';
+
+const posts = (await getCollection('blog')).sort(
+  (a, b) => b.data.date.valueOf() - a.data.date.valueOf()
+);
 ---
 
 <Base title="Blog" description="Celilo blog posts and updates.">
-  <style>
-    .page-header {
-      text-align: center;
-      padding: 3rem 0 2rem;
-      border-bottom: 1px solid var(--border);
-      margin-bottom: 3rem;
-    }
+  <HeroMark text="Blog" />
 
-    .page-header h1 {
-      font-size: 2.25rem;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-      margin-bottom: 0.75rem;
-    }
-
-    .page-header p {
-      color: var(--muted);
-      font-size: 1.05rem;
-      max-width: 46rem;
-      margin: 0 auto;
-    }
-
-    .card-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
-      gap: 1.5rem;
-      padding: 2rem 0;
-    }
-  </style>
-
-  <div class="page-header">
-    <h1>Blog</h1>
-    <p>Updates and insights from the Celilo project.</p>
-  </div>
-
-  <div class="card-grid">
-    <Card
-      icon="📝"
-      title="Coming soon"
-      description="We'll be sharing updates, tutorials, and insights here soon."
-    />
-  </div>
+  <CardGrid>
+    {posts.map((post) => (
+      <Card
+        icon="📝"
+        title={post.data.title}
+        description={post.data.summary}
+        href={`/blog/${post.id}`}
+      />
+    ))}
+  </CardGrid>
 </Base>

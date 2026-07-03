@@ -1,7 +1,11 @@
 ---
+interface Props {
+  text?: string;
+}
+const { text = 'celilo' } = Astro.props;
 ---
 
-<div id="celilo-hero-mark" class="celilo-hero-mark" role="img" aria-label="celilo"></div>
+<div id="celilo-hero-mark" class="celilo-hero-mark" role="img" aria-label={text} data-text={text}></div>
 
 <style>
   /* full-bleed: break out of the centered <main> max-width to span the viewport.
@@ -25,6 +29,7 @@
 
   const el = document.getElementById('celilo-hero-mark');
   if (el) {
+    const text = el.dataset.text || 'celilo';
     const root = document.documentElement;
 
     // parse a CSS hex color (#rgb or #rrggbb) into an [r,g,b] tuple.
@@ -57,6 +62,7 @@
 
     const handle = renderCeliloMark(el, {
       ...size(),
+      text,
       seed: 'time',
       palette: palette(),
       "streams": 700,

@@ -4,32 +4,53 @@ claude --resume 2ed3f4c6-7880-4778-b389-781caa55bdb8
 
 ## Status
 
-**Updated 2026-06-14.** Coordinating doc for the v2 design documents.
+**Updated 2026-06-30.** Coordinating doc for the v2 design documents.
 This page tracks what's shipped, what's pending, and what's next.
 
-**Headline since the last refresh: the production cutover happened.**
-`celilo-mgr` is now the production management plane — the migration
-playbook ran (2026-05-31), the fleet reconciled to 7/7 under
-celilo-mgr, and the first post-migration coordinated publish landed
-2026-06-10 (`@celilo/cli 0.5.0-alpha.0` + 15 modules). turnip is
-functionally a dev client; the formal Phase G cutover (dev-only
-docs/config) is the only migration step still open. The migration
-shook out ~45 issues (ISS-0048..0092); the resolved ones live in
-`v2/issues/archive/`. The known open wound is the event-bus
-subscription chain on celilo-mgr (ISS-0086/0088/0091).
+**Headline: the v2 spine is built; the project is now in a
+convergence/hardening phase it never originally framed.** Everything the
+original v2 plan set out to build is in production — publish pipeline,
+celilo-mgmt-as-a-module + backup/restore, `apt install` + bootstrap +
+the celilo-mgr cutover, progressive zone disclosure, event-driven hooks,
+base-module aspects, the self-hosted Forgejo + runner + repo, and **CI
+now runs on a self-hosted `forgejo-builder` VM** (PRs merge through
+Forgejo CI daily). That last one is *past* the old "immediate next"
+(CI_PIPELINE Phase C). The day-to-day work has shifted from shipping the
+plan to making it trustworthy.
 
-**Newer (2026-06-14): the forge self-hosts now.** The `infra` repo
-graduated from private GitHub to a public, history-scrubbed repo on the
-celilo-deployed Forgejo (`celilo/celilo`, AGPL) — [[v2/CI_PIPELINE.md]]
-Phase 3's repo-migration push. The self-hosted runner (Phase 2) is
-freshly designed in [[v2/FORGEJO_RUNNER.md]] and is next-up.
+**The work today is five hardening fronts + two in-flight
+re-architecture initiatives** (see "Where the work is now" below), not
+the original four-wave feature plan. In one line each:
+
+1. **DNS split-horizon / `natIp` correctness** — the dominant theme. An
+   early wrong turn (modules doing their own DNS-pinning) is being
+   unwound in favor of a proper source-based split-horizon resolver.
+   "It was DNS." Un-indexed until now: the whole `INTERNAL_DNS_*` /
+   addressing doc set (below).
+2. **e2e-confidence** — stop the suite from passing through prod bugs;
+   assert from a least-privileged vantage, self-diagnosing waits, no
+   ambient-red. Nightly may run long; it must be *reliable*.
+3. **forgejo-builder hardening** — CI runs on real, slower hardware; 4
+   heavy tests are quarantined (see below).
+4. **Migration-aftermath regressions** — the reactive/derived-state the
+   celilo-mgr cutover silently dropped. Most fixes are *built but not
+   yet rolled out*; the gate is completing the celilo-mgr rollout.
+5. **`/ponytail` cleanup** — a lazy-code pass that removed real cruft
+   (PRs #264 −1397 lines, #276 −215 lines, etc.).
+
+**Two active re-architecture initiatives live on their own branches**
+(not in this tree's `v2/` yet): **Unified Management** (`unified-mgmt` —
+modules never hand-build SSH; ~done except the firewall) and **API
+Communication** (`api-conversion`, #278 — "celilo as a server", NDJSON
+over SSH; Slice 1 in progress). Both realize the #181/#196 design bets.
 
 Originally drafted 2026-05-13 with six docs and a four-wave plan; the
-real implementation order diverged as a few specs grew
-(MANAGEMENT_AS_NETAPP needed SYSTEM_BACKUP first; the publish work
-shipped ahead of build-bus; CELILO_BASE was spun out mid-stream when
-forgejo's aspect needs surfaced). The current state below replaces the
-original wave assignments.
+real implementation order diverged as specs grew and the DNS/e2e
+hardening work emerged from production. The current state below replaces
+the original wave assignments. The 162 local `v2/issues/` tickets
+migrated to Forgejo 2026-06-27; issues are now numbered `#NNN` at
+https://git.celilo.computer/celilo/celilo/issues (old `ISS-NNNN` refs
+resolve via issue search).
 
 ## The docs
 
@@ -53,7 +74,39 @@ original wave assignments.
 | [[v2/NETWORK_CONFIG_TO_FIREWALL.md]] | Progressive zone disclosure: celilo-mgmt discovers only the `internal` zone (+ DNS) it sits on; `dmz`/`app`/`secure` appear only when a firewall (`iptables`) provides them. Stops defaulting network addressing; makes celilo-mgmt question-free. Prerequisite for a silent `apt install celilo-bootstrap`. | **Phases 1+2 SHIPPED 2026-05-30** (commits 7ff94a5 + e55d324): stop-defaulting + discovery, iptables `provided_networks`, honest e2e harness (`deployFirewall`; full 21/21 regression green), celilo-mgmt deploy e2e (surfaced+fixed 8 latent bugs incl. 3 privilege-check blind spots that would have broken the migration). **Phase 3 SHIPPED 2026-05-30**: `dns_internal` handoff — deploying knot-unbound-internal repoints system `dns.primary` at it (prior upstream → `dns.fallback`); validated in aspect-fanout. **Phase 4 SHIPPED** with CELILO_BOOTSTRAP_VIRTUAL_PACKAGE — the zero-prompt `apt install celilo-bootstrap` e2e is exactly Phase 4's done-when. Deferred: DHCP coordination in `internal`; e2e internal-subnet randomization ([[v2/E2E_NETWORK_RANDOMIZATION.md]]). |
 | [[v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md]] | First-class `hook:`/`hook_inputs:` subscription mode — a module reacts to an event by running one of its own hooks, via a single generic `celilo events run-hook` subprocess runner (fault-isolated). Replaces the bespoke `celilo internal-dns handle-event` command. Spun out of INTERNAL_DNS D5. | **SHIPPED (2026-06-02).** Schema + generic `events run-hook` runner + subscribe-time synthesis; subscriber-is-provider deleted the DNS bridge; backfill at deploy. L6 e2e dispatcher in; `technitium-pipeline` (+ a register/deregister stage) and `knot-unbound-dns` green. Surfaced+fixed 5 latent bugs (dispatcher SQLITE_MISMATCH, e2e npm CA trust, 3 homebridge deploy bugs); filed ISS-0008/0009. |
 | [[v2/ISSUE_DATABASE.md]] | Tracked tech-debt / audit / design-defect database. Distinct from `KNOWN_TEST_FAILURES.md` (transient). | **Migrated to Forgejo 2026-06-27.** The 162 local `v2/issues/` YAML tickets were moved to issues in the `celilo/celilo` Forgejo project (https://git.celilo.computer/celilo/celilo/issues); the local YAML database is retired. See [[v2/ISSUE_DATABASE.md]] (now a tombstone) and CLAUDE.md → Issue Filing Protocol. |
-| [[v2/PROXMOX_CAPACITY_AND_LIFECYCLE.md]] | Capacity-aware placement, safe resize, node cordon, LXC migration between nodes — plus a high-fidelity Proxmox e2e simulator as an explicit goal. New doc (2026-06, reviewed); spun out of live-migration pain (destructive terraform REPLACE, ISS-0055/0057). | **Design reviewed; phased into tickets ISS-0059..0062.** Phase 0 (`requires.machine` → `requires.system` rename, ISS-0059) **shipped**; redeploy-keeps-node + ssh-key-drift fixes (ISS-0089/0090) shipped 2026-06-10. Remaining phases unscheduled. |
+| [[v2/PROXMOX_CAPACITY_AND_LIFECYCLE.md]] | Capacity-aware placement, safe resize, node cordon, LXC migration between nodes — plus a high-fidelity Proxmox e2e simulator as an explicit goal. New doc (2026-06, reviewed); spun out of live-migration pain (destructive terraform REPLACE, ISS-0055/0057). | **Design reviewed; phased into tickets ISS-0059..0062.** Phase 0 (`requires.machine` → `requires.system` rename, ISS-0059) **shipped**; redeploy-keeps-node + ssh-key-drift fixes (ISS-0089/0090) shipped 2026-06-10. Remaining phases unscheduled — capacity preflight (#201), guest-agent wait waste (#204), node discovery/tunables (#227/#228). |
+
+### DNS / addressing initiative (was un-indexed until 2026-06-30)
+
+The largest current front. An early wrong turn — modules doing their own
+DNS-pinning (per-container `/etc/hosts`) — is being unwound toward a
+proper source-based split-horizon resolver. Drives issue cluster #163,
+#164, #167, #170, #171, #174, #175, #180, #187, #259, #260, #263, #275.
+
+| Doc | One-line | Status |
+|---|---|---|
+| [[v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md]] | Computed vars, multi-zone split-horizon, zone derivation, event-driven auto-registration. | **D1–D5 shipped 2026-06-02.** |
+| [[v2/INTERNAL_DNS_SPLIT_HORIZON_RECONCILE.md]] | Reconcile split-horizon views (ISS-0029). | **Design for review, 2026-06-04.** Three operator decisions flagged. |
+| [[v2/INTERNAL_DNS_ZONE_VIEWS.md]] | Source-based zone views; revisits the ISS-0095 "10-net clients don't use the shared resolver" decision. | **Design for review, 2026-06-24; architecture corrected 2026-06-26.** The current DNS re-think. |
+| [[v2/LXC_INTERNAL_DNS.md]] | Framework-level LXC nameserver injection (was per-module hand-edit). | **Part 1 shipped, revised** (framework-level now). |
+| [[v2/MODULE_SYSTEMS_ADDRESSING.md]] | A module relates to 0..N deployed systems; `target_ip` removed entirely. | **Phases A+B shipped, e2e-green (2026-06-02).** |
+| [[v2/PUBLIC_WEB_PROVIDER_RECONCILE.md]] | Strip provider-specific code from `public_web` (ISS-0035); rebase caddy. | **Approved 2026-06-04** (Decisions 1–4 accepted). |
+
+### Other design docs (was un-indexed)
+
+| Doc | One-line | Status |
+|---|---|---|
+| [[v2/HEADLESS_CLI_INTERVIEW.md]] | Headless-drivability of interactive commands (part of #196). | **Approved + implemented 2026-06-19.** |
+| [[v2/MODULE_VERSIONING.md]] | Make `manifest.yml#version` the sourced payload version (+N = recipe revision). | **Proposed 2026-06-24** → issue #218. Not built. |
+| [[v2/APP_CI_REFERENCE.md]] | Reference-app CI shape against `source_forge`. | Support/reference doc for BUILD_BUS Phase 4 (#210). |
+| [[v2/PROXMOX_VM_TEMPLATE.md]] | Cloud-init VM template on shared storage. | Support doc (see `designs/VM_INFRA_TYPE.md`); refresh automation is #194. |
+
+### Active re-architecture initiatives (on their own branches — not in this tree's `v2/` yet)
+
+| Branch / doc | One-line | Status |
+|---|---|---|
+| `unified-mgmt` → `v2/UNIFIED_MANAGEMENT.md` | Modules never hand-build SSH; remote work goes through a fixed set of typed primitives (`remoteExec`, `probe`, `serviceCtl`, `applyRenderedConfig`, streaming backup/restore, `waitFor`). SSH lives only in Ansible transport + primitive impls. | **~done: every module hook SSH-free EXCEPT the firewall.** 11 commits rebased on main; last `cele2e run --all` = 21 pass / 4 environmental fails. Remaining: the iptables rewrite (shared port-forward registry + pure renderer + `applyRenderedConfig`, with default-DROP). Realizes the module side of #181. |
+| `api-conversion` → `v2/API_COMMUNICATION.md` (#278) | "celilo as a server" — wrap `runCli(argv)` behind a versioned NDJSON protocol over SSH (Phase 1) / WSS+WebAuthn (Phase 2); per-key forced-command auth, deny-by-default grants. | **Slice 1 (protocol + core over local pipe) in progress.** Concrete build-out of #181; supersedes the SSH/CLI-as-API MCP. |
 
 ## What's shipped (since the original roadmap)
 
@@ -180,121 +233,123 @@ registry → poll-CD. Phases 1-3 shipped to the live fleet 2026-06-23.)
 - First post-migration coordinated publish (2026-06-10):
   `@celilo/cli 0.5.0-alpha.0` + 15 modules.
 
-## What's pending
+## Where the work is now (the five fronts)
 
-**Immediate next.** [[v2/CI_PIPELINE.md]] Phase C / [[v2/FORGEJO_RUNNER.md]]
-Phase C — `.forgejo/workflows/ci.yml` (`bun run setup` + test + biome + tsc on
-push), now that the runner exists. Phases A+B (the `source_forge` capability + the
-host-mode `light` runner module) **shipped 2026-06-14, cele2e-green** — the
-runner deploys, SSH-registers against the real forge, and runs as a daemon.
-That unblocks PUBLILO Phase 5's CI consumer test, BUILD_BUS Phase 5
-publish-event emission, NPM_CACHE_NODE Phase 4 (`npm_registry` the runner
-consumes), MODULES_SHIP_E2E_FIXTURES Phase 2, and the now-live forge's own
-`.forgejo/workflows/*`.
+The ~100 open Forgejo issues sort into five active hardening fronts.
+Only two of these were framed by the original roadmap.
 
-**After the runner.** CI_PIPELINE Phases 3-6: repo migration **(push
-done 2026-06-14; `.forgejo/workflows/*` remain)**, publish workflow
-(~1d), build-bus emission (~0.5d), GitHub mirror (trivial — the private
-GitHub repo can flip to a read-only mirror). ~1.5 days additional after
-Phase 2 lands.
+**1. DNS split-horizon / `natIp` correctness — the dominant, most
+consequential front.** Modules register the *wrong* IP in internal DNS
+(their zone-side/DMZ or container IP instead of the firewall `natIp`),
+so **LAN devices can't reach any celilo site without the VPN**: #163,
+#167, #170, #171, #174, #175, #180, #187. The management network isn't
+modeled as distinct from the placement zones (#259); zone-change
+redeploys keep the stale gateway/VLAN (#260); registration is
+pathologically slow (#263). The design response is the `INTERNAL_DNS_*`
+doc set (indexed above) — unwinding the earlier per-module DNS-pinning
+in favor of source-based split-horizon — plus **#186, a vantage-point
+network-assertion framework** to catch the whole e2e-green/prod-broke
+class.
 
-**Open-design work.** MODULES_SHIP_E2E_FIXTURES — needs an
-architectural conversation (Path A vs B for fixture ownership;
-local-dev shape; caching policy). The doc is "more survey than
-commitment" today. Schedule a focused design session before any
-implementation.
+**2. e2e-confidence — make the suite an honest guarantee.** Tests must
+assert from a least-privileged (LAN-device) vantage, not the management
+container (#175); self-diagnose on timeout, never speculative errors
+(#255); detect cross-test shared-infra pollution (#254); no ambient-red
++ randomized order (#258); reset routines verify their postcondition
+(#253); side-effecting helpers need effect-proving tests (#256). ~5 PRs
+already merged (#266, #268, #269, #265, #252). The nightly may run
+long — the goal is *reliability*, not speed.
 
-**Adjacent to CI work.** NPM_CACHE_NODE Phases 2-5:
-- Phase 2 (security-scan daemon — cron walks cache, matches
-  versions against advisory feeds, quarantines bad ones).
-- Phase 3 (write-through publish — `PUT /publish`, forwarding
-  policy, debounce/hold-alpha).
-- Phase 4 (`npm_registry` capability — runner declares it as a
-  dependency; cache emits registry URL + publish-token data).
-  **Naturally pairs with CI_PIPELINE Phase 4** since the
-  publish workflow needs `npm_registry` to know where to push.
-- Phase 5 (peer chaining — `upstream_registry` points at another
-  cache node; ties into BUILD_BUS Phase 5 fan-out).
+**3. forgejo-builder VM hardening — the tax for self-hosted CI.** The
+builder is real but slower than a Mac: a literal 100 Mbit uplink cable
+(#226), rotational-disk fsync storms on module import (#224), reboots
+wipe the `/etc/hosts` forge pin so the runner crash-loops (#223), plus
+builder-only e2e flakes (#219, #220, #221, #229, #230, #231, #271,
+#274). **Four heavy tests are quarantined** (`cele2e-ci-unsafe`,
+skip-by-default): `full-stack-pipeline` (#271/#274), `forgejo-deploy`
+(#230/#221), `npm-cache-deploy` (#231), `celilo-registry` (#229). Three
+of four are the same ACME-under-load / slow-disk / image-pull timing
+class — builder hardening (esp. the #226 cable + #224 tmpfs) likely
+un-quarantines them.
 
-**Foundational follow-ups.** CELILO_BASE Phase 1c (Proxmox
-terraform aspect persistence — D5 second half) and Phase 2
-(additional triggers like `on_capability_data_change`, fleet
-command surface). Not blocking other v2 work today but will be
-needed before more modules declare aspects.
+**4. Migration-aftermath regressions — mostly built, gated on rollout.**
+The celilo-mgr cutover silently dropped the *reactive and derived* state
+that only a redeploy reconstructs. The through-line: fixes are largely
+**built and e2e-verified but not yet rolled out to celilo-mgr** (the
+rollout is stalled behind uncommitted forgejo work). Completing that
+rollout closes several at once.
+- **#155** — celilo-mgr runs no event dispatcher, so `public_web →
+  caddy` reconciles never deliver (root cause of "git.celilo.computer
+  has no cert"). Mechanism built (celilo-mgmt installs a supervised
+  dispatcher); open pending rollout.
+- **#157** — backup omits the event bus, so the `subscribers` table (the
+  reactive wiring) arrived empty and silent. Fix built (`celilo events
+  resync-subscriptions`, wired into restore); same rollout gate.
+- **#184** — derived `derive_from: $capability:…` chains
+  (caddy→authentik→forgejo `idp_dmz_ip`) empty post-migration; consumer
+  redeploy failed with a bare unresolved-variable error. **Systemic fix
+  (actionable error + auto-reconcile) still unbuilt.**
+- **#169** — `apt` upgrade doesn't run DB migrations → `no such table`.
+  Pure-drizzle code shipped; **remaining: wire into postinst + a
+  one-time hand-remediation of celilo-mgr's drifted DB (runbook written,
+  awaiting operator permission).**
+- **#173** — modules bundle a stale `@celilo/capabilities` (caddy ships
+  0.1.8 from April), so capability-level fixes never reach the fleet.
+  **Genuinely open**; the ISS-0104 `--allow-stale` gate guards it.
+- **#176** — WAL-mode hot copy of `celilo.db` silently drops data;
+  `on_backup` instance fixed, class-sweep is the tail.
 
-**Quality-of-life.** [[v2/E2E_STATIC_CHECK.md]] — implement the
-static-check pass for cele2e test files. Catches "deploy without
-prerequisite imported," "deploy without required config set,"
-etc. before Docker boots. ~0.5d. Pays back fast given how often
-the operator + Claude iterate on e2e tests during module bring-up.
+**5. `/ponytail` cleanup.** Lazy-code passes removing real cruft (#264
+−1397 lines; #276 −215 lines). Ongoing, opportunistic.
 
-**Deferred.** SYSTEM_BACKUP Phase 5 (scheduled backups via events
-daemon) needs cron-like scheduling in the events daemon, which
-doesn't exist yet. The operator can wire their own crontab to run
-`celilo module backup celilo-mgmt` until a scheduler lands.
+### Two active re-architecture initiatives (in-flight on branches)
 
-**Deferred.** FIRST_PUBLILO_ALPHA_TAGGING `--promote-beta` — needs
-verify.passed / verify.failed signals on the build bus, which is
-BUILD_BUS Phase 5 territory.
+Neither is in the five-front issue triage — they're forward design work
+on their own branches (see the index table). **Unified Management**
+(`unified-mgmt`) is ~done bar the iptables firewall rewrite; **API
+Communication** (`api-conversion`, #278) is at Slice 1. Both build out
+#181 ("celilo as a server") / #196 (headless-drivable ops).
 
-**Production cutover initiative — DONE (2026-05-31), tail items open.**
-The three coupled docs landed and the migration ran: apt packages
-(CELILO_APT_PACKAGE 1-4), the bootstrap meta-package
-(CELILO_BOOTSTRAP_VIRTUAL_PACKAGE), and the migration itself
-(CELILO_MGMT_MIGRATION). celilo graduated from "dev laptop with real
-state" to "production fleet with a real management server" — every
-production deploy now uses the apt-install path. Remaining tail:
+## What's pending / didn't ship from the original plan
 
-1. **Migration Phase G** — formally cut turnip over to dev-only.
-2. **CELILO_APT_PACKAGE Phase 5** — CI automation via forgejo-runner
-   + build-bus webhook + `apt_publish` capability. Needs CI_PIPELINE
-   Phase 2. Estimated ~1-2 days after the runner lands.
-3. **Event-bus subscription gap (production deficiency).** The
-   migration dropped event-bus subscriptions: celilo-mgr has no
-   running event dispatcher (ISS-0086), backup omits the
-   subscribers table (ISS-0088), and `module update` doesn't
-   (re)register subscriptions (ISS-0091). Until fixed, the
-   `on_upstream_publish` self-update flow and hook subscriptions
-   are dark in production. Competes with CI_PIPELINE Phase 2 for
-   "next" — it's a regression, not new capability.
+The v2 feature spine shipped; these tails did not. Grouped by liveness:
 
-## Dependency snapshot (current)
+**CI-consumer tail (unblocked now the runner exists, but unbuilt):**
+- CI_PIPELINE Phases 4–6 — publish workflow, build-bus emission, GitHub
+  read-only mirror.
+- CELILO_APT_PACKAGE Phase 5 — CI-automated `.deb` publish
+  (`apt_publish` capability).
+- BUILD_BUS Phase 4 — lunacycle reference-app CD demo (#210, in
+  progress) + builder VM (#198, Phase D Docker runner).
+- NPM_CACHE_NODE Phases 2–5 — security-scan daemon, write-through
+  publish, `npm_registry` capability (pairs with CI_PIPELINE Phase 4),
+  peer chaining. Only Phase 1 shipped.
 
-```
-       ┌───────────────────────┐
-       │   CI_PIPELINE         │ ◄── Phase 1 SHIPPED.
-       │   Phase 2 (runner)    │ ◄── NEXT UP.
-       └────────┬──────────────┘
-                │ enables
-        ┌───────┼────────────────────────┬────────────────────────┐
-        ▼       ▼                        ▼                        ▼
-  PUBLILO     BUILD_BUS                MODULES_SHIP_E2E_      CI publish
-  Phase 5     Phase 5 (cross-machine    FIXTURES Phase 2+    workflows
-  (CI         publish events fan-out)                       (CI_PIPELINE
-  consumer                                                   Phase 4 — needs
-  test)                                                      NPM_CACHE_NODE
-                                                             Phase 4 capability;
-                                                             CELILO_APT Phase 5
-                                                             deb publish)
-```
+**Quality/e2e tooling (mostly unbuilt):**
+- [[v2/MODULES_SHIP_E2E_FIXTURES.md]] — design open; needs a focused
+  Path-A-vs-B session before implementation.
+- [[v2/E2E_STATIC_CHECK.md]] — captured, not built (~0.5d).
+- [[v2/E2E_NETWORK_RANDOMIZATION.md]] — draft, deferred; do only on a
+  green honest-harness baseline.
 
-NPM_CACHE_NODE Phase 4 (`npm_registry` capability) and CI_PIPELINE
-Phase 4 (publish workflow) want to land together — the workflow
-consumes the capability. Other pending work has fewer dependencies:
-CELILO_BASE Phases 1c+2 and E2E_STATIC_CHECK ship independently;
-MODULES_SHIP_E2E_FIXTURES depends on a design conversation more
-than on other v2 specs.
+**Infrastructure lifecycle (design only):**
+- PROXMOX_CAPACITY_AND_LIFECYCLE beyond Phase 0 — capacity preflight
+  (#201), safe resize, node cordon, LXC migration, the Proxmox
+  simulator, guest-agent wait waste (#204), node discovery (#227).
+- [[v2/MODULE_VERSIONING.md]] (#218) — proposed, unbuilt.
 
-## What this roadmap does NOT commit to
+**Deferred tails:** SYSTEM_BACKUP Phase 5 (scheduled backups — needs
+cron in the events daemon, #162); FIRST_PUBLILO `--promote-beta` (needs
+verify signals); CELILO_BASE Phases 1c+2; Migration Phase G (cut turnip
+to dev-only).
 
-- **A start date for anything beyond CI_PIPELINE Phase 2.** That one
-  is the next-up; subsequent work is operator-driven prioritization.
-- **The order of NPM_CACHE_NODE Phases 2-5.** Phase 4 pairs with
-  CI_PIPELINE Phase 4; the other three are unscheduled.
-- **MODULES_SHIP_E2E_FIXTURES path resolution.** Q1 + Q2 + Q3 stay
-  open until a focused design session.
-- **Whether the events daemon gets cron scheduling.** Punted from
-  SYSTEM_BACKUP Phase 5. Operator's crontab covers the gap.
+## The single highest-leverage move
+
+Not more code: **complete the stalled celilo-mgr rollout** (publish the
+in-flight forgejo/capabilities work → `.deb` → apt → redeploy) and, with
+operator present, run the **#169 DB-remediation runbook**. That lands
+#155, #157, and #169 together and restores the reactive layer in
+production. Everything in Front 4 is waiting on it.
 
 ## Related
 
