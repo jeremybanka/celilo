@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# celilo-mcp — MCP server for agent-driven celilo e2e work (stdio transport).
+SOURCE="${BASH_SOURCE[0]}"
+while [ -L "$SOURCE" ]; do
+  DIR="$(cd "$(dirname "$SOURCE")" && pwd)"
+  SOURCE="$(readlink "$SOURCE")"
+  [[ "$SOURCE" != /* ]] && SOURCE="$DIR/$SOURCE"
+done
+SCRIPT_DIR="$(cd "$(dirname "$SOURCE")" && pwd)"
+PKG_DIR="$(dirname "$SCRIPT_DIR")"
+exec bun "$PKG_DIR/src/index.ts" "$@"
