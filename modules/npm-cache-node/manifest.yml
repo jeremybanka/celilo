@@ -115,11 +115,19 @@ variables:
 
 secrets:
   declares:
-    # No secrets in Phase 1 (pass-through read-cache only). Phase
-    # 3 (write-through publish) will add an upstream_publish_token
-    # for forwarding publishes to npmjs.com. Declared in a future
-    # manifest bump, not now — keeps the v1 surface small.
-    []
+    # Phase 3.1 (v2/NPM_CACHE_NODE.md, decision 7): gate the write
+    # path on a static, operator-set publish token. Same SHA-256
+    # token model as celilo-registry. Reads stay open (it's a
+    # mirror); this only gates PUT. On-demand token minting/
+    # revocation is the npm_registry capability (Phase 4).
+    #
+    # The upstream_publish_token (for forwarding publishes to
+    # npmjs.com) lands with the forwarding policy in a later bump.
+    - name: publish_tokens
+      type: string
+      required: true
+      description: "Newline-separated list of raw publish tokens accepted on PUT. Generate with: openssl rand -base64 32"
+      sensitive: true
 
 hooks:
   on_install:

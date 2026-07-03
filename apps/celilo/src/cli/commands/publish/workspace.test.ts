@@ -57,6 +57,7 @@ mock.module('./helpers', () => ({
   },
   listModuleDirs: () => [],
   readExternalProjectPaths: () => [],
+  readNpmPublishTarget: () => null,
   findPackageJsons: () => [],
   bareVersion: (s: string) => s.replace(/^[\s^~=><]+/, '').trim(),
   withOperator: (oldSpec: string, newVersion: string) => {
@@ -74,6 +75,10 @@ mock.module('./alpha', () => ({
     return { name: spec.slice(0, i), version: spec.slice(i + 1) };
   },
   stripAlphaSuffix: (v: string) => v.replace(/-alpha\.\d+$/, ''),
+  prereleaseDistTag: (v: string) => {
+    const dash = v.indexOf('-');
+    return dash === -1 ? undefined : v.slice(dash + 1).split('.')[0] || undefined;
+  },
   isAlphaVersion: (v: string) => /-alpha\.\d+$/.test(v),
   nextAlphaNumber: (name: string, semverCore: string) =>
     nextAlphaResponses[`${name}@${semverCore}`] ?? 0,
@@ -84,7 +89,7 @@ mock.module('./alpha', () => ({
   decideAlphaSkip: () => ({ skip: false }),
 }));
 
-const { planWorkspace } = await import('./workspace');
+const { planWorkspace, buildPublishArgs } = await import('./workspace');
 
 function buildBaseMap(): Map<string, string> {
   const m = new Map<string, string>();
@@ -295,6 +300,42 @@ describe('planWorkspace', () => {
           gitHead: 'fakehead00000000',
         }),
       ).toThrow('not an alpha');
+    });
+  });
+
+  describe('buildPublishArgs registry target', () => {
+    test('no target → default registry (unchanged behavior)', () => {
+      expect(buildPublishArgs({ name: '@celilo/cli', tag: undefined }, null)).toEqual([
+        'publish',
+        '--access',
+        'public',
+      ]);
+    });
+
+    test('target set → --registry appended for @celilo/* package', () => {
+      expect(
+        buildPublishArgs({ name: '@celilo/cli', tag: undefined }, 'https://npm.example.test/'),
+      ).toEqual(['publish', '--access', 'public', '--registry', 'https://npm.example.test/']);
+    });
+
+    test('tag and registry both present', () => {
+      expect(
+        buildPublishArgs({ name: '@celilo/cli', tag: 'alpha' }, 'https://npm.example.test/'),
+      ).toEqual([
+        'publish',
+        '--access',
+        'public',
+        '--tag',
+        'alpha',
+        '--registry',
+        'https://npm.example.test/',
+      ]);
+    });
+
+    test('non-@celilo package never gets the private registry', () => {
+      expect(
+        buildPublishArgs({ name: 'some-other-pkg', tag: undefined }, 'https://npm.example.test/'),
+      ).toEqual(['publish', '--access', 'public']);
     });
   });
 

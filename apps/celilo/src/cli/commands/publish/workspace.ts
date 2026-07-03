@@ -26,7 +26,7 @@ import {
   prereleaseDistTag,
   stripAlphaSuffix,
 } from './alpha';
-import { REPO_ROOT, isPublished, readPkg } from './helpers';
+import { REPO_ROOT, isPublished, readNpmPublishTarget, readPkg } from './helpers';
 import type {
   PackageJson,
   PublishMode,
@@ -320,6 +320,25 @@ export async function verifyPublishedDeps(
   }
 }
 
+/**
+ * Build the `bun publish` argv for a workspace item. When a private
+ * registry target is configured (a deployed npm-cache-node) AND the
+ * package is @celilo/*-scoped, point bun at it via --registry; otherwise
+ * publish to the default registry (npmjs — current behavior).
+ * v2/NPM_CACHE_NODE.md Phase 3.1 / v2/PUBLILO_CLI.md decision 10.
+ */
+export function buildPublishArgs(
+  item: Pick<WorkspaceItem, 'name' | 'tag'>,
+  registryTarget: string | null,
+): string[] {
+  const args = ['publish', '--access', 'public'];
+  if (item.tag) args.push('--tag', item.tag);
+  if (registryTarget && item.name.startsWith('@celilo/')) {
+    args.push('--registry', registryTarget);
+  }
+  return args;
+}
+
 // ─── Executor ──────────────────────────────────────────────────────
 
 export interface ExecuteWorkspaceInput {
@@ -334,6 +353,13 @@ export async function executeWorkspace(input: ExecuteWorkspaceInput): Promise<Pu
   const { items, workspaceVersions, mode, confirm } = input;
   const published: PublishResult['published'] = [];
   const skipped: string[] = [];
+
+  // When an npm-cache-node is configured, @celilo/* tarballs go there
+  // (the cache forwards upstream under policy); unset → npmjs.
+  const registryTarget = readNpmPublishTarget();
+  if (registryTarget) {
+    console.log(`\nPublishing @celilo/* to configured registry: ${registryTarget}`);
+  }
 
   for (const item of items) {
     const { pkg, name, baseVersion, versionToPublish } = item;
@@ -391,8 +417,7 @@ export async function executeWorkspace(input: ExecuteWorkspaceInput): Promise<Pu
       process.exit(1);
     }
 
-    const publishArgs = ['publish', '--access', 'public'];
-    if (item.tag) publishArgs.push('--tag', item.tag);
+    const publishArgs = buildPublishArgs(item, registryTarget);
 
     let publishStatus: number | null = null;
     let publishError: unknown = null;
@@ -434,7 +459,15 @@ export async function executeWorkspace(input: ExecuteWorkspaceInput): Promise<Pu
     }
 
     if (workspaceRewrites.length > 0) {
-      await verifyPublishedDeps(name, versionToPublish, workspaceRewrites);
+      // Verify against the same registry we published to — a cache node
+      // forwards upstream under policy, so the version may not be on
+      // npmjs yet.
+      await verifyPublishedDeps(
+        name,
+        versionToPublish,
+        workspaceRewrites,
+        registryTarget ?? undefined,
+      );
     }
 
     // Silence the unused-var warning on baseVersion — we keep the value
