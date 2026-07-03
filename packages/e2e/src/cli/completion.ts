@@ -138,6 +138,8 @@ _cele2e() {
         build-infra)
           _arguments \\
             '--save[Save Docker images to tarball after build]' \\
+            '--skip-modules[Skip .netapp packaging (only rebuild Docker images)]' \\
+            '--published[Bake management:latest with the published @celilo/cli from real npm]' \\
             '*:module directory:_directories'
           ;;
         shell)

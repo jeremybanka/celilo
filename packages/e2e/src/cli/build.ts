@@ -56,6 +56,13 @@ interface BuildOptions {
   moduleDirs: string[];
   save: boolean;
   skipModules: boolean;
+  /**
+   * Bake `management:latest` from the PUBLISHED @celilo/cli on real npm
+   * instead of the monorepo DEV cli served by the sim registry. Runs a
+   * standalone container on the default docker network (real internet) —
+   * the simulated topology has no route to npmjs.org.
+   */
+  published: boolean;
 }
 
 /**
@@ -497,7 +504,7 @@ function tagVanillaManagement(): void {
  * build-infra so the operator can't accidentally proceed with a
  * non-functional default management image.
  */
-function bakeManagement(pkgDir: string): void {
+function bakeManagement(pkgDir: string, published: boolean): void {
   const bakeScript = join(pkgDir, 'bin', 'e2e-bake-management');
   if (!existsSync(bakeScript)) {
     console.error(
@@ -507,9 +514,14 @@ function bakeManagement(pkgDir: string): void {
     process.exit(1);
   }
 
-  console.log(`${bold}Baking celilo into management:latest via install.sh...${reset}\n`);
+  console.log(
+    published
+      ? `${bold}Baking PUBLISHED @celilo/cli into management:latest from real npm...${reset}\n`
+      : `${bold}Baking celilo into management:latest via install.sh...${reset}\n`,
+  );
   const start = Date.now();
-  const result = spawnSync('bun', ['run', bakeScript], { stdio: 'inherit' });
+  const bakeArgs = ['run', bakeScript, ...(published ? ['--published'] : [])];
+  const result = spawnSync('bun', bakeArgs, { stdio: 'inherit' });
   const elapsed = Math.round((Date.now() - start) / 1000);
 
   if (result.status !== 0) {
@@ -584,7 +596,7 @@ function saveImages(pkgDir: string): void {
 }
 
 export async function runBuild(options: BuildOptions): Promise<void> {
-  const { pkgDir, moduleDirs, save, skipModules } = options;
+  const { pkgDir, moduleDirs, save, skipModules, published } = options;
   const netappsDir = join(pkgDir, 'netapps');
   mkdirSync(netappsDir, { recursive: true });
 
@@ -637,7 +649,7 @@ export async function runBuild(options: BuildOptions): Promise<void> {
   // simulated celilo.computer / npm registry. This is what makes the
   // default management image every test uses an actual product of
   // install.sh, rather than a parallel `bun add -g` pinning.
-  bakeManagement(pkgDir);
+  bakeManagement(pkgDir, published);
 
   // Pre-seed heavy app images so app-zone deploys load them from the cache
   // instead of pulling GB through the sim (ISS-0154).
