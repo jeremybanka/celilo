@@ -10,7 +10,8 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fetchPublishedTarball, fetchSiteFile } from '../src/cli/build';
+import { gzipSync } from 'node:zlib';
+import { fetchAptPool, fetchPublishedTarball, fetchSiteFile } from '../src/cli/build';
 
 const realFetch = globalThis.fetch;
 let tmp: string;
@@ -87,5 +88,54 @@ describe('fetchSiteFile', () => {
     stubFetch(() => new Response('', { status: 404 }));
     await fetchSiteFile('https://site.test', 'bootstrap.sh', tmp, { required: false });
     expect(existsSync(join(tmp, 'bootstrap.sh'))).toBe(false);
+  });
+});
+
+describe('fetchAptPool', () => {
+  // A Packages stanza only needs its Filename: line for our parser.
+  const packagesFor = (deb: string): string =>
+    `Package: celilo\nVersion: 1.2.3\nFilename: ${deb}\n\n`;
+
+  test('downloads each Filename: deb (deduped across arches) into the pool', async () => {
+    const amd64 = 'pool/main/c/celilo/celilo_1.2.3_amd64.deb';
+    const arm64 = 'pool/main/c/celilo/celilo_1.2.3_arm64.deb';
+    const boot = 'pool/main/c/celilo-bootstrap/celilo-bootstrap_1.2.3_all.deb';
+    stubFetch((url) => {
+      if (url.endsWith('/binary-amd64/Packages'))
+        return new Response(packagesFor(amd64) + packagesFor(boot));
+      if (url.endsWith('/binary-arm64/Packages'))
+        return new Response(packagesFor(arm64) + packagesFor(boot));
+      if (url.endsWith('.deb')) return new Response(new Uint8Array([0xde, 0xb0]));
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+
+    const count = await fetchAptPool('https://apt.test', tmp);
+
+    // amd64 + arm64 + one bootstrap (the arch-all deb is fetched once, not twice).
+    expect(count).toBe(3);
+    expect(existsSync(join(tmp, 'celilo_1.2.3_amd64.deb'))).toBe(true);
+    expect(existsSync(join(tmp, 'celilo_1.2.3_arm64.deb'))).toBe(true);
+    expect(existsSync(join(tmp, 'celilo-bootstrap_1.2.3_all.deb'))).toBe(true);
+  });
+
+  test('falls back to Packages.gz when uncompressed Packages is absent', async () => {
+    const boot = 'pool/main/c/celilo-bootstrap/celilo-bootstrap_1.2.3_all.deb';
+    stubFetch((url) => {
+      if (url.endsWith('/Packages')) return new Response('', { status: 404 });
+      if (url.endsWith('/Packages.gz'))
+        return new Response(gzipSync(Buffer.from(packagesFor(boot))));
+      if (url.endsWith('.deb')) return new Response(new Uint8Array([1]));
+      throw new Error(`unexpected fetch: ${url}`);
+    });
+
+    // Same deb advertised in both arch indexes → deduped to one download.
+    const count = await fetchAptPool('https://apt.test', tmp);
+    expect(count).toBe(1);
+    expect(existsSync(join(tmp, 'celilo-bootstrap_1.2.3_all.deb'))).toBe(true);
+  });
+
+  test('throws when the repo advertises no debs', async () => {
+    stubFetch(() => new Response('', { status: 404 }));
+    await expect(fetchAptPool('https://apt.test', tmp)).rejects.toThrow(/HTTP 404/);
   });
 });

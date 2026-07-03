@@ -1,0 +1,164 @@
+# npm-consumer-smoke — the recurrence gate for the monorepo-free @celilo/e2e
+# consumer path (Decision 1A, ce-1pe). Depends on the consumer-path work it
+# guards: ce-w8v (netapp fetch), ce-i2i (stageFromPublic caches), ce-fo6
+# (published-mode management bake).
+#
+# What it proves: a consumer with NO monorepo can `bun add @celilo/e2e`, run
+# `cele2e build-infra`, and `cele2e run <one test>` — end to end. The three
+# commits above made that possible; without this job the path rots silently
+# (byoi already proved it can).
+#
+# How it stays monorepo-free: we `bun pm pack` the current workspace @celilo/*
+# packages (freshly-packed, so a REGRESSION IN THE PENDING CHANGE is caught, not
+# just at release), serve them from the in-repo npm-registry-server, then install
+# and run everything from a clean dir OUTSIDE the checkout — cele2e only ever
+# sees the npm-installed package, never the monorepo. stageFromPublic fetches the
+# sim caches from that same local registry via CELILO_E2E_NPM_REGISTRY (ce-i2i).
+#
+# Single smoke test (e2e/tests/smoke.test.ts), not the full suite — this is a
+# tripwire, not coverage. Runs on the builder (host mode) for Docker, like
+# cele2e-nightly.
+#
+# TRIGGER: pushes that touch the consumer path or publish tooling (any ref —
+# includes a release version-bump commit, which touches packages/e2e/package.json)
+# + manual dispatch (release.yml can dispatch this for an explicit release smoke).
+# Path-filtered rather than ref-filtered on purpose: a `tags:` filter with no
+# `branches:` would fire ONLY on tag pushes and silently skip the packages/e2e
+# branch changes this gate exists to catch. NOT on every PR — no pull_request:
+# trigger — and the job is heavy (Docker build-infra), so it only runs when the
+# consumer-path source actually changes.
+name: npm-consumer-smoke
+
+on:
+  push:
+    paths:
+      - "packages/e2e/**"
+      - "packages/registry-server/**"
+      - "apps/celilo/scripts/publish.ts"
+  workflow_dispatch:
+
+jobs:
+  npm-consumer-smoke:
+    runs-on: celilo-builder
+
+    env:
+      REGISTRY_PORT: "4873"
+      # Clean consumer dir OUTSIDE the checkout — no `modules/` ancestor, so
+      # cele2e cannot fall back to monorepo discovery. This is the whole point.
+      CONSUMER_DIR: "${{ github.workspace }}/../npm-consumer-smoke"
+      TARBALLS_DIR: "${{ github.workspace }}/../celilo-tarballs"
+
+    steps:
+      - name: Checkout (git-native, token auth — no JS action / node)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          host="${GITHUB_SERVER_URL#http*://}"
+          git init -q .
+          git remote add origin "https://token:${TOKEN}@${host}/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git checkout -q "${GITHUB_SHA}"
+
+      # Put bun on PATH for ALL later steps. The consumer steps run from a dir
+      # OUTSIDE the checkout, where `mise exec` can't find .mise.toml — and the
+      # cele2e launcher `exec bun` directly (bypassing mise shims) — so a plain
+      # `bun` on PATH is required, not a `mise exec --` prefix.
+      - name: Materialize toolchain (mise -> bun on PATH)
+        run: |
+          set -eu
+          mise install --yes
+          dirname "$(mise which bun)" >> "$GITHUB_PATH"
+
+      # Freshly pack the current workspace @celilo/* packages (the same 5 that
+      # stageFromPublic's PUBLISHED_CELILO_PACKAGES expects). No workspace
+      # install needed — `bun pm pack` just tars each package's files[].
+      - name: Pack workspace @celilo/* (freshly-packed consumer inputs)
+        run: |
+          set -eu
+          bun run packages/e2e/scripts/pack-celilo-packages.ts \
+            --dest="${TARBALLS_DIR}"
+
+      # Serve the freshly-packed tarballs from the in-repo npm-registry-server on
+      # localhost. build-infra's stageFromPublic and the consumer `bun add` both
+      # resolve @celilo/* from here — nothing hits real npm for @celilo/*.
+      # REGISTRY_URL must be a host-reachable URL: it's advertised verbatim in
+      # the packument's tarball URLs.
+      - name: Start local npm registry (serves freshly-packed @celilo/*)
+        run: |
+          set -eu
+          PACKUMENT_DIR="${TARBALLS_DIR}" \
+          PORT="${REGISTRY_PORT}" \
+          REGISTRY_URL="http://localhost:${REGISTRY_PORT}" \
+            bun run packages/e2e/npm-registry-server/src/server.ts \
+            > "${GITHUB_WORKSPACE}/../registry.log" 2>&1 &
+          echo "$!" > "${GITHUB_WORKSPACE}/../registry.pid"
+          # Wait for the packument endpoint to answer before continuing.
+          for i in $(seq 1 30); do
+            if curl -sf "http://localhost:${REGISTRY_PORT}/@celilo/e2e" >/dev/null; then
+              echo "local npm registry up on :${REGISTRY_PORT}"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "local npm registry did not come up:"; cat "${GITHUB_WORKSPACE}/../registry.log"; exit 1
+
+      # The monorepo-free install: a clean dir, a @celilo-scoped registry (only
+      # @celilo/* redirects to local; everything else = real npm), then
+      # `bun add @celilo/e2e`. Bring our own test (the consumer writes one; we
+      # provide smoke.test.ts). This dir has no `modules/` ancestor, so cele2e
+      # runs purely off the installed package.
+      - name: Install @celilo/e2e in a clean monorepo-free consumer dir
+        run: |
+          set -eu
+          rm -rf "${CONSUMER_DIR}"
+          mkdir -p "${CONSUMER_DIR}/tests"
+          cp e2e/tests/smoke.test.ts "${CONSUMER_DIR}/tests/"
+          cd "${CONSUMER_DIR}"
+          echo '{"name":"npm-consumer-smoke","private":true}' > package.json
+          printf '[install.scopes]\ncelilo = "http://localhost:%s"\n' "${REGISTRY_PORT}" > bunfig.toml
+          bun add @celilo/e2e
+          test -x node_modules/.bin/cele2e
+          ./node_modules/.bin/cele2e version
+
+      # build-infra from the INSTALLED package (consumer mode): stageFromPublic
+      # fetches the sim caches from our local registry (@celilo/* tarballs) +
+      # the real celilo.computer install.sh. Produces the Docker images the
+      # smoke test needs — no monorepo source involved.
+      - name: cele2e build-infra (consumer mode)
+        working-directory: ${{ env.CONSUMER_DIR }}
+        env:
+          CELILO_E2E_NPM_REGISTRY: "http://localhost:4873"
+        run: ./node_modules/.bin/cele2e build-infra
+
+      # The actual tripwire: run the one smoke test through the installed cele2e.
+      # --ci: plain log output (see cele2e-nightly for the PTY-redraw rationale).
+      - name: cele2e run smoke
+        working-directory: ${{ env.CONSUMER_DIR }}
+        run: |
+          set -o pipefail
+          DIAG="${HOME}/npm-consumer-smoke-diag/${GITHUB_RUN_NUMBER:-manual}"
+          mkdir -p "${DIAG}"
+          ./node_modules/.bin/cele2e run smoke --ci 2>&1 | tee "${DIAG}/smoke.log"
+
+      # Preserve diagnostics outside the workspace (survives the post-job wipe)
+      # and tail them into this job log. Mirrors cele2e-nightly. always() so a
+      # failure is diagnosable.
+      - name: Preserve diagnostics
+        if: always()
+        run: |
+          DIAG="${HOME}/npm-consumer-smoke-diag/${GITHUB_RUN_NUMBER:-manual}"
+          mkdir -p "${DIAG}"
+          LATEST=$(ls -td "${CONSUMER_DIR}"/results/*/ 2>/dev/null | head -1)
+          if [ -n "${LATEST}" ]; then cp -r "${LATEST}" "${DIAG}/results" 2>/dev/null || true; fi
+          echo "=== preserved diagnostics at builder:${DIAG} ==="
+          if [ -f "${DIAG}/smoke.log" ]; then
+            echo "=== smoke.log tail (last 120 lines) ==="
+            tail -120 "${DIAG}/smoke.log"
+          fi
+
+      - name: Stop local npm registry
+        if: always()
+        run: |
+          PID_FILE="${GITHUB_WORKSPACE}/../registry.pid"
+          [ -f "${PID_FILE}" ] && kill "$(cat "${PID_FILE}")" 2>/dev/null || true

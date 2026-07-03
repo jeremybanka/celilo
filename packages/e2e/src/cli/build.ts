@@ -21,6 +21,7 @@
 import { execSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { stageAptRepo } from '../../scripts/stage-apt-repo';
 import { ensureRegistryServerBundle } from '../registry-bundle';
 
@@ -192,11 +193,11 @@ const PUBLISHED_CELILO_PACKAGES = [
  *   .npm-registry-cache/   ← published @celilo/* tarballs (npm registry)
  *   .celilo-website-cache/ ← install.sh from https://celilo.computer (all the
  *                            bake step's `curl celilo.computer/install.sh` needs)
- *   .apt-repo-cache/pool/  ← empty; only the bootstrap-apt test needs real
- *                            debs, and it fails loudly (empty repo) if run.
+ *   .apt-repo-cache/pool/  ← real celilo + celilo-bootstrap .debs fetched from
+ *                            apt.celilo.computer (only bootstrap-apt needs them).
  *
  * Sources are overridable via CELILO_E2E_NPM_REGISTRY / CELILO_E2E_WEBSITE_BASE
- * (used by the monorepo-free CI smoke test, ce-1pe).
+ * / CELILO_E2E_APT_BASE (used by the monorepo-free CI smoke test, ce-1pe).
  */
 async function stageFromPublic(pkgDir: string): Promise<void> {
   console.log(`${bold}Staging simulator inputs (npm-consumer mode)...${reset}\n`);
@@ -235,19 +236,70 @@ async function stageFromPublic(pkgDir: string): Promise<void> {
   await fetchSiteFile(websiteBase, 'bootstrap.sh', websiteCache, { required: false });
   console.log(`${green}✔${reset}  ${dim}${Math.round((Date.now() - t1) / 1000)}s${reset}`);
 
-  // (c) apt-repo-cache/pool: empty is enough for build-infra — Dockerfile.
-  // apt-repo-sim only needs the pool dir to exist for its COPY. Only the
-  // bootstrap-apt test needs real debs, and it fails loudly (empty repo)
-  // rather than silently. Fetching them from apt.celilo.computer is a
-  // follow-up (ce-849).
+  // (c) apt-repo-cache/pool: the real celilo + celilo-bootstrap .debs, fetched
+  // from apt.celilo.computer so the bootstrap-apt test's `apt install
+  // celilo-bootstrap` resolves. Only that test exercises this path; if the
+  // fetch fails we leave the pool empty (build-infra still succeeds for
+  // everyone) and bootstrap-apt fails loudly with the sim's "empty repo".
+  const aptBase = (process.env.CELILO_E2E_APT_BASE ?? 'https://apt.celilo.computer').replace(
+    /\/+$/,
+    '',
+  );
   const pool = join(pkgDir, '.apt-repo-cache', 'pool');
   rmSync(join(pkgDir, '.apt-repo-cache'), { recursive: true, force: true });
   mkdirSync(pool, { recursive: true });
-  console.log(
-    `  ${'apt-repo (pool)'.padEnd(28)} ${yellow}empty${reset}  ${dim}(bootstrap-apt needs real debs)${reset}`,
-  );
+  process.stdout.write(`  ${'apt-repo (fetch)'.padEnd(28)} `);
+  const t2 = Date.now();
+  try {
+    const count = await fetchAptPool(aptBase, pool);
+    console.log(
+      `${green}✔${reset}  ${dim}${Math.round((Date.now() - t2) / 1000)}s, ${count} deb(s)${reset}`,
+    );
+  } catch (err) {
+    console.log(
+      `${yellow}empty${reset}  ${dim}(${err instanceof Error ? err.message : String(err)})${reset}`,
+    );
+  }
 
   console.log('');
+}
+
+/**
+ * Fetch the celilo + celilo-bootstrap .debs from a real apt repo laid out like
+ * apt.celilo.computer (`deb <base>/ stable main`) into `pool`. Parses the
+ * per-arch Packages index for its `Filename: pool/...` entries and downloads
+ * each referenced .deb (deduped across arches, so the arch-all bootstrap deb is
+ * fetched once). Returns the number of debs staged; throws if none were found.
+ */
+export async function fetchAptPool(base: string, pool: string): Promise<number> {
+  const filenames = new Set<string>();
+  for (const arch of ['amd64', 'arm64']) {
+    const dir = `${base}/dists/stable/main/binary-${arch}`;
+    const packages = await fetchPackagesIndex(dir);
+    for (const line of packages.split('\n')) {
+      const m = line.match(/^Filename:\s*(\S+)/);
+      if (m) filenames.add(m[1]);
+    }
+  }
+  if (filenames.size === 0) {
+    throw new Error(`no debs in ${base} stable/main — repo layout changed?`);
+  }
+  for (const filename of filenames) {
+    const url = `${base}/${filename}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`fetching ${url}: HTTP ${res.status}`);
+    writeFileSync(join(pool, basename(filename)), Buffer.from(await res.arrayBuffer()));
+  }
+  return filenames.size;
+}
+
+/** Fetch a Packages index from an apt binary-<arch> dir, uncompressed or .gz. */
+async function fetchPackagesIndex(dir: string): Promise<string> {
+  const plain = await fetch(`${dir}/Packages`);
+  if (plain.ok) return await plain.text();
+  const gz = await fetch(`${dir}/Packages.gz`);
+  if (!gz.ok) throw new Error(`fetching ${dir}/Packages(.gz): HTTP ${gz.status}`);
+  return gunzipSync(Buffer.from(await gz.arrayBuffer())).toString('utf8');
 }
 
 /**

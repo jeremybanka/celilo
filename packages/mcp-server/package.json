@@ -1,0 +1,23 @@
+{
+  "name": "@celilo/mcp-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MCP server for agent-driven celilo work: e2e run orchestration over the event bus + environment introspection. Dev/ops tool, not shipped to consumers.",
+  "type": "module",
+  "main": "./src/index.ts",
+  "bin": {
+    "celilo-mcp": "./bin/celilo-mcp"
+  },
+  "scripts": {
+    "start": "bun run src/index.ts",
+    "test": "bun test tests/",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@celilo/event-bus": "workspace:^"
+  },
+  "devDependencies": {
+    "bun-types": "latest",
+    "typescript": "^5.9.3"
+  }
+}
