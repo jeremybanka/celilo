@@ -18,9 +18,11 @@ import { ZONE_GATEWAYS } from './types';
  * - **npm-installed consumer** (lunacycle and friends) — `../../modules`
  *   would resolve to `<consumer>/node_modules/modules`, which doesn't
  *   exist. Docker fails the mount with "permission denied" trying to
- *   create that path. Instead we bind the pre-shipped `./netapps/` dir
- *   (always present in the npm tarball) to `/uploads`, and the registry's
- *   scanUploadsDir picks up the .netapp files.
+ *   create that path. Instead we bind the local `./netapps/` dir to
+ *   `/uploads`, and the registry's scanUploadsDir picks up the .netapp
+ *   files. That dir is populated at `cele2e build-infra` time by fetching
+ *   the standard-module netapps from the public registry (see
+ *   stageNetappsFromRegistry in cli/build.ts) — consumers vendor nothing.
  *
  * Detection: check whether the would-be monorepo modules dir is real.
  * `import.meta.dir` is `<pkgDir>/src/`, so `../../../modules` from there

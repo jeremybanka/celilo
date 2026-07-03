@@ -19,7 +19,7 @@
  */
 
 import { execSync, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { ensureRegistryServerBundle } from '../registry-bundle';
 import { stageAptRepo } from '../../scripts/stage-apt-repo';
@@ -199,6 +199,58 @@ function packageNetapp(moduleDir: string, netappsDir: string): void {
   })();
 
   console.log(`${green}✔${reset}  ${dim}${elapsed}s  ${size}${reset}`);
+}
+
+/**
+ * Consumer (npm-installed) staging: fetch standard-module .netapps from the
+ * public celilo registry into `netappsDir`. In the monorepo we package these
+ * from source (packageNetapp); an npm consumer has no `modules/` source, so
+ * getRegistryVolumes() binds `./netapps` into the sim registry and we fill it
+ * here at build-infra time (which has network — the test RUN stays hermetic
+ * against the local sim). No version-pinning: the capability system governs
+ * compatibility at import time (validateCapabilityAccess), surfacing a
+ * mismatch as an actionable import error rather than a brittle lockfile.
+ */
+export async function stageNetappsFromRegistry(netappsDir: string): Promise<void> {
+  const base = (process.env.CELILO_REGISTRY_URL ?? 'https://celilo.computer/registry').replace(
+    /\/+$/,
+    '',
+  );
+  console.log(`${bold}Fetching standard-module netapps from registry...${reset}`);
+  console.log(`  ${dim}${base}${reset}\n`);
+
+  // ponytail: single page (per_page=100). Paginate if >100 modules ever ship.
+  const listUrl = `${base}/api/v1/modules?per_page=100`;
+  const listResp = await fetch(listUrl, { signal: AbortSignal.timeout(30_000) });
+  if (!listResp.ok) {
+    console.error(`${red}Registry list failed: HTTP ${listResp.status} ${listUrl}${reset}`);
+    process.exit(1);
+  }
+  const { modules } = (await listResp.json()) as {
+    modules: Array<{ name: string; max_version: string }>;
+  };
+  if (!modules || modules.length === 0) {
+    console.error(`${red}Registry returned no modules — nothing to stage${reset}`);
+    process.exit(1);
+  }
+
+  for (const { name, max_version } of modules) {
+    process.stdout.write(`  ${name.padEnd(20)} `);
+    const t0 = Date.now();
+    const dlUrl = `${base}/api/v1/modules/${encodeURIComponent(name)}/${encodeURIComponent(max_version)}/download`;
+    const resp = await fetch(dlUrl, { signal: AbortSignal.timeout(60_000) });
+    if (!resp.ok) {
+      console.log(`${red}✗${reset}`);
+      console.error(`${red}  download failed: HTTP ${resp.status} ${dlUrl}${reset}`);
+      process.exit(1);
+    }
+    const bytes = new Uint8Array(await resp.arrayBuffer());
+    writeFileSync(join(netappsDir, `${name}.netapp`), bytes);
+    console.log(
+      `${green}✔${reset}  ${dim}${max_version}  ${Math.round((Date.now() - t0) / 1000)}s  ${(bytes.length / 1024).toFixed(0)}KB${reset}`,
+    );
+  }
+  console.log('');
 }
 
 function buildDockerImages(pkgDir: string): void {
@@ -381,7 +433,7 @@ function saveImages(pkgDir: string): void {
   console.log('\nTo restore after colima restart:\n  cele2e load');
 }
 
-export function runBuild(options: BuildOptions): void {
+export async function runBuild(options: BuildOptions): Promise<void> {
   const { pkgDir, moduleDirs, save, skipModules } = options;
   const netappsDir = join(pkgDir, 'netapps');
   mkdirSync(netappsDir, { recursive: true });
@@ -412,6 +464,12 @@ export function runBuild(options: BuildOptions): void {
         packageNetapp(dir, netappsDir);
       }
       console.log('');
+    } else {
+      // npm consumer: no `modules/` source to package from — fetch the
+      // standard-module netapps from the registry so the sim registry
+      // (which binds ./netapps) has something to serve. Consumers need
+      // zero vendored module binaries.
+      await stageNetappsFromRegistry(netappsDir);
     }
   }
 

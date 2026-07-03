@@ -385,7 +385,7 @@ switch (command) {
       }
       throw err;
     }
-    runBuild({ pkgDir: PKG_DIR, moduleDirs, save, skipModules });
+    await runBuild({ pkgDir: PKG_DIR, moduleDirs, save, skipModules });
     break;
   }
 
