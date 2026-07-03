@@ -22,7 +22,12 @@
  *   4. Upstream-down resilience — break egress to npm-registry-sim;
  *      cached package still installs; uncached package fails loudly
  *      (no silent 404).
- *   5. Uninstall cleanly — module remove unwinds the Caddy route.
+ *   5. Private-publish round-trip (Phase 3.1) — publish a synthetic
+ *      @celilo/dummy@0.1.0 with the operator token; resolve it from
+ *      the npm-internal.<fqdn> LAN vantage with upstream egress
+ *      BLOCKED (local-origin proof); confirm an unknown public
+ *      package still passes through once upstream is restored.
+ *   6. Uninstall cleanly — module remove unwinds the Caddy route.
  *
  * Topology: direct-internet (single firewall, no greenwave). Caddy
  * in DMZ fronts the cache on https://npm.iamtheinternet.org. The
@@ -47,7 +52,14 @@ const DOMAIN = 'iamtheinternet.org';
 const NPM_CACHE_FQDN = `npm.${DOMAIN}`;
 const PEBBLE_CERT = '/usr/local/share/ca-certificates/pebble-acme-root.crt';
 
-const DNS_INT_IP = '192.168.0.10';
+// Knot runs in the DMZ — its manifest requires `zone: dmz` (source-based
+// split-horizon views need the querying client's real source IP, which
+// only survives in a protected zone). Its :53 resolver is reachable from
+// the internal LAN via an auto-allocated internal-subnet ingress (what
+// management's resolv.conf points at). So knot's HOST is a dmz machine,
+// distinct from caddy's — co-locating both on one dmz box is rejected by
+// infrastructure selection.
+const DNS_DMZ_IP = '10.0.10.11';
 const NPM_CACHE_IP = '10.0.20.51';
 const TSIG_KEY = 'Y2VsaWxvLW5wbS1jYWNoZS10ZXN0LXRzaWcta2V5';
 
@@ -63,6 +75,28 @@ const UPSTREAM_NPM = 'http://npm-registry.lab';
 // Pre-staged by packages/e2e/scripts/pack-celilo-packages.ts during
 // build-infra. Small + always present.
 const TEST_PKG = '@celilo/event-bus';
+
+// ── Phase 3.1: private-publish round-trip fixtures ───────────────────────────
+// Static operator-set publish token the deployed cache accepts on PUT
+// (set as the `publish_tokens` secret in stage 1 → rendered into the
+// cache's PUBLISH_TOKENS env). Reads stay open; this only gates PUT.
+const PUBLISH_TOKEN = 'ce-npm-cache-e2e-publish-token-AAAA0000';
+// Split-horizon internal hostname knot registers for the cache
+// (npm-internal.<fqdn> → cache container IP). LAN consumers reach the
+// cache directly on its HTTP port, bypassing the caddy/firewall hairpin.
+const NPM_INTERNAL_FQDN = `npm-internal.${NPM_CACHE_FQDN}`;
+const INTERNAL_REGISTRY = `http://${NPM_INTERNAL_FQDN}:3000`;
+// Synthetic local-origin package — published only to this cache, never
+// on the upstream sim. Proves local-before-upstream serving.
+const DUMMY_PKG = '@celilo/dummy';
+const DUMMY_VERSION = '0.1.0';
+// An @celilo/* package that IS on the upstream sim but not yet cached
+// (cli-display has no deps → clean pass-through). Proves an unknown
+// package still traverses to upstream via the internal vantage.
+const PASSTHROUGH_PKG = '@celilo/cli-display';
+// npm-registry-sim's shared IP (packages/e2e/src/simulator-ips.ts) — the
+// cache's upstream. Blocking egress to it isolates local-origin serving.
+const UPSTREAM_SIM_IP = '100.64.0.59';
 
 describe('npm-cache-node deploy', () => {
   let net: NetworkHandle;
@@ -82,9 +116,8 @@ describe('npm-cache-node deploy', () => {
     try {
       net = await network()
         .topology('direct-internet')
-        .dmz({ caddy: '10.0.10.10' })
+        .dmz({ caddy: '10.0.10.10', 'dns-int': DNS_DMZ_IP })
         .app({ 'npm-cache': NPM_CACHE_IP })
-        .internal({ 'dns-int': DNS_INT_IP })
         .observe('publicInternet')
         .start();
 
@@ -101,10 +134,10 @@ describe('npm-cache-node deploy', () => {
       await net.deployFirewall({ zones: ['dmz', 'app'] });
 
       progress('adding machines', 'machines added');
-      await net.celilo('machine add 10.0.10.10 --ssh-user root');
+      await net.celilo('machine add 10.0.10.10 --ssh-user root --zone dmz');
       await net.celilo(`machine add ${NPM_CACHE_IP} --ssh-user root --earmark npm-cache-node`);
       await net.celilo(
-        `machine add ${DNS_INT_IP} --ssh-user root --earmark knot-unbound-internal`,
+        `machine add ${DNS_DMZ_IP} --ssh-user root --zone dmz --earmark knot-unbound-internal`,
       );
 
       progress('importing modules', 'modules imported');
@@ -116,7 +149,9 @@ describe('npm-cache-node deploy', () => {
 
       progress('configuring modules', 'modules configured');
       await net.celilo(`module secret set knot-unbound-internal tsig_key ${TSIG_KEY}`);
-      await net.celilo(`module config set knot-unbound-internal upstream_dns ${publicResolverIp()}`);
+      await net.celilo(
+        `module config set knot-unbound-internal upstream_dns ${publicResolverIp()}`,
+      );
       await net.celilo(`module config set knot-unbound-internal domain ${DOMAIN}`);
       await net.celilo(
         `module secret set namecheap ddns_passwords '${JSON.stringify({ [DOMAIN]: 'test123' })}'`,
@@ -127,9 +162,7 @@ describe('npm-cache-node deploy', () => {
       // setup.ts will call public_web.registerReverseProxy which
       // requires the hostname to already be in caddy's list — same
       // pattern forgejo uses.)
-      await net.celilo(
-        `module config set caddy hostnames '["www.${DOMAIN}","${NPM_CACHE_FQDN}"]'`,
-      );
+      await net.celilo(`module config set caddy hostnames '["www.${DOMAIN}","${NPM_CACHE_FQDN}"]'`);
       await net.celilo(`module config set caddy acme_email ${ADMIN_EMAIL}`);
       await net.configureAcme();
 
@@ -137,6 +170,10 @@ describe('npm-cache-node deploy', () => {
       // Point at the in-simulator npm registry (http://npm-registry.lab)
       // instead of the real npmjs.com.
       await net.celilo(`module config set npm-cache-node upstream_registry ${UPSTREAM_NPM}`);
+      // Operator-set publish token (Phase 3.1). Rendered into the cache's
+      // env as PUBLISH_TOKENS; gates the PUT publish path exercised in
+      // stage 5. Reads stay open.
+      await net.celilo(`module secret set npm-cache-node publish_tokens ${PUBLISH_TOKEN}`);
 
       progress('deploying namecheap', 'namecheap deployed');
       await net.celilo('module deploy namecheap');
@@ -161,10 +198,7 @@ describe('npm-cache-node deploy', () => {
       // module needs to publish) will exercise fw-ext.
 
       progress('verifying cache systemd unit is active', 'cache active');
-      const unit = await net.exec(
-        'npm-cache',
-        'systemctl is-active npm-cache-node',
-      );
+      const unit = await net.exec('npm-cache', 'systemctl is-active npm-cache-node');
       expect(unit.stdout.trim()).toBe('active');
 
       progress('verifying cache /-/ping responds on the container', 'cache pingable');
@@ -230,10 +264,7 @@ describe('npm-cache-node deploy', () => {
     // Storage layout: <dataDir>/<scope>/<basename>/<version>.tgz.
     // We don't know the exact resolved version — just assert that
     // SOMETHING .tgz landed under @celilo/event-bus/.
-    const lsResult = await net.exec(
-      'npm-cache',
-      'ls /var/lib/npm-cache/@celilo/event-bus/ 2>&1',
-    );
+    const lsResult = await net.exec('npm-cache', 'ls /var/lib/npm-cache/@celilo/event-bus/ 2>&1');
     expect(lsResult.exitCode).toBe(0);
     expect(lsResult.stdout).toMatch(/\.tgz/);
 
@@ -258,7 +289,7 @@ describe('npm-cache-node deploy', () => {
       'npm-cache',
       'journalctl -u npm-cache-node --no-pager | grep -c "MISS, cached" || true',
     );
-    const baselineCount = parseInt(baseline.stdout.trim() || '0', 10);
+    const baselineCount = Number.parseInt(baseline.stdout.trim() || '0', 10);
 
     progress('re-running bun add in a fresh dir on management', 'second install done');
     const npmrc = `@celilo:registry=https://${NPM_CACHE_FQDN}`;
@@ -269,11 +300,13 @@ describe('npm-cache-node deploy', () => {
       'cd /tmp/npm-test-2',
       `printf '%s\\n' '${npmrc}' > .npmrc`,
       'bun init -y >/dev/null 2>&1 || true',
-      // Clear bun's local install cache so it actually hits the
-      // network (= our cache), not bun's per-user cache from
-      // stage 2.
-      'rm -rf ~/.bun/install/cache',
-      `NODE_EXTRA_CA_CERTS=${PEBBLE_CERT} bun add ${TEST_PKG}`,
+      // Cold bun cache via a fresh dir so the install actually hits the
+      // network (= our cache), not bun's per-user cache from stage 2.
+      // The default ~/.bun/install/cache is a tmpfs MOUNT on the
+      // management image, so `rm -rf` on it fails EBUSY — point bun at a
+      // throwaway dir instead.
+      'rm -rf /tmp/bun-cache-s3',
+      `BUN_INSTALL_CACHE_DIR=/tmp/bun-cache-s3 NODE_EXTRA_CA_CERTS=${PEBBLE_CERT} bun add ${TEST_PKG}`,
     ].join(' && ');
     const installResult = await net.exec('management', setupCmds, 120_000);
     expect(installResult.exitCode).toBe(0);
@@ -283,7 +316,7 @@ describe('npm-cache-node deploy', () => {
       'npm-cache',
       'journalctl -u npm-cache-node --no-pager | grep -c "MISS, cached" || true',
     );
-    const afterCount = parseInt(after.stdout.trim() || '0', 10);
+    const afterCount = Number.parseInt(after.stdout.trim() || '0', 10);
     expect(afterCount).toBe(baselineCount);
 
     progress.done('cache HIT verified');
@@ -314,10 +347,7 @@ describe('npm-cache-node deploy', () => {
     // packages/e2e/src/simulator-ips.ts:33). Block that specifically
     // so other traffic from the cache (e.g. DNS lookups, package
     // verification) keeps working.
-    await net.exec(
-      'npm-cache',
-      'iptables -I OUTPUT -d 100.64.0.59 -j REJECT',
-    );
+    await net.exec('npm-cache', 'iptables -I OUTPUT -d 100.64.0.59 -j REJECT');
 
     try {
       progress('installing an UNCACHED package — must fail loudly', 'uncached fails');
@@ -332,8 +362,9 @@ describe('npm-cache-node deploy', () => {
         'cd /tmp/npm-test-uncached',
         `printf '%s\\n' '${npmrc}' > .npmrc`,
         'bun init -y >/dev/null 2>&1 || true',
-        'rm -rf ~/.bun/install/cache',
-        `NODE_EXTRA_CA_CERTS=${PEBBLE_CERT} bun add @celilo/capabilities 2>&1 || true`,
+        // Cold cache in a throwaway dir (default cache dir is a tmpfs mount).
+        'rm -rf /tmp/bun-cache-s4',
+        `BUN_INSTALL_CACHE_DIR=/tmp/bun-cache-s4 NODE_EXTRA_CA_CERTS=${PEBBLE_CERT} bun add @celilo/capabilities 2>&1 || true`,
       ].join(' && ');
       const uncachedInstall = await net.exec('management', uncachedCmds, 60_000);
       // Should fail to install. Exact exit code depends on bun;
@@ -344,18 +375,179 @@ describe('npm-cache-node deploy', () => {
       ).toBe(true);
     } finally {
       progress('restoring egress', 'upstream restored');
-      await net.exec(
-        'npm-cache',
-        'iptables -D OUTPUT -d 100.64.0.59 -j REJECT || true',
-      );
+      await net.exec('npm-cache', 'iptables -D OUTPUT -d 100.64.0.59 -j REJECT || true');
     }
 
     progress.done('upstream-down behavior verified');
   }, 240_000);
 
-  // ── Stage 5: uninstall cleanly ────────────────────────────────────────────
+  // ── Stage 5: private-publish round-trip (v2/NPM_CACHE_NODE.md Phase 3.1) ──
+  //
+  // The write path. Publish a synthetic @celilo/dummy@0.1.0 to the
+  // deployed cache with the operator token, then prove the LAN-internal
+  // vantage (npm-internal.<fqdn>) resolves the locally-published version
+  // from local origin — verified the strong way, by blocking the cache's
+  // egress to upstream and showing the install STILL succeeds (it can
+  // only be coming from disk). Finally, with upstream restored, an
+  // unknown-but-public package still traverses to the upstream sim
+  // through the same internal registry.
+  //
+  // Publish goes through the caddy HTTPS name (the proven-reachable
+  // ingress); the resolve half uses the internal http://…:3000 name the
+  // task calls for. Tarball dist URLs the cache serves point at
+  // SELF_BASE_URL (the caddy name), so tarball bytes flow caddy→cache
+  // either way — that hop is upstream-independent, so local origin holds
+  // even with egress blocked.
 
-  test('stage 5: module remove npm-cache-node unwinds cleanly', async () => {
+  test('stage 5: private-publish round-trip against npm-cache-node', async () => {
+    requireStage('prerequisites');
+
+    // Sanity: the internal split-horizon name resolves AND the app-zone
+    // cache is reachable from the internal LAN vantage. A clear failure
+    // here means dns_internal wiring or inter-zone routing, not publish.
+    progress('probing cache via internal hostname', 'internal vantage reachable');
+    await net.waitFor(
+      async () => {
+        const r = await net.exec('management', `curl -sf --max-time 5 ${INTERNAL_REGISTRY}/-/ping`);
+        return r.exitCode === 0 && r.stdout.includes('pong');
+      },
+      30_000,
+      'cache reachable via internal hostname',
+    );
+
+    // ── publish @celilo/dummy@0.1.0 with a valid token ──────────────────
+    progress('publishing @celilo/dummy@0.1.0 with operator token', 'published');
+    // Files + npmrc are base64-piped to dodge dockerExec's host-shell
+    // wrapping (CLAUDE.md gotcha: literal-`\n`, `$(...)` eval, quote
+    // termination). Publish over the caddy HTTPS ingress with the token.
+    const pkgJsonB64 = Buffer.from(
+      `${JSON.stringify({
+        name: DUMMY_PKG,
+        version: DUMMY_VERSION,
+        description: 'synthetic celilo e2e local-origin fixture',
+        main: 'index.js',
+        license: 'MIT',
+      })}\n`,
+    ).toString('base64');
+    const indexB64 = Buffer.from('module.exports = { dummy: true };\n').toString('base64');
+    const publishNpmrcB64 = Buffer.from(
+      [
+        `@celilo:registry=https://${NPM_CACHE_FQDN}`,
+        `//${NPM_CACHE_FQDN}/:_authToken=${PUBLISH_TOKEN}`,
+        '',
+      ].join('\n'),
+    ).toString('base64');
+    const publishCmds = [
+      'set -e',
+      'rm -rf /tmp/dummy-pkg',
+      'mkdir -p /tmp/dummy-pkg',
+      'cd /tmp/dummy-pkg',
+      `echo ${pkgJsonB64} | base64 -d > package.json`,
+      `echo ${indexB64} | base64 -d > index.js`,
+      `echo ${publishNpmrcB64} | base64 -d > .npmrc`,
+      `NODE_EXTRA_CA_CERTS=${PEBBLE_CERT} bun publish --access public --registry https://${NPM_CACHE_FQDN} 2>&1`,
+    ].join(' && ');
+    const publishResult = await net.exec('management', publishCmds, 90_000);
+    if (publishResult.exitCode !== 0) {
+      console.error('=== STAGE 5 PUBLISH FAILED ===');
+      console.error(`stdout:\n${publishResult.stdout}`);
+      console.error(`stderr:\n${publishResult.stderr}`);
+      console.error('===');
+    }
+    expect(publishResult.exitCode).toBe(0);
+
+    progress('verifying the tarball landed in local-origin storage', 'stored local');
+    // storeLocal layout: <dataDir>/<scope>/<name>/<version>.tgz.
+    const lsResult = await net.exec('npm-cache', `ls /var/lib/npm-cache/${DUMMY_PKG}/ 2>&1`);
+    expect(lsResult.exitCode).toBe(0);
+    expect(lsResult.stdout).toContain(`${DUMMY_VERSION}.tgz`);
+
+    // ── resolve from the internal vantage with upstream BLOCKED ─────────
+    // A successful install with egress to the upstream sim cut can only
+    // be served from local origin — the unambiguous proof.
+    progress('blocking cache egress to upstream sim', 'upstream blocked');
+    await net.exec('npm-cache', `iptables -I OUTPUT -d ${UPSTREAM_SIM_IP} -j REJECT`);
+
+    const internalNpmrcB64 = Buffer.from(
+      [`@celilo:registry=${INTERNAL_REGISTRY}`, ''].join('\n'),
+    ).toString('base64');
+    try {
+      progress('bun add @celilo/dummy@0.1.0 via npm-internal', 'local version resolved');
+      const resolveCmds = [
+        'set -e',
+        'rm -rf /tmp/npm-test-local',
+        'mkdir -p /tmp/npm-test-local',
+        'cd /tmp/npm-test-local',
+        `echo ${internalNpmrcB64} | base64 -d > .npmrc`,
+        'bun init -y >/dev/null 2>&1 || true',
+        // Cold bun cache in a throwaway dir so the resolve hits the network
+        // (= our cache), not a stale local copy. Default cache dir is a
+        // tmpfs mount and can't be rm'd.
+        'rm -rf /tmp/bun-cache-s5local',
+        `BUN_INSTALL_CACHE_DIR=/tmp/bun-cache-s5local NODE_EXTRA_CA_CERTS=${PEBBLE_CERT} bun add ${DUMMY_PKG}@${DUMMY_VERSION} 2>&1`,
+        `cat node_modules/${DUMMY_PKG}/package.json`,
+      ].join(' && ');
+      const resolveResult = await net.exec('management', resolveCmds, 90_000);
+      if (resolveResult.exitCode !== 0) {
+        console.error('=== STAGE 5 LOCAL RESOLVE FAILED ===');
+        console.error(`stdout:\n${resolveResult.stdout}`);
+        console.error(`stderr:\n${resolveResult.stderr}`);
+        console.error('===');
+      }
+      expect(resolveResult.exitCode).toBe(0);
+      // The installed package.json is the locally-published one.
+      expect(resolveResult.stdout).toContain(`"${DUMMY_VERSION}"`);
+
+      progress('asserting zero upstream tarball fetches for the local pkg', 'no upstream fetch');
+      // The cache logs "tarball <pkg>@<ver> → MISS, cached" only when it
+      // pulls a tarball from upstream. A local-origin serve is a HIT and
+      // never logs that — so the count for dummy must be zero. (Grep in
+      // two hops to avoid the `→` glyph in the shell wrap.)
+      const missCount = await net.exec(
+        'npm-cache',
+        `journalctl -u npm-cache-node --no-pager | grep 'dummy@${DUMMY_VERSION}' | grep -c 'MISS, cached' || true`,
+      );
+      expect(Number.parseInt(missCount.stdout.trim() || '0', 10)).toBe(0);
+    } finally {
+      progress('restoring cache egress', 'upstream restored');
+      await net.exec('npm-cache', `iptables -D OUTPUT -d ${UPSTREAM_SIM_IP} -j REJECT || true`);
+    }
+
+    // ── unknown public package still passes through to upstream ─────────
+    progress('bun add an uncached public pkg via npm-internal', 'passthrough resolved');
+    const passthroughCmds = [
+      'set -e',
+      'rm -rf /tmp/npm-test-passthrough',
+      'mkdir -p /tmp/npm-test-passthrough',
+      'cd /tmp/npm-test-passthrough',
+      `echo ${internalNpmrcB64} | base64 -d > .npmrc`,
+      'bun init -y >/dev/null 2>&1 || true',
+      // Cold cache in a throwaway dir (default cache dir is a tmpfs mount).
+      'rm -rf /tmp/bun-cache-s5pass',
+      `BUN_INSTALL_CACHE_DIR=/tmp/bun-cache-s5pass NODE_EXTRA_CA_CERTS=${PEBBLE_CERT} bun add ${PASSTHROUGH_PKG} 2>&1`,
+    ].join(' && ');
+    const passthroughResult = await net.exec('management', passthroughCmds, 90_000);
+    if (passthroughResult.exitCode !== 0) {
+      console.error('=== STAGE 5 PASSTHROUGH FAILED ===');
+      console.error(`stdout:\n${passthroughResult.stdout}`);
+      console.error(`stderr:\n${passthroughResult.stderr}`);
+      console.error('===');
+    }
+    expect(passthroughResult.exitCode).toBe(0);
+    // It could only have resolved by traversing to the upstream sim — and
+    // the cache should now hold its tarball.
+    const passthroughLs = await net.exec(
+      'npm-cache',
+      `ls /var/lib/npm-cache/${PASSTHROUGH_PKG}/ 2>&1`,
+    );
+    expect(passthroughLs.stdout).toMatch(/\.tgz/);
+
+    progress.done('private-publish round-trip verified');
+  }, 300_000);
+
+  // ── Stage 6: uninstall cleanly ────────────────────────────────────────────
+
+  test('stage 6: module remove npm-cache-node unwinds cleanly', async () => {
     requireStage('prerequisites');
 
     progress('running celilo module remove npm-cache-node', 'cache removed');
