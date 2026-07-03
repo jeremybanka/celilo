@@ -126,6 +126,24 @@ export function readExternalProjectPaths(): string[] {
 }
 
 /**
+ * Read `NPM_PUBLISH_TARGET` from .env — the registry URL `celilo publish`
+ * points `bun publish --registry` at for @celilo/* packages (a deployed
+ * npm-cache-node). Unset → publish to npmjs (current behavior). See
+ * v2/NPM_CACHE_NODE.md Phase 3.1 / v2/PUBLILO_CLI.md decision 10.
+ */
+export function readNpmPublishTarget(): string | null {
+  if (!existsSync(ENV_FILE)) return null;
+  const content = readFileSync(ENV_FILE, 'utf-8');
+  for (const line of content.split('\n')) {
+    const m = line.match(/^\s*NPM_PUBLISH_TARGET\s*=\s*(.+?)\s*$/);
+    if (!m) continue;
+    const raw = m[1].replace(/^["']|["']$/g, '').trim();
+    return raw || null;
+  }
+  return null;
+}
+
+/**
  * Recursively find every package.json under a root, skipping
  * node_modules and common build-output dirs (so we don't try to rewrite
  * lock-installed copies — those get refreshed by `bun install`).
