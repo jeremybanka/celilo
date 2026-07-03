@@ -22,6 +22,7 @@
  */
 
 import { parsePath, tarballStoragePath, versionFromFilename } from './parse-path';
+import { parsePublishBody, PublishBodyError } from './publish-body';
 import { TarballStore } from './storage';
 import {
   expectedIntegrity,
@@ -73,6 +74,14 @@ export function startServer(deps: ServerDeps): ReturnType<typeof Bun.serve> {
       const parsed = parsePath(url.pathname);
       if (!parsed) {
         return new Response('not found', { status: 404 });
+      }
+
+      // Publish (npm publish PUTs the packument+tarball to /<pkg>).
+      if (req.method === 'PUT') {
+        if (parsed.file) {
+          return new Response('not found', { status: 404 });
+        }
+        return handlePublish({ name: parsed.name, req, store, log });
       }
 
       // Tarball request
@@ -131,6 +140,59 @@ async function handlePackumentRequest(opts: {
       { status: 502, headers: { 'content-type': 'application/json' } },
     );
   }
+}
+
+async function handlePublish(opts: {
+  name: string;
+  req: Request;
+  store: TarballStore;
+  log: (msg: string) => void;
+}): Promise<Response> {
+  const { name, req, store, log } = opts;
+
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return jsonError(400, 'invalid_json', 'publish body is not valid JSON');
+  }
+
+  let parsed: ReturnType<typeof parsePublishBody>;
+  try {
+    parsed = parsePublishBody(name, body);
+  } catch (err) {
+    if (err instanceof PublishBodyError) {
+      return jsonError(400, 'invalid_publish', err.message);
+    }
+    throw err;
+  }
+
+  try {
+    await store.storeLocal({
+      name,
+      version: parsed.version,
+      bytes: parsed.tarball,
+      declaredIntegrity: parsed.declaredIntegrity,
+    });
+  } catch (err) {
+    // Declared-integrity mismatch = corrupt upload.
+    const msg = err instanceof Error ? err.message : String(err);
+    log(`[npm-cache] publish ${name}@${parsed.version} rejected: ${msg}`);
+    return jsonError(400, 'integrity_mismatch', msg);
+  }
+
+  log(`[npm-cache] publish ${name}@${parsed.version} → stored LOCAL (${parsed.tarball.byteLength} bytes)`);
+  return new Response(
+    JSON.stringify({ ok: true, id: `${name}@${parsed.version}` }),
+    { status: 201, headers: { 'content-type': 'application/json' } },
+  );
+}
+
+function jsonError(status: number, error: string, detail: string): Response {
+  return new Response(JSON.stringify({ error, detail }), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
 }
 
 async function handleTarballRequest(opts: {

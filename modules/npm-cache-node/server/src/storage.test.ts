@@ -110,6 +110,74 @@ describe('TarballStore', () => {
     const meta = await store.readMetadata('@unknown/pkg');
     expect(meta).toEqual({ name: '@unknown/pkg', versions: {} });
   });
+
+  test('store() records upstream origin', async () => {
+    await store.store({
+      name: '@celilo/cli',
+      version: '0.5.0',
+      bytes: new Uint8Array([1]),
+      upstreamUrl: 'https://registry.npmjs.org/@celilo/cli/-/cli-0.5.0.tgz',
+    });
+    const meta = await store.readMetadata('@celilo/cli');
+    expect(meta.versions['0.5.0'].origin).toBe('upstream');
+  });
+});
+
+describe('TarballStore.storeLocal (local-origin)', () => {
+  test('stores + reads back + marks origin local with no upstream_url', async () => {
+    const bytes = new Uint8Array([9, 8, 7, 6]);
+    const cached = await store.storeLocal({ name: '@celilo/cli', version: '1.2.3', bytes });
+
+    expect(cached.origin).toBe('local');
+    expect(cached.upstream_url).toBeUndefined();
+    expect(await store.has('@celilo/cli', '1.2.3')).toBe(true);
+    expect(await store.read('@celilo/cli', '1.2.3')).toEqual(bytes);
+
+    const meta = await store.readMetadata('@celilo/cli');
+    expect(meta.versions['1.2.3'].origin).toBe('local');
+    expect(meta.versions['1.2.3'].integrity).toBe(computeIntegrity(bytes));
+  });
+
+  test('verifies declaredIntegrity against uploaded bytes', async () => {
+    const bytes = new Uint8Array([1, 2, 3]);
+    // Matching integrity passes.
+    await store.storeLocal({
+      name: '@test/pkg',
+      version: '1.0.0',
+      bytes,
+      declaredIntegrity: computeIntegrity(bytes),
+    });
+    // Mismatch throws and does not store.
+    await expect(
+      store.storeLocal({
+        name: '@test/pkg',
+        version: '2.0.0',
+        bytes,
+        declaredIntegrity: 'sha512-WRONG==',
+      }),
+    ).rejects.toThrow(/integrity mismatch/);
+    expect(await store.has('@test/pkg', '2.0.0')).toBe(false);
+  });
+
+  test('local-origin is authoritative: an upstream store() never overwrites it', async () => {
+    const localBytes = new Uint8Array([0xaa, 0xbb]);
+    await store.storeLocal({ name: '@celilo/cli', version: '1.2.3', bytes: localBytes });
+
+    // A later upstream fetch tries to store DIFFERENT bytes for the same version.
+    const cached = await store.store({
+      name: '@celilo/cli',
+      version: '1.2.3',
+      bytes: new Uint8Array([0x00, 0x00]),
+      upstreamUrl: 'https://registry.npmjs.org/@celilo/cli/-/cli-1.2.3.tgz',
+    });
+
+    // The local bytes and provenance win.
+    expect(cached.origin).toBe('local');
+    expect(await store.read('@celilo/cli', '1.2.3')).toEqual(localBytes);
+    const meta = await store.readMetadata('@celilo/cli');
+    expect(meta.versions['1.2.3'].origin).toBe('local');
+    expect(meta.versions['1.2.3'].upstream_url).toBeUndefined();
+  });
 });
 
 describe('computeIntegrity', () => {

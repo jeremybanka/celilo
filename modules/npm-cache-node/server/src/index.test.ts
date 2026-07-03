@@ -232,3 +232,65 @@ describe('server: tarball fetch + cache', () => {
     expect(res.status).toBe(400);
   });
 });
+
+describe('server: publish (PUT) → local-origin storage', () => {
+  const PUBLISH_TARBALL = new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 42, 43, 44]);
+  const publishBody = (overrides: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      _id: '@celilo/cli',
+      name: '@celilo/cli',
+      'dist-tags': { latest: '9.9.9' },
+      versions: {
+        '9.9.9': { name: '@celilo/cli', version: '9.9.9', dist: {} },
+      },
+      _attachments: {
+        'cli-9.9.9.tgz': {
+          content_type: 'application/octet-stream',
+          data: Buffer.from(PUBLISH_TARBALL).toString('base64'),
+          length: PUBLISH_TARBALL.byteLength,
+        },
+      },
+      ...overrides,
+    });
+
+  test('PUT lands the tarball in local storage, servable without upstream', async () => {
+    const put = await fetch(`${baseUrl}/@celilo%2Fcli`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: publishBody(),
+    });
+    expect(put.status).toBe(201);
+    expect(((await put.json()) as { ok: boolean }).ok).toBe(true);
+
+    // The published version now serves from local storage — no upstream call.
+    upstream.packumentFetches = [];
+    upstream.tarballFetches = [];
+    const get = await fetch(`${baseUrl}/@celilo/cli/-/cli-9.9.9.tgz`);
+    expect(get.status).toBe(200);
+    expect(new Uint8Array(await get.arrayBuffer())).toEqual(PUBLISH_TARBALL);
+    expect(upstream.tarballFetches).toEqual([]);
+  });
+
+  test('malformed publish body → 400', async () => {
+    const res = await fetch(`${baseUrl}/@celilo%2Fcli`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: '{ not json',
+    });
+    expect(res.status).toBe(400);
+  });
+
+  test('publish with a mismatched declared integrity → 400', async () => {
+    const res = await fetch(`${baseUrl}/@celilo%2Fcli`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: publishBody({
+        versions: {
+          '9.9.9': { name: '@celilo/cli', version: '9.9.9', dist: { integrity: 'sha512-WRONG==' } },
+        },
+      }),
+    });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toBe('integrity_mismatch');
+  });
+});

@@ -26,10 +26,17 @@ import { tarballStoragePath } from './parse-path';
 export interface CachedVersion {
   /** sha-512 integrity, base64-encoded with `sha512-` prefix (npm convention). */
   integrity: string;
-  /** When we first fetched this tarball. */
+  /** When we first fetched (upstream) or received (local) this tarball. */
   fetched_at: string; // ISO 8601
-  /** Where we fetched from. */
-  upstream_url: string;
+  /**
+   * Provenance category:
+   *   'upstream' — fetched from a registry, re-validated against its packument.
+   *   'local'    — published directly to us; authoritative, never overwritten
+   *                or re-validated by an upstream fetch.
+   */
+  origin: 'upstream' | 'local';
+  /** Where we fetched from. Absent for local-origin publishes. */
+  upstream_url?: string;
   /** Size in bytes. */
   size: number;
 }
@@ -93,24 +100,75 @@ export class TarballStore {
     upstreamUrl: string;
     expectedIntegrity?: string;
   }): Promise<CachedVersion> {
+    // Local-origin publishes are authoritative — never re-validate or
+    // overwrite them with upstream bytes. (has() already short-circuits
+    // this path when the tarball is on disk; this guard makes the
+    // guarantee robust even if a caller reaches store() directly.)
+    const prior = (await this.readMetadata(opts.name)).versions[opts.version];
+    if (prior?.origin === 'local') return prior;
+
     const integrity = computeIntegrity(opts.bytes);
     if (opts.expectedIntegrity && opts.expectedIntegrity !== integrity) {
       throw new Error(
         `integrity mismatch for ${opts.name}@${opts.version}: expected ${opts.expectedIntegrity}, got ${integrity}`,
       );
     }
-    const finalPath = this.pathFor(opts.name, opts.version);
-    const tmpPath = `${finalPath}.tmp`;
-    await mkdir(dirname(finalPath), { recursive: true });
-    await writeFile(tmpPath, opts.bytes);
-    await rename(tmpPath, finalPath);
-    const cached: CachedVersion = {
+    return this.writeTarball(opts.name, opts.version, opts.bytes, {
       integrity,
       fetched_at: new Date().toISOString(),
+      origin: 'upstream',
       upstream_url: opts.upstreamUrl,
       size: opts.bytes.byteLength,
-    };
-    await this.recordMetadata(opts.name, opts.version, cached);
+    });
+  }
+
+  /**
+   * Store a locally published tarball as LOCAL-ORIGIN — a category
+   * distinct from cached-upstream tarballs. A locally published
+   * `@celilo/cli@1.2.3` is authoritative: it is never re-validated
+   * against or overwritten by an upstream fetch (see `store`).
+   *
+   * `declaredIntegrity` (the publisher's `dist.integrity` from the
+   * publish body) is verified against the uploaded bytes at the trust
+   * boundary — a mismatch means a corrupt upload and throws.
+   */
+  async storeLocal(opts: {
+    name: string;
+    version: string;
+    bytes: Uint8Array;
+    declaredIntegrity?: string;
+  }): Promise<CachedVersion> {
+    const integrity = computeIntegrity(opts.bytes);
+    if (opts.declaredIntegrity && opts.declaredIntegrity !== integrity) {
+      throw new Error(
+        `integrity mismatch for published ${opts.name}@${opts.version}: declared ${opts.declaredIntegrity}, got ${integrity}`,
+      );
+    }
+    return this.writeTarball(opts.name, opts.version, opts.bytes, {
+      integrity,
+      fetched_at: new Date().toISOString(),
+      origin: 'local',
+      size: opts.bytes.byteLength,
+    });
+  }
+
+  /**
+   * Atomic tarball write + metadata record, shared by `store` and
+   * `storeLocal`. Writes `<path>.tmp` then renames — a crash mid-write
+   * leaves an unserved `.tmp` (see `has`), so a retry re-writes cleanly.
+   */
+  private async writeTarball(
+    name: string,
+    version: string,
+    bytes: Uint8Array,
+    cached: CachedVersion,
+  ): Promise<CachedVersion> {
+    const finalPath = this.pathFor(name, version);
+    const tmpPath = `${finalPath}.tmp`;
+    await mkdir(dirname(finalPath), { recursive: true });
+    await writeFile(tmpPath, bytes);
+    await rename(tmpPath, finalPath);
+    await this.recordMetadata(name, version, cached);
     return cached;
   }
 
