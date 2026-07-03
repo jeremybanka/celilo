@@ -39,6 +39,14 @@ export interface CachedVersion {
   upstream_url?: string;
   /** Size in bytes. */
   size: number;
+  /**
+   * The published version manifest (its package.json as sent in the
+   * publish body). Retained for local-origin versions so we can serve
+   * a packument for locally-published packages without an upstream
+   * copy. Absent for upstream-cached versions (their manifest comes
+   * from the live upstream packument).
+   */
+  manifest?: Record<string, unknown>;
 }
 
 export interface PackageMetadata {
@@ -46,6 +54,13 @@ export interface PackageMetadata {
   name: string;
   /** Cached versions keyed by version string. */
   versions: Record<string, CachedVersion>;
+  /**
+   * dist-tags declared by local publishes (e.g. `{ latest: "1.2.3" }`).
+   * Merged across publishes; the last publish to declare a tag wins.
+   * Only tracked for local-origin — upstream dist-tags come live from
+   * the upstream packument.
+   */
+  distTags?: Record<string, string>;
 }
 
 export class TarballStore {
@@ -137,6 +152,10 @@ export class TarballStore {
     version: string;
     bytes: Uint8Array;
     declaredIntegrity?: string;
+    /** The published version manifest, retained so we can serve its packument. */
+    manifest?: Record<string, unknown>;
+    /** dist-tags from the publish body, e.g. `{ latest: "1.2.3" }`. */
+    distTags?: Record<string, string>;
   }): Promise<CachedVersion> {
     const integrity = computeIntegrity(opts.bytes);
     if (opts.declaredIntegrity && opts.declaredIntegrity !== integrity) {
@@ -144,12 +163,45 @@ export class TarballStore {
         `integrity mismatch for published ${opts.name}@${opts.version}: declared ${opts.declaredIntegrity}, got ${integrity}`,
       );
     }
-    return this.writeTarball(opts.name, opts.version, opts.bytes, {
-      integrity,
-      fetched_at: new Date().toISOString(),
-      origin: 'local',
-      size: opts.bytes.byteLength,
-    });
+    return this.writeTarball(
+      opts.name,
+      opts.version,
+      opts.bytes,
+      {
+        integrity,
+        fetched_at: new Date().toISOString(),
+        origin: 'local',
+        size: opts.bytes.byteLength,
+        manifest: opts.manifest,
+      },
+      opts.distTags,
+    );
+  }
+
+  /**
+   * Read the locally-published versions of a package: their manifests
+   * (with `dist.integrity` set to the hash we actually verified on
+   * upload) plus the accumulated local dist-tags. Returns empty
+   * collections when nothing has been published locally.
+   */
+  async readLocalVersions(name: string): Promise<{
+    versions: Record<string, Record<string, unknown>>;
+    distTags: Record<string, string>;
+  }> {
+    const meta = await this.readMetadata(name);
+    const versions: Record<string, Record<string, unknown>> = {};
+    for (const [version, cv] of Object.entries(meta.versions)) {
+      if (cv.origin !== 'local' || !cv.manifest) continue;
+      // Overwrite dist.integrity with the hash we verified at upload
+      // time so the served packument can never disagree with the bytes
+      // on disk, regardless of what the publisher declared.
+      const dist = {
+        ...(cv.manifest.dist as Record<string, unknown> | undefined),
+        integrity: cv.integrity,
+      };
+      versions[version] = { ...cv.manifest, dist };
+    }
+    return { versions, distTags: meta.distTags ?? {} };
   }
 
   /**
@@ -162,13 +214,14 @@ export class TarballStore {
     version: string,
     bytes: Uint8Array,
     cached: CachedVersion,
+    distTags?: Record<string, string>,
   ): Promise<CachedVersion> {
     const finalPath = this.pathFor(name, version);
     const tmpPath = `${finalPath}.tmp`;
     await mkdir(dirname(finalPath), { recursive: true });
     await writeFile(tmpPath, bytes);
     await rename(tmpPath, finalPath);
-    await this.recordMetadata(name, version, cached);
+    await this.recordMetadata(name, version, cached, distTags);
     return cached;
   }
 
@@ -200,9 +253,11 @@ export class TarballStore {
     name: string,
     version: string,
     cached: CachedVersion,
+    distTags?: Record<string, string>,
   ): Promise<void> {
     const meta = await this.readMetadata(name);
     meta.versions[version] = cached;
+    if (distTags) meta.distTags = { ...meta.distTags, ...distTags };
     const path = this.metadataPath(name);
     await mkdir(dirname(path), { recursive: true });
     // Write atomically too.

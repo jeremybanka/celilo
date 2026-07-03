@@ -330,3 +330,116 @@ describe('server: publish (PUT) → local-origin storage', () => {
     expect(((await res.json()) as { error: string }).error).toBe('integrity_mismatch');
   });
 });
+
+describe('server: serve local before upstream (Phase 3.1)', () => {
+  const bytesFor = (n: number) => new Uint8Array([0x1f, 0x8b, 0x08, 0x00, n, n + 1, n + 2]);
+
+  type Packument = {
+    name: string;
+    'dist-tags': Record<string, string>;
+    versions: Record<string, { dist: { tarball: string; integrity: string } }>;
+  };
+
+  /** Publish a version to the running cache and assert it lands. */
+  async function publish(name: string, version: string, bytes: Uint8Array, tag = 'latest') {
+    const attachment = `${version}.tgz`;
+    const res = await fetch(`${baseUrl}/${encodeURIComponent(name)}`, {
+      method: 'PUT',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${PUBLISH_TOKEN}`,
+      },
+      body: JSON.stringify({
+        _id: name,
+        name,
+        'dist-tags': { [tag]: version },
+        versions: { [version]: { name, version, dist: {} } },
+        _attachments: {
+          [attachment]: {
+            content_type: 'application/octet-stream',
+            data: Buffer.from(bytes).toString('base64'),
+            length: bytes.byteLength,
+          },
+        },
+      }),
+    });
+    expect(res.status).toBe(201);
+  }
+
+  test('local-only name serves a local packument + tarball (upstream never has it)', async () => {
+    const bytes = bytesFor(70);
+    await publish('@celilo/only-local', '1.0.0', bytes);
+
+    const res = await fetch(`${baseUrl}/@celilo/only-local`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Packument;
+    expect(Object.keys(body.versions)).toEqual(['1.0.0']);
+    expect(body['dist-tags'].latest).toBe('1.0.0');
+    // dist.tarball points back at THIS cache so the tarball resolves locally.
+    expect(body.versions['1.0.0'].dist.tarball).toBe(
+      'http://localhost:_self_/@celilo/only-local/-/celilo-only-local-1.0.0.tgz',
+    );
+
+    // And the tarball itself is served from local storage.
+    const tb = await fetch(`${baseUrl}/@celilo/only-local/-/celilo-only-local-1.0.0.tgz`);
+    expect(tb.status).toBe(200);
+    expect(new Uint8Array(await tb.arrayBuffer())).toEqual(bytes);
+    expect(upstream.tarballFetches).toEqual([]); // never touched upstream for the tarball
+  });
+
+  test('hybrid name merges local over upstream — both versions present, local tags win', async () => {
+    // Upstream already has @celilo/cli@0.5.0 (SAMPLE_PACKUMENT). Publish 9.9.9 locally.
+    await publish('@celilo/cli', '9.9.9', bytesFor(80));
+
+    const res = await fetch(`${baseUrl}/@celilo/cli`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Packument;
+    // Upstream version survives, local version is added.
+    expect(Object.keys(body.versions).sort()).toEqual(['0.5.0', '9.9.9']);
+    // Local dist-tag wins.
+    expect(body['dist-tags'].latest).toBe('9.9.9');
+    // Both tarball URLs point at this cache.
+    expect(body.versions['0.5.0'].dist.tarball).toBe(
+      'http://localhost:_self_/@celilo/cli/-/cli-0.5.0.tgz',
+    );
+    expect(body.versions['9.9.9'].dist.tarball).toBe(
+      'http://localhost:_self_/@celilo/cli/-/celilo-cli-9.9.9.tgz',
+    );
+  });
+
+  test('on a version collision the LOCAL copy wins over upstream', async () => {
+    const localBytes = bytesFor(90);
+    await publish('@celilo/cli', '0.5.0', localBytes); // same version as upstream
+
+    const res = await fetch(`${baseUrl}/@celilo/cli`);
+    const body = (await res.json()) as Packument;
+    // Integrity reflects the LOCAL bytes, not the upstream sample's.
+    const localIntegrity = (() => {
+      const h = new Bun.CryptoHasher('sha512');
+      h.update(localBytes);
+      return `sha512-${h.digest('base64')}`;
+    })();
+    expect(body.versions['0.5.0'].dist.integrity).toBe(localIntegrity);
+    expect(body.versions['0.5.0'].dist.integrity).not.toBe(TARBALL_INTEGRITY);
+
+    // The served tarball is the local one too.
+    const tb = await fetch(`${baseUrl}/@celilo/cli/-/celilo-cli-0.5.0.tgz`);
+    expect(new Uint8Array(await tb.arrayBuffer())).toEqual(localBytes);
+  });
+
+  test('unknown name (no local versions) still passes through to upstream', async () => {
+    const res = await fetch(`${baseUrl}/@celilo/cli`); // upstream-only, nothing published
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Packument;
+    expect(Object.keys(body.versions)).toEqual(['0.5.0']);
+    expect(body.versions['0.5.0'].dist.tarball).toBe(
+      'http://localhost:_self_/@celilo/cli/-/cli-0.5.0.tgz',
+    );
+    expect(upstream.packumentFetches).toContain('@celilo/cli');
+  });
+
+  test('name unknown both locally and upstream → 404', async () => {
+    const res = await fetch(`${baseUrl}/@celilo/nonexistent`);
+    expect(res.status).toBe(404);
+  });
+});

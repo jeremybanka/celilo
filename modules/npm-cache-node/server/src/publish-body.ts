@@ -47,6 +47,10 @@ export interface ParsedPublish {
   tarball: Uint8Array;
   /** Publisher-declared sha-512 integrity from the version manifest, if any. */
   declaredIntegrity?: string;
+  /** The full version manifest (its package.json) — retained so we can serve a packument. */
+  manifest: Record<string, unknown>;
+  /** dist-tags declared by the publish, e.g. `{ latest: "1.2.3" }`. */
+  distTags: Record<string, string>;
 }
 
 export function parsePublishBody(name: string, body: unknown): ParsedPublish {
@@ -78,7 +82,34 @@ export function parsePublishBody(name: string, body: unknown): ParsedPublish {
     throw new PublishBodyError(`_attachments["${attachmentName}"].data decoded to zero bytes`);
   }
 
-  return { name, version, tarball, declaredIntegrity: distIntegrity(doc.versions, version) };
+  const manifest = (doc.versions as Record<string, unknown>)[version];
+  if (!manifest || typeof manifest !== 'object') {
+    throw new PublishBodyError(`publish body versions["${version}"] is not an object`);
+  }
+
+  return {
+    name,
+    version,
+    tarball,
+    declaredIntegrity: distIntegrity(doc.versions, version),
+    manifest: manifest as Record<string, unknown>,
+    distTags: parseDistTags(doc['dist-tags'], version),
+  };
+}
+
+/**
+ * Extract the publish's dist-tags. npm always sends a `dist-tags`
+ * object naming the version being published (usually `latest`, or the
+ * `--tag` value). Fall back to `{ latest: <version> }` when absent so
+ * a bare `bun add <pkg>` can still resolve a local-only publish.
+ */
+function parseDistTags(distTags: unknown, version: string): Record<string, string> {
+  if (!distTags || typeof distTags !== 'object') return { latest: version };
+  const out: Record<string, string> = {};
+  for (const [tag, v] of Object.entries(distTags as Record<string, unknown>)) {
+    if (typeof v === 'string') out[tag] = v;
+  }
+  return Object.keys(out).length > 0 ? out : { latest: version };
 }
 
 /**

@@ -70,6 +70,25 @@ export function tarballStoragePath(name: string, version: string): string {
 }
 
 /**
+ * Build the modern tarball filename for `name@version` — the inverse
+ * of `versionFromFilename`'s modern form. Used when we synthesize a
+ * local package's `dist.tarball` URL so the filename round-trips back
+ * to the same version when a client fetches it:
+ *   @celilo/cli @ 1.2.3 → celilo-cli-1.2.3.tgz
+ *   lodash     @ 4.17.21 → lodash-4.17.21.tgz
+ */
+export function tarballFilename(name: string, version: string): string {
+  if (name.startsWith('@')) {
+    const slash = name.indexOf('/');
+    if (slash < 0) throw new Error(`Invalid scoped name (no '/'): ${name}`);
+    const scope = name.slice(1, slash); // drop the @
+    const base = name.slice(slash + 1);
+    return `${scope}-${base}-${version}.tgz`;
+  }
+  return `${name}-${version}.tgz`;
+}
+
+/**
  * Extract the version string from a tarball filename, given the
  * package name.
  *

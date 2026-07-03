@@ -22,6 +22,7 @@
  */
 
 import { PublishAuth } from './auth';
+import { buildLocalPackument, mergeLocalOverUpstream } from './local-packument';
 import { parsePath, tarballStoragePath, versionFromFilename } from './parse-path';
 import { parsePublishBody, PublishBodyError } from './publish-body';
 import { TarballStore } from './storage';
@@ -112,6 +113,7 @@ export function startServer(deps: ServerDeps): ReturnType<typeof Bun.serve> {
       // Packument request
       return handlePackumentRequest({
         name: parsed.name,
+        store,
         upstream,
         selfBaseUrl: deps.selfBaseUrl,
         upstreamUrl: deps.upstreamUrl,
@@ -123,37 +125,68 @@ export function startServer(deps: ServerDeps): ReturnType<typeof Bun.serve> {
 
 async function handlePackumentRequest(opts: {
   name: string;
+  store: TarballStore;
   upstream: UpstreamClient;
   selfBaseUrl: string;
   upstreamUrl: string;
   log: (msg: string) => void;
 }): Promise<Response> {
-  const { name, upstream, selfBaseUrl, upstreamUrl, log } = opts;
+  const { name, store, upstream, selfBaseUrl, upstreamUrl, log } = opts;
+
+  const local = await store.readLocalVersions(name);
+  const hasLocal = Object.keys(local.versions).length > 0;
+
+  // Fetch upstream. When we have local versions we tolerate upstream
+  // being absent (404) or unreachable (network error) — a local-only
+  // package must still resolve — but for unknown packages we preserve
+  // the existing pass-through error semantics (404 / 502).
+  let upstreamPackument: unknown = null;
   try {
-    const packument = await upstream.fetchPackument(name);
-    // Rewrite dist URLs so clients fetch tarballs from us, not
-    // direct from upstream — that's how we get to cache them on
-    // first download.
-    const rewritten = rewritePackumentTarballUrls(packument, selfBaseUrl, upstreamUrl);
-    log(`[npm-cache] packument ${name} → upstream (rewritten dist URLs)`);
-    return new Response(JSON.stringify(rewritten), {
-      status: 200,
-      headers: { 'content-type': 'application/json' },
-    });
+    upstreamPackument = await upstream.fetchPackument(name);
   } catch (err) {
     if (err instanceof UpstreamNotFoundError) {
-      return new Response(JSON.stringify({ error: 'Not found' }), {
-        status: 404,
-        headers: { 'content-type': 'application/json' },
-      });
+      if (!hasLocal) {
+        return jsonResponse(404, { error: 'Not found' });
+      }
+      // local-only — fall through and serve just the local packument.
+    } else {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!hasLocal) {
+        log(`[npm-cache] packument ${name} upstream failed: ${msg}`);
+        return jsonResponse(502, { error: 'upstream unavailable', detail: msg });
+      }
+      log(`[npm-cache] packument ${name} upstream unavailable (${msg}) — serving local only`);
     }
-    const msg = err instanceof Error ? err.message : String(err);
-    log(`[npm-cache] packument ${name} upstream failed: ${msg}`);
-    return new Response(
-      JSON.stringify({ error: 'upstream unavailable', detail: msg }),
-      { status: 502, headers: { 'content-type': 'application/json' } },
-    );
   }
+
+  if (!hasLocal) {
+    // Unknown locally: existing behavior — rewrite upstream dist URLs
+    // so clients fetch (and we cache) tarballs through us.
+    const rewritten = rewritePackumentTarballUrls(upstreamPackument, selfBaseUrl, upstreamUrl);
+    log(`[npm-cache] packument ${name} → upstream (rewritten dist URLs)`);
+    return jsonResponse(200, rewritten);
+  }
+
+  if (upstreamPackument) {
+    // Hybrid: merge local OVER upstream (local wins on version + tag
+    // collisions). Rewrite upstream tarball URLs first so its versions
+    // are still fetchable through us.
+    const rewritten = rewritePackumentTarballUrls(upstreamPackument, selfBaseUrl, upstreamUrl);
+    const merged = mergeLocalOverUpstream(name, rewritten, local, selfBaseUrl);
+    log(`[npm-cache] packument ${name} → hybrid (local over upstream)`);
+    return jsonResponse(200, merged);
+  }
+
+  // Local-only.
+  log(`[npm-cache] packument ${name} → local-only`);
+  return jsonResponse(200, buildLocalPackument(name, local, selfBaseUrl));
+}
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
 }
 
 async function handlePublish(opts: {
@@ -187,6 +220,8 @@ async function handlePublish(opts: {
       version: parsed.version,
       bytes: parsed.tarball,
       declaredIntegrity: parsed.declaredIntegrity,
+      manifest: parsed.manifest,
+      distTags: parsed.distTags,
     });
   } catch (err) {
     // Declared-integrity mismatch = corrupt upload.
