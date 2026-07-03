@@ -56,6 +56,8 @@ let upstream: MockUpstream;
 let server: ReturnType<typeof Bun.serve> | null = null;
 let baseUrl: string;
 
+const PUBLISH_TOKEN = 'test-publish-token';
+
 const TARBALL_BYTES = new Uint8Array([
   0x1f, 0x8b, 0x08, 0x00, // gzip magic + flags (just so it "looks" like a tarball)
   ...Array.from({ length: 64 }, (_, i) => i),
@@ -97,6 +99,7 @@ beforeEach(async () => {
     upstreamUrl: 'https://upstream.example',
     selfBaseUrl: 'http://localhost:_self_',
     upstream,
+    publishTokens: PUBLISH_TOKEN, // gate PUT on a known token
     log: () => {}, // quiet during tests
   });
   baseUrl = `http://localhost:${server.port}`;
@@ -253,10 +256,15 @@ describe('server: publish (PUT) → local-origin storage', () => {
       ...overrides,
     });
 
+  const authHeaders = {
+    'content-type': 'application/json',
+    authorization: `Bearer ${PUBLISH_TOKEN}`,
+  };
+
   test('PUT lands the tarball in local storage, servable without upstream', async () => {
     const put = await fetch(`${baseUrl}/@celilo%2Fcli`, {
       method: 'PUT',
-      headers: { 'content-type': 'application/json' },
+      headers: authHeaders,
       body: publishBody(),
     });
     expect(put.status).toBe(201);
@@ -271,10 +279,38 @@ describe('server: publish (PUT) → local-origin storage', () => {
     expect(upstream.tarballFetches).toEqual([]);
   });
 
-  test('malformed publish body → 400', async () => {
+  test('PUT with a valid token succeeds (201)', async () => {
+    const res = await fetch(`${baseUrl}/@celilo%2Fcli`, {
+      method: 'PUT',
+      headers: authHeaders,
+      body: publishBody(),
+    });
+    expect(res.status).toBe(201);
+  });
+
+  test('PUT with a bad token → 401', async () => {
+    const res = await fetch(`${baseUrl}/@celilo%2Fcli`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer wrong' },
+      body: publishBody(),
+    });
+    expect(res.status).toBe(401);
+    expect(((await res.json()) as { error: string }).error).toBe('unauthorized');
+  });
+
+  test('PUT with no Authorization header → 401', async () => {
     const res = await fetch(`${baseUrl}/@celilo%2Fcli`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
+      body: publishBody(),
+    });
+    expect(res.status).toBe(401);
+  });
+
+  test('malformed publish body → 400', async () => {
+    const res = await fetch(`${baseUrl}/@celilo%2Fcli`, {
+      method: 'PUT',
+      headers: authHeaders,
       body: '{ not json',
     });
     expect(res.status).toBe(400);
@@ -283,7 +319,7 @@ describe('server: publish (PUT) → local-origin storage', () => {
   test('publish with a mismatched declared integrity → 400', async () => {
     const res = await fetch(`${baseUrl}/@celilo%2Fcli`, {
       method: 'PUT',
-      headers: { 'content-type': 'application/json' },
+      headers: authHeaders,
       body: publishBody({
         versions: {
           '9.9.9': { name: '@celilo/cli', version: '9.9.9', dist: { integrity: 'sha512-WRONG==' } },

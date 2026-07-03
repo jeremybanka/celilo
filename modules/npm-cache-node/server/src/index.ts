@@ -21,6 +21,7 @@
  *                           packument resolve back to this cache.
  */
 
+import { PublishAuth } from './auth';
 import { parsePath, tarballStoragePath, versionFromFilename } from './parse-path';
 import { parsePublishBody, PublishBodyError } from './publish-body';
 import { TarballStore } from './storage';
@@ -41,6 +42,11 @@ export interface ServerDeps {
   selfBaseUrl: string;
   /** Injectable for tests; defaults to real fetch via RealUpstream. */
   upstream?: UpstreamClient;
+  /**
+   * Newline-separated raw publish tokens (PUBLISH_TOKENS format). Gates PUT.
+   * Empty/absent → publish is fail-closed (every write 401s).
+   */
+  publishTokens?: string;
   /** Quiet console output during tests. */
   log?: (msg: string) => void;
 }
@@ -48,10 +54,11 @@ export interface ServerDeps {
 export function startServer(deps: ServerDeps): ReturnType<typeof Bun.serve> {
   const store = new TarballStore(deps.dataDir);
   const upstream = deps.upstream ?? new RealUpstream({ upstreamUrl: deps.upstreamUrl });
+  const auth = new PublishAuth(deps.publishTokens);
   const log = deps.log ?? ((m) => console.log(m));
 
   log(
-    `[npm-cache] starting on :${deps.port} (data=${deps.dataDir}, upstream=${deps.upstreamUrl}, self=${deps.selfBaseUrl})`,
+    `[npm-cache] starting on :${deps.port} (data=${deps.dataDir}, upstream=${deps.upstreamUrl}, self=${deps.selfBaseUrl}, publish=${auth.hasTokens() ? 'token-gated' : 'disabled (PUT always 401)'})`,
   );
 
   return Bun.serve({
@@ -78,6 +85,13 @@ export function startServer(deps: ServerDeps): ReturnType<typeof Bun.serve> {
 
       // Publish (npm publish PUTs the packument+tarball to /<pkg>).
       if (req.method === 'PUT') {
+        if (!auth.authorize(req.headers.get('Authorization'))) {
+          return jsonError(
+            401,
+            'unauthorized',
+            'publish requires a valid token in the Authorization header',
+          );
+        }
         if (parsed.file) {
           return new Response('not found', { status: 404 });
         }
@@ -289,5 +303,6 @@ if (import.meta.main) {
   const port = Number(process.env.PORT ?? 3000);
   const upstreamUrl = process.env.UPSTREAM_REGISTRY ?? 'https://registry.npmjs.org';
   const selfBaseUrl = process.env.SELF_BASE_URL ?? `http://localhost:${port}`;
-  startServer({ dataDir, port, upstreamUrl, selfBaseUrl });
+  const publishTokens = process.env.PUBLISH_TOKENS ?? '';
+  startServer({ dataDir, port, upstreamUrl, selfBaseUrl, publishTokens });
 }

@@ -53,8 +53,8 @@
     mode: "0750"
   notify: Restart npm-cache-node
 
-# Env file holds runtime config. No secrets in Phase 1 — those land
-# in Phase 3 when write-through publish gets the upstream npmjs token.
+# Env file holds runtime config incl. PUBLISH_TOKENS (Phase 3.1 publish
+# auth) — mode 0640 so only the service user can read the tokens.
 - name: Deploy environment file
   ansible.builtin.template:
     src: npm-cache-node.env.j2
