@@ -139,15 +139,13 @@ export interface RewriteOptions {
 }
 
 /**
- * Per-package pre-publish work. Currently only `@celilo/e2e` triggers
- * any of these (it ships netapps + registry server + caches inside its
- * tarball), but the plan still enumerates them so dry-run can show
- * what extra work the publish entails.
+ * Per-package pre-publish work. Currently only `@celilo/e2e` triggers this
+ * (it bundles the npm-compat registry server source inside its tarball).
+ * Sim-content caches (website/npm) and standard-module netapps are NOT
+ * bundled at publish — they're fetched from the public celilo sources at
+ * `cele2e build-infra` time instead (ce-qwz Decisions 2B + 3, ce-i2i).
  */
-export type PrePublishHookKind =
-  | 'registryServerBundle'
-  | 'rebuildE2eNetapps'
-  | 'stageE2ePublishCaches';
+export type PrePublishHookKind = 'registryServerBundle';
 
 /**
  * Single workspace package planned to publish (or explicitly skip) in

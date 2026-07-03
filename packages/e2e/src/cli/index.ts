@@ -157,6 +157,8 @@ Options for \`down\`:
 Options for \`build-infra\`:
   --save            Save Docker images to tarball after build
   --skip-modules    Skip .netapp packaging (only rebuild Docker images)
+  --published       Bake management:latest with the PUBLISHED @celilo/cli from
+                    real npm (default: bake the monorepo DEV cli via the sim)
 
 Examples:
   cele2e run --all                  # FULL regression: every module suite + top-level e2e/tests/
@@ -373,6 +375,7 @@ switch (command) {
   case 'build-infra': {
     const save = args.includes('--save');
     const skipModules = args.includes('--skip-modules');
+    const published = args.includes('--published');
     const moduleDirs = args.filter((a) => !a.startsWith('--'));
     // build-infra mutates the shared Docker images — serialize against runs.
     // Released via the lock's exit handler (runBuild may process.exit on failure).
@@ -385,7 +388,7 @@ switch (command) {
       }
       throw err;
     }
-    runBuild({ pkgDir: PKG_DIR, moduleDirs, save, skipModules });
+    await runBuild({ pkgDir: PKG_DIR, moduleDirs, save, skipModules, published });
     break;
   }
 

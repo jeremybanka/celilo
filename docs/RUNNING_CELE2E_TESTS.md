@@ -141,3 +141,18 @@ When build-infra fails at the bake step:
 `celilo-e2e/management:vanilla` (the un-baked starting point) is preserved on the
 host so the install-sh test can reproduce the bake from scratch.
 
+### `--published`: bake from real npm instead of the sim
+
+`cele2e build-infra --published` bakes `celilo-e2e/management:latest` with the
+**published** `@celilo/cli@alpha` pulled from **real npm**, not the monorepo DEV
+cli served by the sim registry. This is the image a monorepo-free npm consumer
+actually gets, and it avoids the DEV-cli-only `system init` hang (ce-fo6).
+
+Because the simulated topology has no route to `npmjs.org`, the published bake
+runs a standalone vanilla container on the **default docker network** (real
+internet): it moves the `@celilo` sim-scope override aside, deletes
+`/root/.bun/install/global/bun.lock` (a stale monorepo-bake lock pins tarball
+URLs to the sim registry and breaks every later `bun add -g`), installs from
+real npm, writes the source-mount shim, then verifies `celilo --version` AFTER
+the shim with no `/celilo` mount — the exact shipped path.
+

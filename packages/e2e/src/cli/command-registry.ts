@@ -113,4 +113,4 @@ export const RUN_FLAGS = ['--all', '--complete', '--ci-safe', '--all-modules', '
 
 export const DOWN_FLAGS = ['--keep', '--all'];
 
-export const BUILD_INFRA_FLAGS = ['--save'];
+export const BUILD_INFRA_FLAGS = ['--save', '--skip-modules', '--published'];

@@ -131,7 +131,7 @@ describe('planWorkspace', () => {
       expect(cli?.skipReason).toBeUndefined();
     });
 
-    test('e2e gets the registry-bundle + netapps + cache hooks', () => {
+    test('e2e gets only the registry-bundle hook (caches/netapps fetched at build-infra, not bundled)', () => {
       publishedSet = new Set();
       const result = planWorkspace({
         mode: { kind: 'normal' },
@@ -141,11 +141,7 @@ describe('planWorkspace', () => {
       });
 
       const e2e = result.items.find((i) => i.pkg === 'packages/e2e');
-      expect(e2e?.hooks).toEqual([
-        'registryServerBundle',
-        'rebuildE2eNetapps',
-        'stageE2ePublishCaches',
-      ]);
+      expect(e2e?.hooks).toEqual(['registryServerBundle']);
       const cli = result.items.find((i) => i.pkg === 'apps/celilo');
       expect(cli?.hooks).toEqual([]);
     });

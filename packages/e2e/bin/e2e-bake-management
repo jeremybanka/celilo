@@ -1,18 +1,25 @@
 #!/usr/bin/env bun
 /**
- * Bake celilo into the management image by running install.sh against the
- * simulated celilo.computer + npm registry, then `docker commit` the
- * result onto the `celilo-e2e/management:latest` tag.
+ * Bake celilo into the management image, then `docker commit` the result
+ * onto the `celilo-e2e/management:latest` tag. Two modes:
+ *
+ *   (default)     Run install.sh against the simulated celilo.computer +
+ *                 npm registry, installing the monorepo DEV cli exactly the
+ *                 way users do. Exercises install.sh end-to-end.
+ *
+ *   --published   Install the PUBLISHED @celilo/cli from REAL npm in a
+ *                 standalone container on the default docker network. The
+ *                 simulated topology has no route to npmjs.org, so this
+ *                 path deliberately runs outside it. This is what a
+ *                 monorepo-free npm consumer actually gets (ce-fo6).
  *
  * Run as the last step of `cele2e build-infra`. After this:
  *   - celilo-e2e/management:vanilla — bun + unzip + bunfig (no celilo)
- *   - celilo-e2e/management:latest  — vanilla + celilo, provisioned via
- *                                     install.sh exactly the way users do
+ *   - celilo-e2e/management:latest  — vanilla + celilo
  *
- * If install.sh regresses, this step fails build-infra loudly with the
- * script's own output. Tests cannot mask the failure by accident — the
- * default management image they all use literally cannot be produced
- * without install.sh succeeding.
+ * If the install regresses, this step fails build-infra loudly. The CLI is
+ * verified AFTER the source-mount shim is written and with no /celilo mount,
+ * so a broken shim fallback can't ship green (ISS-0124).
  */
 
 import { execSync } from 'node:child_process';
@@ -20,12 +27,6 @@ import { join } from 'node:path';
 import { ensureSharedInfra } from '../src/shared-infra';
 import { network } from '../src/network-builder';
 
-// Absolute paths relative to this script — important because cwd at
-// invocation time can be either the monorepo root (./cele2e wrapper)
-// or the package root (./cele2e build-infra after the wrapper cd's
-// into packages/e2e). Hardcoding a relative path was a real bug
-// (`packages/e2e/packages/e2e/...` doubling when cwd was already the
-// package dir) and showed up as a silent bake failure.
 const PACKAGE_ROOT = join(import.meta.dir, '..');
 const COMPOSE_FILE = join(PACKAGE_ROOT, 'docker-compose.test.yml');
 
@@ -33,42 +34,106 @@ function run(cmd: string): string {
   return execSync(cmd, { stdio: 'pipe', encoding: 'utf-8' });
 }
 
-async function main(): Promise<void> {
+interface ExecResult {
+  exitCode: number;
+  stdout: string;
+  stderr: string;
+}
+type Exec = (cmd: string, timeoutMs?: number) => Promise<ExecResult>;
+
+/**
+ * Write the source-mount dev-loop shim to /usr/local/bin/celilo and verify
+ * the CLI works through it. Shared by both bake modes.
+ *
+ * The shim (at /usr/local/bin/celilo so plain `docker exec bash -c celilo`
+ * finds it) prefers a mounted /celilo workspace, else falls through to the
+ * real installed CLI at /root/.bun/bin/celilo. Two things must hold, both
+ * bitten in ISS-0124:
+ *
+ *  1. `bun add -g` links the celilo binary at /usr/local/bin/celilo as a
+ *     SYMLINK into the package (bun's global bin dir in this image is
+ *     /usr/local/bin, where bun itself lives). Writing the shim with
+ *     `> /usr/local/bin/celilo` would follow that symlink and clobber the
+ *     package's OWN launcher — turning the fallback into an infinite loop.
+ *     So we `rm -f` the symlink first and write a fresh regular file.
+ *  2. The fallback target /root/.bun/bin/celilo doesn't exist after a
+ *     /usr/local/bin install, so we point a guaranteed symlink at the
+ *     package launcher first. Guarded so an image where bun genuinely
+ *     lives under /root/.bun is left untouched.
+ *
+ * Verify runs AFTER the shim and with NO /celilo mount — i.e. exactly the
+ * shipped path — so a dangling/looping fallback fails the bake instead of
+ * shipping green.
+ */
+async function installShimAndVerify(exec: Exec, label: string): Promise<void> {
+  process.stdout.write('  source-mount shim ...... ');
+  const t0 = Date.now();
+  const shim = [
+    '#!/bin/bash',
+    'if [ -d /celilo/apps/celilo ]; then',
+    '  exec bun run /celilo/apps/celilo/src/cli/index.ts "$@"',
+    'fi',
+    'exec /root/.bun/bin/celilo "$@"',
+  ].join('\n');
+  const shimBase64 = Buffer.from(shim).toString('base64');
+  const shimResult = await exec(
+    'mkdir -p /root/.bun/bin && ' +
+      '{ [ -e /root/.bun/bin/celilo ] || ' +
+      'ln -s /root/.bun/install/global/node_modules/@celilo/cli/bin/celilo /root/.bun/bin/celilo; } && ' +
+      'rm -f /usr/local/bin/celilo && ' +
+      `echo ${shimBase64} | base64 -d > /usr/local/bin/celilo && chmod +x /usr/local/bin/celilo`,
+  );
+  if (shimResult.exitCode !== 0) {
+    throw new Error(`Shim install failed: ${shimResult.stderr}`);
+  }
+  console.log(`✔ ${Math.round((Date.now() - t0) / 1000)}s`);
+
+  process.stdout.write('  verify celilo --version  ');
+  const t1 = Date.now();
+  const verify = await exec('celilo --version 2>&1');
+  if (verify.exitCode !== 0) {
+    console.log(`✗ exit ${verify.exitCode}`);
+    console.error('--- celilo --version output ---');
+    console.error(verify.stdout);
+    console.error(verify.stderr);
+    throw new Error(
+      `celilo --version failed after shim (${label}) — image is broken (dangling shim fallback?)`,
+    );
+  }
+  console.log(`✔ ${Math.round((Date.now() - t1) / 1000)}s  (${verify.stdout.trim()})`);
+}
+
+/**
+ * Default bake: install.sh against the simulated celilo.computer / npm
+ * registry, inside the standard topology.
+ */
+async function bakeViaSim(): Promise<void> {
   console.log('▸ Baking celilo into management:latest via install.sh');
   console.log('');
 
-  // Step 1: shared infra (DNS, Pebble, simulators).
   process.stdout.write('  shared-infra ........... ');
   const t0 = Date.now();
   await ensureSharedInfra();
   console.log(`✔ ${Math.round((Date.now() - t0) / 1000)}s`);
 
-  // Step 2: per-test stack with vanilla management. Default topology so
-  // celilo.computer resolution exercises fw-isp + fw-ext.
   process.stdout.write('  per-test stack ......... ');
   const t1 = Date.now();
-  const net = await network()
-    .topology('default')
-    .managementVariant('vanilla')
-    .start();
+  const net = await network().topology('default').managementVariant('vanilla').start();
   console.log(`✔ ${Math.round((Date.now() - t1) / 1000)}s  (${net.projectName})`);
+
+  const exec: Exec = (cmd, timeoutMs) => net.exec('management', cmd, timeoutMs);
 
   let containerId = '';
   try {
-    // Step 2.5: wait for the management container's Pebble CA fetch to
-    // complete. management-routes.sh kicks off the Pebble runtime-root
-    // download in the background; if install.sh runs before that
-    // finishes, curl fails on TLS and (without pipefail) the
-    // curl-pipe-bash exits 0 silently — install.sh "ran" in 0s and
-    // no celilo gets installed. We poll an actual HTTPS GET to
-    // celilo.computer to confirm the cert chain is verifiable from
-    // inside the container.
+    // Wait for the management container's Pebble CA fetch to complete so
+    // the curl-pipe-bash below can verify TLS to celilo.computer. Without
+    // pipefail an early curl failure returns 0 silently and install.sh
+    // "runs" in 0s installing nothing.
     process.stdout.write('  pebble CA ready .......... ');
     const tCa = Date.now();
     let caReady = false;
     for (let i = 0; i < 30; i++) {
-      const probe = await net.exec(
-        'management',
+      const probe = await exec(
         'curl -fsSL --max-time 3 https://celilo.computer/install.sh -o /dev/null 2>&1',
         5_000,
       );
@@ -86,15 +151,9 @@ async function main(): Promise<void> {
     }
     console.log(`✔ ${Math.round((Date.now() - tCa) / 1000)}s`);
 
-    // Step 3: run install.sh inside the vanilla management container.
-    // install.sh is non-interactive by default (post commit 1d5f2c1) —
-    // no flags needed. `set -o pipefail` is critical: without it, a
-    // curl failure (TLS, network, etc.) returns bash's empty-stdin
-    // exit (0) and we silently "succeed" without installing anything.
     process.stdout.write('  install.sh ............. ');
     const t2 = Date.now();
-    const result = await net.exec(
-      'management',
+    const result = await exec(
       'set -o pipefail; curl -fsSL https://celilo.computer/install.sh | bash 2>&1',
       180_000,
     );
@@ -107,50 +166,9 @@ async function main(): Promise<void> {
     }
     console.log(`✔ ${Math.round((Date.now() - t2) / 1000)}s`);
 
-    // Step 4: verify celilo --version actually works after install. This
-    // is the difference between "we observed install.sh exit 0" and "we
-    // confirmed install.sh produced a working celilo." Using bash -lc so
-    // /root/.bashrc's PATH munging takes effect, mirroring the real-user
-    // experience after install.
-    process.stdout.write('  verify celilo --version  ');
-    const t3 = Date.now();
-    const verify = await net.exec('management', 'bash -lc "celilo --version" 2>&1');
-    if (verify.exitCode !== 0) {
-      console.log(`✗ exit ${verify.exitCode}`);
-      console.error('--- celilo --version output ---');
-      console.error(verify.stdout);
-      console.error(verify.stderr);
-      throw new Error('celilo --version failed after install.sh — install is broken');
-    }
-    console.log(`✔ ${Math.round((Date.now() - t3) / 1000)}s`);
+    // Shim + verify (verify is post-shim, no mount — the shipped path).
+    await installShimAndVerify(exec, 'sim');
 
-    // Step 5: install the source-mount shim so the dev loop (mount
-    // /celilo into a running test) keeps working — same shim the old
-    // Dockerfile.management baked in. Done at runtime here so install.sh
-    // owns the canonical celilo path; the shim is purely a dev
-    // convenience layered on top. The shim sits at /usr/local/bin/celilo
-    // so non-login shells (i.e. plain `docker exec bash -c "celilo …"`,
-    // which is what `net.celilo()` does) find it on default PATH.
-    process.stdout.write('  source-mount shim ...... ');
-    const t4 = Date.now();
-    const shim = [
-      '#!/bin/bash',
-      'if [ -d /celilo/apps/celilo ]; then',
-      '  exec bun run /celilo/apps/celilo/src/cli/index.ts "$@"',
-      'fi',
-      'exec /root/.bun/bin/celilo "$@"',
-    ].join('\n');
-    const shimBase64 = Buffer.from(shim).toString('base64');
-    const shimResult = await net.exec(
-      'management',
-      `echo ${shimBase64} | base64 -d > /usr/local/bin/celilo && chmod +x /usr/local/bin/celilo`,
-    );
-    if (shimResult.exitCode !== 0) {
-      throw new Error(`Shim install failed: ${shimResult.stderr}`);
-    }
-    console.log(`✔ ${Math.round((Date.now() - t4) / 1000)}s`);
-
-    // Step 6: docker commit the baked container onto the :latest tag.
     process.stdout.write('  docker commit .......... ');
     const t5 = Date.now();
     containerId = run(
@@ -163,13 +181,124 @@ async function main(): Promise<void> {
     console.log(`✔ ${Math.round((Date.now() - t5) / 1000)}s`);
   } finally {
     process.stdout.write('  tearing down ........... ');
-    const t5 = Date.now();
+    const tDown = Date.now();
     await net.stop();
-    console.log(`✔ ${Math.round((Date.now() - t5) / 1000)}s`);
+    console.log(`✔ ${Math.round((Date.now() - tDown) / 1000)}s`);
   }
 
   console.log('');
   console.log('✓ celilo-e2e/management:latest baked from install.sh');
+}
+
+/**
+ * Published bake: install the PUBLISHED @celilo/cli from REAL npm in a
+ * standalone vanilla container on the default docker network (real
+ * internet). The simulated topology has no route to npmjs.org, so we run
+ * outside it.
+ */
+async function bakeViaPublished(): Promise<void> {
+  console.log('▸ Baking PUBLISHED @celilo/cli into management:latest from real npm');
+  console.log('');
+
+  const name = 'celilo-bake-published';
+  const dexec: Exec = (cmd) => {
+    try {
+      const stdout = execSync(`docker exec ${name} bash -c ${JSON.stringify(cmd)}`, {
+        stdio: 'pipe',
+        encoding: 'utf-8',
+      });
+      return Promise.resolve({ stdout, stderr: '', exitCode: 0 });
+    } catch (e: unknown) {
+      const err = e as { stdout?: Buffer; stderr?: Buffer; status?: number };
+      return Promise.resolve({
+        stdout: err.stdout?.toString() ?? '',
+        stderr: err.stderr?.toString() ?? '',
+        exitCode: err.status ?? 1,
+      });
+    }
+  };
+
+  // Fresh container every bake — a stale one may have half-applied global state.
+  try {
+    run(`docker rm -f ${name}`);
+  } catch {
+    // no stale container — fine
+  }
+
+  process.stdout.write('  start vanilla container  ');
+  const t0 = Date.now();
+  // Default bridge network → real internet (real npm, real DNS).
+  run(`docker run -d --name ${name} celilo-e2e/management:vanilla sleep infinity`);
+  console.log(`✔ ${Math.round((Date.now() - t0) / 1000)}s`);
+
+  try {
+    // Reset bun global state before installing from real npm:
+    //  - the @celilo scope override (bunfig) pins @celilo to the sim
+    //    registry (npm-registry.lab), unresolvable on the default bridge —
+    //    move it aside so `bun add -g` reaches real npm.
+    //  - a prior monorepo bake leaves bun.lock pinning @celilo tarball URLs
+    //    to the sim registry; every later `bun add -g` then dies with
+    //    FailedToOpenSocket regardless of cache clearing (ce-fo6). Nuke it.
+    process.stdout.write('  reset bun state ........ ');
+    const t1 = Date.now();
+    const reset = await dexec(
+      'mv /root/.bunfig.toml /root/.bunfig.toml.sim 2>/dev/null; ' +
+        'rm -f /root/.bun/install/global/bun.lock; true',
+    );
+    if (reset.exitCode !== 0) {
+      throw new Error(`Failed to reset bun state: ${reset.stderr}`);
+    }
+    console.log(`✔ ${Math.round((Date.now() - t1) / 1000)}s`);
+
+    process.stdout.write('  bun add -g (real npm) .. ');
+    const t2 = Date.now();
+    const add = await dexec(
+      'bun add -g @celilo/cli@alpha @celilo/event-bus@alpha @celilo/e2e@alpha 2>&1',
+    );
+    if (add.exitCode !== 0) {
+      console.log(`✗ exit ${add.exitCode}`);
+      console.error('--- bun add -g output ---');
+      console.error(add.stdout.slice(-3000));
+      console.error(add.stderr.slice(-2000));
+      throw new Error('bun add -g of published @celilo/* from real npm failed');
+    }
+    console.log(`✔ ${Math.round((Date.now() - t2) / 1000)}s`);
+
+    // Shim + verify (verify is post-shim, no mount — the shipped path).
+    await installShimAndVerify(dexec, 'published');
+
+    // Restore the sim @celilo scope override so the committed image is
+    // drop-in compatible with the simulated topology it runs tests in.
+    // ponytail: inert at test runtime (nothing re-fetches @celilo), kept
+    // only for parity with the sim-baked image.
+    await dexec('mv /root/.bunfig.toml.sim /root/.bunfig.toml 2>/dev/null; true');
+
+    process.stdout.write('  docker commit .......... ');
+    const t3 = Date.now();
+    run(`docker commit ${name} celilo-e2e/management:latest`);
+    console.log(`✔ ${Math.round((Date.now() - t3) / 1000)}s`);
+  } finally {
+    process.stdout.write('  removing container ..... ');
+    const t4 = Date.now();
+    try {
+      run(`docker rm -f ${name}`);
+    } catch {
+      // best-effort
+    }
+    console.log(`✔ ${Math.round((Date.now() - t4) / 1000)}s`);
+  }
+
+  console.log('');
+  console.log('✓ celilo-e2e/management:latest baked from PUBLISHED @celilo/cli');
+}
+
+async function main(): Promise<void> {
+  const published = process.argv.includes('--published');
+  if (published) {
+    await bakeViaPublished();
+  } else {
+    await bakeViaSim();
+  }
 }
 
 main().catch((err) => {

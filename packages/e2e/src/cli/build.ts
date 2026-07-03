@@ -19,10 +19,10 @@
  */
 
 import { execSync, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import { ensureRegistryServerBundle } from '../registry-bundle';
 import { stageAptRepo } from '../../scripts/stage-apt-repo';
+import { ensureRegistryServerBundle } from '../registry-bundle';
 
 /** Walk up from pkgDir to find the monorepo root (contains a `modules/` dir). */
 function findMonorepoRoot(pkgDir: string): string | null {
@@ -56,6 +56,13 @@ interface BuildOptions {
   moduleDirs: string[];
   save: boolean;
   skipModules: boolean;
+  /**
+   * Bake `management:latest` from the PUBLISHED @celilo/cli on real npm
+   * instead of the monorepo DEV cli served by the sim registry. Runs a
+   * standalone container on the default docker network (real internet) —
+   * the simulated topology has no route to npmjs.org.
+   */
+  published: boolean;
 }
 
 /**
@@ -75,7 +82,7 @@ interface BuildOptions {
  * keeps build-infra working in npm-installed @celilo/e2e, where these
  * staging dirs aren't relevant.
  */
-function stageSimulatorInputs(pkgDir: string): void {
+async function stageSimulatorInputs(pkgDir: string): Promise<void> {
   // Try CWD first — when cele2e is installed globally, `pkgDir` is
   // somewhere like `~/.bun/install/global/node_modules/@celilo/e2e`,
   // which doesn't have a `modules/` sibling. Walking up from CWD
@@ -84,7 +91,13 @@ function stageSimulatorInputs(pkgDir: string): void {
   // Mirrors the same CWD-then-pkgDir pattern used for module
   // discovery further down.
   const repoRoot = findMonorepoRoot(process.cwd()) ?? findMonorepoRoot(pkgDir);
-  if (!repoRoot) return;
+  if (!repoRoot) {
+    // No monorepo (npm-installed @celilo/e2e) → fetch the same caches from
+    // the public celilo sources instead of building them from workspace
+    // source, so build-infra still works for a monorepo-free consumer (ce-i2i).
+    await stageFromPublic(pkgDir);
+    return;
+  }
 
   const websiteSrc = join(repoRoot, 'modules', 'celilo-website', 'site');
   const websiteCache = join(pkgDir, '.celilo-website-cache');
@@ -154,6 +167,150 @@ function stageSimulatorInputs(pkgDir: string): void {
   console.log('');
 }
 
+/**
+ * The published @celilo/* packages the npm-registry-sim must serve so
+ * install.sh's `bun add -g @celilo/cli @celilo/event-bus @celilo/e2e`
+ * resolves its full transitive closure against the sim. Mirrors
+ * PACKAGES_TO_PACK in scripts/pack-celilo-packages.ts (the monorepo
+ * equivalent that packs from workspace source instead of fetching).
+ */
+const PUBLISHED_CELILO_PACKAGES = [
+  '@celilo/cli',
+  '@celilo/capabilities',
+  '@celilo/cli-display',
+  '@celilo/e2e',
+  '@celilo/event-bus',
+] as const;
+
+/**
+ * npm-consumer counterpart to the monorepo staging above (ce-i2i). With no
+ * `modules/` source tree to build from, fetch the sim-content caches from
+ * the public celilo sources so `cele2e build-infra` still produces working
+ * simulator images. Everything is pulled over the public internet, which
+ * build-infra already requires (docker base images, the caddy apt repo, ACME):
+ *
+ *   .npm-registry-cache/   ← published @celilo/* tarballs (npm registry)
+ *   .celilo-website-cache/ ← install.sh from https://celilo.computer (all the
+ *                            bake step's `curl celilo.computer/install.sh` needs)
+ *   .apt-repo-cache/pool/  ← empty; only the bootstrap-apt test needs real
+ *                            debs, and it fails loudly (empty repo) if run.
+ *
+ * Sources are overridable via CELILO_E2E_NPM_REGISTRY / CELILO_E2E_WEBSITE_BASE
+ * (used by the monorepo-free CI smoke test, ce-1pe).
+ */
+async function stageFromPublic(pkgDir: string): Promise<void> {
+  console.log(`${bold}Staging simulator inputs (npm-consumer mode)...${reset}\n`);
+
+  const registry = (process.env.CELILO_E2E_NPM_REGISTRY ?? 'https://registry.npmjs.org').replace(
+    /\/+$/,
+    '',
+  );
+  const websiteBase = (process.env.CELILO_E2E_WEBSITE_BASE ?? 'https://celilo.computer').replace(
+    /\/+$/,
+    '',
+  );
+
+  // (a) npm-registry-cache: the published @celilo/* tarballs.
+  const npmCache = join(pkgDir, '.npm-registry-cache');
+  rmSync(npmCache, { recursive: true, force: true });
+  mkdirSync(npmCache, { recursive: true });
+  process.stdout.write(`  ${'npm-registry (fetch)'.padEnd(28)} `);
+  const t0 = Date.now();
+  for (const pkg of PUBLISHED_CELILO_PACKAGES) {
+    await fetchPublishedTarball(pkg, npmCache, registry);
+  }
+  console.log(
+    `${green}✔${reset}  ${dim}${Math.round((Date.now() - t0) / 1000)}s, ${PUBLISHED_CELILO_PACKAGES.length} tarball(s)${reset}`,
+  );
+
+  // (b) celilo-website-cache: the bake step's `curl celilo.computer/install.sh`
+  // only needs install.sh served, so fetch it (bootstrap.sh best-effort — it's
+  // referenced by install.sh's help text but not needed for the bake path).
+  const websiteCache = join(pkgDir, '.celilo-website-cache');
+  rmSync(websiteCache, { recursive: true, force: true });
+  mkdirSync(websiteCache, { recursive: true });
+  process.stdout.write(`  ${'celilo-website (fetch)'.padEnd(28)} `);
+  const t1 = Date.now();
+  await fetchSiteFile(websiteBase, 'install.sh', websiteCache, { required: true });
+  await fetchSiteFile(websiteBase, 'bootstrap.sh', websiteCache, { required: false });
+  console.log(`${green}✔${reset}  ${dim}${Math.round((Date.now() - t1) / 1000)}s${reset}`);
+
+  // (c) apt-repo-cache/pool: empty is enough for build-infra — Dockerfile.
+  // apt-repo-sim only needs the pool dir to exist for its COPY. Only the
+  // bootstrap-apt test needs real debs, and it fails loudly (empty repo)
+  // rather than silently. Fetching them from apt.celilo.computer is a
+  // follow-up (ce-849).
+  const pool = join(pkgDir, '.apt-repo-cache', 'pool');
+  rmSync(join(pkgDir, '.apt-repo-cache'), { recursive: true, force: true });
+  mkdirSync(pool, { recursive: true });
+  console.log(
+    `  ${'apt-repo (pool)'.padEnd(28)} ${yellow}empty${reset}  ${dim}(bootstrap-apt needs real debs)${reset}`,
+  );
+
+  console.log('');
+}
+
+/**
+ * Download a package's `latest` published tarball from the npm registry into
+ * destDir. Uses the registry's own tarball filename so the npm-registry-sim
+ * (which indexes tarballs by their embedded package.json) serves it verbatim.
+ */
+export async function fetchPublishedTarball(
+  pkg: string,
+  destDir: string,
+  registry: string,
+): Promise<void> {
+  const packumentUrl = `${registry}/${pkg}`;
+  const packumentRes = await fetch(packumentUrl);
+  if (!packumentRes.ok) {
+    throw new Error(
+      `Fetching packument for ${pkg} (${packumentUrl}): HTTP ${packumentRes.status}. ` +
+        `Is ${pkg} published to ${registry}?`,
+    );
+  }
+  const packument = (await packumentRes.json()) as {
+    'dist-tags'?: Record<string, string>;
+    versions?: Record<string, { dist?: { tarball?: string } }>;
+  };
+  const latest = packument['dist-tags']?.latest;
+  const tarballUrl = latest ? packument.versions?.[latest]?.dist?.tarball : undefined;
+  if (!latest || !tarballUrl) {
+    throw new Error(`${pkg}: registry ${registry} has no dist-tags.latest tarball`);
+  }
+  const tgzRes = await fetch(tarballUrl);
+  if (!tgzRes.ok) {
+    throw new Error(`Fetching tarball for ${pkg}@${latest} (${tarballUrl}): HTTP ${tgzRes.status}`);
+  }
+  const filename =
+    tarballUrl.split('/').pop() ?? `${pkg.replace('@', '').replace('/', '-')}-${latest}.tgz`;
+  writeFileSync(join(destDir, filename), Buffer.from(await tgzRes.arrayBuffer()));
+}
+
+/**
+ * Download a single file from the published site into destDir. Throws on a
+ * missing required file; silently skips an absent optional one.
+ */
+export async function fetchSiteFile(
+  base: string,
+  name: string,
+  destDir: string,
+  opts: { required: boolean },
+): Promise<void> {
+  const url = `${base}/${name}`;
+  let res: Response;
+  try {
+    res = await fetch(url);
+  } catch (err) {
+    if (opts.required) throw err;
+    return;
+  }
+  if (!res.ok) {
+    if (opts.required) throw new Error(`Fetching ${url}: HTTP ${res.status}`);
+    return;
+  }
+  writeFileSync(join(destDir, name), Buffer.from(await res.arrayBuffer()));
+}
+
 function packageNetapp(moduleDir: string, netappsDir: string): void {
   const absDir = resolve(moduleDir);
   if (!existsSync(absDir)) {
@@ -199,6 +356,58 @@ function packageNetapp(moduleDir: string, netappsDir: string): void {
   })();
 
   console.log(`${green}✔${reset}  ${dim}${elapsed}s  ${size}${reset}`);
+}
+
+/**
+ * Consumer (npm-installed) staging: fetch standard-module .netapps from the
+ * public celilo registry into `netappsDir`. In the monorepo we package these
+ * from source (packageNetapp); an npm consumer has no `modules/` source, so
+ * getRegistryVolumes() binds `./netapps` into the sim registry and we fill it
+ * here at build-infra time (which has network — the test RUN stays hermetic
+ * against the local sim). No version-pinning: the capability system governs
+ * compatibility at import time (validateCapabilityAccess), surfacing a
+ * mismatch as an actionable import error rather than a brittle lockfile.
+ */
+export async function stageNetappsFromRegistry(netappsDir: string): Promise<void> {
+  const base = (process.env.CELILO_REGISTRY_URL ?? 'https://celilo.computer/registry').replace(
+    /\/+$/,
+    '',
+  );
+  console.log(`${bold}Fetching standard-module netapps from registry...${reset}`);
+  console.log(`  ${dim}${base}${reset}\n`);
+
+  // ponytail: single page (per_page=100). Paginate if >100 modules ever ship.
+  const listUrl = `${base}/api/v1/modules?per_page=100`;
+  const listResp = await fetch(listUrl, { signal: AbortSignal.timeout(30_000) });
+  if (!listResp.ok) {
+    console.error(`${red}Registry list failed: HTTP ${listResp.status} ${listUrl}${reset}`);
+    process.exit(1);
+  }
+  const { modules } = (await listResp.json()) as {
+    modules: Array<{ name: string; max_version: string }>;
+  };
+  if (!modules || modules.length === 0) {
+    console.error(`${red}Registry returned no modules — nothing to stage${reset}`);
+    process.exit(1);
+  }
+
+  for (const { name, max_version } of modules) {
+    process.stdout.write(`  ${name.padEnd(20)} `);
+    const t0 = Date.now();
+    const dlUrl = `${base}/api/v1/modules/${encodeURIComponent(name)}/${encodeURIComponent(max_version)}/download`;
+    const resp = await fetch(dlUrl, { signal: AbortSignal.timeout(60_000) });
+    if (!resp.ok) {
+      console.log(`${red}✗${reset}`);
+      console.error(`${red}  download failed: HTTP ${resp.status} ${dlUrl}${reset}`);
+      process.exit(1);
+    }
+    const bytes = new Uint8Array(await resp.arrayBuffer());
+    writeFileSync(join(netappsDir, `${name}.netapp`), bytes);
+    console.log(
+      `${green}✔${reset}  ${dim}${max_version}  ${Math.round((Date.now() - t0) / 1000)}s  ${(bytes.length / 1024).toFixed(0)}KB${reset}`,
+    );
+  }
+  console.log('');
 }
 
 function buildDockerImages(pkgDir: string): void {
@@ -295,7 +504,7 @@ function tagVanillaManagement(): void {
  * build-infra so the operator can't accidentally proceed with a
  * non-functional default management image.
  */
-function bakeManagement(pkgDir: string): void {
+function bakeManagement(pkgDir: string, published: boolean): void {
   const bakeScript = join(pkgDir, 'bin', 'e2e-bake-management');
   if (!existsSync(bakeScript)) {
     console.error(
@@ -305,9 +514,14 @@ function bakeManagement(pkgDir: string): void {
     process.exit(1);
   }
 
-  console.log(`${bold}Baking celilo into management:latest via install.sh...${reset}\n`);
+  console.log(
+    published
+      ? `${bold}Baking PUBLISHED @celilo/cli into management:latest from real npm...${reset}\n`
+      : `${bold}Baking celilo into management:latest via install.sh...${reset}\n`,
+  );
   const start = Date.now();
-  const result = spawnSync('bun', ['run', bakeScript], { stdio: 'inherit' });
+  const bakeArgs = ['run', bakeScript, ...(published ? ['--published'] : [])];
+  const result = spawnSync('bun', bakeArgs, { stdio: 'inherit' });
   const elapsed = Math.round((Date.now() - start) / 1000);
 
   if (result.status !== 0) {
@@ -381,8 +595,8 @@ function saveImages(pkgDir: string): void {
   console.log('\nTo restore after colima restart:\n  cele2e load');
 }
 
-export function runBuild(options: BuildOptions): void {
-  const { pkgDir, moduleDirs, save, skipModules } = options;
+export async function runBuild(options: BuildOptions): Promise<void> {
+  const { pkgDir, moduleDirs, save, skipModules, published } = options;
   const netappsDir = join(pkgDir, 'netapps');
   mkdirSync(netappsDir, { recursive: true });
 
@@ -390,7 +604,7 @@ export function runBuild(options: BuildOptions): void {
   // and npm-registry-sim COPY from the staged dirs at docker-build time,
   // so they have to exist (and reflect current workspace state) before
   // buildDockerImages() runs.
-  stageSimulatorInputs(pkgDir);
+  await stageSimulatorInputs(pkgDir);
 
   if (!skipModules) {
     // Explicit dirs take precedence; fall back to auto-discovering all
@@ -412,6 +626,12 @@ export function runBuild(options: BuildOptions): void {
         packageNetapp(dir, netappsDir);
       }
       console.log('');
+    } else {
+      // npm consumer: no `modules/` source to package from — fetch the
+      // standard-module netapps from the registry so the sim registry
+      // (which binds ./netapps) has something to serve. Consumers need
+      // zero vendored module binaries.
+      await stageNetappsFromRegistry(netappsDir);
     }
   }
 
@@ -429,7 +649,7 @@ export function runBuild(options: BuildOptions): void {
   // simulated celilo.computer / npm registry. This is what makes the
   // default management image every test uses an actual product of
   // install.sh, rather than a parallel `bun add -g` pinning.
-  bakeManagement(pkgDir);
+  bakeManagement(pkgDir, published);
 
   // Pre-seed heavy app images so app-zone deploys load them from the cache
   // instead of pulling GB through the sim (ISS-0154).
