@@ -11,6 +11,10 @@
  * These tests pin that behavior so the stale-lock class can't silently return.
  */
 
+import { execSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, test } from 'bun:test';
 import { rewriteWorkspacePins } from '../scripts/pack-celilo-packages';
 
@@ -90,5 +94,50 @@ describe('rewriteWorkspacePins (ISS-0103 — explicit workspace:^ rewrite)', () 
     expect(Bun.semver.satisfies(COPACKED, pinned)).toBe(true);
     // ...whereas the pre-fix stale pin would not (this is the bug we're gating).
     expect(Bun.semver.satisfies(COPACKED, '^0.3.0-alpha.0')).toBe(false);
+  });
+});
+
+/**
+ * Recurrence gate for ce-3rs.
+ *
+ * @celilo/e2e's `files[]` ships `registry-server/`, but that dir is a
+ * .gitignored build artifact regenerated from the sibling
+ * packages/registry-server. A fresh CI checkout has no such dir, so a plain
+ * `bun pm pack` produced an e2e tarball WITHOUT the bundle — a monorepo-free
+ * consumer's `cele2e build-infra` then died in buildDockerImages
+ * ("published without its registry-server bundle"). npm-consumer-smoke was
+ * red on this for exactly that reason. The packer now regenerates the bundle
+ * first; this gate proves the packed tarball actually carries it.
+ */
+describe('registry-server bundle is packed into @celilo/e2e (ce-3rs)', () => {
+  const e2eDir = join(import.meta.dir, '..');
+
+  test('files[] still declares registry-server/', () => {
+    const pkg = JSON.parse(readFileSync(join(e2eDir, 'package.json'), 'utf-8')) as {
+      files?: string[];
+    };
+    expect(pkg.files).toContain('registry-server/');
+  });
+
+  test('the pack script ships the registry-server bundle even from a fresh checkout', () => {
+    // Simulate a fresh checkout: the gitignored bundle is absent. The real
+    // pack script (not this test) must regenerate it — that's the fix under
+    // gate. Invoke the script end-to-end so removing its
+    // ensureRegistryServerBundle call fails here.
+    rmSync(join(e2eDir, 'registry-server'), { recursive: true, force: true });
+
+    const dest = mkdtempSync(join(tmpdir(), 'e2e-pack-'));
+    try {
+      execSync(`bun run ${join('scripts', 'pack-celilo-packages.ts')} --dest=${dest}`, {
+        cwd: e2eDir,
+        stdio: 'ignore',
+      });
+      const tgz = readdirSync(dest).find((f) => f.startsWith('celilo-e2e-') && f.endsWith('.tgz'));
+      expect(tgz).toBeDefined();
+      const listing = execSync(`tar tzf ${join(dest, tgz as string)}`, { encoding: 'utf-8' });
+      expect(listing).toContain('package/registry-server/src/');
+    } finally {
+      rmSync(dest, { recursive: true, force: true });
+    }
   });
 });

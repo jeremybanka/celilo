@@ -32,6 +32,7 @@
 import { execSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { ensureRegistryServerBundle } from '../src/registry-bundle';
 
 const REPO_ROOT = join(import.meta.dir, '..', '..', '..');
 
@@ -186,6 +187,15 @@ function main(): void {
   // run (different versions, removed packages) can't leak into the image.
   rmSync(destination, { recursive: true, force: true });
   mkdirSync(destination, { recursive: true });
+
+  // @celilo/e2e's `files[]` ships `registry-server/`, but that directory is a
+  // .gitignored build artifact — absent in a fresh checkout, so `bun pm pack`
+  // would silently pack an e2e tarball WITHOUT it. A monorepo-free consumer's
+  // `cele2e build-infra` then dies in buildDockerImages (ensureRegistryServerBundle:
+  // "published without its registry-server bundle"). Regenerate it from the
+  // sibling packages/registry-server before packing, exactly as buildDockerImages
+  // does in-monorepo. (This is why npm-consumer-smoke was red — ce-3rs.)
+  ensureRegistryServerBundle(join(REPO_ROOT, 'packages', 'e2e'));
 
   console.log(`Packing @celilo/* packages → ${destination}`);
   console.log('');
