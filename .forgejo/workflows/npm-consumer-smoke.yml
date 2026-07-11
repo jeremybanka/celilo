@@ -1,11 +1,20 @@
 # npm-consumer-smoke — the recurrence gate for the monorepo-free @celilo/e2e
-# consumer path (Decision 1A, ce-1pe). Depends on the consumer-path work it
-# guards: ce-w8v (netapp fetch), ce-i2i (stageFromPublic caches), ce-fo6
-# (published-mode management bake).
+# consumer path (Decision 1A, ce-1pe). Guards ce-i2i (stageFromPublic caches)
+# and ce-fo6 (management bake) end to end.
+#
+# HERMETIC (ce-z5i): this gate must NOT depend on live celilo.computer — e2e
+# simulates the whole internet, and a prod / internal-DNS hiccup on the builder
+# must not red-fail unrelated PRs. So the build-infra step below sources install
+# artifacts locally (see its comment) and runs `--skip-modules`. Consequence:
+# ce-w8v (stageNetappsFromRegistry) is NO LONGER exercised here — the smoke test
+# deploys no modules, so it never needed the fetched netapps, and the fetch was
+# a hard dependency on real celilo.computer/registry. Restoring netapp-fetch
+# coverage HERMETICALLY (local registry) is tracked separately (see ce-z5i's
+# follow-up).
 #
 # What it proves: a consumer with NO monorepo can `bun add @celilo/e2e`, run
-# `cele2e build-infra`, and `cele2e run <one test>` — end to end. The three
-# commits above made that possible; without this job the path rots silently
+# `cele2e build-infra`, and `cele2e run <one test>` — end to end, without
+# reaching real celilo.computer. Without this job the path rots silently
 # (byoi already proved it can).
 #
 # How it stays monorepo-free: we `bun pm pack` the current workspace @celilo/*
@@ -129,14 +138,33 @@ jobs:
           ./node_modules/.bin/cele2e version
 
       # build-infra from the INSTALLED package (consumer mode): stageFromPublic
-      # fetches the sim caches from our local registry (@celilo/* tarballs) +
-      # the real celilo.computer install.sh. Produces the Docker images the
-      # smoke test needs — no monorepo source involved.
-      - name: cele2e build-infra (consumer mode)
+      # fetches the sim caches. Produces the Docker images the smoke test needs
+      # — no monorepo source involved.
+      #
+      # HERMETIC (ce-z5i): the smoke must NOT depend on real celilo.computer.
+      # e2e simulates the entire internet during the run; the only real-network
+      # touch is downloading install artifacts at staging. We point all three
+      # sources at local/pending inputs instead of live prod, so a prod /
+      # internal-DNS (Technitium) hiccup can't red-fail this gate:
+      #   - @celilo/* tarballs  → local registry (CELILO_E2E_NPM_REGISTRY).
+      #   - install.sh          → the checkout's own copy via a file:// base
+      #     (CELILO_E2E_WEBSITE_BASE). Same file the sim serves over HTTP during
+      #     the bake; here we only need the bytes, so file:// is equivalent to
+      #     the monorepo path's local cpSync. This tests the PENDING install.sh
+      #     (correct for a per-PR gate); "published artifacts still work" is a
+      #     release/nightly concern, not this tripwire.
+      #   - standard-module netapps → skipped entirely (--skip-modules). The
+      #     smoke test only brings up the topology + checks connectivity; it
+      #     deploys no modules, so stageNetappsFromRegistry (which hard-fetches
+      #     from real celilo.computer/registry) is unneeded here.
+      # apt.celilo.computer stays a best-effort fetch (soft-fail → empty pool);
+      # the smoke runs no bootstrap-apt test, so an empty pool is harmless.
+      - name: cele2e build-infra (consumer mode, hermetic)
         working-directory: ${{ env.CONSUMER_DIR }}
         env:
           CELILO_E2E_NPM_REGISTRY: "http://localhost:4873"
-        run: ./node_modules/.bin/cele2e build-infra
+          CELILO_E2E_WEBSITE_BASE: "file://${{ github.workspace }}/modules/celilo-website/site/public"
+        run: ./node_modules/.bin/cele2e build-infra --skip-modules
 
       # The actual tripwire: run the one smoke test through the installed cele2e.
       # --ci: plain log output (see cele2e-nightly for the PTY-redraw rationale).
