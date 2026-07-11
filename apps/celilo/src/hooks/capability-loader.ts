@@ -33,6 +33,9 @@ import { emitWebRoutesChangedAndWait } from '../services/celilo-events';
 import { getModuleSystems } from '../services/deployed-systems';
 import { withDnsInternalLedger } from '../services/dns-internal-records';
 import { withDnsRegistrationLedger } from '../services/dns-registrations';
+import { resolveComputedFields } from '../variables/computed/evaluate';
+import { containsComputedMarker } from '../variables/computed/marker';
+import { buildProviderLookup } from '../variables/computed/provider-lookup';
 import { loadHookConfigMap } from './load-hook-config';
 
 /**
@@ -351,6 +354,27 @@ export async function loadCapabilityFunctions(
       // First registrar wins — multi-registrar setups can't be auto-extended
       // since we'd have to pick which one to add the new domain to.
       if (!dnsRegistrarModuleId) dnsRegistrarModuleId = drp.moduleId;
+
+      // Canonical source: the registrar's DECLARED `domain_list` computed
+      // field, resolved LIVE in the provider's context — the exact value
+      // `$capability:dns_registrar.domain_list` resolves to and the same set
+      // the registrar's own DDNS validation iterates (for namecheap,
+      // keys(secret.ddns_passwords)). The manifest calls this "never
+      // persisted, never stale"; deriving domains any other way drifts. In
+      // particular a leftover `config.domains` row (from an older registrar
+      // manifest — module config survives version bumps) would otherwise be
+      // preferred by the heuristic below over the live secret keys and
+      // silently exclude a just-added domain, dead-ending new-domain
+      // onboarding forever (ce-iku).
+      const declaredDomains = await resolveRegistrarDomainList(drp.data, drp.moduleId, db);
+      if (declaredDomains) {
+        dnsManagedDomains.push(...declaredDomains);
+        continue;
+      }
+
+      // Fallback for registrars that DON'T declare a `domain_list` computed
+      // field (older/archived static-config providers): read the config
+      // shape directly.
       const drConfig = await loadModuleConfig(drp.moduleId, db);
       // dns_registrar 4.0.0+ exposes a single `domains` array (the
       // primary_domain/additional_domains split was collapsed — see
@@ -553,6 +577,38 @@ async function loadModuleSecrets(
     );
   }
   return result;
+}
+
+/**
+ * Resolve a dns_registrar provider's DECLARED `domain_list` computed field
+ * (e.g. namecheap's `keys(secret.ddns_passwords)`) in the PROVIDER's context —
+ * the canonical, always-live set of zones it manages. Returns the string list,
+ * or null when the provider declares no such computed field so the caller
+ * falls back to reading the config shape directly.
+ *
+ * This is the same value `$capability:dns_registrar.domain_list` resolves to
+ * and the same set the registrar's own DDNS validation iterates, so
+ * public_web's hostname check can never drift from what the registrar actually
+ * manages (ce-iku).
+ */
+async function resolveRegistrarDomainList(
+  rawData: unknown,
+  moduleId: string,
+  db: DbClient,
+): Promise<string[] | null> {
+  try {
+    const data = typeof rawData === 'string' ? JSON.parse(rawData) : rawData;
+    if (!containsComputedMarker(data)) return null;
+    const lookup = await buildProviderLookup(moduleId, db);
+    const resolved = resolveComputedFields(data, lookup) as Record<string, unknown>;
+    const list = resolved.domain_list;
+    if (!Array.isArray(list)) return null;
+    return list.filter((d): d is string => typeof d === 'string' && d.length > 0);
+  } catch {
+    // Provider context couldn't resolve (e.g. undecryptable secret) — let the
+    // caller fall back to the config-shape heuristic.
+    return null;
+  }
 }
 
 /**
