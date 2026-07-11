@@ -56,6 +56,16 @@ jobs:
       # cele2e cannot fall back to monorepo discovery. This is the whole point.
       CONSUMER_DIR: "${{ github.workspace }}/../npm-consumer-smoke"
       TARBALLS_DIR: "${{ github.workspace }}/../celilo-tarballs"
+      # Per-run bun install cache (wiped each run in the install step below).
+      # bun keys its download cache by name@version@@<registry-host> — CONTENT-
+      # BLIND — so on this PERSISTENT builder `bun add @celilo/e2e@<v>` would
+      # reuse a STALE same-version tarball forever. That's exactly what turned
+      # npm-consumer-smoke red on main (run 569): run 546 (original #288, e2e
+      # 0.9.0 packed BEFORE the ce-3rs bundle fix) cached a registry-server-less
+      # 0.9.0, and every later run reused it → build-infra died in
+      # buildDockerImages. Isolating + wiping the cache guarantees the freshly-
+      # packed @celilo/* tarballs are installed (ce-nwn).
+      BUN_INSTALL_CACHE_DIR: "${{ github.workspace }}/../bun-cache-npm-consumer-smoke"
 
     steps:
       - name: Checkout (git-native, token auth — no JS action / node)
@@ -127,7 +137,10 @@ jobs:
       - name: Install @celilo/e2e in a clean monorepo-free consumer dir
         run: |
           set -eu
-          rm -rf "${CONSUMER_DIR}"
+          # Wipe the isolated bun cache (see BUN_INSTALL_CACHE_DIR above) so the
+          # freshly-packed @celilo/* tarballs are downloaded, never a stale
+          # same-version cache from a prior run on this persistent builder (ce-nwn).
+          rm -rf "${CONSUMER_DIR}" "${BUN_INSTALL_CACHE_DIR}"
           mkdir -p "${CONSUMER_DIR}/tests"
           cp e2e/tests/smoke.test.ts "${CONSUMER_DIR}/tests/"
           cd "${CONSUMER_DIR}"
