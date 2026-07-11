@@ -253,7 +253,7 @@ async function bakeViaPublished(): Promise<void> {
     process.stdout.write('  bun add -g (real npm) .. ');
     const t2 = Date.now();
     const add = await dexec(
-      'bun add -g @celilo/cli@alpha @celilo/event-bus@alpha @celilo/e2e@alpha 2>&1',
+      'bun add -g @celilo/cli@latest @celilo/event-bus@latest @celilo/e2e@latest 2>&1',
     );
     if (add.exitCode !== 0) {
       console.log(`✗ exit ${add.exitCode}`);
@@ -275,7 +275,14 @@ async function bakeViaPublished(): Promise<void> {
 
     process.stdout.write('  docker commit .......... ');
     const t3 = Date.now();
-    run(`docker commit ${name} celilo-e2e/management:latest`);
+    // The vanilla container was started with `sleep infinity`; docker commit
+    // persists the running Cmd, so override it back to the management image's
+    // real entrypoint (Dockerfile.management: CMD ["/startup.sh"], no
+    // ENTRYPOINT). Without this the baked image never runs /startup.sh ->
+    // ssh-keys volume stays empty -> fw-main crashloops (ce-um6).
+    run(
+      `docker commit --change 'CMD ["/startup.sh"]' ${name} celilo-e2e/management:latest`,
+    );
     console.log(`✔ ${Math.round((Date.now() - t3) / 1000)}s`);
   } finally {
     process.stdout.write('  removing container ..... ');
