@@ -79,17 +79,35 @@ describe('Zsh Completion Generator', () => {
   });
 
   test('all subcommand descriptions are present', () => {
+    function escapeDesc(text: string): string {
+      return text.replace(/\\/g, '\\\\').replace(/:/g, '\\:').replace(/'/g, "'\\''");
+    }
     function checkDescriptions(commands: CommandDef[]): void {
       for (const cmd of commands) {
         if (cmd.subcommands) {
           for (const sub of cmd.subcommands) {
-            // Description should appear in the _commands function
-            expect(output).toContain(sub.description.replace(/:/g, '\\:'));
+            // Description should appear (escaped) in the _commands function
+            expect(output).toContain(escapeDesc(sub.description));
           }
           checkDescriptions(cmd.subcommands);
         }
       }
     }
     checkDescriptions(COMMANDS);
+  });
+
+  test('generated completion is valid zsh syntax', () => {
+    // Recurrence gate: any unescaped quote/redirect in a description breaks the
+    // whole file (an apostrophe in "account's" once did). zsh -n parses without
+    // executing. Skip cleanly where zsh is unavailable (minimal CI images).
+    let zsh: ReturnType<typeof Bun.spawnSync>;
+    try {
+      zsh = Bun.spawnSync(['zsh', '-nc', output]);
+    } catch {
+      return; // ponytail: no zsh here — nothing to check
+    }
+    if (zsh.exitCode === null) return;
+    expect(zsh.stderr?.toString() ?? '').toBe('');
+    expect(zsh.exitCode).toBe(0);
   });
 });

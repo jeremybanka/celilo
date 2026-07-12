@@ -13,10 +13,14 @@ import type { ArgDef, CommandDef, FlagDef } from './command-registry';
 
 /**
  * Escape a string for use in zsh completion descriptions.
- * Colons and backslashes need escaping in _describe arrays.
+ * Descriptions are emitted inside single-quoted zsh strings, so:
+ *  - backslash and colon need escaping in _describe / _arguments specs
+ *  - a literal apostrophe must close-quote, emit an escaped quote, and reopen
+ *    ('...'\''...') — otherwise it terminates the string early and the rest of
+ *    the file mis-parses (e.g. "account's" broke completion at the next `->`).
  */
 function escapeZshDescription(text: string): string {
-  return text.replace(/\\/g, '\\\\').replace(/:/g, '\\:');
+  return text.replace(/\\/g, '\\\\').replace(/:/g, '\\:').replace(/'/g, "'\\''");
 }
 
 /**
