@@ -29,6 +29,14 @@ jobs:
     runs-on: docker
     container:
       image: node:20-bookworm
+      # Share the builder host's network namespace. This job is the only one
+      # that runs inside a container; the host-mode runners (native / celilo-
+      # builder) reach the forge over its split-horizon internal DNS view, but a
+      # default Docker bridge network resolves/routes git.celilo.computer
+      # differently and the checkout SYN dies in a ~130s connect timeout (ce-l3j).
+      # --network host makes the container use the exact path the act_runner
+      # daemon already uses successfully to poll and claim these jobs.
+      options: --network host
 
     steps:
       - name: Checkout
