@@ -3,7 +3,7 @@
  * Generate shell completion scripts for bash/zsh
  */
 
-import { COMMANDS } from '../command-registry';
+import { COMMANDS } from '@celilo/core';
 import { generateBashCompletion, generateFishCompletion } from '../completion';
 import { generateRichZshCompletion } from '../generate-zsh-completion';
 import { celiloIntro } from '../prompts';

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { translateOutputLine } from './protocol';
+import { translateOutputLine } from '@celilo/core';
 
 describe('translateOutputLine', () => {
   test('start marker → progress start', () => {

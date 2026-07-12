@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type ServerMessage, ServerMessageSchema } from '@/api/protocol';
+import { type ServerMessage, ServerMessageSchema } from '@celilo/core';
 import { type IntegrationTestContext, setupIntegrationTest } from '@/test-utils/integration';
 
 const CLI = join(import.meta.dir, '../../src/cli/index.ts');

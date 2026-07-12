@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { type RemoteTransport, resolveRemote, runRemoteClient } from './remote-client';
+import { type RemoteTransport, resolveRemote, runRemoteClient } from '@celilo/core';
 
 const argv = (rest: string[]) => ['bun', 'celilo', ...rest];
 
