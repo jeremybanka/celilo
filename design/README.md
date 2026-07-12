@@ -136,6 +136,14 @@ Ansible collection dependency management covering:
 - Phase 2 design: smart merging, conflict detection, unified requirements
 - Phase 3 exploration: execution environments and container isolation
 
+### [../v2/API_COMMUNICATION.md](../v2/API_COMMUNICATION.md) ✅ Implemented
+**Remote CLI-over-SSH API** — drive celilo on the management server from a client
+over SSH (`celilo --remote`) with a typed, streamed NDJSON protocol, per-operation
+authz (per-key sshd forced command → principal → grants), and mid-run interviews.
+Replaces the "ssh in and run the binary, screen-scrape stdout" pattern. Note: this
+supersedes the tRPC `/api/functions/` proxy sketched in older docs — tRPC was never
+built; the operator API is SSH-based.
+
 ## Developer Guides
 
 ### [MODULE_DEVELOPMENT_GUIDE.md](./MODULE_DEVELOPMENT_GUIDE.md) 🚧 Draft

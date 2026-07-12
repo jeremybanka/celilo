@@ -86,7 +86,7 @@ instead of the natIp is the ISS-0101 bug class.
 : Cross-module communication mechanism. Modules expose capability-specific functions via their API service that other modules can call. Example: Grafana calling Authentik's `create_oidc_client` function through the `idp` capability.
 
 **Module API Service**
-: systemd service running on the management server that exposes a module's functions via tRPC. Celilo proxies requests to these services under `/api/functions/<capability>/*`.
+: How a module exposes capability functions to other modules. **As built**, these are invoked **in-process** via the capability loader (`apps/celilo/src/hooks/capability-loader.ts`), wired into hook contexts — a module calls `context.capabilities.<name>.<fn>()`. The tRPC HTTP proxy described in early design docs (a systemd service under `/api/functions/<capability>/*`) was never built.
 
 **Variable Resolution**
 : Template system for injecting configuration values into module code. Variables are prefixed by source:
@@ -193,7 +193,7 @@ infrastructure hosted off-network. See Terms of Art for the three meanings of
 : Industry-standard format for describing and validating JSON data structures. Used in Celilo for module configuration schemas (`schema/user_config.json`). Provides validation, documentation, and enables future IDE autocomplete capabilities. Module authors define schemas to validate complex variable types.
 
 **Zod**
-: TypeScript-first schema validation library. Used in Celilo for application code validation (environment variables, tRPC endpoints, internal APIs). Provides type-safe validation with automatic TypeScript type inference. Complements JSON Schema by handling application-level validation while JSON Schema handles module configuration validation.
+: TypeScript-first schema validation library. Used in Celilo for application code validation (environment variables, the remote-API message boundary, internal APIs). Provides type-safe validation with automatic TypeScript type inference. Complements JSON Schema by handling application-level validation while JSON Schema handles module configuration validation.
 
 ## UI/Frontend
 
@@ -207,9 +207,21 @@ infrastructure hosted off-network. See Terms of Art for the three meanings of
 : Atomic state management library used for shared client-side state (sidebar, theme, filters).
 
 **tRPC**
-: Type-safe RPC framework providing end-to-end type safety between Celilo backend and frontend.
+: Type-safe RPC framework. **Planned in early design docs but never implemented** — there is no tRPC layer in the codebase. Operator-facing remote access is the **SSH-based remote API** (`celilo --remote` / `api-serve`; see `v2/API_COMMUNICATION.md`). Internal type-safety uses shared TypeScript types + Zod validation at boundaries.
 
 ## Operations
+
+**Remote API** (`celilo --remote`)
+: Drive celilo on the management server from a client over SSH, instead of screen-scraping `ssh <host> celilo …`. A typed, streamed NDJSON protocol with per-operation authz and mid-run interviews. Client: `celilo --remote <ssh-dest> <command>` (or `CELILO_REMOTE`). Full design: `v2/API_COMMUNICATION.md`.
+
+**`api-serve`**
+: The server side of the remote API — `celilo api-serve --principal=<id>`, run by sshd as the **forced command** for an enrolled key. Authorizes each command against the principal's grants (deny-by-default), runs it, streams the result back. Not an operator-typed command; it's the SSH entry point.
+
+**`celilo-api` (account)**
+: The dedicated, non-root OS account whose `authorized_keys` holds the forced-command lines. A key in it grants API access only (forced command + `no-pty`), never a shell. Membership in the `celilo` group lets the wrapper sudo-drop into the `celilo` user so `api-serve` gets DB access. Created by the `celilo-bootstrap` deb.
+
+**Principal** (API)
+: A named remote-API identity (`api_principals` table): a name + SSH public key + a set of `command:subcommand` grants. Managed with `celilo api grant|list|revoke`. The forced command injects the principal, so authz keys off it. Not to be confused with a module or a machine.
 
 **Health Check**
 : Periodic validation that a module's services are running correctly. Can be HTTP endpoint check, process check, or custom script.

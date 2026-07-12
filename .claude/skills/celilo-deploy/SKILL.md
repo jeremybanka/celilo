@@ -53,6 +53,15 @@ resolves to the real host (over WireGuard if applicable) via the operator's
 every celilo command AND every deploy-log read (`/var/celilo/*.log`) runs as
 `sudo -u celilo` on that box.
 
+> **`celilo --remote` (the SSH API).** For scripted / one-off commands you can
+> also drive the server with `celilo --remote celilo-api@<host> <command>` — a
+> typed API with per-operation authz and no root shell (grant a principal first
+> with `celilo api grant`; see `v2/API_COMMUNICATION.md`). This skill still uses
+> `ssh <alias> 'sudo -u celilo celilo …'` because guided deploys need the
+> interview responder + deploy-log reads that `--remote` doesn't cover yet
+> (config/secret/ensure/aspect interview families). Prefer `--remote` for
+> read-only / one-off commands; use this skill for deploys.
+
 > If `.claude/celilo-target.json` is missing, the operator hasn't run setup yet —
 > stop and point them at §0.1. Never guess a host or fall back to the local CLI.
 

@@ -51,6 +51,14 @@ this now; pre-gate modules need a `module publish` to re-bundle).
 If unsure which layer, ask: *"which file did the fix actually change, and
 who imports it at runtime?"* Then pick the narrowest path that delivers it.
 
+> **Remote API note.** A change to the remote-API server/client
+> (`apps/celilo/src/api/**`, `services/api-access.ts`, `remote-responder.ts`) is
+> a `@celilo/cli` change — row "@celilo/cli" above (publish → .deb → apt upgrade).
+> A change to the `celilo-api` account / sudoers / openssh provisioning is in the
+> **deb postinst / conffiles** (`packaging/**`) — it ships with the .deb and takes
+> effect on `apt upgrade` (the postinst re-runs). The apt-upgrade steps below need
+> root SSH; `celilo --remote` (celilo-api, no shell) can't run them.
+
 ---
 
 ## §1 — The chain (announce each stage as `[n/N] … (~time)`)

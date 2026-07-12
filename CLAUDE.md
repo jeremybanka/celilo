@@ -863,6 +863,16 @@ DNS, places modules correctly, attaches the interview responder, and streams
 clean numbered progress instead of raw SSH. Reach for it any time you'd
 otherwise hand-craft `ssh peba@10.0.120.10 'sudo -u celilo celilo …'`.
 
+> **Remote API (`celilo --remote`).** celilo-mgr can now be driven directly with
+> `celilo --remote celilo-api@celilo-mgr <command>` — a typed SSH API with
+> per-operation authz (per-key forced command → principal → grants), streamed
+> output, and no root shell / no screen-scraping. See `v2/API_COMMUNICATION.md`;
+> grant a principal with `celilo api grant`. Prefer `/celilo-deploy` for guided
+> deploys (it handles placement, DNS, interviews); reach for `--remote` for
+> scripted or one-off commands. Note: deploys with config/secret/ensure/aspect
+> prompts still need `/celilo-deploy` until the remote interview bridge covers
+> those families.
+
 ### Shipping a change all the way to the live fleet — `/celilo-release`
 
 Publishing is only stage 1. To get a committed change *running on

@@ -42,7 +42,8 @@ the architecture documents.
 
 ## Tech stack
 
-- **Core:** TypeScript on [Bun](https://bun.sh), tRPC, SQLite + Drizzle ORM
+- **Core:** TypeScript on [Bun](https://bun.sh), SQLite + Drizzle ORM, a SQLite-backed event bus
+- **Remote API:** drive the CLI on the management server over SSH (`celilo --remote`) — a typed, streamed NDJSON protocol with per-operation authz; no new inbound port (see [`v2/API_COMMUNICATION.md`](./v2/API_COMMUNICATION.md))
 - **Generated IaC:** Terraform (HCL) + Ansible (YAML)
 - **CLI/TUI:** Ink (React 19) terminal UI (a React/Vite/Tailwind web UI is planned, not yet built)
 - **Tooling:** Biome (lint/format), Vitest/`bun test`
