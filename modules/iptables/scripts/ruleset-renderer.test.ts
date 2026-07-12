@@ -37,7 +37,15 @@ describe('renderRuleset — structure', () => {
     expect(out).toContain('-A FORWARD -o eth0 -j ACCEPT'); // egress
   });
 
-  test('no external iface → no egress allow (upstream handles it)', () => {
+  test('downstream firewall (no external iface) still allows egress via the uplink', () => {
+    // No external edge, but egressIface = the default-route uplink toward the
+    // upstream firewall — without this, default-DROP blocks caddy's ACME/DNS.
+    const out = renderRuleset([], { ...UPSTREAM, egressIface: 'eth1' });
+    expect(out).toContain('-A FORWARD -o eth1 -j ACCEPT'); // egress on the uplink
+    expect(out).not.toContain('MASQUERADE'); // but no NAT (the upstream does that)
+  });
+
+  test('no egress iface at all → no egress allow', () => {
     const out = renderRuleset([], UPSTREAM);
     expect(out).toContain('-A FORWARD -m state --state ESTABLISHED,RELATED -j ACCEPT');
     expect(out).not.toContain('-o eth0 -j ACCEPT');

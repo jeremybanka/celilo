@@ -27,7 +27,12 @@ import {
   runAppCommand,
 } from '@celilo/capabilities';
 import type { HookLogger, Runner } from '@celilo/capabilities';
-import { flattenPorts, parseExternalInterface, parseInterfaceFromAddrShow } from './iptables-rules';
+import {
+  flattenPorts,
+  parseDefaultRouteIface,
+  parseExternalInterface,
+  parseInterfaceFromAddrShow,
+} from './iptables-rules';
 import { renderRuleset } from './ruleset-renderer';
 
 export interface FirewallConfig {
@@ -98,6 +103,18 @@ function detectExternalInterface(
   return parseExternalInterface(r.stdout);
 }
 
+/** The egress (internet-bound) interface — the default route's device. */
+function detectEgressIface(run: Runner, firewallIp: string): string | null {
+  // escape-hatch: reads the routing table to find where internet-bound traffic
+  // exits (leaf: external iface; downstream: uplink to the upstream firewall) — a
+  // render input for the default-DROP egress allow, read-only.
+  const r = runAppCommand({ ipv4_address: firewallIp }, 'ip route show default', run, {
+    timeoutMs: FIREWALL_SSH_TIMEOUT_MS,
+  });
+  if (!r.ok) return null;
+  return parseDefaultRouteIface(r.stdout);
+}
+
 /**
  * Assign an IP (/32) to the firewall's own interface so it's a reachable ingress
  * (the natIp and any dedicated ingress IPs). Runtime state, not reboot-persistent
@@ -157,9 +174,11 @@ export function converge(
   }
 
   const externalIface = detectExternalInterface(run, config.firewallIp);
+  const egressIface = detectEgressIface(run, config.firewallIp) ?? externalIface?.name;
   const ruleset = renderRuleset(forwards, {
     natIp: config.natIp,
     externalIface,
+    egressIface,
     zoneTiers: config.zoneTiers,
     trustedSubnets: config.trustedSubnets,
   });

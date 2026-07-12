@@ -34,9 +34,19 @@ export interface FirewallRenderState {
   natIp: string;
   /**
    * The detected external interface, or null when this firewall has no external
-   * edge (the upstream-delegation topology — egress + external DNAT live upstream).
+   * edge (the upstream-delegation topology — external DNAT + MASQUERADE live at
+   * the leaf). Drives MASQUERADE and the interface-scoped external DNAT.
    */
   externalIface?: { name: string; ip: string } | null;
+  /**
+   * The egress (internet-bound) interface — the default route's device. On a leaf
+   * this equals `externalIface.name`; on a DOWNSTREAM firewall (no external edge)
+   * it's the uplink toward the upstream firewall. The default-DROP FORWARD egress
+   * allow keys on this so a downstream firewall still lets its zones reach the
+   * internet (else default-DROP blocks e.g. caddy's ACME/DNS). Falls back to
+   * `externalIface.name` when not supplied.
+   */
+  egressIface?: string;
   /**
    * The ordered SEGMENTED tiers, most-exposed first (e.g. [dmz, app, secure]),
    * for the default-DROP FORWARD matrix. Each tier gets a downstream ACCEPT to
@@ -124,8 +134,15 @@ export function renderRuleset(forwards: PortForward[], state: FirewallRenderStat
   // ensureEgressNat. Absent when there's no external interface (upstream does it).
   if (state.externalIface) {
     natLines.push(`-A POSTROUTING -o ${state.externalIface.name} -j MASQUERADE`);
-    // Egress: internal zones may initiate out to the internet.
-    forwardLines.push(`-A FORWARD -o ${state.externalIface.name} -j ACCEPT`);
+  }
+
+  // Egress: zones may initiate out to the internet — permitted via the egress
+  // (default-route) interface. On a leaf that's the external iface; on a
+  // downstream firewall it's the uplink toward the upstream. Inter-zone traffic
+  // exits a zone interface (not this one), so it stays governed by the tier matrix.
+  const egressIface = state.egressIface ?? state.externalIface?.name;
+  if (egressIface) {
+    forwardLines.push(`-A FORWARD -o ${egressIface} -j ACCEPT`);
   }
 
   const tiers = state.zoneTiers ?? [];

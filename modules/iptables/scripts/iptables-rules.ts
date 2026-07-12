@@ -29,9 +29,7 @@ export function isInternalIp(ip: string): boolean {
  */
 function assertPort(n: unknown, context: string): number {
   if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > 65535) {
-    throw new Error(
-      `Invalid port ${context}: ${JSON.stringify(n)} — must be an integer 1-65535`,
-    );
+    throw new Error(`Invalid port ${context}: ${JSON.stringify(n)} — must be an integer 1-65535`);
   }
   return n;
 }
@@ -54,18 +52,14 @@ export function flattenPorts(ports: PortOrRange[]): number[] {
       // made `firewall.exposeService` "succeed" without installing any
       // DNAT rules. See v2 commit history for the forgejo SSH:2222 case
       // that surfaced this.
-      throw new Error(
-        `Invalid port spec: ${JSON.stringify(p)} — expected number or {start, end}`,
-      );
+      throw new Error(`Invalid port spec: ${JSON.stringify(p)} — expected number or {start, end}`);
     }
   }
   return result;
 }
 
 /** Parse the first non-internal interface from `ip -o addr show scope global` output. */
-export function parseExternalInterface(
-  output: string,
-): { name: string; ip: string } | null {
+export function parseExternalInterface(output: string): { name: string; ip: string } | null {
   for (const line of output.split('\n')) {
     const match = line.match(/^\d+:\s+(\S+)\s+inet\s+(\d+\.\d+\.\d+\.\d+)/);
     if (!match) continue;
@@ -144,9 +138,7 @@ export interface ParsedDnatRule {
 export function parseDnatRules(output: string): ParsedDnatRule[] {
   const rules: ParsedDnatRule[] = [];
   for (const line of output.split('\n')) {
-    const match = line.match(
-      /DNAT\s+(\w+)\s+--\s+\S+\s+(\S+)\s+\w+\s+dpt:(\d+)\s+to:(\S+):(\d+)/,
-    );
+    const match = line.match(/DNAT\s+(\w+)\s+--\s+\S+\s+(\S+)\s+\w+\s+dpt:(\d+)\s+to:(\S+):(\d+)/);
     if (!match) continue;
     rules.push({
       externalPort: Number.parseInt(match[3], 10),
@@ -162,5 +154,18 @@ export function parseDnatRules(output: string): ParsedDnatRule[] {
 /** Parse the interface name from `ip -o addr show to <ip>/32` output. */
 export function parseInterfaceFromAddrShow(output: string): string | null {
   const match = output.match(/^\d+:\s+(\S+)/);
+  return match?.[1] ?? null;
+}
+
+/**
+ * Parse the egress (internet-bound) interface from `ip route show default`:
+ *   default via 10.0.20.1 dev eth0 ...
+ * On a leaf firewall this is the external interface; on a downstream firewall
+ * (no public interface of its own) it's the uplink toward the upstream firewall.
+ * Either way it's where internet-bound traffic exits — the interface the
+ * default-DROP FORWARD egress allow keys on.
+ */
+export function parseDefaultRouteIface(output: string): string | null {
+  const match = output.match(/\bdev\s+(\S+)/);
   return match?.[1] ?? null;
 }

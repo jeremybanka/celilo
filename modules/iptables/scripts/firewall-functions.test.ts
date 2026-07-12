@@ -43,6 +43,10 @@ function fwMock(extIface = ipAddrShowExternal) {
       result: { ok: true, stdout: '2: eth0 inet 192.168.0.254/24 scope global eth0', stderr: '' },
     },
     { match: 'ip addr add', result: { ok: true, stdout: '', stderr: '' } },
+    {
+      match: 'ip route show default',
+      result: { ok: true, stdout: 'default via 203.0.113.1 dev eth1', stderr: '' },
+    },
     { match: 'iptables-restore', result: { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '' } },
     // ensureEgressNat's additive MASQUERADE + iptables-save command.
     { match: 'MASQUERADE', result: { ok: true, stdout: '', stderr: '' } },
