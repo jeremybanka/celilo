@@ -67,6 +67,14 @@ describe('renderRuleset — zone-tier matrix (default-DROP)', () => {
     const out = renderRuleset([], EXT);
     expect(out).not.toContain('-A FORWARD -s ');
   });
+
+  test('trusted internal LAN reaches EVERY segmented zone (celilo control plane)', () => {
+    const out = renderRuleset([], { ...tiered, trustedSubnets: ['192.168.0.0/24'] });
+    // internal → dmz, app, AND secure (management SSHes to boxes in every zone)
+    expect(out).toContain('-A FORWARD -s 192.168.0.0/24 -d 10.0.10.0/24 -j ACCEPT');
+    expect(out).toContain('-A FORWARD -s 192.168.0.0/24 -d 10.0.20.0/24 -j ACCEPT');
+    expect(out).toContain('-A FORWARD -s 192.168.0.0/24 -d 10.0.30.0/24 -j ACCEPT');
+  });
 });
 
 describe('renderRuleset — direct-external path', () => {

@@ -35,11 +35,17 @@ export interface FirewallConfig {
   natIp: string;
   dryRun?: boolean;
   /**
-   * Ordered trust tiers (most-exposed first, e.g. [dmz, app, secure]) for the
+   * Ordered segmented tiers (most-exposed first, e.g. [dmz, app, secure]) for the
    * default-DROP zone matrix. Injected by the capability-loader from
    * network.<zone>.subnet system config. Empty → no inter-tier allows rendered.
    */
   zoneTiers?: { name: string; subnet: string }[];
+  /**
+   * Trusted source subnets (the internal LAN) that may reach every segmented
+   * tier — celilo's management control plane. Injected from
+   * network.internal.subnet.
+   */
+  trustedSubnets?: string[];
 }
 
 export interface ExposeServiceOpts {
@@ -155,6 +161,7 @@ export function converge(
     natIp: config.natIp,
     externalIface,
     zoneTiers: config.zoneTiers,
+    trustedSubnets: config.trustedSubnets,
   });
 
   if (config.dryRun) {

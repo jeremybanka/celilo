@@ -293,7 +293,7 @@ export async function loadCapabilityFunctions(
         // Single firewall provider (no upstream chain) still needs the injected
         // port-forward store — the chain path isn't taken when there's one provider.
         capName === 'firewall' ? buildPortForwardStore(db) : undefined,
-        capName === 'firewall' ? loadZoneTiers(db) : undefined,
+        capName === 'firewall' ? loadFirewallZones(db) : undefined,
       );
 
       if (capabilityInterface) {
@@ -532,7 +532,7 @@ function buildCapabilityInterface(
   config: Record<string, unknown>,
   _secrets: Record<string, string>,
   store?: PortForwardStore,
-  zoneTiers?: Array<{ name: string; subnet: string }>,
+  zones?: FirewallZones,
 ): unknown {
   if (capabilityName === 'firewall') {
     // iptables firewall factory: NAT config + the injected port-forward store
@@ -548,7 +548,8 @@ function buildCapabilityInterface(
         {
           firewallIp: config.firewall_ip as string,
           natIp: config.nat_ip as string,
-          zoneTiers: zoneTiers ?? [],
+          zoneTiers: zones?.zoneTiers ?? [],
+          trustedSubnets: zones?.trustedSubnets ?? [],
         },
         store,
       );
@@ -641,25 +642,38 @@ async function resolveRegistrarDomainList(
  * on the legacy `createFirewall(config, upstream)` path because its
  * upstream-injection signature doesn't fit the new shape.
  */
-/** Most-exposed → most-protected trust tiers for the firewall default-DROP matrix. */
+/** Most-exposed → most-protected SEGMENTED tiers for the firewall default-DROP matrix. */
 const ZONE_TIER_ORDER = ['dmz', 'app', 'secure'] as const;
 
+interface FirewallZones {
+  /** Ordered segmented tiers (dmz→app→secure adjacency) for the data-plane matrix. */
+  zoneTiers: Array<{ name: string; subnet: string }>;
+  /** Trusted LAN subnets (internal) that reach every tier — celilo's control plane. */
+  trustedSubnets: string[];
+}
+
+function readZoneSubnet(db: DbClient, zone: string): string | undefined {
+  const row = db
+    .select()
+    .from(systemConfig)
+    .where(eq(systemConfig.key, `network.${zone}.subnet`))
+    .get();
+  return row?.value ?? undefined;
+}
+
 /**
- * Read the ordered zone tiers (network.<zone>.subnet from system config) for the
- * firewall's default-DROP zone matrix. Zones with no configured subnet are
- * omitted (their inter-tier traffic stays denied — fail-closed).
+ * Read the firewall zone matrix inputs from system config (network.<zone>.subnet):
+ * the segmented tiers [dmz, app, secure] and the trusted internal LAN. Zones with
+ * no configured subnet are omitted — their traffic stays denied (fail-closed).
  */
-function loadZoneTiers(db: DbClient): Array<{ name: string; subnet: string }> {
-  const tiers: Array<{ name: string; subnet: string }> = [];
+function loadFirewallZones(db: DbClient): FirewallZones {
+  const zoneTiers: Array<{ name: string; subnet: string }> = [];
   for (const zone of ZONE_TIER_ORDER) {
-    const row = db
-      .select()
-      .from(systemConfig)
-      .where(eq(systemConfig.key, `network.${zone}.subnet`))
-      .get();
-    if (row?.value) tiers.push({ name: zone, subnet: row.value });
+    const subnet = readZoneSubnet(db, zone);
+    if (subnet) zoneTiers.push({ name: zone, subnet });
   }
-  return tiers;
+  const internal = readZoneSubnet(db, 'internal');
+  return { zoneTiers, trustedSubnets: internal ? [internal] : [] };
 }
 
 async function buildFirewallChain(
@@ -680,8 +694,8 @@ async function buildFirewallChain(
   // in the chain so exposeService/converge reconcile against the one canonical
   // store (v2/UNIFIED_MANAGEMENT.md).
   const store = buildPortForwardStore(db);
-  // Zone tiers for the default-DROP matrix — same set for every layer in the chain.
-  const zoneTiers = loadZoneTiers(db);
+  // Zone matrix for the default-DROP posture — same set for every layer in the chain.
+  const zones = loadFirewallZones(db);
 
   // Find the provider with has_external (the leaf — has direct internet access)
   const hasExternal = allProviders.find((p) => {
@@ -737,7 +751,7 @@ async function buildFirewallChain(
       leafConfig,
       leafSecrets,
       store,
-      zoneTiers,
+      zones,
     );
     if (leafFirewall) {
       leafFirewall = wrapWithLogging(leafFirewall as object, logger, 'firewall');
@@ -794,7 +808,13 @@ async function buildFirewallChain(
     // iptables modules ignore it — the factory's signature is
     // backward-compatible.
     const downstreamFirewall = provFactory(
-      { firewallIp, natIp, dryRun, zoneTiers },
+      {
+        firewallIp,
+        natIp,
+        dryRun,
+        zoneTiers: zones.zoneTiers,
+        trustedSubnets: zones.trustedSubnets,
+      },
       store,
       currentUpstream,
       logger,

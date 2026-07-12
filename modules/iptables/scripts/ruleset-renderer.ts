@@ -38,13 +38,21 @@ export interface FirewallRenderState {
    */
   externalIface?: { name: string; ip: string } | null;
   /**
-   * Ordered trust tiers, MOST-EXPOSED first (e.g. [dmz, app, secure]), for the
-   * default-DROP FORWARD matrix. Each tier gets a downstream ACCEPT to the NEXT
-   * tier (dmz→app, app→secure) — the coarse zone-tier policy: caddy in dmz
-   * reverse-proxies to backends in app, app services reach databases in secure.
-   * Subnets are operator config (network.<zone>.subnet), injected by the loader.
+   * The ordered SEGMENTED tiers, most-exposed first (e.g. [dmz, app, secure]),
+   * for the default-DROP FORWARD matrix. Each tier gets a downstream ACCEPT to
+   * the NEXT tier (dmz→app, app→secure): caddy in dmz reverse-proxies to backends
+   * in app, app services reach databases in secure. Operator config
+   * (network.<zone>.subnet), injected by the loader.
    */
   zoneTiers?: ZoneTier[];
+  /**
+   * Trusted source subnets that may reach EVERY segmented tier — the internal
+   * LAN, where celilo's management box lives. This is the control plane: celilo
+   * SSHes from management to every deployed box to run hooks/converges/Ansible,
+   * so `internal → {dmz,app,secure}` MUST be allowed or default-DROP bricks
+   * celilo's own management. (network.internal.subnet.)
+   */
+  trustedSubnets?: string[];
 }
 
 /** Strip the leading `-t nat ` that `buildDnatArgs` emits — inside an iptables-restore `*nat` section it's implicit. */
@@ -120,10 +128,22 @@ export function renderRuleset(forwards: PortForward[], state: FirewallRenderStat
     forwardLines.push(`-A FORWARD -o ${state.externalIface.name} -j ACCEPT`);
   }
 
-  // Zone-tier matrix: allow each tier to initiate to the next-more-protected one
-  // (adjacent pairs of the most-exposed-first list). caddy(dmz)→backend(app),
-  // app-service→database(secure). A missing subnet just omits that pair (fail-closed).
   const tiers = state.zoneTiers ?? [];
+
+  // Control plane + admin: the trusted internal LAN reaches every segmented zone.
+  // celilo's management box (in internal) SSHes to every deployed box to run
+  // hooks/converges/Ansible — without this, default-DROP blocks celilo's own
+  // fleet management (the caddy-on_install Caddyfile converge fails to reach the
+  // dmz box). Also gives LAN admins access to services.
+  for (const src of state.trustedSubnets ?? []) {
+    for (const tier of tiers) {
+      forwardLines.push(`-A FORWARD -s ${src} -d ${tier.subnet} -j ACCEPT`);
+    }
+  }
+
+  // Data-plane zone-tier matrix: each segmented tier initiates to the next-more-
+  // protected one (adjacent pairs). caddy(dmz)→backend(app), app→database(secure).
+  // A missing subnet just omits that pair (fail-closed).
   for (let i = 0; i < tiers.length - 1; i++) {
     forwardLines.push(`-A FORWARD -s ${tiers[i].subnet} -d ${tiers[i + 1].subnet} -j ACCEPT`);
   }
