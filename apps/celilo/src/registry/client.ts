@@ -161,7 +161,11 @@ export class RegistryClient {
   // ── Internal ──────────────────────────────────────────────────────────────
 
   private async get(url: string): Promise<Response> {
-    const resp = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+    // 30s (was 15s): a module .netapp can be tens of MB and the download must
+    // finish within one window. 15s was too aggressive on slow links — the
+    // download of a ~19MB module over a multi-hop path (e2e sim NAT, real WAN)
+    // intermittently timed out mid-transfer.
+    const resp = await fetch(url, { signal: AbortSignal.timeout(30_000) });
     if (!resp.ok) {
       throw new Error(`Registry error at ${url}: HTTP ${resp.status}`);
     }
