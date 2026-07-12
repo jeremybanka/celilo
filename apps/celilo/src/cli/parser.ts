@@ -4,7 +4,7 @@
  * Policy functions (Rule 10.1) - parsing and validation only
  */
 
-import type { CommandDef } from './command-registry';
+import type { CommandDef } from '@celilo/core';
 import type { ParsedCommand } from './types';
 
 /**

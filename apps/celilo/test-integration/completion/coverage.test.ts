@@ -6,7 +6,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { COMMANDS } from '@/cli/command-registry';
+import { COMMANDS } from '@celilo/core';
 import { CommandTreeParser } from '@/cli/command-tree-parser';
 import { getDb } from '@/db/client';
 import { containerServices } from '@/db/schema';

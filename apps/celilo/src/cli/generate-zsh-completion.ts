@@ -9,7 +9,7 @@
  * should never be hand-edited.
  */
 
-import type { ArgDef, CommandDef, FlagDef } from './command-registry';
+import type { ArgDef, CommandDef, FlagDef } from '@celilo/core';
 
 /**
  * Escape a string for use in zsh completion descriptions.

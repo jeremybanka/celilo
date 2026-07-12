@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { COMMANDS } from './command-registry';
-import type { CommandDef } from './command-registry';
+import { COMMANDS } from '@celilo/core';
+import type { CommandDef } from '@celilo/core';
 import { generateRichZshCompletion } from './generate-zsh-completion';
 
 describe('Zsh Completion Generator', () => {

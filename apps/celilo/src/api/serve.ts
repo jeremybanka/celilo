@@ -12,16 +12,16 @@
  */
 
 import { createInterface } from 'node:readline';
-import { parseArguments } from '../cli/parser';
-import { getEventBusPath } from '../config/paths';
-import { isAuthorized } from '../services/api-access';
-import { type WireInterview, startRemoteResponder } from '../services/remote-responder';
 import {
   API_PROTOCOL_VERSION,
   ClientMessageSchema,
   type ServerMessage,
   translateOutputLine,
-} from './protocol';
+} from '@celilo/core';
+import { parseArguments } from '../cli/parser';
+import { getEventBusPath } from '../config/paths';
+import { isAuthorized } from '../services/api-access';
+import { type WireInterview, startRemoteResponder } from '../services/remote-responder';
 
 /** Exit code returned to the client when authz denies a command. */
 const EXIT_PERMISSION_DENIED = 126;

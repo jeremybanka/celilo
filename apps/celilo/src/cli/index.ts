@@ -4,10 +4,9 @@
  * Orchestration function (Rule 10.1) - routes commands to handlers
  */
 
+import { COMMANDS, type CommandDef, resolveRemote, runRemoteClient } from '@celilo/core';
 import * as p from '@clack/prompts';
-import { resolveRemote, runRemoteClient } from '../api/remote-client';
 import { CLIServerRequestSchema, parseJsonWithValidation } from '../validation/schemas';
-import { COMMANDS, type CommandDef } from './command-registry';
 import {
   handleApiAuthorizedKeys,
   handleApiGrant,

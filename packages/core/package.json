@@ -1,0 +1,31 @@
+{
+  "name": "@celilo/core",
+  "version": "0.1.0",
+  "description": "Lightweight shared core for Celilo CLI tools — command registry, NDJSON API protocol, and remote SSH client. No Ink/React/drizzle/aws-sdk transitive deps, so an MCP server can reach the transport without installing the full CLI.",
+  "type": "module",
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src/",
+    "README.md"
+  ],
+  "keywords": [
+    "celilo",
+    "cli",
+    "protocol",
+    "remote"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/psbanka/infra",
+    "directory": "packages/core"
+  },
+  "dependencies": {
+    "@celilo/cli-display": "workspace:^",
+    "@clack/prompts": "^1.1.0",
+    "zod": "^3.24.1"
+  }
+}
