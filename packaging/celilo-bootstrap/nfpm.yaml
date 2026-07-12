@@ -35,6 +35,10 @@ license: MIT
 
 depends:
   - celilo (= ${CELILO_VERSION})
+  # The remote-API server (celilo --remote → sshd forced command → api-serve).
+  # A management box accepts inbound API SSH; a client-only `apt install celilo`
+  # does not, which is why this lives here and not in the base celilo deb.
+  - openssh-server
 
 contents:
   # Broad sudo grant for the management box's celilo user: it administers

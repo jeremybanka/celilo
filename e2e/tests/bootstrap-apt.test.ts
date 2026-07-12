@@ -197,4 +197,94 @@ describe('celilo-bootstrap apt install end-to-end', () => {
 
     progress.done('apt install celilo-bootstrap → working management server (celilo user + sudo grant)');
   }, 300_000);
+
+  // Reuses the box provisioned by the test above (same `net`). Exercises the
+  // remote API end-to-end over real SSH: `celilo --remote` → sshd forced command
+  // → api-serve → authz (allow + deny) → streamed result. This is the one seam
+  // the unit/integration tests can't reach (a real ssh handshake + forced
+  // command), and it runs entirely non-root: the client is the `celilo` user;
+  // the sshd landing account is `celilo-api`; api-serve runs as `celilo` via the
+  // wrapper's sudo-drop (celilo-api ∈ celilo group).
+  test('remote API over SSH: celilo --remote drives api-serve with authz (allow + deny)', async () => {
+    // 1. celilo-bootstrap provisioned the celilo-api landing account.
+    progress('verifying celilo-api landing account', 'celilo-api present');
+    const acct = await net.exec('management', 'getent passwd celilo-api || echo NO_USER');
+    expect(acct.stdout).toContain('celilo-api');
+    expect(acct.stdout).not.toContain('NO_USER');
+
+    // Ensure sshd is up. openssh-server is a celilo-bootstrap dependency and the
+    // postinst starts it, but on a no-systemd container that start can need a
+    // nudge — idempotent.
+    await net.exec(
+      'management',
+      'service ssh start >/dev/null 2>&1 || /usr/sbin/sshd 2>/dev/null || true',
+    );
+    const sshd = await net.exec('management', 'pgrep -x sshd >/dev/null && echo UP || echo DOWN');
+    expect(sshd.stdout).toContain('UP');
+
+    // 2. Client-side SSH identity for the loopback client (the `celilo` user).
+    //    In prod this is the operator's laptop key + known_hosts; here the celilo
+    //    user presents the shared sim key and skips host-key checking (the whole
+    //    sim runs StrictHostKeyChecking no).
+    progress('seeding celilo-user client SSH identity', 'client identity seeded');
+    await net.exec(
+      'management',
+      'install -d -o celilo -g celilo -m 700 /var/celilo/.ssh && ' +
+        // Copy BOTH halves to celilo-owned paths: the private key is the client
+        // identity; the public key is what `api grant` (run as celilo) enrolls —
+        // reading it from a celilo-owned path avoids /ssh-keys perms questions.
+        'cp /ssh-keys/id_ed25519 /var/celilo/.ssh/id_ed25519 && ' +
+        'cp /ssh-keys/id_ed25519.pub /var/celilo/.ssh/id_ed25519.pub && ' +
+        'chown celilo:celilo /var/celilo/.ssh/id_ed25519 /var/celilo/.ssh/id_ed25519.pub && ' +
+        'chmod 600 /var/celilo/.ssh/id_ed25519 && chmod 644 /var/celilo/.ssh/id_ed25519.pub && ' +
+        'printf "Host *\\n  StrictHostKeyChecking no\\n  UserKnownHostsFile /dev/null\\n" > /var/celilo/.ssh/config && ' +
+        'chown celilo:celilo /var/celilo/.ssh/config && chmod 600 /var/celilo/.ssh/config',
+    );
+
+    // 3. Enroll a principal with a deliberately narrow grant (module:list only),
+    //    on the shared sim pubkey, and install the forced-command authorized_keys
+    //    into the celilo-api account (the currently-documented operator step).
+    progress('granting tester + installing authorized_keys', 'principal enrolled');
+    const grant = await net.exec(
+      'management',
+      'celilo api grant tester --key /var/celilo/.ssh/id_ed25519.pub --can module:list',
+    );
+    if (grant.exitCode !== 0) {
+      throw new Error(`celilo api grant failed (${grant.exitCode}):\n${grant.stdout}\n${grant.stderr}`);
+    }
+    const install = await net.exec(
+      'management',
+      'celilo api authorized-keys > /var/celilo-api/.ssh/authorized_keys && ' +
+        'chown celilo-api:celilo /var/celilo-api/.ssh/authorized_keys && ' +
+        'chmod 600 /var/celilo-api/.ssh/authorized_keys',
+    );
+    if (install.exitCode !== 0) {
+      throw new Error(`installing authorized_keys failed (${install.exitCode}):\n${install.stdout}\n${install.stderr}`);
+    }
+
+    // 4. Authorized command over the wire → exit 0, streamed output present.
+    progress('celilo --remote (authorized: module list)', 'authorized command ran');
+    const allow = await net.exec(
+      'management',
+      'celilo --remote celilo-api@localhost module list',
+      60_000,
+    );
+    // exit 0 proves the command was authorized AND ran server-side; non-empty
+    // stdout proves its output streamed back over the wire. (We don't assert a
+    // specific module — that couples test 2 to test 1's deploy; this test owns
+    // the remote-API mechanism, not module content.)
+    expect(allow.exitCode).toBe(0);
+    expect(allow.stdout.trim().length).toBeGreaterThan(0);
+
+    // 5. Unauthorized command → denied (never runs), exit 126.
+    progress('celilo --remote (denied: machine list)', 'denied command rejected');
+    const deny = await net.exec(
+      'management',
+      'celilo --remote celilo-api@localhost machine list',
+      60_000,
+    );
+    expect(deny.exitCode).toBe(126);
+
+    progress.done('remote API over SSH: authz allow + deny verified end-to-end');
+  }, 180_000);
 });

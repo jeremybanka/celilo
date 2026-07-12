@@ -5,4 +5,12 @@
 # privilege granted; arbitrary command execution requires the
 # operator's own sudo rights.
 
+# The remote-API server (`celilo api-serve`) speaks a raw NDJSON protocol over
+# the SSH channel's stdin/stdout. Debian's sudo default (`Defaults use_pty`)
+# would allocate a PTY for this wrapper invocation, which corrupts the pipe and
+# makes the CLI mis-detect an interactive TTY (protocol mode → render mode).
+# Disable use_pty for the celilo wrapper specifically; it still applies to every
+# other sudo command on the box.
+Defaults!/usr/local/bin/celilo !use_pty
+
 %celilo ALL=(celilo) NOPASSWD: /usr/local/bin/celilo
