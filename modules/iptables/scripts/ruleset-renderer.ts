@@ -21,6 +21,13 @@ import { type DnatRuleOpts, buildDnatArgs, buildForwardArgs } from './iptables-r
 
 export type { PortForward };
 
+/** One trust tier for the default-DROP zone matrix: a zone name + its subnet CIDR. */
+export interface ZoneTier {
+  name: string;
+  /** Subnet CIDR (operator config, e.g. `10.0.10.0/24`) — never a literal pinned here. */
+  subnet: string;
+}
+
 /** The firewall's runtime state that shapes the rendered rules (detected at render time). */
 export interface FirewallRenderState {
   /** The firewall's NAT ingress IP — DNAT'd (no `-i`) so any zone can reach the service (ISS-0098). */
@@ -30,6 +37,14 @@ export interface FirewallRenderState {
    * edge (the upstream-delegation topology — egress + external DNAT live upstream).
    */
   externalIface?: { name: string; ip: string } | null;
+  /**
+   * Ordered trust tiers, MOST-EXPOSED first (e.g. [dmz, app, secure]), for the
+   * default-DROP FORWARD matrix. Each tier gets a downstream ACCEPT to the NEXT
+   * tier (dmz→app, app→secure) — the coarse zone-tier policy: caddy in dmz
+   * reverse-proxies to backends in app, app services reach databases in secure.
+   * Subnets are operator config (network.<zone>.subnet), injected by the loader.
+   */
+  zoneTiers?: ZoneTier[];
 }
 
 /** Strip the leading `-t nat ` that `buildDnatArgs` emits — inside an iptables-restore `*nat` section it's implicit. */
@@ -77,28 +92,45 @@ function dnatLinesFor(fw: PortForward, state: FirewallRenderState): string[] {
 }
 
 /**
- * Render the complete `iptables-restore` ruleset for the desired forward set.
+ * Render the complete `iptables-restore` ruleset for the desired forward set,
+ * with a grown-up default-DROP FORWARD posture.
  *
- * NOTE (default-DROP is a deliberate follow-up): the FORWARD chain policy stays
- * `ACCEPT` here so the rendered ruleset is behaviourally identical to today's
- * (the incremental code relies on the default-ACCEPT FORWARD for inter-zone
- * routing). Flipping FORWARD to `DROP` — the "grown-up" deny-by-default posture —
- * requires ALSO rendering the ESTABLISHED,RELATED allow AND the full permitted
- * zone-traversal matrix, or legitimate inter-zone traffic breaks. That matrix is
- * an operator security-policy input; wire it via `zoneTraversal` once defined.
+ * FORWARD is deny-by-default (`:FORWARD DROP`); only these are permitted:
+ *   - ESTABLISHED,RELATED (return traffic),
+ *   - egress `-o <ext>` (any internal zone → internet, paired with MASQUERADE),
+ *   - the coarse zone-tier matrix: each tier → the next-more-protected tier
+ *     (dmz→app, app→secure) from `state.zoneTiers`,
+ *   - the per-service DNAT dest-allows (external → exposed service).
+ *
+ * INPUT stays ACCEPT — hardening the firewall host's own INPUT chain risks
+ * locking out celilo's SSH management and is out of scope here.
  */
 export function renderRuleset(forwards: PortForward[], state: FirewallRenderState): string {
   const natLines: string[] = [];
-  const forwardLines: string[] = [];
+  const forwardLines: string[] = [
+    // Return traffic for any permitted-outbound flow.
+    '-A FORWARD -m state --state ESTABLISHED,RELATED -j ACCEPT',
+  ];
 
   // Egress NAT: MASQUERADE only on the external edge (never inter-zone) — matches
   // ensureEgressNat. Absent when there's no external interface (upstream does it).
   if (state.externalIface) {
     natLines.push(`-A POSTROUTING -o ${state.externalIface.name} -j MASQUERADE`);
+    // Egress: internal zones may initiate out to the internet.
+    forwardLines.push(`-A FORWARD -o ${state.externalIface.name} -j ACCEPT`);
+  }
+
+  // Zone-tier matrix: allow each tier to initiate to the next-more-protected one
+  // (adjacent pairs of the most-exposed-first list). caddy(dmz)→backend(app),
+  // app-service→database(secure). A missing subnet just omits that pair (fail-closed).
+  const tiers = state.zoneTiers ?? [];
+  for (let i = 0; i < tiers.length - 1; i++) {
+    forwardLines.push(`-A FORWARD -s ${tiers[i].subnet} -d ${tiers[i + 1].subnet} -j ACCEPT`);
   }
 
   for (const fw of forwards) {
     natLines.push(...dnatLinesFor(fw, state));
+    // Per-service allow: external → the exposed backend (post-DNAT dest).
     forwardLines.push(
       buildForwardArgs({ protocol: fw.protocol, port: fw.port, destIp: fw.internalIp }),
     );
@@ -116,7 +148,7 @@ export function renderRuleset(forwards: PortForward[], state: FirewallRenderStat
     'COMMIT',
     '*filter',
     ':INPUT ACCEPT [0:0]',
-    ':FORWARD ACCEPT [0:0]',
+    ':FORWARD DROP [0:0]',
     ':OUTPUT ACCEPT [0:0]',
     ...forwardLines,
     'COMMIT',

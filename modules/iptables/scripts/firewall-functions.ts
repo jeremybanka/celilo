@@ -34,6 +34,12 @@ export interface FirewallConfig {
   firewallIp: string;
   natIp: string;
   dryRun?: boolean;
+  /**
+   * Ordered trust tiers (most-exposed first, e.g. [dmz, app, secure]) for the
+   * default-DROP zone matrix. Injected by the capability-loader from
+   * network.<zone>.subnet system config. Empty → no inter-tier allows rendered.
+   */
+  zoneTiers?: { name: string; subnet: string }[];
 }
 
 export interface ExposeServiceOpts {
@@ -145,7 +151,11 @@ export function converge(
   }
 
   const externalIface = detectExternalInterface(run, config.firewallIp);
-  const ruleset = renderRuleset(forwards, { natIp: config.natIp, externalIface });
+  const ruleset = renderRuleset(forwards, {
+    natIp: config.natIp,
+    externalIface,
+    zoneTiers: config.zoneTiers,
+  });
 
   if (config.dryRun) {
     log(`[DRY RUN] Would apply ${forwards.length} forward(s) via iptables-restore:\n${ruleset}`);

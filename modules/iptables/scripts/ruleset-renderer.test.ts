@@ -25,9 +25,47 @@ describe('renderRuleset — structure', () => {
     expect(out).toContain(':PREROUTING ACCEPT [0:0]');
     expect(out).toContain(':POSTROUTING ACCEPT [0:0]');
     expect(out).toContain('*filter');
-    expect(out).toContain(':FORWARD ACCEPT [0:0]'); // faithful: default-ACCEPT (default-DROP is the follow-up)
+    expect(out).toContain(':FORWARD DROP [0:0]'); // grown-up deny-by-default
+    expect(out).toContain(':INPUT ACCEPT [0:0]'); // firewall host INPUT stays open (SSH mgmt)
     expect(out.match(/^COMMIT$/gm)).toHaveLength(2); // one per table
     expect(out.endsWith('\n')).toBe(true);
+  });
+
+  test('default-DROP base allows: established/related + egress on the external iface', () => {
+    const out = renderRuleset([], EXT);
+    expect(out).toContain('-A FORWARD -m state --state ESTABLISHED,RELATED -j ACCEPT');
+    expect(out).toContain('-A FORWARD -o eth0 -j ACCEPT'); // egress
+  });
+
+  test('no external iface → no egress allow (upstream handles it)', () => {
+    const out = renderRuleset([], UPSTREAM);
+    expect(out).toContain('-A FORWARD -m state --state ESTABLISHED,RELATED -j ACCEPT');
+    expect(out).not.toContain('-o eth0 -j ACCEPT');
+  });
+});
+
+describe('renderRuleset — zone-tier matrix (default-DROP)', () => {
+  const tiered: FirewallRenderState = {
+    ...EXT,
+    zoneTiers: [
+      { name: 'dmz', subnet: '10.0.10.0/24' },
+      { name: 'app', subnet: '10.0.20.0/24' },
+      { name: 'secure', subnet: '10.0.30.0/24' },
+    ],
+  };
+
+  test('allows each tier → the next-more-protected tier (adjacent pairs only)', () => {
+    const out = renderRuleset([], tiered);
+    expect(out).toContain('-A FORWARD -s 10.0.10.0/24 -d 10.0.20.0/24 -j ACCEPT'); // dmz→app
+    expect(out).toContain('-A FORWARD -s 10.0.20.0/24 -d 10.0.30.0/24 -j ACCEPT'); // app→secure
+    // NOT dmz→secure (non-adjacent) and NOT the reverse direction
+    expect(out).not.toContain('-s 10.0.10.0/24 -d 10.0.30.0/24');
+    expect(out).not.toContain('-s 10.0.20.0/24 -d 10.0.10.0/24');
+  });
+
+  test('no zoneTiers → no inter-tier allows (fail-closed)', () => {
+    const out = renderRuleset([], EXT);
+    expect(out).not.toContain('-A FORWARD -s ');
   });
 });
 
