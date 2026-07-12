@@ -177,7 +177,9 @@ export class CommandTreeParser {
       'usage',
       'options',
       'examples',
-      'commands',
+      // NB: 'commands' is intentionally NOT excluded — it's a real command
+      // (`celilo commands`). The "Commands:" section header is filtered earlier
+      // by the section-header regex, so it never reaches this check.
       'description',
       'example',
       'for',

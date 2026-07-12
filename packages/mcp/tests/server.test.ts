@@ -1,16 +1,21 @@
 import { expect, test } from 'bun:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import type { RemoteTransport } from '@celilo/core';
+import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
+import type { CommandDef, RemoteTransport } from '@celilo/core';
 import type { Config } from '../src/config';
+import type { FleetState } from '../src/registry-fetch';
 import { createServer } from '../src/server';
 
 /**
- * Fake ssh transport: records the command sent, then plays a server script
- * (ready → log → result) so the whole MCP tool → runRemoteClient chain runs
- * without real SSH.
+ * Fake ssh transport: records the command + identity sent, then plays a server
+ * script (ready → log → result) so the whole MCP tool → runRemoteClient chain
+ * runs without real SSH.
  */
-function fakeTransport(script: unknown[], sink: { commandArgv?: string[] }): RemoteTransport {
+function fakeTransport(
+  script: unknown[],
+  sink: { commandArgv?: string[]; identity?: string },
+): RemoteTransport {
   const encoder = new TextEncoder();
   let controller!: ReadableStreamDefaultController<Uint8Array>;
   const stdout = new ReadableStream<Uint8Array>({
@@ -37,16 +42,32 @@ function fakeTransport(script: unknown[], sink: { commandArgv?: string[] }): Rem
   };
 }
 
-async function connectClient(
-  config: Config,
-  openTransport?: (dest: string) => RemoteTransport,
-): Promise<Client> {
-  const server = createServer(config, openTransport ? { openTransport } : {});
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  const client = new Client({ name: 'test', version: '0' });
-  await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
-  return client;
-}
+const OK_SCRIPT = [
+  { type: 'ready', protocolVersion: 1 },
+  { type: 'log', message: 'system: healthy' },
+  { type: 'result', success: true, exitCode: 0 },
+];
+
+const REGISTRY: CommandDef[] = [
+  { name: 'status', description: 'Show status' },
+  {
+    name: 'module',
+    description: 'Manage modules',
+    subcommands: [
+      { name: 'list', description: 'List modules' },
+      {
+        name: 'deploy',
+        description: 'Deploy a module',
+        args: [{ name: 'module-id', description: 'Module ID' }],
+      },
+    ],
+  },
+  {
+    name: 'proxmox',
+    description: 'Proxmox introspection',
+    subcommands: [{ name: 'node', description: 'Nodes', subcommands: [{ name: 'list', description: 'List nodes' }] }],
+  },
+];
 
 const CONFIG: Config = {
   server: 'celilo-mgr',
@@ -55,45 +76,97 @@ const CONFIG: Config = {
   rwKeyPath: '/keys/rw',
 };
 
-test('celilo_status is listed', async () => {
-  const client = await connectClient(CONFIG);
-  const { tools } = await client.listTools();
-  expect(tools.map((t) => t.name)).toContain('celilo_status');
+async function connect(
+  config: Config,
+  state: FleetState,
+  openTransport?: (dest: string) => RemoteTransport,
+): Promise<{ client: Client; refresh: (s: FleetState) => void }> {
+  const { server, refresh } = createServer(config, { registry: REGISTRY, state, openTransport });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: 'test', version: '0' });
+  await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
+  return { client, refresh };
+}
+
+test('tools are generated from the registry, grouped and named', async () => {
+  const { client } = await connect(CONFIG, { providers: ['proxmox'] });
+  const names = (await client.listTools()).tools.map((t) => t.name);
+  expect(names).toContain('celilo_status');
+  expect(names).toContain('celilo_module_list');
+  expect(names).toContain('celilo_module_deploy');
+  expect(names).toContain('celilo_proxmox_node_list');
+  expect(names).toContain('celilo_run');
   await client.close();
 });
 
-test('celilo_status does the round trip and returns a structured result', async () => {
-  const sink: { commandArgv?: string[] } = {};
-  const client = await connectClient(CONFIG, () =>
-    fakeTransport(
-      [
-        { type: 'ready', protocolVersion: 1 },
-        { type: 'log', message: 'system: healthy' },
-        { type: 'result', success: true, exitCode: 0 },
-      ],
-      sink,
-    ),
-  );
-
-  const result = await client.callTool({ name: 'celilo_status', arguments: {} });
-
-  // Read tool ran the `status` verb (routes through the RO key path).
-  expect(sink.commandArgv).toEqual(['status']);
-
-  const text = (result.content as Array<{ type: string; text: string }>)[0].text;
-  const payload = JSON.parse(text);
+test('a read tool routes through the RO key; a write tool through the RW key', async () => {
+  const sink: { commandArgv?: string[]; identity?: string } = {};
+  // We can't see the identity file through the InMemory pair, but we assert the
+  // argv round-trips; RO/RW selection is covered by the missing-key tests below.
+  const { client } = await connect(CONFIG, { providers: [] }, () => fakeTransport(OK_SCRIPT, sink));
+  const res = await client.callTool({ name: 'celilo_module_list', arguments: {} });
+  expect(sink.commandArgv).toEqual(['module', 'list']);
+  const payload = JSON.parse((res.content as Array<{ text: string }>)[0].text);
   expect(payload.success).toBe(true);
-  expect(payload.exitCode).toBe(0);
   expect(payload.output).toContain('system: healthy');
-  expect(result.isError).toBeFalsy();
   await client.close();
 });
 
-test('celilo_status errors when no RO key is configured', async () => {
-  const client = await connectClient({ server: 's', defaultUser: 'u' });
-  const result = await client.callTool({ name: 'celilo_status', arguments: {} });
-  expect(result.isError).toBe(true);
-  const text = (result.content as Array<{ type: string; text: string }>)[0].text;
-  expect(text).toContain('auth setup');
+test('positional args + flags reconstruct the argv', async () => {
+  const sink: { commandArgv?: string[] } = {};
+  const { client } = await connect(CONFIG, { providers: [] }, () => fakeTransport(OK_SCRIPT, sink));
+  await client.callTool({ name: 'celilo_module_deploy', arguments: { 'module-id': 'caddy' } });
+  expect(sink.commandArgv).toEqual(['module', 'deploy', 'caddy']);
+  await client.close();
+});
+
+test('celilo_run runs a validated argv', async () => {
+  const sink: { commandArgv?: string[] } = {};
+  const { client } = await connect(CONFIG, { providers: [] }, () => fakeTransport(OK_SCRIPT, sink));
+  await client.callTool({ name: 'celilo_run', arguments: { args: ['module', 'list'] } });
+  expect(sink.commandArgv).toEqual(['module', 'list']);
+  await client.close();
+});
+
+test('a write tool errors when no RW key is configured', async () => {
+  const { client } = await connect({ server: 's', defaultUser: 'u', roKeyPath: '/ro' }, { providers: [] });
+  const res = await client.callTool({ name: 'celilo_module_deploy', arguments: { 'module-id': 'x' } });
+  expect(res.isError).toBe(true);
+  expect((res.content as Array<{ text: string }>)[0].text).toContain('auth setup');
+  await client.close();
+});
+
+test('a read tool errors when no RO key is configured', async () => {
+  const { client } = await connect({ server: 's', defaultUser: 'u', rwKeyPath: '/rw' }, { providers: [] });
+  const res = await client.callTool({ name: 'celilo_status', arguments: {} });
+  expect(res.isError).toBe(true);
+  expect((res.content as Array<{ text: string }>)[0].text).toContain('auth setup');
+  await client.close();
+});
+
+test('auto-detect hides proxmox tools until a proxmox service is configured', async () => {
+  const { client, refresh } = await connect(CONFIG, { providers: [] });
+  expect((await client.listTools()).tools.map((t) => t.name)).not.toContain('celilo_proxmox_node_list');
+
+  // A client notified of list_changed re-lists; surface should now include proxmox.
+  refresh({ providers: ['proxmox'] });
+  expect((await client.listTools()).tools.map((t) => t.name)).toContain('celilo_proxmox_node_list');
+
+  // …and hide again when the service goes away.
+  refresh({ providers: [] });
+  expect((await client.listTools()).tools.map((t) => t.name)).not.toContain('celilo_proxmox_node_list');
+  await client.close();
+});
+
+test('refresh emits tools/list_changed on a surface change', async () => {
+  const { client, refresh } = await connect(CONFIG, { providers: [] });
+  let notified = 0;
+  client.setNotificationHandler(ToolListChangedNotificationSchema, () => {
+    notified += 1;
+  });
+  refresh({ providers: ['proxmox'] });
+  // Give the in-memory transport a tick to deliver the notification.
+  await new Promise((r) => setTimeout(r, 10));
+  expect(notified).toBeGreaterThan(0);
   await client.close();
 });

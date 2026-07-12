@@ -22,8 +22,6 @@ export async function handleServiceList(
   flags: Record<string, boolean | string> = {},
 ): Promise<CommandResult> {
   try {
-    celiloIntro('Container Services');
-
     // Apply zone filter if provided
     const filters: ContainerServiceFilters = {};
     if (flags.zone && typeof flags.zone === 'string') {
@@ -31,6 +29,21 @@ export async function handleServiceList(
     }
 
     const services = await listContainerServices(filters);
+
+    // Machine-readable output (consumed by @celilo/mcp auto-detect). Emit the
+    // fields detection needs — provider drives which tool groups surface.
+    if (flags.json) {
+      const payload = services.map((s) => ({
+        serviceId: s.serviceId,
+        name: s.name,
+        provider: s.providerName,
+        zones: s.zones,
+        verified: s.verified,
+      }));
+      return { success: true, message: JSON.stringify(payload), rawOutput: true };
+    }
+
+    celiloIntro('Container Services');
 
     if (services.length === 0) {
       console.log('No container services configured.\n');

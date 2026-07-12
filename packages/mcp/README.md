@@ -45,6 +45,25 @@ operator, like SSH.
 celilo-mcp          # stdio MCP server
 ```
 
-Slice 1 exposes one proving tool, `celilo_status` (read-only round trip via the
-RO principal). The full command surface is generated from the server's live
-command registry in later slices.
+## Tool surface (generated live — D3)
+
+On connect the server fetches the connected celilo's **command registry**
+(`celilo commands --json`) and its **configured providers** (`service list
+--json`) over the RO principal, then generates the tool surface from them — so
+it mirrors whatever version celilo-mgr runs, never a compiled-in copy.
+
+- **One tool per runnable leaf**, grouped by top-level command:
+  `celilo_status`, `celilo_module_list`, `celilo_module_deploy`,
+  `celilo_proxmox_node_list`, … Each tool's input schema comes from the leaf's
+  positional args + flags.
+- **Read/write routing (D2).** Every tool is tagged read-only or mutating (by
+  its authz verb) and routed through the RO or RW principal accordingly.
+- **`celilo_run`** — a generic escape hatch that runs any validated argv
+  (`["module","list"]`), routed read/write by the command verb.
+- **Auto-detect.** Provider-gated groups stay hidden until their service is
+  configured (no Proxmox service → no `celilo_proxmox_*`). The server re-detects
+  on a timer and emits `notifications/tools/list_changed` when the surface
+  changes, so a live session updates without reconnecting.
+
+A coverage gate (`tests/coverage.test.ts`) asserts every registry leaf maps to a
+tool, so the surface can't silently drift from the API.
