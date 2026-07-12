@@ -1,0 +1,25 @@
+{
+  "name": "@celilo/mcp",
+  "version": "0.1.0",
+  "description": "Celilo MCP service — drives a remote celilo server over the typed SSH API (@celilo/core runRemoteClient) via the Model Context Protocol. Dual read-only / read-write principals; tool surface derived from the server's live command registry.",
+  "type": "module",
+  "main": "./src/index.ts",
+  "bin": {
+    "celilo-mcp": "./bin/celilo-mcp"
+  },
+  "scripts": {
+    "start": "bun run src/index.ts",
+    "test": "bun test tests/",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@celilo/cli-display": "workspace:^",
+    "@celilo/core": "workspace:^",
+    "@modelcontextprotocol/sdk": "^1.19.1",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "bun-types": "latest",
+    "typescript": "^5.9.3"
+  }
+}
