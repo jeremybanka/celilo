@@ -1,0 +1,89 @@
+/**
+ * Locate the shipped inventory/glossary docs served as MCP resources (Slice 3,
+ * design D5). These are the SAME markdown files that ship with the CLI — versioned
+ * with celilo so the grounding context never drifts:
+ *
+ *  - CELILO_SUBSYSTEMS.md  — how modules deploy + the capability system (req 6, 7)
+ *  - CELILO_CORE_MODULES.md — each module's provides/requires/role (req 7, 11)
+ *  - GLOSSARY.md           — zones, the three `internal` senses, natIp
+ *
+ * Resolution: `$CELILO_MCP_DOCS_DIR` if set, else walk up from this file to the
+ * monorepo root (the dir that holds `apps/celilo/CELILO_SUBSYSTEMS.md`). The two
+ * inventory docs live in `apps/celilo/` (shipped in `@celilo/cli` files[]);
+ * GLOSSARY.md is at the repo root.
+ *
+ * ponytail: monorepo-relative resolution. A standalone-published @celilo/mcp
+ * (no repo on disk) can't find these yet — tracked as ce-77i.4 follow-up; the
+ * mcp package isn't wired into a publish/install flow in this slice.
+ */
+
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
+export interface DocResource {
+  /** Stable resource URI, e.g. `celilo://docs/subsystems`. */
+  uri: string;
+  name: string;
+  title: string;
+  description: string;
+  /** Absolute path to the markdown file, once resolved. */
+  path: string;
+}
+
+/** Docs relative to the resolved base, keyed by their canonical on-disk location. */
+const DOC_SPECS: Array<Omit<DocResource, 'path'> & { relPath: string }> = [
+  {
+    uri: 'celilo://docs/subsystems',
+    name: 'celilo-subsystems',
+    title: 'Celilo subsystems',
+    description:
+      'How celilo infra primitives work (IPAM, DNS, firewall, capabilities, secrets, packaging) — how modules deploy and interact through the capability system.',
+    relPath: 'apps/celilo/CELILO_SUBSYSTEMS.md',
+  },
+  {
+    uri: 'celilo://docs/core-modules',
+    name: 'celilo-core-modules',
+    title: 'Celilo core modules',
+    description:
+      "Every shipped module's provides/requires/role — module interaction plus namecheap/DNS, IdP, and Proxmox understanding.",
+    relPath: 'apps/celilo/CELILO_CORE_MODULES.md',
+  },
+  {
+    uri: 'celilo://docs/glossary',
+    name: 'celilo-glossary',
+    title: 'Celilo glossary',
+    description:
+      'Terms of art: placement zones, the three senses of `internal`, natIp vs zone-side IP.',
+    relPath: 'GLOSSARY.md',
+  },
+];
+
+/**
+ * Base dir the doc relPaths resolve against: `$CELILO_MCP_DOCS_DIR` or the
+ * monorepo root discovered by walking up from this file.
+ */
+export function docsBaseDir(): string {
+  if (process.env.CELILO_MCP_DOCS_DIR) return process.env.CELILO_MCP_DOCS_DIR;
+  let dir = import.meta.dir;
+  for (let i = 0; i < 8; i++) {
+    if (existsSync(join(dir, 'apps/celilo/CELILO_SUBSYSTEMS.md'))) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  // Fall back to import.meta.dir; reads will surface a clear not-found error.
+  return import.meta.dir;
+}
+
+/** The shipped doc resources with absolute paths resolved. */
+export function docResources(base: string = docsBaseDir()): DocResource[] {
+  return DOC_SPECS.map(({ relPath, ...rest }) => ({ ...rest, path: join(base, relPath) }));
+}
+
+/** Read a doc's markdown, or throw with a clear message if it isn't on disk. */
+export function readDoc(doc: DocResource): string {
+  if (!existsSync(doc.path)) {
+    throw new Error(`Doc not found on disk: ${doc.path} (set CELILO_MCP_DOCS_DIR)`);
+  }
+  return readFileSync(doc.path, 'utf8');
+}
