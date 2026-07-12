@@ -19,6 +19,12 @@ COPY config/apt/99retries.conf /etc/apt/apt.conf.d/99retries.conf
 
 RUN apt-get update && apt-get install -y \
     openssh-client \
+    # openssh-server: the celilo-bootstrap deb Depends on it (remote-API server).
+    # Pre-caching it here keeps the bootstrap-apt foreground `apt install` fast
+    # (no download over the bumped Squid path) and mirrors reality — a real
+    # management box already runs sshd. The deb still owns the celilo-api account
+    # + forced-command authorized_keys; this only pre-stages the package.
+    openssh-server \
     ansible \
     iproute2 \
     iputils-ping \

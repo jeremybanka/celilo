@@ -1,0 +1,218 @@
+/**
+ * Remote API client — `celilo --remote <dest> <command...>` (Slice 2c).
+ *
+ * SSHes to <dest> (whose sshd forced command runs `api-serve --principal=…`),
+ * ships the command as a structured argv over the NDJSON protocol, renders the
+ * streamed `progress`/`log` through the local ProgressDisplay, and exits with
+ * the command's exit code. Reuses the system `ssh` client, so keys, known_hosts,
+ * agent, and ~/.ssh/config all apply — execution is remote, presentation local.
+ */
+
+import { type DisplayWriter, ProgressDisplay } from '@celilo/cli-display';
+import * as clack from '@clack/prompts';
+import { type InterviewMessage, type ServerMessage, ServerMessageSchema } from './protocol';
+
+const REMOTE_FLAG = '--remote';
+
+/** Render a forwarded interview via clack, returning the operator's answer. */
+async function defaultRenderInterview(iv: InterviewMessage): Promise<unknown> {
+  const options = (iv.options ?? []).map((o) => ({ value: o.value, label: o.label, hint: o.hint }));
+  let result: unknown;
+  switch (iv.kind) {
+    case 'confirm':
+      result = await clack.confirm({
+        message: iv.message,
+        initialValue: iv.defaultValue === 'true',
+      });
+      break;
+    case 'select':
+      result = await clack.select({ message: iv.message, options });
+      break;
+    case 'multiselect':
+      result = await clack.multiselect({
+        message: iv.message,
+        options,
+        required: iv.required ?? false,
+      });
+      break;
+    default:
+      result = await clack.text({
+        message: iv.message,
+        defaultValue: iv.defaultValue,
+        placeholder: iv.placeholder,
+      });
+  }
+  if (clack.isCancel(result)) {
+    clack.cancel('Cancelled.');
+    process.exit(130);
+  }
+  return result;
+}
+
+/** Minimal transport surface — satisfied by a `Bun.spawn` of `ssh`. */
+export interface RemoteTransport {
+  stdin: { write(chunk: string): void; flush?(): number | Promise<number> };
+  stdout: ReadableStream<Uint8Array>;
+  kill(): void;
+  exited: Promise<number>;
+}
+
+/**
+ * Resolve the remote target from a leading `--remote <dest>` / `--remote=<dest>`
+ * or the `CELILO_REMOTE` env. Returns null for a local invocation.
+ */
+export function resolveRemote(
+  argv: string[],
+  remoteEnv: string | undefined = process.env.CELILO_REMOTE,
+): { dest: string; commandArgv: string[] } | null {
+  const rest = argv.slice(2);
+
+  if (rest[0] === REMOTE_FLAG && rest[1]) {
+    return { dest: rest[1], commandArgv: rest.slice(2) };
+  }
+  if (rest[0]?.startsWith(`${REMOTE_FLAG}=`)) {
+    return { dest: rest[0].slice(REMOTE_FLAG.length + 1), commandArgv: rest.slice(1) };
+  }
+  if (remoteEnv) {
+    return { dest: remoteEnv, commandArgv: rest };
+  }
+  return null;
+}
+
+function openSshTransport(dest: string): RemoteTransport {
+  // -T: no pseudo-tty — we want a raw NDJSON pipe. stderr inherits so ssh's own
+  // diagnostics (host-key prompts, connection failures) reach the operator.
+  const proc = Bun.spawn(['ssh', '-T', dest], {
+    stdin: 'pipe',
+    stdout: 'pipe',
+    stderr: 'inherit',
+  });
+  return {
+    stdin: proc.stdin,
+    stdout: proc.stdout,
+    kill: () => proc.kill(),
+    exited: proc.exited,
+  };
+}
+
+/** Apply one server message to the local display; returns an exit code if terminal. */
+function applyMessage(
+  msg: ServerMessage,
+  display: ProgressDisplay,
+  out: DisplayWriter,
+): number | null {
+  switch (msg.type) {
+    case 'ready':
+      return null;
+    case 'progress':
+      switch (msg.kind) {
+        case 'start':
+          display.startStep(msg.doing ?? '', msg.done ?? '');
+          break;
+        case 'push':
+          display.pushStep(msg.doing ?? '', msg.done ?? '');
+          break;
+        case 'done':
+          display.doneStep(msg.message);
+          break;
+        case 'fail':
+          display.failStep(msg.message ?? '');
+          break;
+        case 'sub':
+          display.subEvent(msg.message ?? '');
+          break;
+        case 'message':
+          display.instantEvent(msg.message ?? '');
+          break;
+      }
+      return null;
+    case 'log':
+      // Nest under the active step so the footer isn't corrupted; otherwise print.
+      if (display.hasPending) {
+        display.subEvent(msg.message);
+      } else {
+        out.write(`${msg.message}\n`);
+      }
+      return null;
+    case 'error':
+      process.stderr.write(`${msg.error}\n`);
+      return null;
+    case 'interview':
+      // Handled by the caller (needs the transport to reply) — never reached here.
+      return null;
+    case 'result':
+      return msg.exitCode;
+  }
+}
+
+export async function runRemoteClient(
+  dest: string,
+  argv: string[],
+  opts: {
+    openTransport?: (dest: string) => RemoteTransport;
+    out?: DisplayWriter;
+    renderInterview?: (interview: InterviewMessage) => Promise<unknown>;
+  } = {},
+): Promise<number> {
+  if (argv.length === 0) {
+    process.stderr.write(
+      'celilo --remote <dest> requires a command (e.g. celilo --remote host module list)\n',
+    );
+    return 2;
+  }
+
+  const openTransport = opts.openTransport ?? openSshTransport;
+  const out = opts.out ?? process.stdout;
+  const renderInterview = opts.renderInterview ?? defaultRenderInterview;
+  const display = new ProgressDisplay({ out });
+
+  const transport = openTransport(dest);
+  transport.stdin.write(`${JSON.stringify({ type: 'command', argv })}\n`);
+  await transport.stdin.flush?.();
+
+  let resultExit: number | null = null;
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  outer: for await (const chunk of transport.stdout) {
+    buffer += decoder.decode(chunk, { stream: true });
+    let nl = buffer.indexOf('\n');
+    while (nl >= 0) {
+      const line = buffer.slice(0, nl);
+      buffer = buffer.slice(nl + 1);
+      nl = buffer.indexOf('\n');
+      if (!line.trim()) continue;
+
+      let msg: ServerMessage;
+      try {
+        msg = ServerMessageSchema.parse(JSON.parse(line));
+      } catch {
+        // Non-protocol line (e.g. an ssh notice) — pass through.
+        out.write(`${line}\n`);
+        continue;
+      }
+
+      if (msg.type === 'interview') {
+        const value = await renderInterview(msg);
+        transport.stdin.write(`${JSON.stringify({ type: 'answer', id: msg.id, value })}\n`);
+        await transport.stdin.flush?.();
+        continue;
+      }
+
+      const exit = applyMessage(msg, display, out);
+      if (exit !== null) {
+        resultExit = exit;
+        break outer;
+      }
+    }
+  }
+
+  if (resultExit !== null) {
+    // Server is still looping awaiting more input — tear it down.
+    transport.kill();
+    return resultExit;
+  }
+
+  // Stream ended without a result — surface the transport's exit (ssh failure).
+  return transport.exited;
+}

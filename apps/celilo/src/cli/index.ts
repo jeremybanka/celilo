@@ -5,8 +5,16 @@
  */
 
 import * as p from '@clack/prompts';
+import { resolveRemote, runRemoteClient } from '../api/remote-client';
 import { CLIServerRequestSchema, parseJsonWithValidation } from '../validation/schemas';
 import { COMMANDS, type CommandDef } from './command-registry';
+import {
+  handleApiAuthorizedKeys,
+  handleApiGrant,
+  handleApiKeyNew,
+  handleApiList,
+  handleApiRevoke,
+} from './commands/api';
 import { handleCapabilityInfo } from './commands/capability-info';
 import { handleCapabilityList } from './commands/capability-list';
 import { handleCompletion } from './commands/completion';
@@ -184,9 +192,13 @@ Commands:
   proxmox                  Proxmox cluster introspection (proxmox node list)
   publish                  Publish workspace packages to npm and modules to celilo.computer
   subscribers              Manage build-bus subscribers (cross-machine publish-event delivery)
+  api                      Manage remote-API access (principals, grants, authorized_keys)
   completion               Generate shell completion scripts (bash/zsh)
 
   help, --help, -h         Show this help message
+
+Run any command on a remote celilo-mgr over SSH:
+  celilo --remote <ssh-dest> <command>     (or set CELILO_REMOTE=<ssh-dest>)
 
 For command-specific help:
   celilo package --help
@@ -1015,6 +1027,24 @@ Using Vault Password:
 export async function runCli(argv: string[]): Promise<CommandResult> {
   const parsed = parseArguments(argv);
 
+  // Remote API server: the sshd forced-command entry point
+  // (`celilo api-serve --principal=<id>`). Not an operator command — kept out
+  // of the registry/completion on purpose. Runs a persistent NDJSON protocol
+  // loop until stdin closes, then exits the process; never returns here.
+  if (parsed.command === 'api-serve') {
+    const principal = typeof parsed.flags.principal === 'string' ? parsed.flags.principal : '';
+    if (!principal) {
+      return {
+        success: false,
+        error:
+          'api-serve requires --principal <name> (normally supplied by the forced command in authorized_keys)',
+      };
+    }
+    const { apiServeMode } = await import('../api/serve');
+    await apiServeMode(principal);
+    return { success: true, message: '' };
+  }
+
   // Handle --get-completions for shell completion (must be before other processing)
   if (parsed.flags['get-completions']) {
     try {
@@ -1673,6 +1703,64 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     return handleRestore(restoreArgs, parsed.flags);
   }
 
+  if (parsed.command === 'api') {
+    if (parsed.flags.help || parsed.flags.h) {
+      return {
+        success: true,
+        message: [
+          'celilo api — manage remote-API access',
+          '',
+          'Usage:',
+          '  celilo api grant <principal> --key <pubkey|path> --can <grant[,grant...]>',
+          '  celilo api list',
+          '  celilo api revoke <principal>',
+          '  celilo api authorized-keys',
+          '  celilo api key new <name>',
+          '',
+          'Grants are command:subcommand (module:deploy), command:* (service:*), or * (all).',
+        ].join('\n'),
+      };
+    }
+
+    if (!parsed.subcommand) {
+      return {
+        success: false,
+        error: 'API subcommand required\n\nRun "celilo api --help" for usage',
+      };
+    }
+
+    const apiFlagError = checkFlags('api', parsed.subcommand, parsed.flags, parsed.args);
+    if (apiFlagError) return apiFlagError;
+
+    if (parsed.subcommand === 'grant') {
+      return handleApiGrant(parsed.args, parsed.flags);
+    }
+
+    if (parsed.subcommand === 'list') {
+      return handleApiList();
+    }
+
+    if (parsed.subcommand === 'revoke') {
+      return handleApiRevoke(parsed.args);
+    }
+
+    if (parsed.subcommand === 'authorized-keys') {
+      return handleApiAuthorizedKeys();
+    }
+
+    if (parsed.subcommand === 'key') {
+      if (parsed.args[0] === 'new') {
+        return handleApiKeyNew(parsed.args.slice(1));
+      }
+      return { success: false, error: 'Usage: celilo api key new <name>' };
+    }
+
+    return {
+      success: false,
+      error: `Unknown api subcommand: ${parsed.subcommand}\n\nRun "celilo api --help" for usage`,
+    };
+  }
+
   if (parsed.command === 'machine') {
     // Handle machine --help
     if (parsed.flags.help || parsed.flags.h) {
@@ -2082,6 +2170,13 @@ export async function main(): Promise<void> {
   if (process.env.CLI_SERVER_MODE === 'true') {
     await serverMode();
     return;
+  }
+
+  // Remote execution: `celilo --remote <dest> <cmd>` or CELILO_REMOTE=<dest>.
+  // SSH to the remote celilo-mgr and drive its api-serve over the wire.
+  const remote = resolveRemote(process.argv);
+  if (remote) {
+    process.exit(await runRemoteClient(remote.dest, remote.commandArgv));
   }
 
   // Normal single-command execution

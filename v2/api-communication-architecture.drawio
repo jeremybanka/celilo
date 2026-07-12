@@ -1,0 +1,115 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mxfile host="drawio" version="26.0.0">
+  <diagram name="API-Architecture-Phase1-SSH">
+    <mxGraphModel dx="1400" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1100" pageHeight="720" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Title -->
+        <mxCell id="title" value="API Communication — Phase 1 (SSH transport). Execution is remote; presentation and interview are local." style="text;html=1;align=left;verticalAlign=middle;fontSize=13;fontStyle=1;fontColor=#333333;" vertex="1" parent="1">
+          <mxGeometry x="40" y="10" width="1020" height="30" as="geometry" />
+        </mxCell>
+
+        <!-- Client container -->
+        <mxCell id="client" value="Operator host (celilo remote client)" style="swimlane;startSize=30;html=1;whiteSpace=wrap;fillColor=#eef6ff;strokeColor=#6c8ebf;fontStyle=1;fontColor=#1f3a5f;verticalAlign=top;" vertex="1" parent="1">
+          <mxGeometry x="40" y="60" width="280" height="520" as="geometry" />
+        </mxCell>
+        <mxCell id="C1" value="celilo --remote&#xa;(thin client: ships argv,&#xa;renders + answers locally)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="client">
+          <mxGeometry x="20" y="50" width="240" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="C2" value="ProgressDisplay&#xa;(render mode → normal TUI / FuelGauge)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="client">
+          <mxGeometry x="20" y="220" width="240" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="C3" value="local terminal-responder&#xa;(renders interview, prompts operator)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="client">
+          <mxGeometry x="20" y="360" width="240" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- SSH channel band -->
+        <mxCell id="ssh" value="SSH channel&#xa;(encrypted, pubkey-authenticated,&#xa;host-key pinned)" style="rounded=0;whiteSpace=wrap;html=1;dashed=1;fillColor=#f5f5f5;strokeColor=#999999;fontColor=#666666;fontStyle=2;verticalAlign=middle;pointerEvents=0;" vertex="1" parent="1">
+          <mxGeometry x="350" y="60" width="130" height="520" as="geometry" />
+        </mxCell>
+
+        <!-- celilo-mgr container -->
+        <mxCell id="mgr" value="celilo-mgr" style="swimlane;startSize=30;html=1;whiteSpace=wrap;fillColor=#f7f2fb;strokeColor=#9673a6;fontStyle=1;fontColor=#4a2f5f;verticalAlign=top;" vertex="1" parent="1">
+          <mxGeometry x="500" y="60" width="500" height="620" as="geometry" />
+        </mxCell>
+        <mxCell id="M0" value="sshd — forced command&#xa;command=&quot;celilo api-serve --principal=…&quot;, no-pty" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="mgr">
+          <mxGeometry x="40" y="50" width="400" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="M1" value="celilo api-serve&#xa;(per-connection server; protocol over the pipe)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="mgr">
+          <mxGeometry x="40" y="135" width="400" height="55" as="geometry" />
+        </mxCell>
+        <mxCell id="M2" value="authorize command vs principal grants&#xa;(deny-by-default — e.g. module:deploy, not secret:read)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="mgr">
+          <mxGeometry x="40" y="220" width="400" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="M3" value="runCli(argv)&#xa;ProgressDisplay = protocol mode" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1;" vertex="1" parent="mgr">
+          <mxGeometry x="40" y="310" width="400" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="M4" value="remote responder (bus ↔ wire, kind:daemon)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="mgr">
+          <mxGeometry x="40" y="415" width="400" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="M5" value="event bus&#xa;(SQLite)" style="shape=cylinder3;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontColor=#333333;" vertex="1" parent="mgr">
+          <mxGeometry x="150" y="510" width="200" height="90" as="geometry" />
+        </mxCell>
+
+        <!-- Flow edges -->
+        <!-- e1 C1 -> M0 (authN over ssh) -->
+        <mxCell id="e1" value="① ssh + pubkey (authN)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2d6a2d;fontColor=#2d6a2d;exitX=1;exitY=0.4;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="C1" target="M0">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <!-- e2 M0 -> M1 -->
+        <mxCell id="e2" value="② forced cmd, principal" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="M0" target="M1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <!-- e3 M1 -> M2 -->
+        <mxCell id="e3" value="③ command(argv)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="M1" target="M2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <!-- e4 M2 -> M3 -->
+        <mxCell id="e4" value="④ authorized → run" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="M2" target="M3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <!-- e5 M3 -> C2 progress stream over ssh -->
+        <mxCell id="e5" value="⑤ progress / log markers (stream)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2d6a2d;fontColor=#2d6a2d;exitX=0;exitY=0.3;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" edge="1" parent="1" source="M3" target="C2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <!-- e6 M3 -> M5 emit required (query) -->
+        <mxCell id="e6" value="⑥ emit *.required.* (query)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.3;entryDx=0;entryDy=0;" edge="1" parent="1" source="M3" target="M5">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="970" y="345" />
+              <mxPoint x="970" y="565" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <!-- e7 M5 -> M4 watch -->
+        <mxCell id="e7" value="⑦ watch" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.3;exitY=0;exitDx=0;exitDy=0;entryX=0.4;entryY=1;entryDx=0;entryDy=0;" edge="1" parent="1" source="M5" target="M4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <!-- e8 M4 -> C3 interview over ssh -->
+        <mxCell id="e8" value="⑧ interview(q)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#8a3a8a;fontColor=#8a3a8a;exitX=0;exitY=0.3;exitDx=0;exitDy=0;entryX=1;entryY=0.35;entryDx=0;entryDy=0;" edge="1" parent="1" source="M4" target="C3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <!-- e9 C3 -> M4 answer over ssh -->
+        <mxCell id="e9" value="⑨ answer(value)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#8a3a8a;fontColor=#8a3a8a;exitX=1;exitY=0.7;exitDx=0;exitDy=0;entryX=0;entryY=0.7;entryDx=0;entryDy=0;" edge="1" parent="1" source="C3" target="M4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <!-- e10 M4 -> M5 reply -->
+        <mxCell id="e10" value="⑩ bus.reply(replyFor)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.7;exitY=1;exitDx=0;exitDy=0;entryX=0.7;entryY=0;entryDx=0;entryDy=0;" edge="1" parent="1" source="M4" target="M5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <!-- e11 M3 -> C1 result over ssh -->
+        <mxCell id="e11" value="⑪ result(CommandResult)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=#2d6a2d;fontColor=#2d6a2d;exitX=0;exitY=0.7;exitDx=0;exitDy=0;entryX=1;entryY=0.75;entryDx=0;entryDy=0;" edge="1" parent="1" source="M3" target="C1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Legend -->
+        <mxCell id="legend" value="Green edges = over the SSH channel (client ↔ server).&#xa;Purple edges = interview loop.&#xa;Interviews may be raised MID-run (⑥–⑩), not only up front." style="text;html=1;align=left;verticalAlign=top;fontSize=11;fontColor=#555555;spacingLeft=4;" vertex="1" parent="1">
+          <mxGeometry x="40" y="600" width="300" height="80" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

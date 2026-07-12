@@ -82,8 +82,17 @@ export function parseArguments(argv: string[]): ParsedCommand {
     if (!arg) continue;
 
     if (arg.startsWith('--')) {
-      // Long flag (--help, --output, etc.)
-      const flagName = arg.slice(2);
+      const body = arg.slice(2);
+      const eqIndex = body.indexOf('=');
+
+      // Inline-value form: --flag=value (everything after the first `=`).
+      if (eqIndex >= 0) {
+        flags[body.slice(0, eqIndex)] = body.slice(eqIndex + 1);
+        continue;
+      }
+
+      // Space-separated form: --flag value
+      const flagName = body;
       const nextArg = restArgs[i + 1];
 
       // Check if next arg is a value (not another flag, not a key=value pair)

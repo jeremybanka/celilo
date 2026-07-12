@@ -107,6 +107,19 @@ describe('CLI Parser', () => {
       expect(result.flags).toEqual({ json: true, verbose: true });
     });
 
+    test('should parse --flag=value inline form', () => {
+      const result = parseArguments([
+        'node',
+        'celilo',
+        'api-serve',
+        '--principal=alice',
+        '--empty=',
+      ]);
+
+      expect(result.command).toBe('api-serve');
+      expect(result.flags).toEqual({ principal: 'alice', empty: '' });
+    });
+
     test('should not consume key=value args as flag values', () => {
       const result = parseArguments([
         'node',

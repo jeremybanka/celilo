@@ -7,6 +7,7 @@ import { eq } from 'drizzle-orm';
 import { getDb } from '../db/client';
 import { capabilities, modules } from '../db/schema';
 import type { ModuleManifest } from '../manifest/schema';
+import { listPrincipals } from '../services/api-access';
 import { listBackups } from '../services/backup-metadata';
 import { listBackupStorages } from '../services/backup-storage';
 import { listContainerServices } from '../services/container-service';
@@ -28,6 +29,7 @@ export async function getCompletions(words: string[], current: number): Promise<
   // currentIndex === 0 means we're completing the first word (the command)
   if (currentIndex === 0) {
     const commands = [
+      'api',
       'audit',
       'backup',
       'capability',
@@ -330,6 +332,26 @@ export async function getCompletions(words: string[], current: number): Promise<
   if (command === 'service' && args[1] === 'config' && args[2] === 'set' && currentIndex === 4) {
     const configKeys = ['name', 'zones', 'providerConfig'];
     return filterSuggestions(configKeys, args[4] || '');
+  }
+
+  // API subcommands
+  if (command === 'api' && currentIndex === 1) {
+    const subcommands = ['grant', 'list', 'revoke', 'authorized-keys', 'key'];
+    return filterSuggestions(subcommands, args[1] || '');
+  }
+
+  // API revoke - complete with principal names
+  if (command === 'api' && args[1] === 'revoke' && currentIndex === 2) {
+    const principals = await listPrincipals();
+    return filterSuggestions(
+      principals.map((p) => p.name),
+      args[2] || '',
+    );
+  }
+
+  // API key subcommands
+  if (command === 'api' && args[1] === 'key' && currentIndex === 2) {
+    return filterSuggestions(['new'], args[2] || '');
   }
 
   // Machine subcommands

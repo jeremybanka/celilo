@@ -655,6 +655,34 @@ export const aspectApprovals = sqliteTable(
 );
 
 /**
+ * Remote API principals (see v2/API_COMMUNICATION.md).
+ *
+ * Each row is one API identity: a name, one SSH public key, and the set of
+ * operations it may run. celilo renders these into the API account's
+ * `authorized_keys` (one forced-command line per row) and authz keys off the
+ * principal → `grants`.
+ *
+ * ponytail: one key per principal (a person wanting a second device makes a
+ * second principal, e.g. `alice-laptop`). If multiple keys per identity is ever
+ * needed, split into an `api_keys` child table — not worth it yet.
+ */
+export const apiPrincipals = sqliteTable('api_principals', {
+  id: text('id').primaryKey(), // UUID
+  /** Human-readable principal name, kebab-case (e.g. "alice", "ci-deployer"). */
+  name: text('name').notNull().unique(),
+  /** SSH public key line: `<type> <base64> [comment]`. */
+  publicKey: text('public_key').notNull(),
+  /**
+   * Operations this principal may run, as `command:subcommand` grants
+   * (`module:deploy`), `command:*` wildcards (`service:*`), or `*` (all).
+   * Deny-by-default: an operation not matched by any grant is refused.
+   */
+  grants: text('grants', { mode: 'json' }).$type<string[]>().notNull().default(sql`'[]'`),
+  createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+});
+
+/**
  * Type exports for use in application code
  */
 export type Module = typeof modules.$inferSelect;
@@ -695,3 +723,5 @@ export type ModuleOperation = typeof moduleOperations.$inferSelect;
 export type NewModuleOperation = typeof moduleOperations.$inferInsert;
 export type AspectApproval = typeof aspectApprovals.$inferSelect;
 export type NewAspectApproval = typeof aspectApprovals.$inferInsert;
+export type ApiPrincipal = typeof apiPrincipals.$inferSelect;
+export type NewApiPrincipal = typeof apiPrincipals.$inferInsert;

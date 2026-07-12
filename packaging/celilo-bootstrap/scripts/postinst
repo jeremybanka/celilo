@@ -36,6 +36,37 @@ case "$1" in
 
     echo "celilo-bootstrap: configuring this host as a celilo management server..."
 
+    # 0. Remote-API server (celilo --remote → sshd forced command → api-serve).
+    #    celilo-api is a thin sshd *landing* account: its authorized_keys holds
+    #    forced-command lines (`celilo api-serve --principal=<name>`). It is a
+    #    member of the celilo group, so the /usr/local/bin/celilo wrapper
+    #    sudo-drops it into the celilo user (passwordless via /etc/sudoers.d/
+    #    celilo) and api-serve runs as celilo with native DB access — the
+    #    celilo-api account itself never needs DB permissions. It has a real
+    #    shell only so sshd can exec the forced command; no-pty in each
+    #    authorized_keys line keeps it non-interactive.
+    CELILO_API_USER=celilo-api
+    CELILO_API_HOME=/var/celilo-api
+    if ! getent passwd "$CELILO_API_USER" >/dev/null; then
+      adduser --system --ingroup celilo --home "$CELILO_API_HOME" \
+              --shell /bin/bash "$CELILO_API_USER"
+    fi
+    # ~/.ssh must be celilo-api-owned for sshd StrictModes; group celilo may
+    # read (not write) so a future reconcile can re-render here.
+    install -d -o "$CELILO_API_USER" -g celilo -m 0700 "$CELILO_API_HOME/.ssh"
+    # Seed authorized_keys from any already-enrolled principals (empty on a
+    # fresh box). Runs as root → wrapper → sudo -u celilo → reads api_principals.
+    "$CELILO" api authorized-keys > "$CELILO_API_HOME/.ssh/authorized_keys" 2>/dev/null || true
+    chown "$CELILO_API_USER:celilo" "$CELILO_API_HOME/.ssh/authorized_keys"
+    chmod 0600 "$CELILO_API_HOME/.ssh/authorized_keys"
+
+    # Start sshd (openssh-server generated host keys during its own configure).
+    if [ -d /run/systemd/system ]; then
+      systemctl enable --now ssh >/dev/null 2>&1 || true
+    else
+      service ssh start >/dev/null 2>&1 || /usr/sbin/sshd >/dev/null 2>&1 || true
+    fi
+
     # 1. Import the management module from the registry (skip if already imported).
     if ! "$CELILO" module list 2>/dev/null | grep -qw 'celilo-mgmt'; then
       "$CELILO" module import celilo-mgmt

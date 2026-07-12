@@ -93,6 +93,51 @@ export const COMMANDS: CommandDef[] = [
     ],
   },
   {
+    name: 'api',
+    description: 'Manage remote-API access (principals, grants, authorized_keys)',
+    subcommands: [
+      {
+        name: 'grant',
+        description: 'Grant or replace API access for a principal',
+        args: [{ name: 'principal', description: 'Principal name (kebab-case)' }],
+        flags: [
+          {
+            name: 'key',
+            description: 'SSH public key, or path to a .pub file',
+            takesValue: true,
+            valueHint: '_files',
+          },
+          {
+            name: 'can',
+            description: 'Comma-separated grants (e.g. module:deploy,service:*)',
+            takesValue: true,
+          },
+        ],
+      },
+      { name: 'list', description: 'List API principals and their grants' },
+      {
+        name: 'revoke',
+        description: 'Revoke API access for a principal',
+        args: [{ name: 'principal', description: 'Principal name' }],
+      },
+      {
+        name: 'authorized-keys',
+        description: "Print the API account's authorized_keys (forced-command lines)",
+      },
+      {
+        name: 'key',
+        description: 'Client-side key management',
+        subcommands: [
+          {
+            name: 'new',
+            description: 'Generate a new API keypair and print enrollment steps',
+            args: [{ name: 'name', description: 'Principal name for the key' }],
+          },
+        ],
+      },
+    ],
+  },
+  {
     name: 'events',
     description: 'SQLite event-bus operations (status, tail, run dispatcher, etc.)',
     subcommands: [
