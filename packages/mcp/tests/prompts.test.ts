@@ -1,0 +1,45 @@
+import { expect, test } from 'bun:test';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import type { Config } from '../src/config';
+import { createServer } from '../src/server';
+
+async function connect(config: Config): Promise<Client> {
+  const { server } = createServer(config, { registry: [], state: { providers: [] } });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: 'test', version: '0' });
+  await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
+  return client;
+}
+
+const CONFIG: Config = { server: 's', defaultUser: 'u', roKeyPath: '/keys/ro' };
+
+test('the five D5 prompts are registered', async () => {
+  const client = await connect(CONFIG);
+  const { prompts } = await client.listPrompts();
+  expect(prompts.map((p) => p.name).sort()).toEqual([
+    'assess-fleet-health',
+    'deploy-a-module',
+    'troubleshoot-failed-deploy',
+    'upgrade-apt-packages',
+    'upgrade-npm-modules',
+  ]);
+  await client.close();
+});
+
+test('deploy-a-module interpolates the module argument', async () => {
+  const client = await connect(CONFIG);
+  const res = await client.getPrompt({ name: 'deploy-a-module', arguments: { module: 'caddy' } });
+  const text = (res.messages[0].content as { text: string }).text;
+  expect(text).toContain('caddy');
+  expect(text).toContain('celilo://docs/core-modules');
+  await client.close();
+});
+
+test('assess-fleet-health needs no arguments', async () => {
+  const client = await connect(CONFIG);
+  const res = await client.getPrompt({ name: 'assess-fleet-health' });
+  const text = (res.messages[0].content as { text: string }).text;
+  expect(text).toContain('celilo://live/status');
+  await client.close();
+});

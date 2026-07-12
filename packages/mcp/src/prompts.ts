@@ -1,0 +1,106 @@
+/**
+ * Guided prompts — the multi-step workflows from D5 (Slice 3). Each frames a
+ * common operator task and points the model at the right resources (grounding
+ * docs + live gather) and tools, so composition stays in a prompt rather than a
+ * single mega-tool (open question 3 → "use a prompt for composition").
+ */
+
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { GetPromptResult } from '@modelcontextprotocol/sdk/types.js';
+import { z } from 'zod';
+
+/** One user message from a list of lines (bodies contain backticks, so no template literal). */
+function userText(lines: string[]): GetPromptResult {
+  return { messages: [{ role: 'user', content: { type: 'text', text: lines.join('\n') } }] };
+}
+
+const moduleArg = { module: z.string().optional().describe('Target module id (e.g. caddy)') };
+
+/** Register the five D5 guided prompts on `server`. */
+export function registerPrompts(server: McpServer): void {
+  server.registerPrompt(
+    'deploy-a-module',
+    {
+      title: 'Deploy a module',
+      description: 'Guided module deployment on the live celilo fleet.',
+      argsSchema: moduleArg,
+    },
+    ({ module }): GetPromptResult =>
+      userText([
+        `Deploy ${module ? `the ${module} module` : 'a module'} on the celilo fleet.`,
+        '',
+        'Ground yourself first, then act:',
+        "1. Read `celilo://docs/core-modules` for the module's provides/requires and role, and `celilo://docs/subsystems` for how deploys work (placement, IPAM, DNS, capabilities).",
+        '2. Read `celilo://live/modules` and `celilo://live/capabilities` to see what is already deployed and which required capabilities are satisfied.',
+        '3. If a required capability is missing, deploy its provider module first (dependency order matters).',
+        '4. Run the deploy via the module deploy tool, then confirm with `celilo://live/status`.',
+      ]),
+  );
+
+  server.registerPrompt(
+    'troubleshoot-failed-deploy',
+    {
+      title: 'Troubleshoot a failed deploy',
+      description: 'Quick assessment of why a module deploy failed.',
+      argsSchema: moduleArg,
+    },
+    ({ module }): GetPromptResult =>
+      userText([
+        `A ${module ? `${module} ` : ''}module deploy failed. Assess the likely cause.`,
+        '',
+        "1. Read `celilo://live/status` for the module's current state and `celilo://live/events` for the recent deploy/error events.",
+        '2. Read `celilo://live/capabilities` — is a required capability unresolved? Cross-check requires in `celilo://docs/core-modules`.',
+        '3. Consult `celilo://docs/subsystems` for the subsystem involved (DNS, firewall, IPAM, secrets) and its common failure modes.',
+        '4. Report the most likely root cause and the concrete next command to fix it — do not just restate the error.',
+      ]),
+  );
+
+  server.registerPrompt(
+    'upgrade-npm-modules',
+    {
+      title: 'Upgrade npm modules',
+      description: 'Sweep the registry and redeploy modules in dependency order.',
+    },
+    (): GetPromptResult =>
+      userText([
+        'Upgrade the npm-published celilo modules on the server.',
+        '',
+        '1. Read `celilo://live/modules` and `celilo://live/capabilities` to establish the current fleet and dependency order.',
+        '2. Run the registry sweep (`module update`) to pull the latest published module versions.',
+        '3. Redeploy affected modules with the module deploy tool, providers before consumers.',
+        '4. Verify with `celilo://live/status`. These are write operations — they route through the read-write principal.',
+      ]),
+  );
+
+  server.registerPrompt(
+    'upgrade-apt-packages',
+    {
+      title: 'Upgrade apt packages',
+      description: 'Upgrade the celilo apt packages and apply pending migrations.',
+    },
+    (): GetPromptResult =>
+      userText([
+        'Upgrade the celilo apt packages (`celilo`, `celilo-bootstrap`) on the server.',
+        '',
+        '1. This runs the apt upgrade chain plus a migration-apply step (the postinst does not auto-apply migrations).',
+        '2. It is a write operation requiring the read-write principal and a scoped sudo grant on the landing account.',
+        '3. After the upgrade, confirm the server is healthy via `celilo://live/status` and check `celilo://live/events` for migration output.',
+      ]),
+  );
+
+  server.registerPrompt(
+    'assess-fleet-health',
+    {
+      title: 'Assess fleet health',
+      description: 'Read-only health assessment across the whole celilo fleet.',
+    },
+    (): GetPromptResult =>
+      userText([
+        'Give a read-only health assessment of the celilo fleet.',
+        '',
+        '1. Read `celilo://live/status` (system + module states), `celilo://live/modules`, `celilo://live/capabilities` (unresolved wiring), and `celilo://live/events` (recent activity/errors).',
+        "2. Use `celilo://docs/core-modules` to judge whether each deployed module's requires are satisfied.",
+        '3. Summarize: what is healthy, what is degraded or has unresolved capabilities, and the highest-priority follow-up. No changes — this is assessment only.',
+      ]),
+  );
+}

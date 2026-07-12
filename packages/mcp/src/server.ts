@@ -16,7 +16,9 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { CommandDef, RemoteTransport } from '@celilo/core';
 import { z } from 'zod';
 import { type Config, loadConfig, remoteDest } from './config';
+import { registerPrompts } from './prompts';
 import { type FleetState, fetchFleetState, fetchRegistry } from './registry-fetch';
+import { registerResources } from './resources';
 import {
   buildArgv,
   buildInputShape,
@@ -108,6 +110,10 @@ export function createServer(
   }
 
   registerRunEscapeHatch(server, config, deps.openTransport);
+
+  // Grounding: shipped docs + live-gather resources, and the guided prompts (D5).
+  registerResources(server, config, deps.openTransport ? { openTransport: deps.openTransport } : {});
+  registerPrompts(server);
 
   // Apply the initial auto-detect state: hide groups whose precondition fails.
   for (const { group, tool } of grouped) {

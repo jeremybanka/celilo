@@ -67,3 +67,24 @@ it mirrors whatever version celilo-mgr runs, never a compiled-in copy.
 
 A coverage gate (`tests/coverage.test.ts`) asserts every registry leaf maps to a
 tool, so the surface can't silently drift from the API.
+
+## Grounding — resources & prompts (D5)
+
+**Resources** give the model context, not actions:
+
+| URI | Kind | Source |
+|---|---|---|
+| `celilo://docs/subsystems` | shipped doc | `CELILO_SUBSYSTEMS.md` — how modules deploy + the capability system |
+| `celilo://docs/core-modules` | shipped doc | `CELILO_CORE_MODULES.md` — each module's provides/requires/role |
+| `celilo://docs/glossary` | shipped doc | `GLOSSARY.md` — zones, the three `internal` senses, natIp |
+| `celilo://live/modules` | live (RO) | `module list` |
+| `celilo://live/capabilities` | live (RO) | `capability list` |
+| `celilo://live/status` | live (RO) | `status` |
+| `celilo://live/events` | live (RO) | `events tail --limit 20` |
+
+The shipped docs are versioned with the CLI so the grounding never drifts. They
+resolve from the monorepo by default; set `CELILO_MCP_DOCS_DIR` to override.
+
+**Prompts** are guided multi-step workflows (composition lives here, not in a
+mega-tool): `deploy-a-module`, `troubleshoot-failed-deploy`, `upgrade-npm-modules`,
+`upgrade-apt-packages`, `assess-fleet-health`.
