@@ -47,12 +47,13 @@ export default defineCapabilityFunction({
 `;
 
 // Mock iptables firewall factory — kept on the legacy
-// `createFirewall(config, upstreamFirewall)` shape because its
+// `createFirewall(config, store, upstreamFirewall, logger)` shape because its
 // upstream-injection signature doesn't fit the
 // defineCapabilityFunction `{ config, secrets, logger }` context.
-// buildFirewallChain detects this and wires the upstream manually.
+// buildFirewallChain injects the port-forward store (2nd arg) and wires the
+// upstream (3rd arg) manually. The mock ignores store (no converge here).
 const MOCK_IPTABLES_MODULE = `
-export function createFirewall(config, upstreamFirewall) {
+export function createFirewall(config, store, upstreamFirewall, logger) {
   return {
     exposeService: async (opts) => {
       if (!upstreamFirewall) {
