@@ -16,26 +16,21 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { COMMANDS } from '@celilo/core';
 import { type Config, loadPartialConfig, saveConfig } from './config';
+import { flattenLeaves, isReadOnlyPath, opOf } from './tools-from-registry';
 
 /**
- * Read-only grant set for celilo-mcp-ro. Deny-by-default on the server means an
- * incomplete set just fails closed (safe), so this stays a conservative,
- * honest list of read verbs.
- *
- * ponytail: hand-listed for Slice 1. Slice 2 fetches the live command registry
- * and derives the full read set (every `:list`/`:status`/`get`/`audit` leaf)
- * from it — replace this constant then.
+ * Read-only grant set for celilo-mcp-ro: every read-only leaf's authz op, derived
+ * from the command registry by the same read/write classifier that routes tools
+ * (single source of truth — a read tool routes RO iff RO is granted its op).
+ * Deny-by-default on the server means a newer server verb just fails closed
+ * (safe). Derived from the bundled registry snapshot; the grant is a one-time
+ * operator action, while the live tool *surface* still comes from the server.
  */
-export const RO_GRANTS = [
-  'status',
-  'audit',
-  'module:list',
-  'module:status',
-  'service:list',
-  'machine:list',
-  'machine:status',
-] as const;
+export const RO_GRANTS: readonly string[] = [
+  ...new Set(flattenLeaves(COMMANDS).filter((l) => isReadOnlyPath(l.path)).map((l) => opOf(l.path))),
+].sort();
 
 /** Full grant for celilo-mcp-rw. */
 export const RW_GRANTS = ['*'] as const;

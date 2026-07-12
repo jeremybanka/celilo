@@ -781,6 +781,11 @@ export const COMMANDS: CommandDef[] = [
             takesValue: true,
             valueHint: 'dmz app secure internal external',
           },
+          {
+            name: 'json',
+            description: 'Output configured services as JSON (id, name, provider, zones)',
+            takesValue: false,
+          },
         ],
       },
       {
@@ -1479,6 +1484,17 @@ export const COMMANDS: CommandDef[] = [
     subcommands: [
       { name: 'bash', description: 'Generate bash completion script' },
       { name: 'zsh', description: 'Generate zsh completion script' },
+    ],
+  },
+  {
+    name: 'commands',
+    description: 'Print the CLI command registry (machine-readable; drives @celilo/mcp)',
+    flags: [
+      {
+        name: 'json',
+        description: 'Serialize the full command tree (COMMANDS) as JSON',
+        takesValue: false,
+      },
     ],
   },
   {

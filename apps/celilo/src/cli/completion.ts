@@ -33,6 +33,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'audit',
       'backup',
       'capability',
+      'commands',
       'dns',
       'completion',
       'events',

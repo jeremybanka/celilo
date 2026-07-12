@@ -16,6 +16,7 @@ import {
 } from './commands/api';
 import { handleCapabilityInfo } from './commands/capability-info';
 import { handleCapabilityList } from './commands/capability-list';
+import { handleCommands } from './commands/commands-json';
 import { handleCompletion } from './commands/completion';
 import { handleDnsRegistrations } from './commands/dns';
 import {
@@ -193,6 +194,7 @@ Commands:
   subscribers              Manage build-bus subscribers (cross-machine publish-event delivery)
   api                      Manage remote-API access (principals, grants, authorized_keys)
   completion               Generate shell completion scripts (bash/zsh)
+  commands                 Print the CLI command registry as JSON (drives @celilo/mcp)
 
   help, --help, -h         Show this help message
 
@@ -1093,6 +1095,11 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
   // Handle status command
   if (parsed.command === 'status') {
     return handleStatus();
+  }
+
+  // Handle commands command (serialize the registry; drives @celilo/mcp)
+  if (parsed.command === 'commands') {
+    return handleCommands(parsed.args, parsed.flags);
   }
 
   // Top-level alias: `celilo audit` → `celilo system audit`
