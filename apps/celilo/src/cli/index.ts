@@ -1297,7 +1297,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       case 'import':
         return handleModuleImport(parsed.args, parsed.flags);
       case 'list':
-        return handleModuleList();
+        return handleModuleList(parsed.flags);
       case 'status':
         return handleModuleStatus(parsed.args);
       case 'logs':

@@ -447,7 +447,17 @@ export const COMMANDS: CommandDef[] = [
           },
         ],
       },
-      { name: 'list', description: 'List all installed modules' },
+      {
+        name: 'list',
+        description: 'List all installed modules',
+        flags: [
+          {
+            name: 'json',
+            description: 'Output the module roster as stable JSON',
+            takesValue: false,
+          },
+        ],
+      },
       {
         name: 'remove',
         description: 'Remove a module and its data',
