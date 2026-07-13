@@ -82,8 +82,8 @@ export function registerPrompts(server: McpServer): void {
       userText([
         'Upgrade the celilo apt packages (`celilo`, `celilo-bootstrap`) on the server.',
         '',
-        '1. This runs the apt upgrade chain plus a migration-apply step (the postinst does not auto-apply migrations).',
-        '2. It is a write operation requiring the read-write principal and a scoped sudo grant on the landing account.',
+        '1. Run the `celilo_apt_upgrade` tool. It runs the apt chain (`apt-get update`, then `--only-upgrade install celilo celilo-bootstrap`) plus a migration-apply step, since the postinst does not auto-apply migrations.',
+        '2. It is a write operation — it routes through the read-write principal, backed by a scoped sudo grant the management server ships.',
         '3. After the upgrade, confirm the server is healthy via `celilo://live/status` and check `celilo://live/events` for migration output.',
       ]),
   );

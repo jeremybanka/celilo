@@ -33,6 +33,11 @@ case "$1" in
     if [ -f /etc/sudoers.d/celilo-mgmt ]; then
       visudo -cf /etc/sudoers.d/celilo-mgmt >/dev/null
     fi
+    # Same for the scoped apt-upgrade grant (D7) — a malformed drop-in breaks
+    # sudo for everyone, so validate before trusting it.
+    if [ -f /etc/sudoers.d/celilo-apt-upgrade ]; then
+      visudo -cf /etc/sudoers.d/celilo-apt-upgrade >/dev/null
+    fi
 
     echo "celilo-bootstrap: configuring this host as a celilo management server..."
 

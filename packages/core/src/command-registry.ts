@@ -1087,6 +1087,11 @@ export const COMMANDS: CommandDef[] = [
     ],
   },
   {
+    name: 'apt-upgrade',
+    description:
+      'Upgrade the celilo apt packages (celilo, celilo-bootstrap) and apply pending DB migrations. For the deb-installed management server.',
+  },
+  {
     name: 'ipam',
     description: 'IP address management (allocate, reserve, release)',
     subcommands: [

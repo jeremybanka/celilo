@@ -4,6 +4,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { RO_GRANTS, RW_GRANTS, formatSetupReport, grantLine, setupAuth } from '../src/auth';
 import { loadConfig } from '../src/config';
+import { isReadOnlyPath } from '../src/tools-from-registry';
+
+// D7 / Slice 5: the apt-upgrade tool is mutating, so it must route through the
+// RW principal only — the RO grant set must never include its op.
+test('celilo_apt_upgrade is a write op (RW-only): RO cannot invoke it', () => {
+  expect(isReadOnlyPath(['apt-upgrade'])).toBe(false);
+  expect(RO_GRANTS).not.toContain('apt-upgrade');
+});
 
 let dir: string;
 let keyDir: string;

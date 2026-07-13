@@ -14,6 +14,7 @@ import {
   handleApiList,
   handleApiRevoke,
 } from './commands/api';
+import { handleAptUpgrade } from './commands/apt-upgrade';
 import { handleCapabilityInfo } from './commands/capability-info';
 import { handleCapabilityList } from './commands/capability-list';
 import { handleCommands } from './commands/commands-json';
@@ -188,6 +189,7 @@ Commands:
   restore                  Restore a celilo-mgmt backup from a local file (fresh-bootstrap path)
   machine                  Manage machine pool (bring-your-own-hardware)
   system                   Manage system configuration
+  apt-upgrade              Upgrade the deb-installed celilo packages + apply migrations
   ipam                     Manage IP address and VMID allocations and reservations
   proxmox                  Proxmox cluster introspection (proxmox node list)
   publish                  Publish workspace packages to npm and modules to celilo.computer
@@ -1105,6 +1107,10 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
   // Top-level alias: `celilo audit` → `celilo system audit`
   if (parsed.command === 'audit') {
     return handleSystemAudit(parsed.args, parsed.flags);
+  }
+
+  if (parsed.command === 'apt-upgrade') {
+    return handleAptUpgrade(parsed.args, parsed.flags);
   }
 
   // Route commands
