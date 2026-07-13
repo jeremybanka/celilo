@@ -30,6 +30,7 @@ import {
   toolName,
 } from './tools-from-registry';
 import { type RemoteResult, runRemoteCapture } from './transport';
+import { registerTroubleshootTools } from './troubleshoot-tools';
 
 const SERVER_INFO = { name: 'celilo-mcp', version: '0.1.0' };
 
@@ -110,6 +111,9 @@ export function createServer(
   }
 
   registerRunEscapeHatch(server, config, deps.openTransport);
+
+  // Composite RO troubleshooting tools (D6): correlate audit --json + roster.
+  registerTroubleshootTools(server, config, deps.openTransport ? { openTransport: deps.openTransport } : {});
 
   // Grounding: shipped docs + live-gather resources, and the guided prompts (D5).
   registerResources(server, config, deps.openTransport ? { openTransport: deps.openTransport } : {});
