@@ -13,25 +13,37 @@
  *     can return `{ success, exitCode, output }` for the LLM to reason over.
  */
 
+import { type ChildProcess, spawn } from 'node:child_process';
+import { Readable } from 'node:stream';
 import type { DisplayWriter } from '@celilo/cli-display';
 import { type RemoteTransport, runRemoteClient } from '@celilo/core';
 
+/**
+ * Adapt a Node child process to the core `RemoteTransport` (web-stream) shape —
+ * plain `node:child_process`, no Bun runtime dependency, so the published
+ * `@celilo/mcp` runs on Node. Shared by the ssh transport (production) and the
+ * runtime test's local `api-serve` spawn, so both exercise the same adapter.
+ */
+export function childProcessTransport(proc: ChildProcess): RemoteTransport {
+  if (!proc.stdout || !proc.stdin) throw new Error('child process was not spawned with piped stdio');
+  return {
+    stdin: { write: (chunk: string) => void proc.stdin?.write(chunk) },
+    stdout: Readable.toWeb(proc.stdout) as unknown as ReadableStream<Uint8Array>,
+    kill: () => void proc.kill(),
+    exited: new Promise<number>((resolve) => proc.once('exit', (code) => resolve(code ?? 0))),
+  };
+}
+
 /** Build a `runRemoteClient` transport factory that selects a principal by key. */
 export function sshTransportWith(identityFile: string): (dest: string) => RemoteTransport {
-  return (dest: string) => {
-    // -T: no pty (raw NDJSON pipe). -i: force the principal's key. -o
-    // IdentitiesOnly=yes so a loaded agent key can't shadow the one we mean.
-    const proc = Bun.spawn(
-      ['ssh', '-T', '-o', 'IdentitiesOnly=yes', '-i', identityFile, dest],
-      { stdin: 'pipe', stdout: 'pipe', stderr: 'inherit' },
+  // -T: no pty (raw NDJSON pipe). -i: force the principal's key. -o
+  // IdentitiesOnly=yes so a loaded agent key can't shadow the one we mean.
+  return (dest: string) =>
+    childProcessTransport(
+      spawn('ssh', ['-T', '-o', 'IdentitiesOnly=yes', '-i', identityFile, dest], {
+        stdio: ['pipe', 'pipe', 'inherit'],
+      }),
     );
-    return {
-      stdin: proc.stdin,
-      stdout: proc.stdout,
-      kill: () => proc.kill(),
-      exited: proc.exited,
-    };
-  };
 }
 
 export interface RemoteResult {

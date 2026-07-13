@@ -8,6 +8,8 @@
  * agent, and ~/.ssh/config all apply — execution is remote, presentation local.
  */
 
+import { spawn } from 'node:child_process';
+import { Readable } from 'node:stream';
 import { type DisplayWriter, ProgressDisplay } from '@celilo/cli-display';
 import * as clack from '@clack/prompts';
 import { type InterviewMessage, type ServerMessage, ServerMessageSchema } from './protocol';
@@ -49,7 +51,7 @@ async function defaultRenderInterview(iv: InterviewMessage): Promise<unknown> {
   return result;
 }
 
-/** Minimal transport surface — satisfied by a `Bun.spawn` of `ssh`. */
+/** Minimal transport surface — satisfied by a `node:child_process` spawn of `ssh`. */
 export interface RemoteTransport {
   stdin: { write(chunk: string): void; flush?(): number | Promise<number> };
   stdout: ReadableStream<Uint8Array>;
@@ -82,16 +84,14 @@ export function resolveRemote(
 function openSshTransport(dest: string): RemoteTransport {
   // -T: no pseudo-tty — we want a raw NDJSON pipe. stderr inherits so ssh's own
   // diagnostics (host-key prompts, connection failures) reach the operator.
-  const proc = Bun.spawn(['ssh', '-T', dest], {
-    stdin: 'pipe',
-    stdout: 'pipe',
-    stderr: 'inherit',
-  });
+  // Plain `node:child_process` (works on Node and Bun) — no Bun runtime dep.
+  const proc = spawn('ssh', ['-T', dest], { stdio: ['pipe', 'pipe', 'inherit'] });
+  if (!proc.stdout || !proc.stdin) throw new Error('ssh was not spawned with piped stdio');
   return {
-    stdin: proc.stdin,
-    stdout: proc.stdout,
-    kill: () => proc.kill(),
-    exited: proc.exited,
+    stdin: { write: (chunk: string) => void proc.stdin?.write(chunk) },
+    stdout: Readable.toWeb(proc.stdout) as unknown as ReadableStream<Uint8Array>,
+    kill: () => void proc.kill(),
+    exited: new Promise<number>((resolve) => proc.once('exit', (code) => resolve(code ?? 0))),
   };
 }
 

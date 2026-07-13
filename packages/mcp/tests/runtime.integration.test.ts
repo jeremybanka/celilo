@@ -23,6 +23,7 @@
  */
 
 import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -33,7 +34,7 @@ import { docResources, readDoc } from '../src/docs';
 import { registerPrompts } from '../src/prompts';
 import { fetchFleetState, fetchRegistry } from '../src/registry-fetch';
 import { flattenLeaves, groupSurfaced, isReadOnlyPath, toolName } from '../src/tools-from-registry';
-import { runRemoteCapture } from '../src/transport';
+import { childProcessTransport, runRemoteCapture } from '../src/transport';
 
 const CLI = join(import.meta.dir, '../../../apps/celilo/src/cli/index.ts');
 const PUBKEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI tester@host';
@@ -51,23 +52,23 @@ let tmp: string;
 let childEnv: Record<string, string | undefined>;
 
 /** A transport that runs `api-serve` locally as the given principal — same
- * NDJSON protocol as the real ssh hop, minus the key→principal mapping. */
+ * NDJSON protocol as the real ssh hop, minus the key→principal mapping. Uses the
+ * production `childProcessTransport` adapter, so this also covers the Node
+ * child_process → web-stream path @celilo/mcp uses at runtime. */
 function localApiServe(principal: string): (dest: string) => RemoteTransport {
-  return () => {
-    const proc = Bun.spawn([process.execPath, CLI, 'api-serve', `--principal=${principal}`], {
-      env: childEnv,
-      stdin: 'pipe',
-      stdout: 'pipe',
-      stderr: 'ignore',
-    });
-    return { stdin: proc.stdin, stdout: proc.stdout, kill: () => proc.kill(), exited: proc.exited };
-  };
+  return () =>
+    childProcessTransport(
+      spawn(process.execPath, [CLI, 'api-serve', `--principal=${principal}`], {
+        env: childEnv,
+        stdio: ['pipe', 'pipe', 'ignore'],
+      }),
+    );
 }
 
 function runCli(argv: string[]): void {
-  const r = Bun.spawnSync([process.execPath, CLI, ...argv], { env: childEnv });
-  if (r.exitCode !== 0) {
-    throw new Error(`celilo ${argv.join(' ')} failed (${r.exitCode}): ${r.stderr.toString()}`);
+  const r = spawnSync(process.execPath, [CLI, ...argv], { env: childEnv, encoding: 'utf8' });
+  if (r.status !== 0) {
+    throw new Error(`celilo ${argv.join(' ')} failed (${r.status}): ${r.stderr}`);
   }
 }
 

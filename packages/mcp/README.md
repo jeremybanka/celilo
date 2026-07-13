@@ -8,6 +8,21 @@ scraping. Design: [`v2/CELILO_MCP_SERVICE.md`](../../v2/CELILO_MCP_SERVICE.md).
 > Not to be confused with `@celilo/mcp-server` — a separate dev/ops MCP server
 > for orchestrating cele2e e2e runs.
 
+## Install
+
+**Node ≥ 20 only — no bun, no build step, no global install.** `@celilo/mcp`
+publishes as a single self-contained bundle, so point your MCP client at it with
+`npx`:
+
+```bash
+# Claude Code — stdio server, fetched + run on demand
+claude mcp add celilo -- npx -y @celilo/mcp
+```
+
+Prerequisite: the celilo server already exposes the Remote API (the `celilo-api`
+account + `api-serve` forced command). Then **configure** and **enroll auth**
+(below), and run `celilo api grant …` once on the server.
+
 ## Configure (two items — D1)
 
 `server` (host/IP or a `~/.ssh/config` alias) + `defaultUser`. These map onto
@@ -41,8 +56,11 @@ operator, like SSH.
 
 ## Run
 
+Your MCP client launches it for you (see **Install**). To drive it directly:
+
 ```bash
-celilo-mcp          # stdio MCP server
+npx -y @celilo/mcp             # stdio MCP server
+npx -y @celilo/mcp auth setup  # enroll the RO/RW principals
 ```
 
 ## Tool surface (generated live — D3)
