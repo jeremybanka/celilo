@@ -13,6 +13,7 @@
  * self-authorize — grants are minted server-side by an operator, like SSH.
  */
 
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -66,19 +67,11 @@ export type KeyGenerator = (keyPath: string, comment: string) => void;
 
 const defaultKeyGen: KeyGenerator = (keyPath, comment) => {
   mkdirSync(dirname(keyPath), { recursive: true, mode: 0o700 });
-  const gen = Bun.spawnSync([
-    'ssh-keygen',
-    '-t',
-    'ed25519',
-    '-N',
-    '',
-    '-C',
-    comment,
-    '-f',
-    keyPath,
-  ]);
-  if (gen.exitCode !== 0) {
-    throw new Error(`ssh-keygen failed: ${gen.stderr.toString().trim() || `exit ${gen.exitCode}`}`);
+  const gen = spawnSync('ssh-keygen', ['-t', 'ed25519', '-N', '', '-C', comment, '-f', keyPath], {
+    encoding: 'utf8',
+  });
+  if (gen.status !== 0) {
+    throw new Error(`ssh-keygen failed: ${gen.stderr?.trim() || `exit ${gen.status}`}`);
   }
 };
 

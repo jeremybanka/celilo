@@ -1,4 +1,4 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 /**
  * celilo-mcp entry point.
  *
@@ -30,9 +30,10 @@ async function main(): Promise<void> {
   await startServer();
 }
 
-if (import.meta.main) {
-  main().catch((err) => {
-    process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
-    process.exit(1);
-  });
-}
+// This module is the `celilo-mcp` bin's sole entry — never imported as a
+// library — so always run. (A `import.meta`-based entry guard would misfire when
+// the bin is invoked through a symlink, which is exactly how npm/npx expose it.)
+main().catch((err) => {
+  process.stderr.write(`${err instanceof Error ? err.message : String(err)}\n`);
+  process.exit(1);
+});

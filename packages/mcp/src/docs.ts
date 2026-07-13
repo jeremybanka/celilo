@@ -7,18 +7,16 @@
  *  - CELILO_CORE_MODULES.md — each module's provides/requires/role (req 7, 11)
  *  - GLOSSARY.md           — zones, the three `internal` senses, natIp
  *
- * Resolution: `$CELILO_MCP_DOCS_DIR` if set, else walk up from this file to the
- * monorepo root (the dir that holds `apps/celilo/CELILO_SUBSYSTEMS.md`). The two
- * inventory docs live in `apps/celilo/` (shipped in `@celilo/cli` files[]);
- * GLOSSARY.md is at the repo root.
- *
- * ponytail: monorepo-relative resolution. A standalone-published @celilo/mcp
- * (no repo on disk) can't find these yet — tracked as ce-77i.4 follow-up; the
- * mcp package isn't wired into a publish/install flow in this slice.
+ * Resolution (see `docsBaseDir`): `$CELILO_MCP_DOCS_DIR`, else a `docs/` dir
+ * shipped next to the built bundle (published package — the build copies the
+ * three docs into `dist/docs/`), else the monorepo root walked up from this
+ * file (dev). The two inventory docs live in `apps/celilo/` (shipped in
+ * `@celilo/cli` files[]); GLOSSARY.md is at the repo root.
  */
 
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export interface DocResource {
   /** Stable resource URI, e.g. `celilo://docs/subsystems`. */
@@ -59,20 +57,31 @@ const DOC_SPECS: Array<Omit<DocResource, 'path'> & { relPath: string }> = [
 ];
 
 /**
- * Base dir the doc relPaths resolve against: `$CELILO_MCP_DOCS_DIR` or the
- * monorepo root discovered by walking up from this file.
+ * Base dir the doc relPaths resolve against, in priority order:
+ *  1. `$CELILO_MCP_DOCS_DIR` (explicit override);
+ *  2. a `docs/` dir shipped next to the built bundle (the published-package
+ *     case — the build copies the three docs into `dist/docs/`);
+ *  3. the monorepo root, discovered by walking up from this file (dev case).
  */
 export function docsBaseDir(): string {
   if (process.env.CELILO_MCP_DOCS_DIR) return process.env.CELILO_MCP_DOCS_DIR;
-  let dir = import.meta.dir;
+
+  const here = dirname(fileURLToPath(import.meta.url));
+
+  // Published package: docs bundled alongside the built bin at `<dir>/docs`.
+  const packaged = join(here, 'docs');
+  if (existsSync(join(packaged, 'apps/celilo/CELILO_SUBSYSTEMS.md'))) return packaged;
+
+  // Monorepo dev: walk up to the root that holds `apps/celilo/…`.
+  let dir = here;
   for (let i = 0; i < 8; i++) {
     if (existsSync(join(dir, 'apps/celilo/CELILO_SUBSYSTEMS.md'))) return dir;
     const parent = dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
-  // Fall back to import.meta.dir; reads will surface a clear not-found error.
-  return import.meta.dir;
+  // Fall back to this file's dir; reads will surface a clear not-found error.
+  return here;
 }
 
 /** The shipped doc resources with absolute paths resolved. */
