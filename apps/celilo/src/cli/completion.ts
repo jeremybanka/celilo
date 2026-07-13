@@ -30,6 +30,7 @@ export async function getCompletions(words: string[], current: number): Promise<
   if (currentIndex === 0) {
     const commands = [
       'api',
+      'apt-upgrade',
       'audit',
       'backup',
       'capability',

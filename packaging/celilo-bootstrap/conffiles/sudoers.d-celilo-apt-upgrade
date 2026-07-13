@@ -1,0 +1,21 @@
+# /etc/sudoers.d/celilo-apt-upgrade — installed by the celilo-bootstrap package.
+#
+# Scoped grant for `celilo apt-upgrade` (the MCP's celilo_apt_upgrade tool,
+# CELILO_MCP_SERVICE D7). That command runs the apt chain to self-upgrade the
+# management server's celilo packages. It runs as the `celilo` user (the remote
+# API's api-serve child, and the wrapper's drop target), so the grant is for
+# `celilo`, NOT `celilo-api` — the celilo-api landing account never runs apt
+# directly; it sudo-drops into celilo first.
+#
+# Minimal by design: exactly the two apt invocations the command issues, nothing
+# more. (celilo-bootstrap ALSO ships the broad /etc/sudoers.d/celilo-mgmt grant
+# for local Ansible deploys; this file documents and scopes the apt privilege on
+# its own so it stands even on a box hardened to drop the broad grant.)
+#
+# Shipped as a dpkg conffile: kept on `apt remove`, removed on `apt purge`.
+
+# api-serve speaks NDJSON over the SSH pipe; a sudo-allocated PTY would corrupt
+# it (same reason as /etc/sudoers.d/celilo). Disable use_pty for apt-get here.
+Defaults!/usr/bin/apt-get !use_pty
+
+celilo ALL=(root) NOPASSWD: /usr/bin/apt-get update, /usr/bin/apt-get -y --only-upgrade install celilo celilo-bootstrap

@@ -52,6 +52,15 @@ contents:
     file_info:
       mode: 0440
 
+  # Scoped sudo for `celilo apt-upgrade` (the MCP celilo_apt_upgrade tool,
+  # D7): the celilo user may run exactly the two apt invocations that command
+  # issues, as root. Minimal grant, separate from the broad celilo-mgmt one.
+  - src: ./conffiles/sudoers.d-celilo-apt-upgrade
+    dst: /etc/sudoers.d/celilo-apt-upgrade
+    type: config
+    file_info:
+      mode: 0440
+
   # The deploy can't run inside the postinst (a maintainer script must not
   # invoke apt/dpkg; the celilo-mgmt deploy's Ansible does). This script runs
   # the deploy OUTSIDE the dpkg transaction — waits for the apt lock to clear,
