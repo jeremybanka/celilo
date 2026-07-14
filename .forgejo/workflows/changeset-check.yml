@@ -1,0 +1,50 @@
+# Require every PR to carry a changeset — the discipline that makes the
+# merge-triggered release pipeline (release.yml, Phase 2 of
+# apps/celilo/designs/FORGEJO_CI_PUBLISH.md) trustworthy. Without this, a PR can
+# change a publishable package without declaring a version bump, and `main` drifts
+# out of sync with npm again (the exact state ISS-0146 / #215 is reconciling).
+#
+# A "changeset" is a `.changeset/*.md` file. For a real version bump run
+# `bunx changeset`; for a change that ships no package release (CI, docs, tests,
+# tooling) run `bunx changeset --empty` — that still forces a conscious decision.
+#
+# Read-only, secret-free, host-mode `native` runner (same as ci.yml).
+name: changeset-check
+on:
+  pull_request:
+
+jobs:
+  require-changeset:
+    runs-on: native
+    steps:
+      - name: Checkout PR head + base (git-native, token auth)
+        env:
+          TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          host="${GITHUB_SERVER_URL#http*://}"
+          git init -q .
+          git remote add origin "https://token:${TOKEN}@${host}/${GITHUB_REPOSITORY}.git"
+          git fetch -q origin "${BASE_SHA}" "${HEAD_SHA}"
+          git checkout -q "${HEAD_SHA}"
+
+      - name: Require a changeset file in the diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          # New/changed changeset markdown in this PR (README/config don't count).
+          changesets="$(git diff --name-only "${BASE_SHA}" "${HEAD_SHA}" -- '.changeset/*.md' \
+            | grep -vE '\.changeset/(README|config)\.' || true)"
+          if [ -z "${changesets}" ]; then
+            echo "::error::This PR has no changeset. Declare the release impact with"
+            echo "::error::  bunx changeset            # a real version bump (patch/minor/major)"
+            echo "::error::  bunx changeset --empty     # no package release (CI/docs/tests/tooling)"
+            echo "::error::and commit the generated .changeset/*.md file. See apps/celilo/designs/FORGEJO_CI_PUBLISH.md."
+            exit 1
+          fi
+          echo "Changeset(s) present in this PR:"
+          echo "${changesets}"
