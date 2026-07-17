@@ -1,5 +1,9 @@
 # Supported npm-consumer path for `@celilo/e2e`
 
+> **⚠️ Superseded (2026-07-16) by [[v2/CELE2E_CONSUMER_FIRST.md]].** Its decisions
+> 1A / 2B / 3 are DECIDED AND SHIPPED and are carried forward intact — not
+> reopened. Kept as the decision record for those.
+
 **Bead:** ce-qwz · **Status:** decisions designer-approved; beads rescoped (ce-w8v, ce-i2i) + CI gate filed (ce-1pe) · **Date:** 2026-07-03
 
 ## Context

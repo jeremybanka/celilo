@@ -1,5 +1,11 @@
 # Modules Ship Their Own E2E Fixtures
 
+> **⚠️ Superseded (2026-07-16) by [[v2/CELE2E_CONSUMER_FIRST.md]].** Settled
+> decisions S1–S7 are carried forward there; open questions Q1–Q4 are re-framed by
+> the consumer-first thesis (Q2/Q3 largely dissolve, Q1 narrows). Kept for the
+> Path A/B analysis and migration detail, which the successor cites rather than
+> repeats.
+
 ## Status
 
 **Draft.** 2026-05-12. Architectural conversation about how to invert
