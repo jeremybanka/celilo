@@ -27,7 +27,7 @@ yet. Standing this up is the **strategic unblocker** the roadmap calls
 "immediate next": it gates [[v2/PUBLILO_CLI.md]] Phase 5 (CI consumer test),
 [[v2/BUILD_BUS.md]] Phase 5 (publish-event emission from CI),
 [[v2/NPM_CACHE_NODE.md]] Phase 4 (an `npm_registry` capability the runner
-consumes), and [[v2/MODULES_SHIP_E2E_FIXTURES.md]] Phase 2 (module-fixture
+consumes), and [[v2/CELE2E_CONSUMER_FIRST.md]] Phase 2 (module-fixture
 rebuilds).
 
 The runner is a **shared, org-scoped pool serving every repo in the `celilo`
@@ -504,7 +504,7 @@ attempt full cele2e-inside-cele2e. Instead:
 - [[v2/FIRST_PUBLILO_ALPHA_TAGGING.md]] — the alpha→beta promotion that
   lunacycle's `verify.passed` signal gates.
 - [[v2/NPM_CACHE_NODE.md]] — the `npm_registry` capability the runner can consume.
-- [[v2/MODULES_SHIP_E2E_FIXTURES.md]] — module-fixture rebuilds are runner-triggered.
+- [[v2/CELE2E_CONSUMER_FIRST.md]] — module-fixture rebuilds are runner-triggered.
 - `modules/authentik/manifest.yml` + `scripts/idp-functions.ts` — the
   action-bearing capability pattern `source_forge` copies.
 - `modules/forgejo/scripts/setup.ts` — the server hook the capability impl sits beside.

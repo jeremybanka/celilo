@@ -86,7 +86,7 @@ write target).
    celilo publish modules <name>             # just one module
 
    celilo publish e2e                        # what `cele2e build-infra` did
-                                             # (after MODULES_SHIP_E2E_FIXTURES lands —
+                                             # (after CELE2E_CONSUMER_FIRST lands —
                                              #  publishes fixture variants to the registry)
 
    celilo publish status                     # what would publish if invoked now?
@@ -233,7 +233,7 @@ write target).
 
 **Phase 6 — Subsume `cele2e build-infra` (moved).**
 - Originally lived here; moved into
-  [[v2/MODULES_SHIP_E2E_FIXTURES.md]] on 2026-05-17 since it's
+  [[v2/CELE2E_CONSUMER_FIRST.md]] on 2026-05-17 since it's
   gated on that doc's Phase 2 landing. Keeping the work item
   co-located with its prerequisite simplifies scheduling — when
   fixtures-on-the-registry lands, the `cele2e build-infra`
@@ -286,7 +286,7 @@ Concretely:
 
 - [[v2/FIRST_PUBLILO_ALPHA_TAGGING.md]] — the first slice; alpha logic
   lands here in Phase 3.
-- [[v2/MODULES_SHIP_E2E_FIXTURES.md]] — once that's in flight,
+- [[v2/CELE2E_CONSUMER_FIRST.md]] — once that's in flight,
   `cele2e build-infra` reduces to something `celilo publish e2e` can
   absorb. The absorption work item lives in that doc's "Subsuming
   `cele2e build-infra` into `celilo publish e2e`" section.

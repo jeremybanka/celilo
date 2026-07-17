@@ -4,13 +4,17 @@
 
 **Draft — for operator review.** 2026-07-16.
 
-**Consolidates and supersedes:**
-- [[v2/NPM_CONSUMER_E2E_PATH.md]] (2026-07-03, bead `ce-qwz`) — decisions **1A**,
+**Absorbs and REPLACES two predecessors — both deleted in the same commit**, so
+no stale copy survives to confuse a future reader:
+- `v2/NPM_CONSUMER_E2E_PATH.md` (2026-07-03, bead `ce-qwz`) — decisions **1A**,
   **2B**, **3**. All shipped (`ce-w8v`, `ce-i2i`, `ce-fo6`, `ce-5qp`, `ce-1pe`
-  closed). Its decisions are **carried forward intact** below, not reopened.
-- [[v2/MODULES_SHIP_E2E_FIXTURES.md]] (2026-05-12, rewritten 05-13) — settled
-  decisions **S1–S7** carried forward; open questions **Q1–Q4** re-framed by the
-  thesis below (Q2 and Q3 largely dissolve; Q1 narrows).
+  closed). Carried forward intact below, not reopened.
+- `v2/MODULES_SHIP_E2E_FIXTURES.md` (2026-05-12, rewritten 05-13) — settled
+  decisions **S1–S7** and the full Path A/B analysis are reproduced below.
+
+Deleting rather than banner-ing them is deliberate. A doc nobody deletes is a doc
+someone eventually reads cold as current — the documentation equivalent of the
+`??` fallback this codebase forbids (Rule 3.9). Their content lives here now.
 
 Cross-references, not consolidated (different subjects): [[v2/PUBLILO_CLI.md]]
 decision 1 (the `cele2e build-infra` → `celilo publish e2e` rename),
@@ -76,7 +80,9 @@ stray directory would have false-positived `getRegistryVolumes()` too — mounti
 `../../modules:/modules:ro` instead of `./netapps:/uploads:ro`. One empty directory,
 two independent detectors fooled.
 
-This is precisely what [[v2/MODULES_SHIP_E2E_FIXTURES.md]] **S3** predicted:
+
+This is precisely what **S3** (below) predicted, settled 2026-05-13:
+
 
 > S3. Monorepo dev mode is opt-in via flag, not implicit detection. … **No
 > `import.meta.dir`-based environment guessing.** Behavior is the same in monorepo
@@ -134,9 +140,157 @@ Plus, inside `build.ts`, monorepo-only behavior reachable only via a bad probe:
 **A customer's install currently carries celilo's build tooling and, given the
 wrong directory name, will try to run it against their tree.**
 
+## Settled decisions (S1–S7)
+
+Absorbed verbatim in substance from `MODULES_SHIP_E2E_FIXTURES.md` (settled
+2026-05-13). These do not need re-litigating.
+
+**S1. `@celilo/e2e` owns "the simulated internet," nothing else.** It retains
+topology generation, the networks (DNS hierarchy, public/private boundary,
+firewalls), the generic third-party simulators (Pebble for ACME, apt-cache, the
+SSH-target stub, the management container). Everything that is "the e2e variant of
+celilo-website" goes away — that behavior belongs to celilo-website itself.
+
+**S2. Modules fetched from celilo.computer at test setup time.** No bundling them
+in the tarball. Eliminates four of the five npm-consumer bug variants from
+2026-05-12 by removing the bundling pipeline entirely.
+
+**S3. Monorepo dev mode is opt-in via flag, not implicit detection.** `--local
+<path>` overrides fetch-from-registry during local iteration. **No
+`import.meta.dir`-based environment guessing.** Behavior is identical in monorepo
+and consumer; the only difference is whether `--local` is passed. *This document's
+organizing principle — see "Why the current design fails" above for what ignoring
+it cost.*
+
+**S4. Seed/test data uses the existing backup-restore mechanism.** A module needing
+test-time data ships a "seed backup" — same format, same restore hook as
+production. No new fixture/seed-data concept; the seed is an opaque blob the module
+restores via its own logic.
+
+**S5. Module trust extends to fixture trust.** A module's authority to deploy on
+your network is the same authority it has in your simulator. No separate
+"first-party blessed" vs "third-party untrusted" tier.
+
+**S6. Network membership comes from the module's existing manifest.** Modules
+already declare `requires.system.zone`; the harness reads that. No fixture-specific
+re-declaration.
+
+**S7. The harness allocates IPs, never the module.** Assigned from each zone's
+subnet. Avoids the obvious conflicts.
+
+## Path A vs Path B — the full analysis (absorbed)
+
+### Path A — deploy the real module + restore seed backup
+
+Test says "I want module X in zone Y." cele2e fetches X's `.netapp`, provisions a
+target container in zone Y, runs X's normal Ansible install, restores X's seed
+backup if any, and the test proceeds against the deployed instance.
+
+**Pros:** closest fidelity to production — the thing the operator deploys IS the
+thing tested, no drift opportunity. No parallel evolution: one Ansible role, one
+install path, one set of capability declarations. Idiomatic — the author writes a
+module, not a module-plus-a-sim. The simulator is honest: what gets tested is what
+gets shipped.
+
+**Cons:** slow — every run pays install cost (celilo-website does an astro build;
+celilo-registry compiles bun binaries), minutes per fixture. Network-sensitive — if
+the install reaches outside the simulator, it fails inside the simulated internet;
+every such dependency must be pre-cached or simulated. The test environment becomes
+an implicit contract: modules must install cleanly in constrained Docker.
+Bake-step semantics: every fixture becomes a baked image, multiplying the bake
+step's complexity.
+
+### Path B — module ships a pre-built test container
+
+Author writes a `module test --bake-image` action producing a Docker OCI image of
+the module in a known-good state; cele2e pulls it on demand.
+
+**Pros:** fast — setup is an image pull; heavy build cost moves to the publisher's
+CI, once per release. Self-contained — the author controls the container's
+contents. Familiar shape — it is what the bundled Dockerfiles do today, relocated.
+
+**Cons:** **parallel evolution returns** — the test image is a separate artifact
+from the production deploy; the author must rebuild + republish when production
+code changes. That is precisely the bug class this effort exists to eliminate,
+moved from `packages/e2e/docker/` into `modules/<name>/`. Image hosting is
+unresolved (Q4). Drift surface inside the image: "author can put whatever they want
+in it" is exactly the freedom that lets prod and test diverge. Inspection is
+harder — Path A's installed container has the module's normal filesystem layout; a
+Path B image is whatever was committed.
+
+### Resolution — hybrid, reached by *whose module it is*
+
+The consumer framing settles this without the benchmarking Phase 3 called for.
+
+**For use-case 1, the customer's module is the thing under test.** They will not
+pre-bake an OCI image of the module they are actively editing — the edit-test loop
+would run through a publish step every iteration. **Path A is the only coherent
+answer for the module under test.**
+
+That leaves Path B as a question only about **celilo's first-party fixture
+modules** — the slow-install ones (`celilo-website`, `celilo-registry`). And under
+D1, "pull a pre-baked image" is *more* consumer-friendly than "build astro in the
+consumer's tree," so B's appeal survives exactly where the original doc predicted.
+
+**Decision: Path A for the module under test; per-module opt-in Path B for
+first-party fixtures whose install cost is prohibitive.** This is the original
+"Hybrid," reached by a different route — the split falls out of whose module it is,
+not of install-time measurement. Its acknowledged cost stands: cele2e supports two
+fixture paths.
+
+### Q2 — does a module need an `e2e/` directory? → **No, by default**
+
+The original doc noted the answer "probably depends on Path A vs B." Under the
+resolution above most modules are Path A with nothing test-environment-specific to
+declare: seed data → `modules/<name>/seed/`, smoke tests → `modules/<name>/tests/`,
+zone → `manifest.yml:requires.system.zone`. All already have homes.
+
+The genuine test-environment-only concerns (Pebble CA override, mock-mode flags,
+simulator-tuned timeouts, and a Path-B OCI ref) are real but few. When a module
+needs them, they belong in an `e2e:` block inside `manifest.yml`, on equal footing
+with `requires:`/`provides:` — same content, one less directory. **A dedicated
+`e2e/` directory pays rent only for Path-B modules; add it if and when one exists.**
+
+### Q3 — caching installed containers → **OPEN, and now more important**
+
+Unresolved and deliberately so. Path A's install cost lands on the **customer's
+edit-test loop**, which is the loop that must stay fast — so caching matters more
+under this framing than under the original.
+
+The shape: after installing X once, `docker commit` the container, tag
+`celilo-e2e-cache/<X>@<version>+<seed-hash>`; a later test with matching version +
+seed-hash skips reinstall.
+
+**For:** huge rerun speedup; solves Path A's largest weakness; makes A competitive
+with B after first run. **Against:** cache invalidation is the second hard problem
+in computer science, and a silent stale-cache is the worst class of
+test-environment bug ("passes locally, fails after cache clear"); disk usage (full
+image per module); pollution from modules you no longer test; new harness surface
+(cache dir, GC, eviction, `cele2e cache clear`).
+
+**Deferring** is viable — install fresh each run, let slow modules opt into Path B,
+and keep the pressure on module authors to keep installs fast (a good thing on its
+own). But that trades operator pain for design simplicity, and the pain lands on
+customers.
+
+**Needs a decision. Recommend deferring the cache until a real Path-A migration
+produces a measured number**, per the original doc's instinct that observation
+beats speculation. Nothing else here is gated on it.
+
+### Q4 — if Path B, where do OCI images live? → **OPEN, and only live if B is used**
+
+Options, unchanged: celilo.computer as an OCI registry (same auth/trust chain;
+operator reservation — feels like scope expansion for the registry server);
+DockerHub (cheapest, external dependency); operator-hosted Harbor (another module
+to run); or inside the `.netapp` itself (`docker load` on extract — hacky, but
+reuses the existing storage path).
+
+**Not a live question until a first-party fixture actually opts into Path B.** Do
+not design it before then.
+
 ## Decisions carried forward (not reopened)
 
-From [[v2/NPM_CONSUMER_E2E_PATH.md]] — decided, shipped, still right:
+From `NPM_CONSUMER_E2E_PATH.md` (absorbed) — decided, shipped, still right:
 
 - **1A** — the monorepo-free consumer path is first-class and CI-tested. This
   document strengthens 1A: it becomes the *only* shipped path.
@@ -144,8 +298,9 @@ From [[v2/NPM_CONSUMER_E2E_PATH.md]] — decided, shipped, still right:
 - **3** — all sim-content caches follow the same rule: fetch from public sources at
   build-infra, keep the test run hermetic.
 
-From [[v2/MODULES_SHIP_E2E_FIXTURES.md]] — S1–S7 stand. **S3 is promoted from
-"settled but unimplemented" to the organizing principle of this document.**
+From `MODULES_SHIP_E2E_FIXTURES.md` (absorbed) — S1–S7 stand, reproduced in
+full under "Settled decisions (S1–S7)" below. **S3 is promoted from "settled but
+unimplemented" to the organizing principle of this document.**
 
 ## Proposed decisions (new — for review)
 
@@ -153,26 +308,31 @@ From [[v2/MODULES_SHIP_E2E_FIXTURES.md]] — S1–S7 stand. **S3 is promoted fro
 detection.** Consumer behavior is the only behavior. Nothing to detect, so nothing
 to detect *wrongly*. Whole classes of bug (`ce-dbc`) become unrepresentable.
 
+
 **D2. Monorepo dev inputs arrive by explicit injection, never discovery.** Where
 celilo's own dev loop needs to override a public source, it passes a path or a URL
 in — `--local <path>`, `CELILO_E2E_INFRA_ROOT`, `CELILO_E2E_NPM_REGISTRY`
 (the last two already exist and work). Consumers never set them; celilo's
 `package.json` scripts always do. Same code path both ways.
 
+
 **D3. Monorepo-only tooling moves out of the package.**
 `pack-celilo-packages.ts` and `stage-apt-repo.ts` become monorepo dev scripts under
 `scripts/` at the repo root (or `packages/e2e-devtools/`, private). They are removed
 from `files[]`. They stop being customer-visible.
+
 
 **D4. Use-case 2 stops pretending to be use-case 1.** celilo testing itself runs
 from `package.json` scripts against workspace source, passing explicit paths. It
 does not go through the published binary's discovery logic, because there isn't
 any. This is the operator's "so this is minor" point taken literally.
 
+
 **D5. One root-resolver, and it is `findCeliloRoot`'s shape.** For whatever
 residual need survives D1–D4, there is exactly one resolver: explicit env/flag →
 `apps/celilo/` marker → undefined. Delete the other four. Per Rule 3.9, delete the
 old names outright — no `??` fallbacks — and let `tsc` enumerate the callers.
+
 
 ## Rip-out plan
 
@@ -214,7 +374,7 @@ consumer path works, and today demonstrates what happens when it is red and unre
 
 ## Q1 (Path A vs Path B), re-framed
 
-[[v2/MODULES_SHIP_E2E_FIXTURES.md]]'s central open question was: deploy the real
+The central open question inherited from `MODULES_SHIP_E2E_FIXTURES.md` was: deploy the real
 module and restore a seed backup (**A**), or have modules ship pre-built OCI test
 images (**B**)?
 
@@ -247,20 +407,72 @@ that must stay fast.
 **Still open, genuinely:** Q3's caching design; whether any first-party fixture
 actually needs B; Q4 if so.
 
+## Resolved (were open questions)
+
+**R1. Does use-case 2 need `cele2e` at all? → NO. And it already doesn't use it.**
+
+Settled by evidence rather than preference. `.forgejo/workflows/cele2e-nightly.yml:58`:
+
+```yaml
+run: mise exec -- packages/e2e/bin/cele2e build-infra
+```
+
+celilo's own CI invokes the **in-repo path**, never a global install. `bin/cele2e`
+is a four-line bash wrapper that `exec bun "$PKG_DIR/src/cli/index.ts" "$@"` — so
+running it from the checkout already *is* "run the harness from source." The root
+`package.json` has no e2e script at all.
+
+So use-case 2 needs the **harness**, invoked from source — which is what it does
+today. It does not need, and does not use, a globally-installed `cele2e`. **The
+published binary is purely a customer artifact.** The only thing making that
+in-repo invocation monorepo-*aware* is the discovery logic inside it, which D1/D2
+replace with explicit injection. Phase 4 is therefore the smaller version: wire the
+explicit flags into the CI invocation and the root `package.json`; nothing needs
+building to replace a global command, because none was in use.
+
+**One deliberate exception, and it proves the rule:** `npm-consumer-smoke` DOES
+install the published package into a clean dir. That is use-case *1* being tested,
+not use-case 2 — the gate exists precisely to exercise the customer artifact as a
+customer would. It stays.
+
+**R2. Is `ce-z1b` (NPM_CACHE_NODE 3.1) the endgame for the registry sim? → YES.**
+Confirmed by the operator, 2026-07-16. Stated under "Three demolitions" below
+rather than buried here, because it is load-bearing for sizing every fix on this
+surface.
+
+**R3. Phase 0 now, or wait? → NOW.** A handful of lines, correct under every future
+described here, and it is the live crash. Not gated on any decision in this doc.
+
+## Three demolitions — read this before sizing any fix here
+
+Three independent efforts converge on this exact code and **all three remove parts
+of it**. Size any work here against that, or it is a cathedral in a condemned
+building.
+
+1. **`ce-z1b` / [[v2/NPM_CACHE_NODE.md]] Phase 3.1 — the private fleet registry.**
+   Confirmed as the intended endgame. Once the real `npm-cache-node` serves
+   `@celilo/*` (`PUT /<pkg>`, local-origin storage, serve-local-before-upstream),
+   it does for real what the sim fakes. `Dockerfile.npm-registry-sim` and
+   `packages/e2e/npm-registry-server/` become redundant — the latter's own header
+   admits it "mirrors `packages/registry-server/`'s shape but is a separate
+   program," a known parallel-evolution liability. **P1 epic; outranks the cleanup
+   beads; was not filed as an e2e fix even though it is one.**
+2. **Path A (this document) deletes the packer.** `pack-celilo-packages.ts` and the
+   ~12 per-module `-sim` Dockerfiles go away as fixtures become real modules.
+3. **[[v2/PUBLILO_CLI.md]] decision 1 renames the command.** `cele2e build-infra` →
+   `celilo publish e2e`. The command this surface lives on is relocating.
+
+**Sizing rule:** fix what is cheap and correct under all three futures (Phase 0,
+D5's single resolver, unshipping the dev tooling). Do **not** invest in elaborate
+staging machinery for a simulator scheduled for demolition. If an implementer finds
+themselves designing a `--published` staging pipeline, stop and re-read this.
+
 ## Open questions for the operator
 
-1. **Does use-case 2 need `cele2e` at all?** The operator's framing says "not
-   really." If literally true, Phase 4 is smaller than written: celilo's dev loop
-   uses workspace scripts and the published package is purely a customer artifact.
-   If celilo's own CI still wants the binary, D2's explicit-injection contract has
-   to cover every input it needs. **Which is it?**
-2. **Is `ce-z1b` (NPM_CACHE_NODE 3.1) the intended endgame for the registry sim?**
-   Once the real private registry exists, `Dockerfile.npm-registry-sim` and
-   `packages/e2e/npm-registry-server/` (whose header admits it "mirrors
-   `packages/registry-server/`'s shape but is a separate program") are redundant.
-   That is a third demolition of the same ground and worth sequencing deliberately.
-3. **Phase 0 now, or wait?** Recommend now — it is a handful of lines, correct
-   under every future here, and it is the live crash.
+None blocking. Two deferred design questions remain, both scoped, neither gating
+the rip-out: **Q3** (caching installed containers — recommend deferring until a
+real Path-A migration produces a measured number) and **Q4** (OCI image hosting —
+not live until a first-party fixture opts into Path B).
 
 ## Critical files
 
@@ -276,5 +488,7 @@ actually needs B; Q4 if so.
 `apps/celilo/src/cli/commands/publish/workspace.ts:432` (packer caller),
 `build.ts:86-160` (`stageSimulatorInputs`).
 
-**Reference:** [[v2/NPM_CONSUMER_E2E_PATH.md]], [[v2/MODULES_SHIP_E2E_FIXTURES.md]],
-[[v2/PUBLILO_CLI.md]], [[v2/NPM_CACHE_NODE.md]].
+**Reference:** [[v2/PUBLILO_CLI.md]] (decision 1 — the command rename),
+[[v2/NPM_CACHE_NODE.md]] (Phase 3.1 / `ce-z1b` — the real registry).
+The two absorbed predecessors are deleted; `git log` has them if archaeology is
+ever needed.

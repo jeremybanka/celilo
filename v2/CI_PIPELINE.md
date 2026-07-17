@@ -34,7 +34,7 @@ Phase 0 but doesn't scale:
   from §7" which simply hasn't existed because there's nowhere to
   put it.
 - **Module-fixture drift.** Once
-  [[v2/MODULES_SHIP_E2E_FIXTURES.md]] Phase 2 lands and modules
+  [[v2/CELE2E_CONSUMER_FIRST.md]] Phase 2 lands and modules
   ship their own e2e fixtures, fixture-build needs to run per
   module publish — i.e. when the operator commits a change to
   `modules/celilo-website/`, something needs to bake the
@@ -755,7 +755,7 @@ v2 specs assume exists:
   CI is where they originate. The CI workflow's final step is
   `celilo publish` which already knows how to emit events (once
   build-bus lands the emission code).
-- **[[v2/MODULES_SHIP_E2E_FIXTURES.md]]** — module changes
+- **[[v2/CELE2E_CONSUMER_FIRST.md]]** — module changes
   trigger fixture rebuilds. The trigger is a forgejo workflow
   watching `modules/<name>/**` paths.
 - **[[v2/MANAGEMENT_AS_NETAPP.md]]** — celilo-mgmt becoming a
@@ -866,7 +866,7 @@ v2 specs assume exists:
   Phase 5 are what the pre-merge CI step runs.
 - [[v2/BUILD_BUS.md]] — CI is the natural source of publish
   events; build-bus is what distributes them.
-- [[v2/MODULES_SHIP_E2E_FIXTURES.md]] — module-fixture rebuilds
+- [[v2/CELE2E_CONSUMER_FIRST.md]] — module-fixture rebuilds
   are CI-triggered.
 - [[v2/MANAGEMENT_AS_NETAPP.md]] — adjacent operational concern;
   the management plane becoming a module overlaps with where CI
