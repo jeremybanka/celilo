@@ -2018,6 +2018,27 @@ are commonly **two local clones of the same repo** (`~/hobby/infra` and
 `origin/main`, since a given clone's ref can be stale. Don't re-derive which
 forge to use — it's Forgejo.
 
+**⚠️ You CAN read Forgejo Actions/CI over the API — do not accept "it's
+auth-walled" secondhand.** The `gitea`/Forgejo MCP tools authenticate with the
+configured token and reach CI state directly. Verified working on this forge
+(Forgejo 15.0.0+gitea-1.22.0): `actions_run_read` `get_run`/`list_runs`,
+`GET /api/v1/repos/celilo/celilo/actions/tasks`,
+`GET /api/v1/repos/celilo/celilo/actions/runs/{id}`, and
+`GET /api/v1/orgs/celilo/actions/runners` (the last is how you see which runner
+is offline — the usual reason a `runs-on:` job dies in ~1s with no logs). Only
+`list_jobs` / `list_run_jobs` / `list_workflows` 404 — a version gap on this
+forge, **not** an auth wall; per-step logs need a different route but run status,
+history, durations, and runner state are all reachable. Two traps that make the
+API look broken: (1) **`run_id` ≠ the URL's run number** — `/actions/runs/617`
+is `get_run` id 659 in this range, so querying by the URL number silently returns
+a *different* run; (2) **`/actions/tasks`'s `id` is a task id**, a different id
+space from run ids. When you hit a 404, suspect the endpoint version or an
+id-space mix-up before concluding you're locked out. History: a bead
+(`ce-wbs`) asserting "Forgejo run-logs are auth-walled to scripting" was accepted
+without testing and blocked two P1 CI-diagnosis beads for days; the API worked on
+the first real attempt. Test the access claim yourself before recording or citing
+"agents structurally can't reach X."
+
 **Philosophy**: PRs are reviewable units of work. Each PR should do one thing well.
 Resolve review feedback before merging.
 
