@@ -12,6 +12,13 @@ strategy with 14 stages). Operator review pass on the same day
 resolved/deferred all blocking questions; remaining items are
 follow-on (post-v1) or non-blocking observations.
 
+**2026-07-03 — Phase 3 split.** Phase 1 (read-through cache) shipped and is
+e2e-green. Phase 3 is now split into **3.1 — Private fleet registry**
+(self-host `@celilo/*`, no npmjs forwarding) and **3.2 — Upstream-forwarding
+gateway**. **3.1 is the current priority** and is tracked as its own epic with
+sub-beads; it turns the existing read-cache into a private registry the fleet
+publishes to, without any of Phase 3's forwarding/atomicity machinery.
+
 ## Context
 
 Today every celilo machine reaches the public npm registry directly:
@@ -372,18 +379,46 @@ load-bearing piece in the middle.
 - Configurable scan sources (start with GitHub Advisory Database — it's
   free, well-curated, public).
 
-**Phase 3 — Write-through publish.**
-- Add a `PUT /publish` endpoint (the standard npm publish protocol)
-  that accepts tarballs from authenticated operators.
-- Store the publish locally first; serve it to anyone querying the
-  cache.
-- Apply forwarding policy (debounce / hold-alpha / etc. per
-  decision 8). On policy-pass, push to npmjs.com using the configured
-  upstream credential.
-- Store forwarding state per `<pkg>@<version>` so the cache knows
-  whether each version is local-only or also-on-npmjs.
-- Honor the `npm-publish-set-id` header (decision 8) — group
-  publishes with the same ID into atomic forwarding units.
+**Phase 3 — Write-through publish.** *Split into two independently-shippable
+deliverables. 3.1 is prioritized: it makes the cache a private registry the
+fleet publishes `@celilo/*` to, with zero npmjs involvement. 3.2 adds the
+upstream-forwarding gateway on top, and can land much later (or never, for
+operators who only want a private registry).*
+
+**Phase 3.1 — Private fleet registry (PRIORITIZED, standalone deliverable).**
+Goal: `celilo publish` ships `@celilo/*` to the cache, and any fleet machine
+with `.npmrc` → the cache resolves those packages. No forwarding to npmjs.
+- Add a `PUT /<pkg>` endpoint (the standard npm publish protocol) that accepts
+  tarballs from authenticated publishers.
+- **Local-origin storage**, distinct from cached-upstream tarballs — a locally
+  published `@celilo/cli@1.2.3` is authoritative, never re-validated against or
+  overwritten by npmjs.
+- **Serve local before upstream.** On `GET` packument, build/serve a packument
+  from local-origin versions (merged over upstream for the same name, if the
+  name also exists on npmjs — local wins). On `GET` tarball, serve the local
+  copy. So `bun add @celilo/cli` from a fleet machine resolves to the locally
+  published version.
+- **Publish auth.** A `publish_tokens` secret (SHA-256 token model, same as
+  `packages/registry-server/src/auth.ts`). Writes require a valid token; reads
+  follow `public_read`. *Static operator token only — on-demand token
+  minting/revocation is the `npm_registry` capability (Phase 4), not needed to
+  self-publish.*
+- **PUBLILO target.** `celilo publish` points `bun publish --registry` at the
+  cache for `@celilo/*` (per [[v2/PUBLILO_CLI.md]] decision 10). This is the
+  path that actually gets `@celilo/*` onto the cache.
+- Explicitly OUT of 3.1: forwarding to npmjs, hold-alpha/debounce policy,
+  publish-set atomicity, the `npm_registry` capability, the runner-driven flow.
+  Those are 3.2 / Phase 4.
+
+**Phase 3.2 — Upstream-forwarding gateway (write-through to npmjs).** Built on
+3.1 once a real need to relay outward exists.
+- Apply forwarding policy (debounce / hold-alpha / etc. per decision 8). On
+  policy-pass, push to npmjs.com using the configured upstream credential.
+- Store forwarding state per `<pkg>@<version>` so the cache knows whether each
+  version is local-only or also-on-npmjs.
+- Honor the `npm-publish-set-id` header (decision 8) — group publishes with the
+  same ID into atomic forwarding units. (Header mechanism still unresolved —
+  see Follow-on #1.)
 
 **Phase 4 — `npm_registry` capability.**
 - Implement the capability per decision 9. Functions
