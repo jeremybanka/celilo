@@ -25,11 +25,22 @@ import { gunzipSync } from 'node:zlib';
 import { stageAptRepo } from '../../scripts/stage-apt-repo';
 import { ensureRegistryServerBundle } from '../registry-bundle';
 
-/** Walk up from pkgDir to find the monorepo root (contains a `modules/` dir). */
-function findMonorepoRoot(pkgDir: string): string | null {
+/**
+ * Walk up from pkgDir to find the celilo monorepo root.
+ *
+ * The marker is `apps/celilo/package.json` — a file that only a real celilo
+ * checkout has — NOT the presence of a `modules/` directory. A bare `modules/`
+ * is too weak a signal: a stray empty `node_modules/modules` (left by a botched
+ * `bun add -g`) made this return the global node_modules as "the monorepo root",
+ * which skipped `stageFromPublic()` and crashed the npm-consumer path in the
+ * workspace packer (ce-dbc). Matches the marker `container-manager.ts`'s
+ * findCeliloRoot already uses. Returns null in any consumer install, so callers
+ * correctly fall through to the published-source path.
+ */
+export function findMonorepoRoot(pkgDir: string): string | null {
   let dir = pkgDir;
   for (let i = 0; i < 10; i++) {
-    if (existsSync(join(dir, 'modules'))) return dir;
+    if (existsSync(join(dir, 'apps', 'celilo', 'package.json'))) return dir;
     const parent = resolve(dir, '..');
     if (parent === dir) break;
     dir = parent;
