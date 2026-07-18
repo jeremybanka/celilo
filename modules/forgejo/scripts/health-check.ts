@@ -19,7 +19,7 @@
  * execRunner + fetch.
  */
 
-import { defineHook, execRunner } from '@celilo/capabilities';
+import { defineHook, execRunner, probe } from '@celilo/capabilities';
 import type {
   DeployedSystem,
   HealthCheckItem,
@@ -42,8 +42,8 @@ export async function forgejoHealthCheck(deps: ForgejoHealthDeps): Promise<Healt
 
   // The forgejo container's own IPv4 (already CIDR-stripped) from the
   // deployed-systems model. v2/MODULE_SYSTEMS_ADDRESSING.md.
-  const containerIp = systems[0]?.ipv4_address ?? '';
-  if (!containerIp) {
+  const system = systems[0];
+  if (!system) {
     return {
       status: 'unhealthy',
       checks: [{ name: 'config', status: 'fail', message: 'No deployed system found' }],
@@ -52,31 +52,20 @@ export async function forgejoHealthCheck(deps: ForgejoHealthDeps): Promise<Healt
 
   // 1. systemd unit running?
   logger.info('Checking forgejo.service systemd unit...');
-  const systemdResult = run(
-    `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${containerIp} "systemctl is-active forgejo.service"`,
-  );
-  const unitActive = systemdResult.stdout.trim() === 'active';
+  const unit = probe(system, { kind: 'systemd', unit: 'forgejo.service' }, run);
   checks.push({
     name: 'systemd_unit',
-    status: unitActive ? 'pass' : 'fail',
-    message: unitActive
-      ? 'forgejo.service is active'
-      : `forgejo.service inactive: ${systemdResult.stdout.trim() || systemdResult.stderr.trim()}`,
+    status: unit.healthy ? 'pass' : 'fail',
+    message: unit.healthy ? 'forgejo.service is active' : unit.detail,
   });
 
   // 2. /api/v1/version returns 200 with valid JSON.
   logger.info('Checking Forgejo API /api/v1/version...');
-  const apiResult = run(
-    `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${containerIp} "curl -s --connect-timeout 5 --max-time 10 -o /dev/null -w '%{http_code}' http://localhost:3000/api/v1/version"`,
-  );
-  const apiStatus = apiResult.stdout.trim();
-  const apiHealthy = apiStatus === '200';
+  const api = probe(system, { kind: 'http', url: 'http://localhost:3000/api/v1/version' }, run);
   checks.push({
     name: 'api_version',
-    status: apiHealthy ? 'pass' : 'fail',
-    message: apiHealthy
-      ? 'Forgejo API responding'
-      : `Forgejo API returned HTTP ${apiStatus || 'unreachable'}`,
+    status: api.healthy ? 'pass' : 'fail',
+    message: api.healthy ? 'Forgejo API responding' : api.detail,
   });
 
   // 3. Public URL serves through caddy with a VALID cert (ISS-0081).

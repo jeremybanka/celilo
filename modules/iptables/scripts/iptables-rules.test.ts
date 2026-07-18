@@ -4,6 +4,7 @@ import {
   buildForwardArgs,
   flattenPorts,
   isInternalIp,
+  parseDefaultRouteIface,
   parseDnatRules,
   parseExternalInterface,
   parseInterfaceFromAddrShow,
@@ -82,7 +83,9 @@ describe('flattenPorts', () => {
 
   test('throws on range with non-numeric start', () => {
     // biome-ignore lint/suspicious/noExplicitAny: testing runtime type mismatch
-    expect(() => flattenPorts([{ start: 'a' as any, end: 10 }])).toThrow(/Invalid port range\.start/);
+    expect(() => flattenPorts([{ start: 'a' as any, end: 10 }])).toThrow(
+      /Invalid port range\.start/,
+    );
   });
 
   test('throws on inverted range (start > end)', () => {
@@ -116,7 +119,10 @@ describe('parseExternalInterface', () => {
   });
 
   test('skips non-inet lines', () => {
-    const output = ['1: lo inet6 ::1/128 scope host', '2: eth0 inet 203.0.113.5/24 scope global'].join('\n');
+    const output = [
+      '1: lo inet6 ::1/128 scope host',
+      '2: eth0 inet 203.0.113.5/24 scope global',
+    ].join('\n');
     expect(parseExternalInterface(output)?.ip).toBe('203.0.113.5');
   });
 });
@@ -130,7 +136,9 @@ describe('buildDnatArgs', () => {
         port: 443,
         destIp: '10.0.10.10',
       }),
-    ).toBe('-t nat -A PREROUTING -d 192.168.0.253 -p tcp --dport 443 -j DNAT --to-destination 10.0.10.10:443');
+    ).toBe(
+      '-t nat -A PREROUTING -d 192.168.0.253 -p tcp --dport 443 -j DNAT --to-destination 10.0.10.10:443',
+    );
   });
 
   test('direct-external form includes -i interface and external IP', () => {
@@ -172,9 +180,9 @@ describe('buildDnatArgs', () => {
 
 describe('buildForwardArgs', () => {
   test('builds an ACCEPT rule in the FORWARD chain', () => {
-    expect(
-      buildForwardArgs({ protocol: 'TCP', port: 443, destIp: '10.0.10.10' }),
-    ).toBe('-A FORWARD -d 10.0.10.10 -p tcp --dport 443 -j ACCEPT');
+    expect(buildForwardArgs({ protocol: 'TCP', port: 443, destIp: '10.0.10.10' })).toBe(
+      '-A FORWARD -d 10.0.10.10 -p tcp --dport 443 -j ACCEPT',
+    );
   });
 });
 
@@ -222,5 +230,14 @@ describe('parseInterfaceFromAddrShow', () => {
 
   test('returns null on empty output', () => {
     expect(parseInterfaceFromAddrShow('')).toBeNull();
+  });
+});
+
+describe('parseDefaultRouteIface', () => {
+  test('extracts the egress device from a default route', () => {
+    expect(parseDefaultRouteIface('default via 10.0.20.1 dev eth0 proto static')).toBe('eth0');
+  });
+  test('returns null when there is no default route (empty output)', () => {
+    expect(parseDefaultRouteIface('')).toBeNull();
   });
 });

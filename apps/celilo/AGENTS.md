@@ -78,6 +78,9 @@ celilo module deploy <id> / update / health   # deploy + verify on the fleet
 - `./CELILO_CORE_MODULES.md` — the production modules celilo ships in `modules/`
   (what each provides/requires, its role in the fleet).
 - `../../design/MODULE_DEVELOPMENT_GUIDE.md` — author a module (start here).
+- `./MODULE_PRIMITIVES.md` — the remote-ops primitives a hook uses to touch a box
+  (probe / serviceCtl / applyRenderedConfig / waitFor / …). **Modules never
+  hand-build SSH** — read this before writing any hook that reaches a remote host.
 - `./CLI_USAGE.md` — full CLI reference + workflows.
 - `../../v2/BUILD_BUS.md` — how a change reaches the fleet.
 - `../../v2/APP_CI_REFERENCE.md` — wire an app's CI/CD (the copy-me recipe).

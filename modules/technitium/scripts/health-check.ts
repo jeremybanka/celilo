@@ -7,7 +7,7 @@
  * 3. Web UI / API responding on port 5380
  */
 
-import { defineHook, execRunner } from '@celilo/capabilities';
+import { defineHook, execRunner, probe } from '@celilo/capabilities';
 import type {
   DeployedSystem,
   HealthCheckItem,
@@ -30,26 +30,21 @@ export async function technitiumHealthCheck(
   const { run, systems, logger } = deps;
   const checks: HealthCheckItem[] = [];
 
-  const containerIp = systems[0]?.ipv4_address ?? '';
-
-  if (!containerIp) {
+  const system = systems[0];
+  if (!system) {
     return {
       status: 'unhealthy',
       checks: [{ name: 'config', status: 'fail', message: 'No deployed system found' }],
     };
   }
+  const containerIp = system.ipv4_address;
 
   logger.info('Checking Technitium DNS service...');
-  const svcResult = run(
-    `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${containerIp} systemctl is-active dns`,
-  );
+  const svc = probe(system, { kind: 'systemd', unit: 'dns' }, run);
   checks.push({
     name: 'technitium_running',
-    status: svcResult.stdout === 'active' ? 'pass' : 'fail',
-    message:
-      svcResult.stdout === 'active'
-        ? 'Technitium DNS is active'
-        : `Technitium status: ${svcResult.stdout || svcResult.stderr}`,
+    status: svc.healthy ? 'pass' : 'fail',
+    message: svc.healthy ? 'Technitium DNS is active' : svc.detail,
   });
 
   logger.info('Checking DNS resolution...');

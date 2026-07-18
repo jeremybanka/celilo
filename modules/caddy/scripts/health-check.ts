@@ -13,7 +13,7 @@
  * can be unit-tested without touching real SSH/DNS.
  */
 
-import { defineHook, execRunner } from '@celilo/capabilities';
+import { defineHook, execRunner, probe } from '@celilo/capabilities';
 import type {
   DeployedSystem,
   HealthCheckItem,
@@ -34,7 +34,7 @@ export async function caddyHealthCheck(deps: CaddyHealthDeps): Promise<HealthChe
   const { run, config, systems, logger } = deps;
   const checks: HealthCheckItem[] = [];
 
-  const systemIp = systems[0]?.ipv4_address ?? '';
+  const system = systems[0];
   // The first entry of `hostnames` is caddy's canonical FQDN (per
   // manifest.yml: "The first entry is the canonical default — routes
   // that don't pick a hostname go on it"). Pre-cleanup this field
@@ -45,7 +45,7 @@ export async function caddyHealthCheck(deps: CaddyHealthDeps): Promise<HealthChe
   const hostnames = Array.isArray(config.hostnames) ? config.hostnames : [];
   const fqdn = typeof hostnames[0] === 'string' ? hostnames[0] : '';
 
-  if (!systemIp) {
+  if (!system) {
     return {
       status: 'unhealthy',
       checks: [{ name: 'config', status: 'fail', message: 'No deployed system found' }],
@@ -53,31 +53,31 @@ export async function caddyHealthCheck(deps: CaddyHealthDeps): Promise<HealthChe
   }
 
   logger.info('Checking Caddy service...');
-  const svcResult = run(
-    `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${systemIp} systemctl is-active caddy`,
-  );
+  const svc = probe(system, { kind: 'systemd', unit: 'caddy' }, run);
   checks.push({
     name: 'caddy_running',
-    status: svcResult.stdout === 'active' ? 'pass' : 'fail',
-    message:
-      svcResult.stdout === 'active'
-        ? 'Caddy is active'
-        : `Caddy status: ${svcResult.stdout || svcResult.stderr}`,
+    status: svc.healthy ? 'pass' : 'fail',
+    message: svc.healthy ? 'Caddy is active' : svc.detail,
   });
 
   if (fqdn) {
     logger.info(`Checking HTTP for ${fqdn}...`);
-    const httpResult = run(
-      `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${systemIp} "curl -s --connect-timeout 5 --max-time 10 -o /dev/null -w '%{http_code}' http://localhost -H 'Host: ${fqdn}'"`,
+    // Probe the named vhost via localhost with a Host header; 308 is caddy's
+    // HTTP→HTTPS redirect, which is a healthy answer.
+    const http = probe(
+      system,
+      {
+        kind: 'http',
+        url: 'http://localhost',
+        headers: { Host: fqdn },
+        expectStatus: [200, 308],
+      },
+      run,
     );
-    const statusCode = httpResult.stdout.trim();
-    const isHealthy = statusCode === '200' || statusCode === '308';
     checks.push({
       name: 'http_responding',
-      status: isHealthy ? 'pass' : 'fail',
-      message: isHealthy
-        ? `Caddy responding (HTTP ${statusCode}${statusCode === '308' ? ' → HTTPS redirect' : ''})`
-        : `HTTP status: ${statusCode || httpResult.stderr}`,
+      status: http.healthy ? 'pass' : 'fail',
+      message: http.healthy ? `Caddy responding (${http.detail})` : http.detail,
     });
   }
 

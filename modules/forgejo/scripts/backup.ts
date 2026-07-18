@@ -16,40 +16,28 @@
  *                       SECRET_KEY + the OAuth auth source; without it a
  *                       restored DB can't decrypt its secrets.
  *
- * Runs ON the management host and reaches the forge LXC over SSH as root,
- * mirroring health-check.ts. `sqlite3` is installed by the forgejo role.
+ * Runs ON the management host and reaches the forge LXC via the remote-ops
+ * primitives. Binary artifacts stream to the backup dir through the streaming
+ * primitives' local-shell redirect (binary-safe — never captured in JS).
+ * `sqlite3` is installed by the forgejo role.
  *
  * Contract: returns `{ artifact_count, size_bytes, schema_version }`.
  */
 
-import { execSync } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { defineHook } from '@celilo/capabilities';
+import {
+  defineHook,
+  execRunner,
+  fetchFile,
+  runAppCommand,
+  streamBackup,
+} from '@celilo/capabilities';
 import type { ForgejoConfig } from '../celilo/types';
 
-const SSH = 'ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=no';
 const DB_PATH = '/var/lib/forgejo/data/forgejo.db';
 const WORK_PATH = '/var/lib/forgejo';
 const TMP_DB = '/tmp/celilo-forgejo-backup.db';
-
-function run(cmd: string, timeoutMs = 60000): { ok: boolean; stdout: string; stderr: string } {
-  try {
-    const stdout = execSync(cmd, {
-      encoding: 'utf-8',
-      timeout: timeoutMs,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    }).trim();
-    return { ok: true, stdout, stderr: '' };
-  } catch (e) {
-    const err = e as { stdout?: string; stderr?: string; message?: string };
-    return {
-      ok: false,
-      stdout: (err.stdout || '').toString().trim(),
-      stderr: (err.stderr || err.message || '').toString().trim(),
-    };
-  }
-}
 
 /** Add a written file to the running tally if it exists and is non-empty. */
 function tally(path: string): number {
@@ -64,36 +52,47 @@ export default defineHook<ForgejoConfig, [], [], 'on_backup'>({
   requires: [],
   handler: async (ctx) => {
     const { systems, logger } = ctx;
+    const run = execRunner;
     const backupDir = ctx.backup_dir as string;
 
-    const containerIp = systems[0]?.ipv4_address ?? '';
-    if (!containerIp) {
+    const self = systems[0];
+    if (!self) {
       throw new Error('No deployed system found');
     }
     if (!backupDir) {
       throw new Error('No backup_dir provided');
     }
 
-    const ssh = `${SSH} root@${containerIp}`;
     let artifactCount = 0;
     let totalSize = 0;
 
     // Schema version (metadata that flows to on_restore).
-    const versionResult = run(`${ssh} "sqlite3 ${DB_PATH} 'SELECT version FROM version;'"`, 15000);
+    // escape-hatch: forgejo's schema version is a sqlite3 CLI read; no HTTP API.
+    const versionResult = runAppCommand(
+      self,
+      `sqlite3 ${DB_PATH} 'SELECT version FROM version;'`,
+      run,
+      { timeoutMs: 15000 },
+    );
     const schemaVersion = versionResult.ok ? versionResult.stdout.trim() : '';
 
     // 1. Consistent online SQLite snapshot. `.backup` is WAL-safe and takes no
     //    write lock for long, so the forge stays up.
     logger.info('Snapshotting SQLite database (sqlite3 .backup)...');
-    const snap = run(`${ssh} "sqlite3 ${DB_PATH} \\".backup ${TMP_DB}\\""`, 120000);
+    // escape-hatch: WAL-safe online snapshot via the sqlite3 CLI — not
+    // desired-state, no capability, and the work happens on-box.
+    const snap = runAppCommand(self, `sqlite3 ${DB_PATH} ".backup ${TMP_DB}"`, run, {
+      timeoutMs: 120000,
+    });
     if (!snap.ok) {
       throw new Error(`SQLite .backup failed: ${snap.stderr}`);
     }
-    // Fetch the snapshot bytes via a shell redirect (binary-safe — not captured
-    // in JS, so no trailing-whitespace stripping), then remove the temp copy.
+    // Stream the snapshot bytes to the backup dir (binary-safe via fetchFile's
+    // shell redirect), then remove the temp copy.
     const dbFile = join(backupDir, 'forgejo.db');
-    const fetchDb = run(`${ssh} "cat ${TMP_DB}" > "${dbFile}"`, 120000);
-    run(`${ssh} "rm -f ${TMP_DB}"`, 15000);
+    const fetchDb = fetchFile(self, TMP_DB, dbFile, run, { timeoutMs: 120000 });
+    // escape-hatch: drop the temp snapshot copy after fetching it.
+    runAppCommand(self, `rm -f ${TMP_DB}`, run, { timeoutMs: 15000 });
     if (!fetchDb.ok || tally(dbFile) === 0) {
       throw new Error(`Failed to fetch DB snapshot: ${fetchDb.stderr || 'empty file'}`);
     }
@@ -104,9 +103,12 @@ export default defineHook<ForgejoConfig, [], [], 'on_backup'>({
     // 2. data/ minus the live DB files (we captured a consistent copy above).
     logger.info('Archiving data directory...');
     const dataFile = join(backupDir, 'data.tar');
-    const dataResult = run(
-      `${ssh} "tar -cf - -C ${WORK_PATH} --exclude='data/forgejo.db*' data" > "${dataFile}"`,
-      180000,
+    const dataResult = streamBackup(
+      self,
+      `tar -cf - -C ${WORK_PATH} --exclude='data/forgejo.db*' data`,
+      dataFile,
+      run,
+      { timeoutMs: 180000 },
     );
     if (dataResult.ok && tally(dataFile) > 0) {
       totalSize += tally(dataFile);
@@ -119,10 +121,9 @@ export default defineHook<ForgejoConfig, [], [], 'on_backup'>({
     // 3. repositories/ (the git repos).
     logger.info('Archiving repositories...');
     const repoFile = join(backupDir, 'repositories.tar');
-    const repoResult = run(
-      `${ssh} "tar -cf - -C ${WORK_PATH} repositories" > "${repoFile}"`,
-      180000,
-    );
+    const repoResult = streamBackup(self, `tar -cf - -C ${WORK_PATH} repositories`, repoFile, run, {
+      timeoutMs: 180000,
+    });
     if (repoResult.ok && tally(repoFile) > 0) {
       totalSize += tally(repoFile);
       artifactCount++;
@@ -134,7 +135,7 @@ export default defineHook<ForgejoConfig, [], [], 'on_backup'>({
     // 4. app.ini — required to decrypt the DB's SECRET_KEY-encrypted columns.
     logger.info('Backing up app.ini...');
     const iniFile = join(backupDir, 'app.ini');
-    const iniResult = run(`${ssh} "cat /etc/forgejo/app.ini" > "${iniFile}"`, 30000);
+    const iniResult = fetchFile(self, '/etc/forgejo/app.ini', iniFile, run, { timeoutMs: 30000 });
     if (iniResult.ok && tally(iniFile) > 0) {
       totalSize += tally(iniFile);
       artifactCount++;

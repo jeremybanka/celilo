@@ -41,12 +41,49 @@ see `design/README.md`. Companion doc: [CELILO_CORE_MODULES.md](./CELILO_CORE_MO
 | `public_web` | `packages/capabilities/src/public-web.ts` (`createPublicWeb`) | caddy |
 | `idp` | `packages/capabilities/src/idp.ts` | authentik |
 | `dns_registrar` | `packages/capabilities/src/dns-registrar.ts` (`registerHost`) | namecheap |
-| `firewall` | `packages/capabilities/src/firewall.ts` (`exposeService`, `unexposeService`, `listExposedServices`) | greenwave, iptables |
+| `firewall` | `packages/capabilities/src/firewall.ts` (`exposeService`, `unexposeService`, `listExposedServices`). **Converge model**: register into the shared-core port-forward registry → render the complete ruleset → apply atomically (see the firewall converge note below). | greenwave, iptables |
 | `dns_internal` | `packages/capabilities/src/dns-internal.ts` | knot-unbound-internal, technitium |
 | `dhcp_server` | `packages/capabilities/src/dhcp-server.ts` | greenwave |
 | `source_forge` | `packages/capabilities/src/source-forge.ts` | forgejo |
 | `registry_publish` | `packages/capabilities/src/registry-publish.ts` | celilo-registry |
 | `cross_module_read` | `packages/capabilities/src/cross-module-read.ts` | framework (read other modules' capability data) |
+
+## Remote-ops primitives (the SSH seam — modules never hand-build SSH)
+
+Module hooks reach a remote box ONLY through these typed primitives
+(v2/UNIFIED_MANAGEMENT.md); a raw `ssh` string / `node:child_process` in
+`modules/**/scripts/` is a defect. Impl: `packages/capabilities/src/remote.ts`
+(exported from `packages/capabilities/src/index.ts`).
+
+- **`remoteExec`** — the ONE ssh seam (`ssh root@<target> <cmd>`); everything else builds on it.
+- **`probe`** — read-only health checks: `systemd` / `http` / `command`.
+- **`serviceCtl`** — systemctl start/stop/restart/reload/enable/disable.
+- **`runAppCommand` / `runAppCommandWithSecret`** — escape-hatch on-box command; the secret variant feeds the secret on **stdin** (`$SECRET`), never argv.
+- **`streamBackup` / `streamRestore` / `fetchFile` / `pushFile`** — binary-safe streaming via local shell redirect/pipe.
+- **`waitFor`** — predicate-poll combinator.
+- **`applyRenderedConfig`** — converge: write rendered config → validate → apply → rollback (one round-trip). Used by caddy (Caddyfile), knot (views), iptables (ruleset).
+- **`tailLog` / `grepLog`** — journald reads (regex / ignoreCase).
+
+Target = `RemoteTarget` (`{ ipv4_address }`; `DeployedSystem` satisfies it). The
+runner seam (`execRunner` real / `createMockRunner` for tests) lives in
+`packages/capabilities/src/testing.ts`. Authoring guide: `MODULE_PRIMITIVES.md`
+(ships in `@celilo/cli`).
+
+## Firewall converge & port-forward registry
+
+- **Port-forward registry (desired state)** — `port_forwards` DB table
+  (`apps/celilo/src/db/schema.ts`, migration `0014`) + the injectable
+  `PortForwardStore` (`apps/celilo/src/services/port-forwards.ts`,
+  `buildPortForwardStore`). Shared-core so any firewall provider reconciles
+  against one store; injected by the capability-loader into the firewall factory.
+- **Ruleset renderer (pure)** — `modules/iptables/scripts/ruleset-renderer.ts`
+  (`renderRuleset`): registry + firewall state → a complete `iptables-restore`
+  file. Default-DROP FORWARD + established/related + egress + the coarse
+  zone-tier matrix (dmz→app, app→secure from `network.<zone>.subnet`) + per-service DNAT allows.
+- **Converge** — `modules/iptables/scripts/firewall-functions.ts` (`converge`):
+  `exposeService`/`unexposeService` register into the store, then render + apply
+  atomically via `applyRenderedConfig` (`iptables-restore`). Replaces the old
+  per-rule `iptables -A`; the registry (not `iptables -L`) is the source of truth.
 
 ## Hooks & deploy
 

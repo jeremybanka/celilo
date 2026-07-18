@@ -8,7 +8,9 @@
  * 4. Certificates
  *
  * Artifacts are written to the backup_dir provided by Celilo.
- * Celilo handles archiving, encryption, and upload.
+ * Celilo handles archiving, encryption, and upload. Binary artifacts stream to
+ * the backup dir through the streaming primitives' local-shell redirect
+ * (binary-safe — never captured in JS).
  *
  * Migrated to HOOK_API_V2 Phase 8: defineHook with hook: 'on_backup'
  * for typed return values. The contract requires
@@ -16,61 +18,43 @@
  * — TypeScript catches missing fields at the call site.
  */
 
-import { execSync } from 'node:child_process';
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { defineHook } from '@celilo/capabilities';
+import { defineHook, execRunner, runAppCommand, streamBackup } from '@celilo/capabilities';
 import type { AuthentikConfig } from '../celilo/types';
 
-function run(
-  cmd: string,
-  timeoutMs = 30000,
-): { ok: boolean; stdout: string; stderr: string } {
-  try {
-    const stdout = execSync(cmd, {
-      encoding: 'utf-8',
-      timeout: timeoutMs,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    }).trim();
-    return { ok: true, stdout, stderr: '' };
-  } catch (e) {
-    const err = e as { stdout?: string; stderr?: string; message?: string };
-    return {
-      ok: false,
-      stdout: (err.stdout || '').toString().trim(),
-      stderr: (err.stderr || err.message || '').toString().trim(),
-    };
-  }
-}
+const COMPOSE = 'docker compose -f /opt/authentik/docker-compose.yml';
 
 export default defineHook<AuthentikConfig, [], [], 'on_backup'>({
   hook: 'on_backup',
   requires: [],
   handler: async (ctx) => {
     const { systems, logger } = ctx;
+    const run = execRunner;
     // backup_dir is a contract input — typed via TypedHookContext's
     // index signature.
     const backupDir = ctx.backup_dir as string;
 
-    const containerIp = systems[0]?.ipv4_address ?? '';
-    if (!containerIp) {
+    const self = systems[0];
+    if (!self) {
       throw new Error('No deployed system found');
     }
-
     if (!backupDir) {
       throw new Error('No backup_dir provided');
     }
 
-    const sshTarget = `root@${containerIp}`;
     let artifactCount = 0;
     let totalSize = 0;
 
     // 1. Dump PostgreSQL database
     logger.info('Dumping PostgreSQL database...');
     const pgDumpFile = join(backupDir, 'authentik.sql');
-    const pgResult = run(
-      `ssh -o ConnectTimeout=10 -o ConnectTimeout=10 -o StrictHostKeyChecking=no ${sshTarget} "docker compose -f /opt/authentik/docker-compose.yml exec -T postgresql pg_dump -U authentik -d authentik" > "${pgDumpFile}"`,
-      120000,
+    const pgResult = streamBackup(
+      self,
+      `${COMPOSE} exec -T postgresql pg_dump -U authentik -d authentik`,
+      pgDumpFile,
+      run,
+      { timeoutMs: 120000 },
     );
 
     if (!pgResult.ok) {
@@ -88,9 +72,12 @@ export default defineHook<AuthentikConfig, [], [], 'on_backup'>({
     // 2. Back up media directory
     logger.info('Backing up media files...');
     const mediaFile = join(backupDir, 'media.tar');
-    const mediaResult = run(
-      `ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=no ${sshTarget} "tar -cf - -C /opt/authentik media 2>/dev/null" > "${mediaFile}"`,
-      30000,
+    const mediaResult = streamBackup(
+      self,
+      'tar -cf - -C /opt/authentik media 2>/dev/null',
+      mediaFile,
+      run,
+      { timeoutMs: 30000 },
     );
 
     if (mediaResult.ok && existsSync(mediaFile) && statSync(mediaFile).size > 0) {
@@ -104,9 +91,12 @@ export default defineHook<AuthentikConfig, [], [], 'on_backup'>({
     // 3. Back up custom templates
     logger.info('Backing up custom templates...');
     const templatesFile = join(backupDir, 'custom-templates.tar');
-    const templatesResult = run(
-      `ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=no ${sshTarget} "tar -cf - -C /opt/authentik custom-templates 2>/dev/null" > "${templatesFile}"`,
-      30000,
+    const templatesResult = streamBackup(
+      self,
+      'tar -cf - -C /opt/authentik custom-templates 2>/dev/null',
+      templatesFile,
+      run,
+      { timeoutMs: 30000 },
     );
 
     if (templatesResult.ok && existsSync(templatesFile) && statSync(templatesFile).size > 0) {
@@ -120,9 +110,12 @@ export default defineHook<AuthentikConfig, [], [], 'on_backup'>({
     // 4. Back up certificates
     logger.info('Backing up certificates...');
     const certsFile = join(backupDir, 'certs.tar');
-    const certsResult = run(
-      `ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=no ${sshTarget} "tar -cf - -C /opt/authentik certs 2>/dev/null" > "${certsFile}"`,
-      30000,
+    const certsResult = streamBackup(
+      self,
+      'tar -cf - -C /opt/authentik certs 2>/dev/null',
+      certsFile,
+      run,
+      { timeoutMs: 30000 },
     );
 
     if (certsResult.ok && existsSync(certsFile) && statSync(certsFile).size > 0) {
@@ -135,9 +128,13 @@ export default defineHook<AuthentikConfig, [], [], 'on_backup'>({
 
     // Get schema version from PostgreSQL (Authentik stores its own migration state)
     let schemaVersion = '';
-    const versionResult = run(
-      `ssh -o ConnectTimeout=10 -o StrictHostKeyChecking=no ${sshTarget} "docker compose -f /opt/authentik/docker-compose.yml exec -T postgresql psql -U authentik -d authentik -t -c \\"SELECT MAX(applied) FROM django_migrations;\\"" 2>/dev/null`,
-      10000,
+    // escape-hatch: read Authentik's Django migration head via the psql CLI in
+    // the postgres container; no HTTP API exposes it.
+    const versionResult = runAppCommand(
+      self,
+      `${COMPOSE} exec -T postgresql psql -U authentik -d authentik -t -c "SELECT MAX(applied) FROM django_migrations;" 2>/dev/null`,
+      run,
+      { timeoutMs: 10000 },
     );
     if (versionResult.ok && versionResult.stdout.trim()) {
       schemaVersion = versionResult.stdout.trim();

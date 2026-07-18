@@ -21,18 +21,20 @@ import type {
   DnsInternalCapability,
   DnsRegistrarCapability,
   HookLogger,
+  PortForwardStore,
   RouteOps,
   RouteReadView,
 } from '@celilo/capabilities';
 import { and, eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
-import { capabilities, modules, secrets, webRoutes } from '../db/schema';
+import { capabilities, modules, secrets, systemConfig, webRoutes } from '../db/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 import { emitWebRoutesChangedAndWait } from '../services/celilo-events';
 import { getModuleSystems } from '../services/deployed-systems';
 import { withDnsInternalLedger } from '../services/dns-internal-records';
 import { withDnsRegistrationLedger } from '../services/dns-registrations';
+import { buildPortForwardStore } from '../services/port-forwards';
 import { resolveComputedFields } from '../variables/computed/evaluate';
 import { containsComputedMarker } from '../variables/computed/marker';
 import { buildProviderLookup } from '../variables/computed/provider-lookup';
@@ -288,6 +290,10 @@ export async function loadCapabilityFunctions(
         exported,
         providerConfig,
         providerSecrets,
+        // Single firewall provider (no upstream chain) still needs the injected
+        // port-forward store — the chain path isn't taken when there's one provider.
+        capName === 'firewall' ? buildPortForwardStore(db) : undefined,
+        capName === 'firewall' ? loadFirewallZones(db) : undefined,
       );
 
       if (capabilityInterface) {
@@ -525,16 +531,28 @@ function buildCapabilityInterface(
   factory: (...args: unknown[]) => unknown,
   config: Record<string, unknown>,
   _secrets: Record<string, string>,
+  store?: PortForwardStore,
+  zones?: FirewallZones,
 ): unknown {
   if (capabilityName === 'firewall') {
-    // iptables firewall factory: SSH access + NAT config (upstream is
-    // injected by buildFirewallChain when this module is downstream of
-    // another firewall provider).
+    // iptables firewall factory: NAT config + the injected port-forward store
+    // (createFirewall(config, store, upstream?, logger?)). Upstream is injected
+    // by buildFirewallChain when this module is downstream of another provider.
+    // The firewall is only built through buildFirewallChain, which always passes
+    // a store — guard so a mis-route surfaces loudly rather than as store=undefined.
     if (config.firewall_ip && config.nat_ip) {
-      return factory({
-        firewallIp: config.firewall_ip as string,
-        natIp: config.nat_ip as string,
-      });
+      if (!store) {
+        throw new Error('firewall capability requires an injected port-forward store');
+      }
+      return factory(
+        {
+          firewallIp: config.firewall_ip as string,
+          natIp: config.nat_ip as string,
+          zoneTiers: zones?.zoneTiers ?? [],
+          trustedSubnets: zones?.trustedSubnets ?? [],
+        },
+        store,
+      );
     }
     return null;
   }
@@ -624,6 +642,40 @@ async function resolveRegistrarDomainList(
  * on the legacy `createFirewall(config, upstream)` path because its
  * upstream-injection signature doesn't fit the new shape.
  */
+/** Most-exposed → most-protected SEGMENTED tiers for the firewall default-DROP matrix. */
+const ZONE_TIER_ORDER = ['dmz', 'app', 'secure'] as const;
+
+interface FirewallZones {
+  /** Ordered segmented tiers (dmz→app→secure adjacency) for the data-plane matrix. */
+  zoneTiers: Array<{ name: string; subnet: string }>;
+  /** Trusted LAN subnets (internal) that reach every tier — celilo's control plane. */
+  trustedSubnets: string[];
+}
+
+function readZoneSubnet(db: DbClient, zone: string): string | undefined {
+  const row = db
+    .select()
+    .from(systemConfig)
+    .where(eq(systemConfig.key, `network.${zone}.subnet`))
+    .get();
+  return row?.value ?? undefined;
+}
+
+/**
+ * Read the firewall zone matrix inputs from system config (network.<zone>.subnet):
+ * the segmented tiers [dmz, app, secure] and the trusted internal LAN. Zones with
+ * no configured subnet are omitted — their traffic stays denied (fail-closed).
+ */
+function loadFirewallZones(db: DbClient): FirewallZones {
+  const zoneTiers: Array<{ name: string; subnet: string }> = [];
+  for (const zone of ZONE_TIER_ORDER) {
+    const subnet = readZoneSubnet(db, zone);
+    if (subnet) zoneTiers.push({ name: zone, subnet });
+  }
+  const internal = readZoneSubnet(db, 'internal');
+  return { zoneTiers, trustedSubnets: internal ? [internal] : [] };
+}
+
 async function buildFirewallChain(
   allProviders: Array<{
     id: number;
@@ -638,6 +690,13 @@ async function buildFirewallChain(
   logger: HookLogger,
   debugLog: (msg: string) => void,
 ): Promise<unknown> {
+  // The shared-core port-forward registry, injected into every firewall provider
+  // in the chain so exposeService/converge reconcile against the one canonical
+  // store (v2/UNIFIED_MANAGEMENT.md).
+  const store = buildPortForwardStore(db);
+  // Zone matrix for the default-DROP posture — same set for every layer in the chain.
+  const zones = loadFirewallZones(db);
+
   // Find the provider with has_external (the leaf — has direct internet access)
   const hasExternal = allProviders.find((p) => {
     const data = (typeof p.data === 'string' ? JSON.parse(p.data) : p.data) as Record<
@@ -686,7 +745,14 @@ async function buildFirewallChain(
     );
   } else {
     // Legacy factory path
-    leafFirewall = buildCapabilityInterface('firewall', leafExported, leafConfig, leafSecrets);
+    leafFirewall = buildCapabilityInterface(
+      'firewall',
+      leafExported,
+      leafConfig,
+      leafSecrets,
+      store,
+      zones,
+    );
     if (leafFirewall) {
       leafFirewall = wrapWithLogging(leafFirewall as object, logger, 'firewall');
     }
@@ -741,7 +807,18 @@ async function buildFirewallChain(
     // celilo's ProgressDisplay instead of dumping to stderr. Older
     // iptables modules ignore it — the factory's signature is
     // backward-compatible.
-    const downstreamFirewall = provFactory({ firewallIp, natIp, dryRun }, currentUpstream, logger);
+    const downstreamFirewall = provFactory(
+      {
+        firewallIp,
+        natIp,
+        dryRun,
+        zoneTiers: zones.zoneTiers,
+        trustedSubnets: zones.trustedSubnets,
+      },
+      store,
+      currentUpstream,
+      logger,
+    );
 
     debugLog(`firewall chain: wired ${provider.moduleId} → ${hasExternal.moduleId}`);
     // Wrap each downstream layer with auto-logging.

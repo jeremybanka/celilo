@@ -5,10 +5,9 @@
  * the deploy interview system.
  */
 
-import { defineHook, execRunner } from '@celilo/capabilities';
+import { defineHook, execRunner, probe } from '@celilo/capabilities';
 import type { HookLogger, Runner } from '@celilo/capabilities';
 import type { IptablesConfig } from '../celilo/types';
-import { FIREWALL_SSH_OPTS } from './firewall-functions';
 
 export interface ValidateConfigDeps {
   run: Runner;
@@ -42,19 +41,22 @@ export async function iptablesValidateConfig(deps: ValidateConfigDeps): Promise<
   logger.info(`NAT IP: ${natIp}`);
 
   logger.info(`Testing SSH to ${firewallIp}...`);
-  // 30s (not 10s): under e2e builder load the SSH handshake can exceed 10s and
-  // surface as `spawnSync ETIMEDOUT`, failing validate_config on an
-  // otherwise-reachable firewall. Matches firewall-functions' FIREWALL_SSH_TIMEOUT_MS.
-  const result = run(
-    `ssh ${FIREWALL_SSH_OPTS} root@${firewallIp} "hostname && iptables --version"`,
+  // The firewall is a machine addressed by config, not a deployed system.
+  // 30s (not the 10s default): under e2e builder load the SSH handshake can
+  // exceed 10s and surface as `spawnSync ETIMEDOUT`, failing validate_config on
+  // an otherwise-reachable firewall.
+  const result = probe(
+    { ipv4_address: firewallIp },
+    { kind: 'command', command: 'hostname && iptables --version' },
+    run,
     { timeoutMs: 30_000 },
   );
 
-  if (!result.ok) {
-    throw new Error(`Cannot SSH to firewall at ${firewallIp}: ${result.stderr || result.stdout}`);
+  if (!result.healthy) {
+    throw new Error(`Cannot SSH to firewall at ${firewallIp}: ${result.detail}`);
   }
 
-  const lines = result.stdout.split('\n');
+  const lines = result.detail.split('\n');
   logger.success(`Connected to: ${lines[0]}`);
   logger.info(`iptables: ${lines[1] || 'available'}`);
 }

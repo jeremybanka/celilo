@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { createSilentLogger } from '@celilo/capabilities';
+import { createMockRunner, createSilentLogger } from '@celilo/capabilities';
 import type {
   DeployedSystem,
   DnsInternalCapability,
@@ -9,21 +9,21 @@ import type {
   FirewallCapability,
   HookResult,
 } from '@celilo/capabilities';
-import type { RemoteExec } from './setup-network';
-import { buildCertExistsCommand, caddySetupNetwork } from './setup-network';
 import type { CaddyConfig } from '../celilo/types';
+import { buildCertExistsCommand, caddySetupNetwork } from './setup-network';
 
-const noopRemote: RemoteExec = {
-  installCaddyfile: () => {},
-  reloadCaddy: () => {},
-  certExists: () => true, // Pretend ACME finishes immediately.
-};
+/** A runner where every ssh (the Caddyfile converge) succeeds. */
+function okRunner() {
+  return createMockRunner([
+    { match: /^ssh /, result: { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '' } },
+  ]).run;
+}
 
 function setup<T extends Record<string, unknown>>(extra: T = {} as T) {
   return {
-    remoteExec: noopRemote,
+    run: okRunner(),
     pollIntervalMs: 0,
-    acmeTimeoutMs: 0,
+    acmeTimeoutMs: 0, // skip the ACME poll loop entirely
     ...extra,
   };
 }
@@ -197,7 +197,12 @@ describe('caddySetupNetwork', () => {
     };
 
     await expect(
-      caddySetupNetwork({ config: baseConfig, systems: baseSystems, logger, capabilities: { firewall } }),
+      caddySetupNetwork({
+        config: baseConfig,
+        systems: baseSystems,
+        logger,
+        capabilities: { firewall },
+      }),
     ).rejects.toThrow(/Port exposure failed: port busy/);
   });
 
@@ -309,11 +314,17 @@ describe('caddySetupNetwork', () => {
     // failure: caddy would land in VERIFIED while https://<host>/
     // returned a TLS internal_error. Timeout must throw.
     const firewall = makeFirewall({ externalIp: '203.0.113.7', natIp: '10.0.0.1' });
-    const remoteExec: RemoteExec = {
-      installCaddyfile: () => {},
-      reloadCaddy: () => {},
-      certExists: (_host, hostname) => hostname === 'www.iamtheinternet.org',
-    };
+    // Cert present ONLY for www (its cert-check `ls` returns a path); every other
+    // hostname's cert-check returns empty → stays pending → times out. Diagnose +
+    // the Caddyfile converge (the catch-all) succeed.
+    const runner = createMockRunner([
+      {
+        match: 'www.iamtheinternet.org/www.iamtheinternet.org.crt',
+        result: { ok: true, stdout: '/var/lib/caddy/.../www.crt', stderr: '' },
+      },
+      { match: '.crt', result: { ok: true, stdout: '', stderr: '' } },
+      { match: /^ssh /, result: { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '' } },
+    ]);
 
     await expect(
       caddySetupNetwork({
@@ -321,7 +332,7 @@ describe('caddySetupNetwork', () => {
         systems: baseSystems,
         logger,
         capabilities: { firewall },
-        remoteExec,
+        run: runner.run,
         pollIntervalMs: 0,
         acmeTimeoutMs: 1, // sub-millisecond budget — first poll then timeout
       }),

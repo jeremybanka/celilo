@@ -19,19 +19,27 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parse as parseYaml } from 'yaml';
+import {
+  E2eBusyError,
+  acquireRunLock,
+  clearLock,
+  formatBusy,
+  lockStatus,
+  markKept,
+} from '../run-lock';
 import { runBuild } from './build';
-import { runScaffold } from './scaffold';
 import { generateBashCompletion, generateZshCompletion, getCompletions } from './completion';
 import { findAllModules, findModulesWithMatchingTest } from './module-discovery';
-import { acquireRunLock, clearLock, E2eBusyError, formatBusy, lockStatus, markKept } from '../run-lock';
+import { runScaffold } from './scaffold';
 
 const PKG_DIR = resolve(import.meta.dir, '../..');
 const BIN_DIR = join(PKG_DIR, 'bin');
 
-
 function readManifestTestsDir(manifestPath: string): string | undefined {
   try {
-    const parsed = parseYaml(readFileSync(manifestPath, 'utf-8')) as { e2e?: { tests_dir?: string } };
+    const parsed = parseYaml(readFileSync(manifestPath, 'utf-8')) as {
+      e2e?: { tests_dir?: string };
+    };
     return parsed?.e2e?.tests_dir;
   } catch {
     return undefined;
@@ -90,14 +98,26 @@ function discoverSuiteTests(suiteRoot: string): { name: string; file: string; gr
       ? resolve(moduleDir, readManifestTestsDir(join(moduleDir, 'manifest.yml')) ?? 'e2e')
       : tp;
     if (!existsSync(testsDir)) continue;
-    for (const f of readdirSync(testsDir).filter((f) => f.endsWith('.test.ts')).sort()) {
-      out.push({ name: f.replace(/\.test\.ts$/, ''), file: join(testsDir, f), group: basename(moduleDir) });
+    for (const f of readdirSync(testsDir)
+      .filter((f) => f.endsWith('.test.ts'))
+      .sort()) {
+      out.push({
+        name: f.replace(/\.test\.ts$/, ''),
+        file: join(testsDir, f),
+        group: basename(moduleDir),
+      });
     }
   }
   const topLevel = join(suiteRoot, 'e2e', 'tests');
   if (existsSync(topLevel)) {
-    for (const f of readdirSync(topLevel).filter((f) => f.endsWith('.test.ts')).sort()) {
-      out.push({ name: f.replace(/\.test\.ts$/, ''), file: join(topLevel, f), group: '(top-level)' });
+    for (const f of readdirSync(topLevel)
+      .filter((f) => f.endsWith('.test.ts'))
+      .sort()) {
+      out.push({
+        name: f.replace(/\.test\.ts$/, ''),
+        file: join(topLevel, f),
+        group: '(top-level)',
+      });
     }
   }
   return out;
@@ -200,9 +220,10 @@ switch (command) {
       args.includes('--complete') ||
       args.includes('--ci-safe')
     ) {
-      // --complete and --ci-safe both run the full discovery (every module +
-      // the repo's top-level e2e/tests/). --ci-safe additionally has the runner
-      // skip tests marked `cele2e-ci-unsafe`. --all-modules stays modules-only.
+      // --all / --complete / --ci-safe all run the full discovery (every module +
+      // the repo's top-level e2e/tests/). Quarantined (`cele2e-ci-unsafe`) tests
+      // are skipped by default; only --complete opts back into them (the runner
+      // sees the flag — it's kept below). --all-modules stays modules-only.
       const wantTopLevel =
         args.includes('--all') || args.includes('--complete') || args.includes('--ci-safe');
       const suiteRoot = resolveSuiteRoot();
@@ -222,9 +243,9 @@ switch (command) {
       }
       runScript(
         'e2e-run',
-        // Strip the discovery aliases; KEEP --ci-safe so the runner applies the
-        // `cele2e-ci-unsafe` quarantine exclusion.
-        args.filter((a) => a !== '--all' && a !== '--all-modules' && a !== '--complete'),
+        // Strip the discovery-only aliases; KEEP --complete (the runner uses it to
+        // opt back into quarantined tests) and --ci-safe (harmless/no-op now).
+        args.filter((a) => a !== '--all' && a !== '--all-modules'),
         env,
       );
     }
@@ -236,10 +257,14 @@ switch (command) {
 
     if (modulePath) {
       const absModulePath = resolve(modulePath);
-      runScript('e2e-run', args.filter((a) => a !== modulePath), {
-        E2E_TEST_DIR: stateDir,
-        E2E_MODULE_DIR: absModulePath,
-      });
+      runScript(
+        'e2e-run',
+        args.filter((a) => a !== modulePath),
+        {
+          E2E_TEST_DIR: stateDir,
+          E2E_MODULE_DIR: absModulePath,
+        },
+      );
     }
 
     // If cwd is not a module, walk sibling modules so the user can invoke
@@ -261,7 +286,9 @@ switch (command) {
           for (const m of matches) {
             console.error(`  ${basename(m.moduleDir)}: ${m.matchedTests.join(', ')}`);
           }
-          console.error('\nDisambiguate by running from inside the module directory or passing its path.');
+          console.error(
+            '\nDisambiguate by running from inside the module directory or passing its path.',
+          );
           process.exit(1);
         }
       } else if (positionals.length === 0) {
@@ -364,7 +391,9 @@ switch (command) {
         console.log(`  Reuse:    cele2e run --reuse`);
         console.log(`  Tear down: cele2e down`);
         console.log('');
-      } catch { /* ignore parse errors */ }
+      } catch {
+        /* ignore parse errors */
+      }
     }
     runScript('e2e-status', args, projectName ? { CELILO_E2E_PROJECT: projectName } : undefined);
   }
@@ -380,7 +409,10 @@ switch (command) {
     // build-infra mutates the shared Docker images — serialize against runs.
     // Released via the lock's exit handler (runBuild may process.exit on failure).
     try {
-      acquireRunLock({ test: 'build-infra', runId: process.env.CELE2E_RUN_ID ?? crypto.randomUUID() });
+      acquireRunLock({
+        test: 'build-infra',
+        runId: process.env.CELE2E_RUN_ID ?? crypto.randomUUID(),
+      });
     } catch (err) {
       if (err instanceof E2eBusyError) {
         console.error(err.message);

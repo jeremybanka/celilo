@@ -20,57 +20,25 @@
  * `module remove`; it just logs and moves on.
  */
 
-import { execSync } from 'node:child_process';
-import { defineHook, shellEscape } from '@celilo/capabilities';
-import type { DeployedSystem, FirewallCapability, HookLogger } from '@celilo/capabilities';
+import { defineHook, execRunner, runAppCommand, serviceCtl } from '@celilo/capabilities';
+import type { DeployedSystem, FirewallCapability, HookLogger, Runner } from '@celilo/capabilities';
 import type { CaddyConfig } from '../celilo/types';
-
-/**
- * Single seam for SSH'd operations on the caddy host. Mirrors
- * setup-network.ts's RemoteExec so unit tests can stub the side effects.
- */
-export interface RemoteExec {
-  /** Stop and disable the caddy systemd service. Best-effort. */
-  stopCaddy: (host: string) => void;
-  /** Remove the runtime Caddyfile and any obtained certs. Best-effort. */
-  cleanCaddyState: (host: string) => void;
-}
-
-export const defaultRemoteExec: RemoteExec = {
-  // stdio:'pipe' on both calls so ssh's "Warning: Permanently added ..."
-  // and any systemctl chatter don't leak into the teardown output.
-  stopCaddy(host) {
-    execSync(
-      `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${host} ${shellEscape(
-        'systemctl stop caddy 2>/dev/null; systemctl disable caddy 2>/dev/null; true',
-      )}`,
-      { timeout: 15_000, stdio: 'pipe' },
-    );
-  },
-  cleanCaddyState(host) {
-    execSync(
-      `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${host} ${shellEscape(
-        'rm -rf /etc/caddy/Caddyfile /var/lib/caddy/.local/share/caddy/certificates 2>/dev/null; true',
-      )}`,
-      { timeout: 15_000, stdio: 'pipe' },
-    );
-  },
-};
 
 export interface CaddyTeardownDeps {
   config: CaddyConfig;
   systems: DeployedSystem[];
   logger: HookLogger;
   capabilities: { firewall?: FirewallCapability };
-  /** Seam for SSH side effects. Defaults to real shell-outs. */
-  remoteExec?: RemoteExec;
+  /** Injectable runner for the primitives (tests pass a mock). */
+  run?: Runner;
 }
 
 export async function caddyTeardown(deps: CaddyTeardownDeps): Promise<void> {
-  const { systems, logger, capabilities, remoteExec = defaultRemoteExec } = deps;
+  const { systems, logger, capabilities, run = execRunner } = deps;
 
   // Caddy's own host (already CIDR-stripped). v2/MODULE_SYSTEMS_ADDRESSING.md.
-  const systemIp = systems[0]?.ipv4_address ?? '';
+  const system = systems[0];
+  const systemIp = system?.ipv4_address ?? '';
 
   // Reverse firewall.exposeService([80, 443]) from setup-network.ts.
   // The iptables module's unexposeService is idempotent — a missing rule
@@ -96,20 +64,31 @@ export async function caddyTeardown(deps: CaddyTeardownDeps): Promise<void> {
   // off, etc.) doesn't wedge `module remove`. For container deploys,
   // terraform destroy after this hook nukes the LXC anyway; for machine
   // deploys, this leaves caddy stopped + state cleared.
-  if (systemIp) {
-    try {
-      remoteExec.stopCaddy(systemIp);
-      logger.info(`Stopped caddy service on ${systemIp}`);
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      logger.warn(`Failed to stop caddy service (continuing): ${msg}`);
+  if (system) {
+    // Best-effort: stop + disable the unit. A failure (host unreachable, unit
+    // already gone) is logged, not fatal — teardown must never block
+    // `module remove`. serviceCtl returns ok:false rather than throwing.
+    const stop = serviceCtl(system, 'caddy', 'stop', run, { timeoutMs: 15_000 });
+    serviceCtl(system, 'caddy', 'disable', run, { timeoutMs: 15_000 });
+    if (stop.ok) {
+      logger.info(`Stopped + disabled caddy service on ${systemIp}`);
+    } else {
+      logger.warn(`Failed to stop caddy service (continuing): ${stop.stderr || stop.stdout}`);
     }
-    try {
-      remoteExec.cleanCaddyState(systemIp);
+
+    // escape-hatch: remove caddy's runtime Caddyfile + cert store on teardown;
+    // no capability owns app state-file cleanup, and it's neither desired-state
+    // nor a service action. Best-effort.
+    const clean = runAppCommand(
+      system,
+      'rm -rf /etc/caddy/Caddyfile /var/lib/caddy/.local/share/caddy/certificates 2>/dev/null; true',
+      run,
+      { timeoutMs: 15_000 },
+    );
+    if (clean.ok) {
       logger.info(`Cleared Caddyfile + certificate store on ${systemIp}`);
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      logger.warn(`Failed to clean caddy state (continuing): ${msg}`);
+    } else {
+      logger.warn(`Failed to clean caddy state (continuing): ${clean.stderr || clean.stdout}`);
     }
   } else {
     logger.warn('No container IP configured; skipping host-side cleanup');

@@ -13,9 +13,11 @@
  * list to drift (ISS-0032).
  */
 
-import { generateCaddyfile } from '@celilo/capabilities';
-import type { HookLogger, WebRoute } from '@celilo/capabilities';
-import type { RemoteExec } from './setup-network';
+import { applyRenderedConfig, generateCaddyfile } from '@celilo/capabilities';
+import type { HookLogger, Runner, WebRoute } from '@celilo/capabilities';
+
+/** Where caddy reads its config; the reconcile writes the full rendered file here. */
+export const CADDYFILE_PATH = '/etc/caddy/Caddyfile';
 
 /**
  * The served-hostname set: distinct route hostnames (in first-seen order, so
@@ -49,7 +51,8 @@ export interface ReconcileDeps {
   acmeCa?: string;
   /** Caddy's own host IP — where the Caddyfile is shipped. */
   caddyIp: string;
-  remoteExec: RemoteExec;
+  /** Injectable runner for the converge primitive (tests pass a mock). */
+  run: Runner;
   logger: HookLogger;
 }
 
@@ -63,7 +66,7 @@ export interface ReconcileDeps {
  * ISS-0032 outage on a caddy redeploy.
  */
 export function reconcileCaddyfile(deps: ReconcileDeps): string[] {
-  const { routes, extraHostnames, email, acmeCa, caddyIp, remoteExec, logger } = deps;
+  const { routes, extraHostnames, email, acmeCa, caddyIp, run, logger } = deps;
 
   const hostnames = servedHostnames(routes, extraHostnames);
   if (hostnames.length === 0) {
@@ -77,8 +80,20 @@ export function reconcileCaddyfile(deps: ReconcileDeps): string[] {
     email,
     acmeCa: acmeCa || undefined,
   });
-  remoteExec.installCaddyfile(caddyIp, caddyfile);
-  remoteExec.reloadCaddy(caddyIp);
+  // Converge the rendered Caddyfile: write it, validate, hot-reload via the admin
+  // API, roll back on failure — one atomic on-box step owned by the primitive.
+  const result = applyRenderedConfig({
+    target: { ipv4_address: caddyIp },
+    path: CADDYFILE_PATH,
+    content: caddyfile,
+    validate: 'caddy validate --config {path} --adapter caddyfile',
+    apply: 'caddy reload --config {path} --force',
+    runner: run,
+    timeoutMs: 30_000,
+  });
+  if (!result.ok) {
+    throw new Error(`Caddyfile converge failed: ${result.stderr || result.stdout || 'unknown'}`);
+  }
   logger.success(
     `Caddyfile reconciled: ${hostnames.length} hostname(s), ${routes.length} route(s)`,
   );

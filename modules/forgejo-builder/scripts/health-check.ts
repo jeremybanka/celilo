@@ -6,7 +6,7 @@
  * daemon is up — the builder is useless for hermetic release builds / cele2e
  * without it.
  */
-import { defineHook, execRunner } from '@celilo/capabilities';
+import { defineHook, execRunner, probe } from '@celilo/capabilities';
 import type {
   DeployedSystem,
   HealthCheckItem,
@@ -24,49 +24,53 @@ export interface BuilderHealthDeps {
 }
 
 export async function builderHealthCheck(deps: BuilderHealthDeps): Promise<HealthCheckOutput> {
-  const vmIp = deps.systems[0]?.ipv4_address ?? '';
-  if (!vmIp) {
+  const system = deps.systems[0];
+  if (!system) {
     return {
       status: 'unhealthy',
       checks: [
-        { name: 'system', status: 'fail', message: 'No deployed system found for forgejo-builder' },
+        {
+          name: 'system',
+          status: 'fail',
+          message: 'No deployed system found for forgejo-builder',
+        },
       ],
     };
   }
 
-  const ssh = (remoteCmd: string) =>
-    deps.run(`ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${vmIp} "${remoteCmd}"`);
-
   const checks: HealthCheckItem[] = [];
 
-  const unit = ssh('systemctl is-active forgejo-builder.service');
-  const active = unit.stdout.trim() === 'active';
+  const unit = probe(system, { kind: 'systemd', unit: 'forgejo-builder.service' }, deps.run);
   checks.push({
     name: 'systemd_unit',
-    status: active ? 'pass' : 'fail',
-    message: active
-      ? 'forgejo-builder.service is active'
-      : `forgejo-builder.service is ${unit.stdout.trim() || 'inactive'}`,
+    status: unit.healthy ? 'pass' : 'fail',
+    message: unit.healthy ? 'forgejo-builder.service is active' : unit.detail,
   });
 
-  const reg = ssh('test -f /var/lib/forgejo-builder/.runner && echo PRESENT || echo ABSENT');
-  const registered = reg.stdout.includes('PRESENT');
+  const reg = probe(
+    system,
+    {
+      kind: 'command',
+      command: 'test -f /var/lib/forgejo-builder/.runner && echo PRESENT || echo ABSENT',
+      expectStdoutIncludes: 'PRESENT',
+    },
+    deps.run,
+  );
   checks.push({
     name: 'registration',
-    status: registered ? 'pass' : 'fail',
-    message: registered
+    status: reg.healthy ? 'pass' : 'fail',
+    message: reg.healthy
       ? 'builder is registered (.runner present)'
       : 'builder is not registered (.runner missing)',
   });
 
-  const docker = ssh('systemctl is-active docker');
-  const dockerUp = docker.stdout.trim() === 'active';
+  const docker = probe(system, { kind: 'systemd', unit: 'docker' }, deps.run);
   checks.push({
     name: 'docker',
-    status: dockerUp ? 'pass' : 'fail',
-    message: dockerUp
+    status: docker.healthy ? 'pass' : 'fail',
+    message: docker.healthy
       ? 'docker daemon is active'
-      : `docker daemon is ${docker.stdout.trim() || 'inactive'} — builds/cele2e will fail`,
+      : `docker daemon is ${docker.detail} — builds/cele2e will fail`,
   });
 
   const hasFail = checks.some((c) => c.status === 'fail');

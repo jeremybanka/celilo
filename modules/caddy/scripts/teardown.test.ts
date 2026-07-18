@@ -1,14 +1,18 @@
 import { describe, expect, test } from 'bun:test';
 import type { DeployedSystem } from '@celilo/capabilities';
-import { createSilentLogger } from '@celilo/capabilities';
+import { createMockRunner, createSilentLogger } from '@celilo/capabilities';
 import type {
   ExposeServiceRequest,
   FirewallCapability,
   UnexposeServiceRequest,
 } from '@celilo/capabilities';
 import type { CaddyConfig } from '../celilo/types';
-import type { RemoteExec } from './teardown';
 import { caddyTeardown } from './teardown';
+
+/** Mock runner: every ssh succeeds. Returns the runner + its recorded calls. */
+function okRunner() {
+  return createMockRunner([{ match: /^ssh /, result: { ok: true, stdout: '', stderr: '' } }]);
+}
 
 const baseConfig = {
   hostname: 'caddy-lxc',
@@ -49,72 +53,57 @@ function makeFirewall(): FirewallCapability & {
   };
 }
 
-function makeRemoteExec(): RemoteExec & { calls: string[] } {
-  const calls: string[] = [];
-  return {
-    calls,
-    stopCaddy(host) {
-      calls.push(`stopCaddy:${host}`);
-    },
-    cleanCaddyState(host) {
-      calls.push(`cleanCaddyState:${host}`);
-    },
-  };
-}
-
 describe('caddyTeardown', () => {
   test('calls firewall.unexposeService with [80, 443] for the configured target_ip', async () => {
     const firewall = makeFirewall();
-    const remoteExec = makeRemoteExec();
 
     await caddyTeardown({
       config: baseConfig,
       systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: { firewall },
-      remoteExec,
+      run: okRunner().run,
     });
 
-    expect(firewall.unexposeCalls).toEqual([
-      { internalIp: '10.0.10.10', ports: [80, 443] },
-    ]);
+    expect(firewall.unexposeCalls).toEqual([{ internalIp: '10.0.10.10', ports: [80, 443] }]);
   });
 
   test('uses the deployed system ipv4_address for unexposeService', async () => {
     const firewall = makeFirewall();
-    const remoteExec = makeRemoteExec();
 
     await caddyTeardown({
       config: baseConfig,
       systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: { firewall },
-      remoteExec,
+      run: okRunner().run,
     });
 
     expect(firewall.unexposeCalls[0].internalIp).toBe('10.0.10.10');
   });
 
-  test('also stops caddy and cleans state on the host', async () => {
+  test('stops + disables caddy and clears state on the host', async () => {
     const firewall = makeFirewall();
-    const remoteExec = makeRemoteExec();
+    const mock = okRunner();
 
     await caddyTeardown({
       config: baseConfig,
       systems: baseSystems,
       logger: createSilentLogger(),
       capabilities: { firewall },
-      remoteExec,
+      run: mock.run,
     });
 
-    expect(remoteExec.calls).toEqual([
-      'stopCaddy:10.0.10.10',
-      'cleanCaddyState:10.0.10.10',
-    ]);
+    const cmds = mock.calls.map((c) => c.cmd);
+    expect(
+      cmds.some((c) => c.includes('root@10.0.10.10') && c.includes('systemctl stop caddy')),
+    ).toBe(true);
+    expect(cmds.some((c) => c.includes('systemctl disable caddy'))).toBe(true);
+    expect(cmds.some((c) => c.includes('rm -rf /etc/caddy/Caddyfile'))).toBe(true);
   });
 
   test('skips DNAT cleanup when firewall capability is missing (logs warning, does not throw)', async () => {
-    const remoteExec = makeRemoteExec();
+    const mock = okRunner();
     const logger = createSilentLogger();
 
     await caddyTeardown({
@@ -122,7 +111,7 @@ describe('caddyTeardown', () => {
       systems: baseSystems,
       logger,
       capabilities: {},
-      remoteExec,
+      run: mock.run,
     });
 
     expect(
@@ -131,7 +120,7 @@ describe('caddyTeardown', () => {
       ),
     ).toBe(true);
     // Host-side cleanup should still run.
-    expect(remoteExec.calls).toContain('stopCaddy:10.0.10.10');
+    expect(mock.calls.some((c) => c.cmd.includes('systemctl stop caddy'))).toBe(true);
   });
 
   test('firewall.unexposeService failure is logged and tolerated (best-effort)', async () => {
@@ -146,7 +135,7 @@ describe('caddyTeardown', () => {
         return [];
       },
     };
-    const remoteExec = makeRemoteExec();
+    const mock = okRunner();
     const logger = createSilentLogger();
 
     await caddyTeardown({
@@ -154,7 +143,7 @@ describe('caddyTeardown', () => {
       systems: baseSystems,
       logger,
       capabilities: { firewall },
-      remoteExec,
+      run: mock.run,
     });
 
     expect(
@@ -166,27 +155,27 @@ describe('caddyTeardown', () => {
       ),
     ).toBe(true);
     // Host-side cleanup proceeds despite the firewall failure.
-    expect(remoteExec.calls).toContain('stopCaddy:10.0.10.10');
+    expect(mock.calls.some((c) => c.cmd.includes('systemctl stop caddy'))).toBe(true);
   });
 
-  test('SSH stopCaddy failure is logged and tolerated', async () => {
+  test('serviceCtl stop failure is logged and tolerated', async () => {
     const firewall = makeFirewall();
     const logger = createSilentLogger();
-    const remoteExec: RemoteExec = {
-      stopCaddy() {
-        throw new Error('ssh: no route to host');
+    // stop fails (host unreachable); everything else succeeds.
+    const mock = createMockRunner([
+      {
+        match: 'systemctl stop caddy',
+        result: { ok: false, stdout: '', stderr: 'ssh: no route to host' },
       },
-      cleanCaddyState() {
-        // proceeds even after stopCaddy fails
-      },
-    };
+      { match: /^ssh /, result: { ok: true, stdout: '', stderr: '' } },
+    ]);
 
     await caddyTeardown({
       config: baseConfig,
       systems: baseSystems,
       logger,
       capabilities: { firewall },
-      remoteExec,
+      run: mock.run,
     });
 
     expect(
@@ -200,7 +189,7 @@ describe('caddyTeardown', () => {
 
   test('skips host-side cleanup entirely when no system is deployed', async () => {
     const firewall = makeFirewall();
-    const remoteExec = makeRemoteExec();
+    const mock = okRunner();
     const logger = createSilentLogger();
 
     await caddyTeardown({
@@ -208,13 +197,13 @@ describe('caddyTeardown', () => {
       systems: [],
       logger,
       capabilities: { firewall },
-      remoteExec,
+      run: mock.run,
     });
 
-    expect(remoteExec.calls).toEqual([]);
+    expect(mock.calls).toEqual([]);
     expect(firewall.unexposeCalls).toEqual([]);
-    expect(
-      logger.messages.some((m) => m.message.includes('No container IP configured')),
-    ).toBe(true);
+    expect(logger.messages.some((m) => m.message.includes('No container IP configured'))).toBe(
+      true,
+    );
   });
 });

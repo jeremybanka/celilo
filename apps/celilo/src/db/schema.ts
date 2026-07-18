@@ -444,6 +444,49 @@ export const webRoutes = sqliteTable(
 );
 
 /**
+ * Port-forward registry — the desired-state store for the `firewall` capability
+ * (v2/UNIFIED_MANAGEMENT.md). One row per exposed forward. `exposeService`
+ * upserts, `unexposeService` deletes, and the firewall provider's converge
+ * renders the COMPLETE ruleset for a firewall from these rows and applies it
+ * atomically via `iptables-restore` — replacing the old per-rule `iptables -A`
+ * (non-idempotent) + the "read the box back with iptables -L" source of truth.
+ *
+ * Keyed by `firewall_ip` (the converge target) so multiple firewalls each render
+ * their own set. Shared-core (not a per-module JSON file) so any firewall
+ * provider reconciles against the one canonical store.
+ */
+export const portForwards = sqliteTable(
+  'port_forwards',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    /** The firewall host this forward is installed on (config.firewallIp). */
+    firewallIp: text('firewall_ip').notNull(),
+    /** Backend IP the forward targets. */
+    internalIp: text('internal_ip').notNull(),
+    /** Port — external == internal (no translation today). */
+    port: integer('port').notNull(),
+    protocol: text('protocol').$type<'TCP' | 'UDP'>().notNull(),
+    /** Dedicated INTERNAL ingress IP (ISS-0156); NULL for the normal public path. */
+    ingressIp: text('ingress_ip'),
+    description: text('description').notNull().default(''),
+    createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+  },
+  (table) => ({
+    // One row per (firewall, backend, port, protocol, ingress). The store also
+    // delete-then-inserts on this tuple so a re-expose is an idempotent upsert
+    // (NULL ingress_ip is compared with `is null` there, since SQLite treats
+    // NULLs as distinct in a unique index).
+    forwardUnique: uniqueIndex('port_forwards_unique_idx').on(
+      table.firewallIp,
+      table.internalIp,
+      table.port,
+      table.protocol,
+      table.ingressIp,
+    ),
+  }),
+);
+
+/**
  * DNS registration ledger — one row per (provider, fqdn) the framework
  * has successfully registered via dns_registrar.registerHost. Written
  * framework-side by the capability loader (the only layer that knows

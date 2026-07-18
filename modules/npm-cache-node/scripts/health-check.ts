@@ -5,13 +5,13 @@
  *   1. systemd unit running.
  *   2. `GET /-/ping` returns 200 (cache server's own health endpoint).
  *
- * Mirrors forgejo's pattern: SSH into the LXC, run a curl against
- * localhost so we don't depend on Caddy or the public DNS being up.
- * Pure function for testability + a thin defineHook adapter at the
- * bottom that injects the real execRunner.
+ * Both run through the read-only `probe` primitive (v2/UNIFIED_MANAGEMENT.md)
+ * — no hand-built SSH. The HTTP probe curls localhost *on the box* so the
+ * check doesn't depend on Caddy or public DNS. Pure function for testability +
+ * a thin defineHook adapter at the bottom that injects the real execRunner.
  */
 
-import { defineHook, execRunner } from '@celilo/capabilities';
+import { defineHook, execRunner, probe } from '@celilo/capabilities';
 import type {
   DeployedSystem,
   HealthCheckItem,
@@ -34,8 +34,8 @@ export async function npmCacheNodeHealthCheck(
   const { run, config, systems, logger } = deps;
   const checks: HealthCheckItem[] = [];
 
-  const containerIp = systems[0]?.ipv4_address ?? '';
-  if (!containerIp) {
+  const system = systems[0];
+  if (!system) {
     return {
       status: 'unhealthy',
       checks: [{ name: 'config', status: 'fail', message: 'No deployed system found' }],
@@ -45,32 +45,21 @@ export async function npmCacheNodeHealthCheck(
 
   // 1. systemd unit running?
   logger.info('Checking npm-cache-node.service systemd unit...');
-  const systemdResult = run(
-    `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${containerIp} "systemctl is-active npm-cache-node.service"`,
-  );
-  const unitActive = systemdResult.stdout.trim() === 'active';
+  const unit = probe(system, { kind: 'systemd', unit: 'npm-cache-node.service' }, run);
   checks.push({
     name: 'systemd_unit',
-    status: unitActive ? 'pass' : 'fail',
-    message: unitActive
-      ? 'npm-cache-node.service is active'
-      : `npm-cache-node.service inactive: ${systemdResult.stdout.trim() || systemdResult.stderr.trim()}`,
+    status: unit.healthy ? 'pass' : 'fail',
+    message: unit.healthy ? 'npm-cache-node.service is active' : unit.detail,
   });
 
   // 2. GET /-/ping returns 200. The `-` namespace is npm-convention for
   //    server-side endpoints (npm's own registry exposes /-/ping too).
   logger.info(`Checking cache server /-/ping on :${cachePort}...`);
-  const pingResult = run(
-    `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=5 root@${containerIp} "curl -s --connect-timeout 5 --max-time 10 -o /dev/null -w '%{http_code}' http://localhost:${cachePort}/-/ping"`,
-  );
-  const pingStatus = pingResult.stdout.trim();
-  const pingHealthy = pingStatus === '200';
+  const ping = probe(system, { kind: 'http', url: `http://localhost:${cachePort}/-/ping` }, run);
   checks.push({
     name: 'cache_ping',
-    status: pingHealthy ? 'pass' : 'fail',
-    message: pingHealthy
-      ? 'Cache server /-/ping responding'
-      : `Cache server returned HTTP ${pingStatus || 'unreachable'}`,
+    status: ping.healthy ? 'pass' : 'fail',
+    message: ping.healthy ? 'Cache server /-/ping responding' : ping.detail,
   });
 
   const hasFail = checks.some((c) => c.status === 'fail');

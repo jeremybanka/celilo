@@ -160,38 +160,26 @@ output "ip_address" {
 
 **scripts/health-check.ts**:
 ```typescript
-import { execSync } from 'node:child_process';
-import { defineHook } from '@celilo/capabilities';
+import { defineHook, probe } from '@celilo/capabilities';
 import type { HealthCheckItem } from '@celilo/capabilities';
 import type { HelloWorldConfig } from '../celilo/types';
 
 export default defineHook<HelloWorldConfig, [], [], 'health_check'>({
   hook: 'health_check',
   requires: [],
-  handler: async ({ config, logger }) => {
+  handler: async ({ logger, systems }) => {
     const checks: HealthCheckItem[] = [];
-    const containerIp = String(
-      (config as unknown as Record<string, unknown>).container_ip || '',
-    ).split('/')[0];
+    const [system] = systems; // the deployed box; satisfies RemoteTarget
 
     logger.info('Checking nginx...');
-    try {
-      const out = execSync(
-        `ssh -o StrictHostKeyChecking=no root@${containerIp} systemctl is-active nginx`,
-        { encoding: 'utf-8', timeout: 10000 },
-      ).trim();
-      checks.push({
-        name: 'nginx_running',
-        status: out === 'active' ? 'pass' : 'fail',
-        message: `nginx is ${out}`,
-      });
-    } catch (error) {
-      checks.push({
-        name: 'nginx_running',
-        status: 'fail',
-        message: error instanceof Error ? error.message : String(error),
-      });
-    }
+    // `probe` is the read-only health primitive — NEVER a hand-built ssh string.
+    // It runs `systemctl is-active nginx` on the box and returns { healthy, detail }.
+    const nginx = probe(system, { kind: 'systemd', unit: 'nginx' });
+    checks.push({
+      name: 'nginx_running',
+      status: nginx.healthy ? 'pass' : 'fail',
+      message: nginx.detail,
+    });
 
     const status = checks.some((c) => c.status === 'fail') ? 'unhealthy' : 'healthy';
     return { status, checks };
@@ -201,6 +189,10 @@ export default defineHook<HelloWorldConfig, [], [], 'health_check'>({
 
 Three things to notice in the script:
 - **`defineHook` is the only supported pattern.** As of HOOK_API_V2 Phase 8, the executor brand-checks every hook script and rejects raw `async function(context)` exports with a clear migration error.
+- **Reach the box through a primitive, never a raw ssh string.** `probe` (here),
+  `serviceCtl`, `applyRenderedConfig`, `waitFor`, etc. — the full set is in
+  `apps/celilo/MODULE_PRIMITIVES.md` (ships in `@celilo/cli`). A hand-built
+  `execSync('ssh …')` in a module is a defect.
 - **`hook: 'health_check'`** opts into typed return values from the v1 contract. The handler must return `HealthCheckOutput` or `void`. Other valid hook names: `container_created`, `on_install`, `on_uninstall`, `validate_config`, `health_check`, `on_backup`, `on_backup_analyze`, `on_restore`.
 - **`HelloWorldConfig`** is generated from `manifest.yml` by `celilo module types generate` (and re-generated automatically on `celilo module import`). It lives at `<module>/celilo/types.d.ts` and gives you typed access to every variable declared in `variables.owns`.
 
@@ -208,7 +200,7 @@ That's it! This module:
 1. Creates an LXC container in Proxmox
 2. Installs nginx
 3. Serves a simple HTML page
-4. Checks its own health via SSH
+4. Checks its own health via the `probe` primitive
 
 ### Testing Your Module
 
