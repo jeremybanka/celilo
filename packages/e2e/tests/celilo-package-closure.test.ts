@@ -20,7 +20,8 @@ import { PUBLISHED_CELILO_PACKAGES } from '../src/cli/build';
 // Roots that install.sh installs globally:
 //   modules/celilo-website/site/public/install.sh
 //   `bun add -g @celilo/cli@alpha @celilo/event-bus@alpha @celilo/e2e@alpha`
-// The sim must serve these plus their transitive @celilo/* deps.
+// The sim must serve these plus their transitive @celilo/* deps. Keep this in
+// sync with install.sh if a fourth global root is ever added there.
 const INSTALL_SH_ROOTS = ['@celilo/cli', '@celilo/event-bus', '@celilo/e2e'];
 
 function repoRoot(): string {
