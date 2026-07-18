@@ -30,11 +30,48 @@
  */
 
 import { execSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { ensureRegistryServerBundle } from '../src/registry-bundle';
 
-const REPO_ROOT = join(import.meta.dir, '..', '..', '..');
+/**
+ * Resolve the celilo monorepo root by walking up from `startDir` (the caller's
+ * cwd by default) looking for `apps/celilo/package.json`.
+ *
+ * This replaces a hardcoded `join(import.meta.dir, '..', '..', '..')`. That
+ * derivation assumed the script always lives at `<repo>/packages/e2e/scripts/`,
+ * which holds in a checkout and nowhere else: the script ships inside the
+ * published `@celilo/e2e` tarball, where `../../..` resolves to the consumer's
+ * `node_modules/` and every path built from it points at
+ * `node_modules/apps/celilo/...` → ENOENT (ce-dae). `build.ts` already spawns
+ * this script with `cwd: <repoRoot>`, so the caller is the single source of
+ * truth for where the workspace is — take it from there, don't re-derive it.
+ * Walking up (rather than requiring cwd to BE the root exactly) also lets it run
+ * from a subdir of the checkout, e.g. `bun test` from `packages/e2e`.
+ */
+export function resolveRepoRoot(startDir: string = process.cwd()): string {
+  let dir = startDir;
+  for (let i = 0; i < 10; i++) {
+    if (existsSync(join(dir, 'apps', 'celilo', 'package.json'))) return dir;
+    const parent = resolve(dir, '..');
+    if (parent === dir) break;
+    dir = parent;
+  }
+  throw new Error(
+    `pack-celilo-packages: no celilo checkout found from '${startDir}' (looked for apps/celilo/package.json walking up). This is a monorepo-internal dev script — run it from a checkout via 'cele2e build-infra'.`,
+  );
+}
+
+// Lazily memoized so importing this module (e.g. the rewriteWorkspacePins unit
+// test) never triggers resolution — only the packing path, which runs inside a
+// checkout, resolves the root.
+let _repoRoot: string | undefined;
+function repoRoot(): string {
+  if (_repoRoot === undefined) {
+    _repoRoot = resolveRepoRoot();
+  }
+  return _repoRoot;
+}
 
 interface PackageJson {
   name?: string;
@@ -118,7 +155,7 @@ interface CliArgs {
 }
 
 function parseArgs(): CliArgs {
-  const defaultDest = join(REPO_ROOT, 'packages', 'e2e', '.npm-registry-cache');
+  const defaultDest = join(repoRoot(), 'packages', 'e2e', '.npm-registry-cache');
   let destination = defaultDest;
   for (const arg of process.argv.slice(2)) {
     if (arg.startsWith('--dest=')) {
@@ -132,7 +169,7 @@ function parseArgs(): CliArgs {
 }
 
 function pack(pkgPath: string, destination: string, versions: Map<string, string>): string {
-  const fullPath = join(REPO_ROOT, pkgPath);
+  const fullPath = join(repoRoot(), pkgPath);
   const pkgJsonPath = join(fullPath, 'package.json');
   if (!existsSync(pkgJsonPath)) {
     throw new Error(`No package.json in ${fullPath}`);
@@ -174,7 +211,7 @@ function pack(pkgPath: string, destination: string, versions: Map<string, string
 }
 
 function workspaceVersion(pkgPath: string): string {
-  const json = JSON.parse(readFileSync(join(REPO_ROOT, pkgPath, 'package.json'), 'utf-8')) as {
+  const json = JSON.parse(readFileSync(join(repoRoot(), pkgPath, 'package.json'), 'utf-8')) as {
     version: string;
   };
   return json.version;
@@ -195,7 +232,7 @@ function main(): void {
   // "published without its registry-server bundle"). Regenerate it from the
   // sibling packages/registry-server before packing, exactly as buildDockerImages
   // does in-monorepo. (This is why npm-consumer-smoke was red — ce-3rs.)
-  ensureRegistryServerBundle(join(REPO_ROOT, 'packages', 'e2e'));
+  ensureRegistryServerBundle(join(repoRoot(), 'packages', 'e2e'));
 
   console.log(`Packing @celilo/* packages → ${destination}`);
   console.log('');
