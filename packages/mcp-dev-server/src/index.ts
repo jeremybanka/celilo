@@ -117,12 +117,20 @@ Workflow to make a module "Just Work" the first time it deploys:
    Keep them green as you fill in the hook bodies; flesh out the e2e stub.
 6. Run **validate_manifest** until it passes. A module isn't done until its tests
    pass and validate_manifest is clean.
+7. When you re-publish after a change, set the version FIRST: bump
+   \`manifest.yml#version\` (\`X.Y.Z\`) for any content/behavior change — a bug fix is a
+   **patch** (0.1.0 → 0.1.1), new backward-compatible behavior is a **minor**, a
+   breaking change is a **major**. Read **guide://versioning** before you publish.
 
 Rules baked into celilo you must respect (the resources explain each):
 - Modules never import from the celilo backend — only \`@celilo/capabilities\`.
 - Module hooks never hand-build SSH — use the remote-ops primitives.
 - Sizing is infra state, not module config; requires.system is the MINIMUM.
-- Identifiers are kebab-case; users never see UUIDs.`;
+- Identifiers are kebab-case; users never see UUIDs.
+- Versioning: bump \`manifest.yml#version\` for a content change; the \`+N\` suffix is
+  an AUTO-assigned build/recipe revision (you never write it), NOT a content bump —
+  leaving \`version:\` unchanged on a fix ships \`0.1.0+2\`, which consumers can't
+  require. See **guide://versioning**.`;
 
 function main(): void {
   process.stderr.write('[celilo-dev-mcp] ready — module-authoring MCP server\n');
