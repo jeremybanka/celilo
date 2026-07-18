@@ -13,18 +13,8 @@
 import { execSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { publishableSet, readWorkspace } from '../../../../../../scripts/workspace-graph';
 import type { PackageJson, WorkspaceVersionMap } from './types';
-
-// Publish in dependency order: leaves first, then consumers.
-// Exported so tests can construct a synthetic packages list against the
-// same shape; runtime always uses these in this exact order.
-export const PACKAGES = [
-  'packages/cli-display',
-  'packages/capabilities',
-  'packages/event-bus',
-  'apps/celilo',
-  'packages/e2e',
-] as const;
 
 // REPO_ROOT discovery — this file lives at
 // apps/celilo/src/cli/commands/publish/helpers.ts, six dirs deep.
@@ -34,6 +24,23 @@ export const PACKAGES = [
 export const REPO_ROOT = resolve(import.meta.dir, '../../../../../..');
 
 export const ENV_FILE = join(REPO_ROOT, '.env');
+
+/**
+ * The publishable workspace packages (repo-relative dirs), topologically
+ * ordered leaves-first — the order the executor publishes in, so a dep is on
+ * npm before its dependent references it. DERIVED from the live workspace
+ * (every non-private @celilo/* package), never a hardcoded list: a hand-list is
+ * exactly what left @celilo/core/mcp/visualizer invisible to the driver and let
+ * npm-consumer-smoke rot (apps/celilo/designs/WORKSPACE_PACKAGE_GRAPH.md).
+ *
+ * A FUNCTION, not a module-load const: the publish command ships in the
+ * consumer @celilo/cli, and readWorkspace() against a consumer's non-monorepo
+ * install would throw at import — bricking the whole CLI. Deriving lazily means
+ * the disk read happens only when a publish actually runs (in the monorepo).
+ */
+export function getPublishPackages(): string[] {
+  return publishableSet(readWorkspace(REPO_ROOT)).map((p) => p.dir);
+}
 
 export function readPkg(dir: string): PackageJson {
   return JSON.parse(readFileSync(join(REPO_ROOT, dir, 'package.json'), 'utf-8'));
@@ -76,7 +83,7 @@ export function isAncestor(maybeAncestor: string, descendant: string): boolean {
 
 export function buildWorkspaceVersionMap(): WorkspaceVersionMap {
   const m = new Map<string, string>();
-  for (const pkg of PACKAGES) {
+  for (const pkg of getPublishPackages()) {
     const { name, version } = readPkg(pkg);
     if (name && version) m.set(name, version);
   }
@@ -230,7 +237,7 @@ export function readGlobalInstalledVersion(name: string): string | null {
  */
 export function fetchLatestVersions(): Map<string, string> {
   const out = new Map<string, string>();
-  for (const pkg of PACKAGES) {
+  for (const pkg of getPublishPackages()) {
     const { name } = readPkg(pkg);
     if (!name) continue;
     const r = spawnSync('npm', ['view', name, 'version'], {

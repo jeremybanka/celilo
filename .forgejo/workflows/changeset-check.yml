@@ -48,3 +48,12 @@ jobs:
           fi
           echo "Changeset(s) present in this PR:"
           echo "${changesets}"
+
+      # A changeset FILE existing isn't enough — it must name real, publishable
+      # packages. A changeset naming a private/nonexistent/misspelled package
+      # passes `changeset version` but ships nothing (WORKSPACE_PACKAGE_GRAPH.md).
+      - name: Materialize toolchain (mise -> bun)
+        run: mise install --yes
+
+      - name: Validate changeset-named packages are publishable
+        run: mise exec -- bun scripts/validate-changesets.ts

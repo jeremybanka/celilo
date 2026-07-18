@@ -81,7 +81,6 @@ import { handlePackage } from './commands/package';
 import { handleProxmoxInstanceList } from './commands/proxmox-instance-list';
 import { handleProxmoxInstanceResize } from './commands/proxmox-instance-resize';
 import { handleProxmoxNodeList } from './commands/proxmox-node-list';
-import { main as runPublish } from './commands/publish';
 import { handleSecretList } from './commands/secret-list';
 import { handleSecretSet } from './commands/secret-set';
 import { handleServiceAddDigitalOcean } from './commands/service-add-digitalocean';
@@ -1218,6 +1217,15 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     // flag identity since the parser canonicalises those.
     const publishIdx = process.argv.indexOf('publish');
     const publishArgv = publishIdx >= 0 ? process.argv.slice(publishIdx + 1) : [...parsed.args];
+    // Lazy-load the publish command: it's monorepo-only release tooling whose
+    // transitive import chain reaches scripts/workspace-graph.ts, which does NOT
+    // ship in @celilo/cli's files[]. A static top-level import pulled that into
+    // EVERY command's load graph, so `celilo --version` in a consumer install
+    // crashed on the unresolvable module (WORKSPACE_PACKAGE_GRAPH.md — the D3
+    // failure, deeper than the module-load throw). Loading it only when the
+    // operator actually runs `celilo publish` (which only happens in the
+    // monorepo) keeps every other command free of the dependency.
+    const { main: runPublish } = await import('./commands/publish');
     await runPublish(publishArgv);
     // runPublish handles its own console output (multi-phase, multi-line);
     // returning an empty success message tells the outer CLI loop to skip

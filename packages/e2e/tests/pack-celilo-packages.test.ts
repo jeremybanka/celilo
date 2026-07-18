@@ -51,17 +51,25 @@ describe('rewriteWorkspacePins (ISS-0103 — explicit workspace:^ rewrite)', () 
     });
   });
 
-  test('leaves deps absent from the version map and non-workspace specs untouched', () => {
+  test('leaves non-workspace specs (concrete/caret) untouched', () => {
     const pkg = {
-      dependencies: { '@celilo/x': 'workspace:^', zod: '^3.0.0', '@celilo/y': '^0.1.0' },
+      dependencies: { zod: '^3.0.0', '@celilo/y': '^0.1.0' },
     };
     const rewrites = rewriteWorkspacePins(pkg, new Map([['@celilo/known', '1.0.0']]));
     expect(rewrites).toEqual([]);
-    expect(pkg.dependencies).toEqual({
-      '@celilo/x': 'workspace:^',
-      zod: '^3.0.0',
-      '@celilo/y': '^0.1.0',
-    });
+    expect(pkg.dependencies).toEqual({ zod: '^3.0.0', '@celilo/y': '^0.1.0' });
+  });
+
+  // The loud-failure backstop (WORKSPACE_PACKAGE_GRAPH.md, Defect 1): a
+  // `workspace:` dep the version map can't resolve is a real error — a package
+  // dropped from the closure, or a typo'd name — not something to silently skip.
+  // Silent-skip is what let @celilo/core survive `workspace:^` into `bun pm pack`
+  // and turn npm-consumer-smoke red for days.
+  test('throws, naming the dep, on a workspace: dep absent from the version map', () => {
+    const pkg = { name: '@celilo/cli', dependencies: { '@celilo/core': 'workspace:^' } };
+    expect(() => rewriteWorkspacePins(pkg, new Map([['@celilo/other', '1.0.0']]))).toThrow(
+      /@celilo\/core/,
+    );
   });
 
   test('covers all four dependency buckets', () => {

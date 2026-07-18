@@ -17,8 +17,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { checkModuleStale } from '../../../services/module-validator/git-hygiene';
 import {
-  PACKAGES,
   REPO_ROOT,
+  getPublishPackages,
   isAncestor,
   isPublished,
   lastCommitTouching,
@@ -77,7 +77,7 @@ export function runPreflight(): PreflightReport {
   }).trim();
 
   const workspaceStale: StalenessIssue[] = [];
-  for (const pkg of PACKAGES) {
+  for (const pkg of getPublishPackages()) {
     const issue = checkStaleVersion(pkg);
     if (issue) workspaceStale.push(issue);
   }
