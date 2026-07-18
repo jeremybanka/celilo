@@ -60,7 +60,7 @@ describe('scaffold_module', () => {
     dirs.length = 0;
   });
 
-  test('generates a capability-wired module (no e2e/ dir; tests/ instead)', () => {
+  test('generates a testable, capability-wired module (unit tests + cele2e stub; no e2e/ dir)', () => {
     const target = join(tmpdir(), `scaffold-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     dirs.push(target);
     const res = scaffoldModule({
@@ -71,19 +71,35 @@ describe('scaffold_module', () => {
     });
 
     expect(res.written).toContain('manifest.yml');
+    // each hook ships with a unit test alongside it
     expect(res.written).toContain('scripts/on_install.ts');
-    expect(res.written).toContain('tests/.gitkeep');
-    // #318 Q2: no e2e/ directory
+    expect(res.written).toContain('scripts/on_install.test.ts');
+    expect(res.written).toContain('scripts/health_check.test.ts');
+    // the cele2e e2e stub lives in tests/ (post-#318 Q2 — no e2e/ directory)
+    expect(res.written).toContain('tests/my-app.e2e.test.ts');
     expect(existsSync(join(target, 'e2e'))).toBe(false);
+    expect(existsSync(join(target, 'tests/.gitkeep'))).toBe(false);
 
     const manifest = readFileSync(join(target, 'manifest.yml'), 'utf-8');
     expect(manifest).toContain('id: my-app');
     expect(manifest).toContain('name: public_web'); // requires block
     expect(manifest).toContain('zone: dmz');
 
+    // hook is the testable injectable-deps shape: exported fn + thin defineHook wrapper
     const hook = readFileSync(join(target, 'scripts/on_install.ts'), 'utf-8');
+    expect(hook).toContain('export async function myAppOnInstall(deps: MyAppOnInstallDeps)');
     expect(hook).toContain("defineHook<MyAppConfig, ['public_web', 'firewall']");
-    expect(hook).toContain("from '@celilo/capabilities'");
+    expect(hook).toContain('if (!capabilities.public_web)'); // guard the first required cap
+
+    // unit test mirrors the celilo-website pattern (createSilentLogger, throws-on-missing-cap)
+    const hookTest = readFileSync(join(target, 'scripts/on_install.test.ts'), 'utf-8');
+    expect(hookTest).toContain('createSilentLogger');
+    expect(hookTest).toContain('throws when public_web is missing');
+
+    // the e2e stub is skipped so `bun test` stays green until it's wired to cele2e
+    const e2e = readFileSync(join(target, 'tests/my-app.e2e.test.ts'), 'utf-8');
+    expect(e2e).toContain('describe.skip');
+    expect(e2e).toContain('cele2e');
   });
 
   test('rejects a non-kebab id, an unknown capability, and an output-bearing hook', () => {

@@ -57,21 +57,35 @@ TypeScript interface *is* the contract — zero drift, always current, LLM-reada
 version and which core module(s) provide it. No hand-maintained JSON schemas per
 capability.
 
-**D4 — `scaffold_module` is capability-wired and follows #318's conventions.** The
-developer names the capabilities the module provides/requires; the scaffold emits
-a `manifest.yml` (with those `provides:`/`requires:` blocks), `scripts/` hook
-stubs wired to the chosen capabilities via `@celilo/capabilities`, and — per #318
-**Q2** — **no `e2e/` directory by default**: smoke tests go in `tests/`, seed data
-in `seed/`, zone in `requires.system.zone`, and any test-env-only concern in an
-`e2e:` block inside `manifest.yml`.
+**D4 — `scaffold_module` is capability-wired, TESTABLE, and follows #318's
+conventions.** The developer names the capabilities the module provides/requires;
+the scaffold emits a `manifest.yml` (with those `provides:`/`requires:` blocks) and
+`scripts/` hooks wired to the chosen capabilities via `@celilo/capabilities`. Each
+hook is generated in the **testable injectable-deps shape** real modules use (an
+exported `<id><Hook>(deps)` fn + a thin `defineHook` wrapper), with a **`bun test`
+unit test alongside it** (mocking the injected deps — no harness needed). Per #318
+**Q2** there is **no `e2e/` directory**: the cele2e end-to-end **stub** goes in
+`tests/<id>.e2e.test.ts` (skipped), seed data in `seed/`, zone in
+`requires.system.zone`, any test-env-only concern in an `e2e:` block in
+`manifest.yml`.
 
-**D5 — Testing half is DEFERRED (gated on #318's rip-out).** #318 is actively
-rebuilding the `@celilo/e2e` internals (open operator questions: container
-caching Q3, image hosting Q4). v1 ships the **authoring** half only. When the
-consumer surface stabilizes, the testing tools wrap only the *durable* contract
-(`bun add @celilo/e2e`, the `network()` harness, `cele2e run --local <path>` per
-S3's no-filesystem-sniffing rule, Path A "deploy the real module") and reuse
-`mcp-server`'s existing run tools — they are not reimplemented here.
+*Revised 2026-07-18 after the first real run (tango-nexus): the original scaffold
+emitted an empty `tests/.gitkeep` and direct (non-testable) hooks, so the
+generated module shipped with no tests and the author skipped writing one. Root
+cause: nothing in the flow **produced** a test. The fix generates the test, in the
+shape that makes it easy — and crucially, hook unit tests need **none** of D5's
+deferred harness.*
+
+**D5 — Hook *unit* tests ship now; the e2e-*run* tooling is DEFERRED (gated on
+#318's rip-out).** The split matters: a hook unit test is a pure `bun test` with
+mocked deps and needs no harness, so the scaffold generates it (D4). What's
+deferred is a *tool that drives a real deploy* through `@celilo/e2e` — #318 is
+actively rebuilding those internals (open operator questions: container caching
+Q3, image hosting Q4). The scaffold emits a skipped cele2e **stub** as the
+placeholder. When the consumer surface stabilizes, the run tool wraps only the
+*durable* contract (`bun add @celilo/e2e`, the `network()` harness, `cele2e run
+--local <path>` per S3's no-filesystem-sniffing rule, Path A "deploy the real
+module") and reuses `mcp-server`'s existing run tools — not reimplemented here.
 
 **D6 — Everything wraps an existing callable surface.** `validate_manifest` shells
 the installed `celilo module check`; capability/hook data comes from
@@ -92,7 +106,7 @@ rules (no backend imports, no hand-built SSH, sizing is infra state, kebab-case)
 | `list_hooks` | the lifecycle hooks + one-line each | the V1 hook contract |
 | `describe_hook({name})` | a hook's inputs/outputs + the `HookContext` shape | the V1 hook contract + `@celilo/capabilities` types |
 | `validate_manifest({path})` | structured pass/fail with errors | `celilo module check <path>` (subprocess) |
-| `scaffold_module({id, provides?, requires?, zone?, ...})` | writes a capability-wired module skeleton | new logic (the one real gap — no `celilo module new` exists) |
+| `scaffold_module({id, provides?, requires?, zone?, ...})` | writes a capability-wired, **tested** module skeleton (testable hooks + a unit test each + a cele2e e2e stub) | new logic (the one real gap — no `celilo module new` exists) |
 
 ### Resources
 

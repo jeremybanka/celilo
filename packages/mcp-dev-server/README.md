@@ -43,7 +43,7 @@ Register with an MCP client (`.mcp.json` / Claude config):
 | `list_hooks` | Every lifecycle hook, its purpose, and whether it has required inputs/outputs. |
 | `describe_hook({name})` | One hook's full inputs/outputs contract. |
 | `validate_manifest({path})` | Runs `celilo module check` on a module dir; structured pass/fail. |
-| `scaffold_module({id, requires?, provides?, zone?, …})` | Generates a capability-wired module skeleton (`manifest.yml` + `scripts/` + `tests/`). |
+| `scaffold_module({id, requires?, provides?, zone?, …})` | Generates a capability-wired module skeleton: `manifest.yml` + hooks in the testable injectable-deps shape, **a unit test per hook**, and a **cele2e e2e stub** in `tests/`. Passes `validate_manifest` + `bun test` out of the box. |
 
 ## Resources
 
@@ -70,8 +70,11 @@ from `resources/list` rather than erroring.
 
 ## Status
 
-v1 covers **authoring**. The "test the module" half (driving `@celilo/e2e`) is
-deferred until the consumer surface stabilizes — see the design doc.
+v1 covers **authoring** — including generated **hook unit tests** (pure `bun
+test`, no harness needed). The full "test the module" half — *driving* a real
+deploy through `@celilo/e2e` — is deferred until that consumer surface
+stabilizes; the scaffold emits a skipped cele2e **stub** as the placeholder. See
+the design doc.
 
 Dev tool, `private`, workspace-only for now.
 

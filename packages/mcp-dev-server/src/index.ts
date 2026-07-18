@@ -110,9 +110,13 @@ Workflow to make a module "Just Work" the first time it deploys:
    TypeScript contract is the source of truth for the data shape.
 3. Learn the hook lifecycle with **list_hooks** / **describe_hook**. Module hooks
    reach remote machines ONLY through the typed primitives (never hand-built ssh).
-4. **scaffold_module** to generate a manifest.yml + scripts/ + tests/ wired to the
-   capabilities you chose.
-5. Edit, then **validate_manifest** until it passes.
+4. **scaffold_module** to generate a manifest.yml + scripts/ wired to the
+   capabilities you chose. Each hook comes in the testable injectable-deps shape
+   with a **unit test alongside it**, plus a **cele2e e2e stub** in tests/.
+5. Install the hook deps and run **bun test** — the generated unit tests must pass.
+   Keep them green as you fill in the hook bodies; flesh out the e2e stub.
+6. Run **validate_manifest** until it passes. A module isn't done until its tests
+   pass and validate_manifest is clean.
 
 Rules baked into celilo you must respect (the resources explain each):
 - Modules never import from the celilo backend — only \`@celilo/capabilities\`.
