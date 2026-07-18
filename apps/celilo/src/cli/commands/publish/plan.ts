@@ -14,7 +14,7 @@
 
 import { planConsumerPins } from './consumer-pins';
 import { planGlobalUpdate } from './global-install';
-import { PACKAGES, buildWorkspaceVersionMap, currentGitHead } from './helpers';
+import { buildWorkspaceVersionMap, currentGitHead, getPublishPackages } from './helpers';
 import { planModulePublish } from './module-registry';
 import { runPreflight } from './preflight';
 import type { PublishOptions, PublishPlan } from './types';
@@ -45,7 +45,7 @@ export function planPublish(opts: PublishOptions): PublishPlan {
 
   const workspaceResult = planWorkspace({
     mode: opts.mode,
-    packages: PACKAGES,
+    packages: getPublishPackages(),
     baseWorkspaceVersions,
     gitHead,
   });

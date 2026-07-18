@@ -43,3 +43,15 @@ jobs:
 
       - name: Unit tests
         run: mise exec -- bun run test:unit
+
+      # Release-graph gates (WORKSPACE_PACKAGE_GRAPH.md): fast, no Docker, on
+      # every PR. The sync test fails the instant a new @celilo/* package or dep
+      # edge drifts the build.ts install-closure literal from the derivation —
+      # the exact break that turned npm-consumer-smoke red for days, caught here
+      # in milliseconds instead of days later in an unrelated PR.
+      - name: Release-graph gates
+        run: |
+          mise exec -- bun test \
+            packages/e2e/tests/workspace-graph.test.ts \
+            packages/e2e/tests/workflow-trigger-paths.test.ts \
+            packages/e2e/tests/published-packages-in-sync.test.ts

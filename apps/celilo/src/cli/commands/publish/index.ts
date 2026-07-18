@@ -41,7 +41,7 @@ import {
   printPendingChangesets,
 } from './changesets';
 import { executePlan } from './execute';
-import { PACKAGES, REPO_ROOT, isPublished, readPkg } from './helpers';
+import { REPO_ROOT, getPublishPackages, isPublished, readPkg } from './helpers';
 import { displayPlan, planPublish } from './plan';
 import {
   applyReleaseTouch,
@@ -170,7 +170,7 @@ async function handleDryRun(opts: PublishOptions): Promise<never> {
 
   if (opts.mode.kind === 'alpha') {
     console.log('\nAlpha publish plan:');
-    for (const pkg of PACKAGES) {
+    for (const pkg of getPublishPackages()) {
       const { name, version } = readPkg(pkg);
       if (!name || !version) continue;
       const n = nextAlphaNumber(name, version);

@@ -43,7 +43,18 @@ on:
     paths:
       - "packages/e2e/**"
       - "packages/registry-server/**"
-      - "apps/celilo/scripts/publish.ts"
+      # The publish driver (moved from the dead apps/celilo/scripts/publish.ts).
+      - "apps/celilo/src/cli/commands/publish/**"
+      - "scripts/publish.ts"
+      # (The derived release graph lives at packages/e2e/scripts/workspace-graph.ts,
+      # already covered by packages/e2e/** above.)
+      # Every workspace package.json — the actual input to the package graph.
+      # Narrowed to workspace members (not **/package.json) so a devDependency
+      # bump in an unrelated dir doesn't fire this heavy Docker job; the cheap
+      # sync gate in ci.yml catches graph drift on every PR regardless.
+      - "apps/*/package.json"
+      - "packages/*/package.json"
+      - "package.json"
   workflow_dispatch:
 
 jobs:

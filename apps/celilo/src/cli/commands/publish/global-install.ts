@@ -17,7 +17,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PACKAGES, readGlobalInstalledVersion, readPkg } from './helpers';
+import { getPublishPackages, readGlobalInstalledVersion, readPkg } from './helpers';
 import type { GlobalUpdateItem, PackageJson } from './types';
 
 // ─── Planner ───────────────────────────────────────────────────────
@@ -97,7 +97,11 @@ export function planGlobalUpdate(input: PlanGlobalUpdateInput): GlobalUpdateItem
     return [];
   }
 
-  const ourNames = new Set(PACKAGES.map((p) => readPkg(p).name).filter((n): n is string => !!n));
+  const ourNames = new Set(
+    getPublishPackages()
+      .map((p) => readPkg(p).name)
+      .filter((n): n is string => !!n),
+  );
   const installed = Object.keys(globalPkg.dependencies ?? {}).filter((n) => ourNames.has(n));
 
   return decideGlobalUpdates({

@@ -6,21 +6,21 @@
  * install.sh runs:
  *   bun add -g @celilo/cli @celilo/event-bus @celilo/e2e
  *
- * Their transitive @celilo/* dependency closure is:
- *   @celilo/cli         → @celilo/capabilities, @celilo/cli-display, @celilo/event-bus
- *   @celilo/event-bus   → (none)
- *   @celilo/e2e         → @celilo/cli-display, @celilo/event-bus
- *   @celilo/capabilities → (none)
- *   @celilo/cli-display → (none)
+ * Which packages must land in the simulator is the transitive runtime closure
+ * of those roots — DERIVED from the live workspace by `installClosure()`, never
+ * hand-listed here. A hand-maintained list is exactly what turned this red for
+ * days when `@celilo/core` was added as a cli dep and forgotten
+ * (apps/celilo/designs/WORKSPACE_PACKAGE_GRAPH.md).
  *
- * So 5 workspace packages need to land in the simulator. We rewrite each
- * package's `workspace:^` deps to concrete `^<workspace-version>` ranges
- * OURSELVES before `bun pm pack` — we do NOT rely on bun's lock-based
- * expansion, which goes stale after a cross-caret version bump and pins
- * dependents to an unresolvable old range (ISS-0103: a `0.3→0.4`
+ * We rewrite each packed package's `workspace:^` deps to concrete
+ * `^<workspace-version>` ranges OURSELVES before `bun pm pack` — we do NOT rely
+ * on bun's lock-based expansion, which goes stale after a cross-caret version
+ * bump and pins dependents to an unresolvable old range (ISS-0103: a `0.3→0.4`
  * capabilities bump left the lock at 0.3, so packed cli pinned
- * `^0.3.0-alpha.0`, excluding the 0.4.x the sim served). package.json is
- * restored after packing so `workspace:^` stays in source.
+ * `^0.3.0-alpha.0`, excluding the 0.4.x the sim served). The rewrite map is the
+ * FULL workspace version map (every @celilo/* package), so any `workspace:` dep
+ * that can't be resolved is a genuine error and throws (see rewriteWorkspacePins).
+ * package.json is restored after packing so `workspace:^` stays in source.
  *
  * Output directory is typically `packages/e2e/.npm-registry-cache/` —
  * staged into the npm-registry-sim Docker image at build time.
@@ -32,6 +32,11 @@
 import { execSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import {
+  installClosure,
+  readWorkspace,
+  workspaceVersionMap,
+} from '../../../scripts/workspace-graph';
 import { ensureRegistryServerBundle } from '../src/registry-bundle';
 
 /**
@@ -120,7 +125,14 @@ export function rewriteWorkspacePins(
     for (const [name, spec] of Object.entries(deps)) {
       if (!spec.startsWith('workspace:')) continue;
       const version = versions.get(name);
-      if (!version) continue;
+      if (!version) {
+        throw new Error(
+          `Cannot rewrite ${bucket} "${name}": "${spec}" — ${name} is not a known ` +
+            `@celilo/* workspace package. Add it to the workspace, or fix the dep name. ` +
+            `(This is the loud failure the old hardcoded pack list lacked — ` +
+            `see apps/celilo/designs/WORKSPACE_PACKAGE_GRAPH.md.)`,
+        );
+      }
       const range = spec.slice('workspace:'.length);
       let newSpec: string;
       if (range === '*' || range === '') newSpec = '*';
@@ -134,22 +146,6 @@ export function rewriteWorkspacePins(
   }
   return rewrites;
 }
-
-/**
- * Workspace packages that install.sh's transitive @celilo/* closure depends
- * on. Hardcoded by name → relative path so a typo in package.json or a future
- * rename gets caught at build time rather than at test time. If a new
- * @celilo/* workspace package becomes a runtime dep of cli/event-bus/e2e,
- * add it here.
- */
-export const PACKAGES_TO_PACK = [
-  { name: '@celilo/cli', path: 'apps/celilo' },
-  { name: '@celilo/capabilities', path: 'packages/capabilities' },
-  { name: '@celilo/cli-display', path: 'packages/cli-display' },
-  { name: '@celilo/core', path: 'packages/core' },
-  { name: '@celilo/e2e', path: 'packages/e2e' },
-  { name: '@celilo/event-bus', path: 'packages/event-bus' },
-] as const;
 
 interface CliArgs {
   destination: string;
@@ -211,13 +207,6 @@ function pack(pkgPath: string, destination: string, versions: Map<string, string
   }
 }
 
-function workspaceVersion(pkgPath: string): string {
-  const json = JSON.parse(readFileSync(join(repoRoot(), pkgPath, 'package.json'), 'utf-8')) as {
-    version: string;
-  };
-  return json.version;
-}
-
 function main(): void {
   const { destination } = parseArgs();
 
@@ -238,17 +227,18 @@ function main(): void {
   console.log(`Packing @celilo/* packages → ${destination}`);
   console.log('');
 
-  // The name→version map used to rewrite each package's workspace:^ deps to
-  // concrete ranges that resolve against the co-packed versions (ISS-0103).
-  const versions = new Map<string, string>(
-    PACKAGES_TO_PACK.map(({ name, path }) => [name, workspaceVersion(path)]),
-  );
+  // Derive the package set + version map from the live workspace (never a
+  // hardcoded list). The rewrite map is the FULL workspace (every @celilo/*
+  // package) so any workspace: dep resolves or throws; the pack set is the
+  // runtime install closure of install.sh's roots.
+  const workspace = readWorkspace(repoRoot());
+  const versions = workspaceVersionMap(workspace);
+  const toPack = installClosure(workspace);
 
   const results: Array<{ name: string; version: string; tarball: string }> = [];
-  for (const { name, path } of PACKAGES_TO_PACK) {
-    const version = workspaceVersion(path);
-    console.log(`▸ ${name}@${version}  (${path})`);
-    const tarball = pack(path, destination, versions);
+  for (const { name, dir, version } of toPack) {
+    console.log(`▸ ${name}@${version}  (${dir})`);
+    const tarball = pack(dir, destination, versions);
     results.push({ name, version, tarball });
     console.log(`  → ${tarball}`);
     console.log('');

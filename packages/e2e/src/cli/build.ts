@@ -182,24 +182,24 @@ async function stageSimulatorInputs(pkgDir: string): Promise<void> {
 /**
  * The published @celilo/* packages the npm-registry-sim must serve so
  * install.sh's `bun add -g @celilo/cli @celilo/event-bus @celilo/e2e`
- * resolves its full transitive closure against the sim. Mirrors
- * PACKAGES_TO_PACK in scripts/pack-celilo-packages.ts (the monorepo
- * equivalent that packs from workspace source instead of fetching).
+ * resolves its full transitive closure against the sim.
  *
- * This list and PACKAGES_TO_PACK are the transitive @celilo/* closure of the
- * install.sh roots (cli, event-bus, e2e). Both are hand-maintained mirrors of a
- * graph package.json already encodes, so they drift when a new cross-dep is
- * added (ce-1bb: @celilo/core was added to @celilo/cli and neither list was
- * updated → the sim 404s core). tests/celilo-package-closure.test.ts derives the
- * closure and fails if either list drifts from it — keep them in sync there.
+ * This is the ONE place the install closure is a literal rather than derived:
+ * build.ts runs consumer-side (inside the published @celilo/e2e tarball, with
+ * NO monorepo present), so it cannot read the workspace package.json set at
+ * runtime the way the monorepo packer does. `installClosure(readWorkspace())`
+ * is the source of truth; this literal must match it, and
+ * published-packages-in-sync.test.ts fails the instant they drift (that test is
+ * why forgetting a package here can't recur — see WORKSPACE_PACKAGE_GRAPH.md).
+ * Keep this sorted the same as installClosure()'s topo output for easy diffing.
  */
 export const PUBLISHED_CELILO_PACKAGES = [
-  '@celilo/cli',
   '@celilo/capabilities',
   '@celilo/cli-display',
   '@celilo/core',
-  '@celilo/e2e',
   '@celilo/event-bus',
+  '@celilo/e2e',
+  '@celilo/cli',
 ] as const;
 
 /**
