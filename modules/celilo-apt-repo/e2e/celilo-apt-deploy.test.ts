@@ -65,7 +65,9 @@ const PEBBLE_CERT = '/usr/local/share/ca-certificates/pebble-acme-root.crt';
 // host arch first, the other only as a fallback.
 function findCeliloDeb(): { path: string; filename: string; version: string } {
   const distDir = join(REPO_ROOT, 'dist');
-  const hostArch = execSync('dpkg --print-architecture', { encoding: 'utf-8' }).trim();
+  // Host arch from process.arch (portable) — not `dpkg --print-architecture`,
+  // which doesn't exist on a macOS host. Map Node's arch to the Debian name.
+  const hostArch = process.arch === 'arm64' ? 'arm64' : 'amd64';
   for (const arch of hostArch === 'arm64' ? ['arm64', 'amd64'] : ['amd64', 'arm64']) {
     // Glob the most recent matching version. We don't pin the version
     // here so this test stays valid across @celilo/cli bumps.

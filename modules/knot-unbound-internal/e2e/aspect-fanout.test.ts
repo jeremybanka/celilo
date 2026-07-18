@@ -115,14 +115,19 @@ describe('base-module aspect fan-out (knot-unbound-internal)', () => {
       // non-api_only machine in zones {dmz, app, secure, internal} —
       // the three fleet systems above.
       progress('deploying knot-unbound-internal (fans out to fleet)', 'knot deployed');
-      await net.celilo('module deploy knot-unbound-internal', 180_000);
+      // This is the heaviest deploy in the suite: knot on dns-int PLUS the
+      // aspect fan-out (dns-client-config on 5 targets), all in one command.
+      // 180s (the lighter peers' budget) is a thin margin — a loaded full-run
+      // once timed out at the first apt-cache task under host contention while
+      // the isolated deploy finishes in ~140s. Give it 240s of headroom.
+      await net.celilo('module deploy knot-unbound-internal', 240_000);
 
       progress.done('stage 1 ok');
     } catch (err) {
       stageError = `deploy: ${err instanceof Error ? err.message : String(err)}`;
       throw err;
     }
-  }, 240_000);
+  }, 300_000);
 
   // ── Stage 1b: dns_internal handoff — system dns.primary repointed at knot ─
 
