@@ -287,7 +287,7 @@ Existing celilo-management installations:
 - [[v2/PUBLILO_CLI.md]] — the publish CLI's Phase 3 global-update logic
   becomes a special case of the mgmt module's
   `on_upstream_publish` hook.
-- [[v2/MODULES_SHIP_E2E_FIXTURES.md]] — celilo-mgmt should ship its own
+- [[v2/CELE2E_CONSUMER_FIRST.md]] — celilo-mgmt should ship its own
   e2e fixture (a "I am a management server" simulator) so it can be
   exercised in the simulated internet just like any other module.
 - [[project-management-as-netapp]] — the project-memory entry that
