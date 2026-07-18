@@ -142,10 +142,11 @@ export function rewriteWorkspacePins(
  * @celilo/* workspace package becomes a runtime dep of cli/event-bus/e2e,
  * add it here.
  */
-const PACKAGES_TO_PACK = [
+export const PACKAGES_TO_PACK = [
   { name: '@celilo/cli', path: 'apps/celilo' },
   { name: '@celilo/capabilities', path: 'packages/capabilities' },
   { name: '@celilo/cli-display', path: 'packages/cli-display' },
+  { name: '@celilo/core', path: 'packages/core' },
   { name: '@celilo/e2e', path: 'packages/e2e' },
   { name: '@celilo/event-bus', path: 'packages/event-bus' },
 ] as const;
