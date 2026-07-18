@@ -164,7 +164,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'scaffold_module',
     description:
-      'Generate a minimal, capability-wired celilo module skeleton (manifest.yml + scripts/ hook stubs + celilo/types.d.ts + tests/). Follows current conventions (no e2e/ dir). The result is designed to pass validate_manifest as a starting point.',
+      'Generate a minimal, capability-wired celilo module skeleton: manifest.yml + celilo/types.d.ts + scripts/ hooks in the TESTABLE injectable-deps shape, each with a passing unit test alongside it, plus a cele2e e2e stub in tests/ (no e2e/ dir, per current conventions). Designed to pass validate_manifest and `bun test` out of the box.',
     inputSchema: {
       type: 'object',
       required: ['id'],
