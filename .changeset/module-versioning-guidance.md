@@ -1,11 +1,17 @@
 ---
+"@celilo/mcp-dev-server": minor
 ---
 
-docs: teach module authors when to bump `version:` vs let `+N` increment
+Publish @celilo/mcp-dev-server; teach module authors version discipline
 
-A bug fix published as `0.1.0+2` because nothing taught the author that `+N` is an
-auto-assigned build/recipe revision, not a content bump. This is a teaching fix
-(no publish-flow code): the dev MCP server gains a `guide://versioning` resource
-(serves v2/MODULE_VERSIONING.md) and a versioning rule + publish step in its
-instructions, and the Module Development Guide gains a "Module Versioning" section.
-Empty changeset: docs + the private `@celilo/mcp-dev-server`, no package release.
+The module-authoring MCP server is no longer `private` — it publishes to npm so
+external (byoi) authors can `bun add` it, which is the whole point of the tool.
+
+Also teaches version discipline (the reason a bug fix mis-published as `0.1.0+2`):
+a new `guide://versioning` resource (serves `v2/MODULE_VERSIONING.md`) plus a
+versioning rule + publish step in the `instructions` blob, and a "Module
+Versioning" section in the Module Development Guide. `+N` is an auto-assigned
+build/recipe revision, not a content bump — bump `manifest.yml#version` for a fix.
+
+Bump level proposed as minor (additive) — the operator sets the first published
+version at release.
