@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ADMIN_SCOPE, TokenAuth } from './auth';
+import { IntrospectionVerifier } from './introspection';
 import { createRateLimiter } from './rate-limit';
 import { startServer } from './server';
 
@@ -507,3 +508,105 @@ async function publish(
     body,
   });
 }
+
+// ── idp introspection verify-bridge (ce-s7e) ─────────────────────────────────
+// The real publish path with an idp identity token: the token is unknown to
+// the opaque set, so authorizePackage() verifies it via RFC 7662 introspection
+// against the idp. A fake idp server stands in for authentik; revoking a token
+// there (active:false) denies the next publish.
+
+describe('publish via idp introspection (ce-s7e)', () => {
+  let idp: ReturnType<typeof Bun.serve> | null = null;
+  let idpServer: ReturnType<typeof startServer> | null = null;
+  let idpDataDir: string;
+  let idpBaseUrl: string;
+  // token → introspection claims the fake idp reports for it.
+  const claimsByToken = new Map<string, Record<string, unknown>>();
+
+  beforeEach(() => {
+    claimsByToken.clear();
+    idp = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const form = new URLSearchParams(await req.text());
+        const token = form.get('token') ?? '';
+        const claims = claimsByToken.get(token) ?? { active: false };
+        return Response.json(claims);
+      },
+    });
+    idpDataDir = mkdtempSync(join(tmpdir(), 'celilo-registry-idp-test-'));
+    idpServer = startServer({
+      dataDir: idpDataDir,
+      port: 0,
+      pathPrefix: '',
+      publicUrl: 'https://example.test',
+      // Opaque admin token still works → backward-compat coverage below.
+      auth: new TokenAuth([{ token: 'opaque-admin', scope: ADMIN_SCOPE }]),
+      introspection: new IntrospectionVerifier({
+        endpoint: `http://localhost:${idp.port}/introspect`,
+        clientId: 'celilo-registry',
+        clientSecret: 'sec',
+        adminGroup: 'celilo-admins',
+      }),
+    });
+    idpBaseUrl = `http://localhost:${idpServer.port}`;
+  });
+
+  afterEach(() => {
+    idpServer?.stop();
+    idpServer = null;
+    idp?.stop();
+    idp = null;
+    rmSync(idpDataDir, { recursive: true, force: true });
+  });
+
+  function publishTo(token: string, name = 'homebridge', vers = '1.0.0+1'): Promise<Response> {
+    const meta = Buffer.from(JSON.stringify({ name, vers }), 'utf-8');
+    const file = Buffer.from('fake netapp bytes');
+    const metaLen = Buffer.alloc(4);
+    metaLen.writeUInt32LE(meta.length, 0);
+    const fileLen = Buffer.alloc(4);
+    fileLen.writeUInt32LE(file.length, 0);
+    const body = Buffer.concat([metaLen, meta, fileLen, file]);
+    return fetch(`${idpBaseUrl}/api/v1/modules/new`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${token}` },
+      body,
+    });
+  }
+
+  test('active idp token (admin group) authorizes publish', async () => {
+    claimsByToken.set('idp-tok', { active: true, sub: 'alice', groups: ['celilo-admins'] });
+    const res = await publishTo('idp-tok');
+    expect(res.status).toBe(200);
+  });
+
+  test('active idp token not in admin group → 401', async () => {
+    claimsByToken.set('idp-tok', { active: true, sub: 'bob', groups: ['users'] });
+    const res = await publishTo('idp-tok');
+    expect(res.status).toBe(401);
+  });
+
+  test('revoked-at-idp (active:false) → next publish denied 401', async () => {
+    claimsByToken.set('idp-tok', { active: true, groups: ['celilo-admins'] });
+    expect((await publishTo('idp-tok', 'homebridge', '1.0.0+1')).status).toBe(200);
+    // Revoke at the idp — the token is now inactive.
+    claimsByToken.set('idp-tok', { active: false });
+    expect((await publishTo('idp-tok', 'homebridge', '1.0.0+2')).status).toBe(401);
+  });
+
+  test('opaque publish token still works (backward compat)', async () => {
+    const res = await publishTo('opaque-admin');
+    // 'opaque-admin' is the raw token; it authorizes via the local set,
+    // never touching introspection.
+    expect(res.status).toBe(200);
+  });
+
+  test('idp down (introspection throws) → fails closed 401', async () => {
+    idp?.stop();
+    idp = null;
+    claimsByToken.set('idp-tok', { active: true, groups: ['celilo-admins'] });
+    const res = await publishTo('idp-tok');
+    expect(res.status).toBe(401);
+  });
+});

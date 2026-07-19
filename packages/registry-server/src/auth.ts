@@ -34,7 +34,7 @@ export function hashToken(token: string): string {
 }
 
 /** Strip an optional `Bearer ` prefix and surrounding whitespace from a header. */
-function bareToken(header: string): string {
+export function bearerToken(header: string): string {
   return header.replace(/^Bearer\s+/i, '').trim();
 }
 
@@ -86,7 +86,7 @@ export class TokenAuth {
 
   /** The scope of a token (from an Authorization header value), or null if unknown. */
   scopeOf(header: string): string | null {
-    const t = bareToken(header);
+    const t = bearerToken(header);
     if (!t) return null;
     return this.scopeByHash.get(hashToken(t)) ?? null;
   }
