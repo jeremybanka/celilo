@@ -192,6 +192,7 @@ Commands:
   ipam                     Manage IP address and VMID allocations and reservations
   proxmox                  Proxmox cluster introspection (proxmox node list)
   publish                  Publish workspace packages to npm and modules to celilo.computer
+  registry                 Administer the module registry (append-safe publish-token management)
   subscribers              Manage build-bus subscribers (cross-machine publish-event delivery)
   api                      Manage remote-API access (principals, grants, authorized_keys)
   completion               Generate shell completion scripts (bash/zsh)
@@ -430,6 +431,33 @@ Examples:
   celilo dns registrations --provider namecheap
 `;
   return { success: true, message: helpText };
+}
+
+function displayRegistryHelp(): CommandResult {
+  const helpText = `
+Celilo - Module Registry Administration
+
+Usage:
+  celilo registry <subcommand> [args...]
+
+Subcommands:
+  token add <token>       Append a publish token (append-safe; never clobbers others)
+  token rm <token>        Remove one publish token, leaving the rest intact
+
+Description:
+  The celilo-registry module's publish_tokens secret is a newline-separated list
+  of bootstrap/admin publish tokens. Editing it with 'module secret set' OVERWRITES
+  the whole list, clobbering every other holder. These commands read-modify-write
+  the list instead.
+
+  Run on the host where celilo-registry is deployed (where the master key lives).
+
+Examples:
+  celilo registry token add ci-token-abc123
+  celilo registry token rm ci-token-abc123
+`;
+
+  return { success: true, message: helpText.trim() };
 }
 
 function displayCapabilityHelp(): CommandResult {
@@ -1202,6 +1230,35 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     return {
       success: false,
       error: `Unknown capability subcommand: ${parsed.subcommand}\n\nRun "celilo capability --help" for usage`,
+    };
+  }
+
+  if (parsed.command === 'registry') {
+    if (parsed.flags.help || parsed.flags.h || !parsed.subcommand) {
+      return displayRegistryHelp();
+    }
+
+    const registryFlagError = checkFlags('registry', parsed.subcommand, parsed.flags, parsed.args);
+    if (registryFlagError) return registryFlagError;
+
+    if (parsed.subcommand === 'token') {
+      const action = parsed.args[0];
+      const tokenArgs = parsed.args.slice(1);
+      const { handleRegistryTokenAdd, handleRegistryTokenRm } = await import(
+        './commands/registry-token'
+      );
+      if (action === 'add') return handleRegistryTokenAdd(tokenArgs);
+      if (action === 'rm') return handleRegistryTokenRm(tokenArgs);
+      return {
+        success: false,
+        error:
+          'Token action required (add or rm)\n\nUsage:\n  celilo registry token add <token>\n  celilo registry token rm <token>',
+      };
+    }
+
+    return {
+      success: false,
+      error: `Unknown registry subcommand: ${parsed.subcommand}\n\nRun "celilo registry --help" for usage`,
     };
   }
 
