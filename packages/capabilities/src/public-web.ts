@@ -774,17 +774,34 @@ export function createPublicWeb({
       // IP. registerHost is a DDNS upsert, so this is idempotent and overwrites
       // a stale/placeholder record (e.g. 1.2.3.4). The default hostname is
       // caddy's own configured hostname (registered by caddy's on_install), so
-      // we skip it here — mirroring the internal-DNS guard below. Missing
-      // registrar / externalIp is left non-fatal in B1; making the route path's
-      // wiring authoritative-and-loud is ce-phz (D2).
-      if (dnsRegistrar && externalIp && requestHostname !== defaultHostname) {
+      // we skip it here — mirroring the internal-DNS guard below.
+      //
+      // This wiring is AUTHORITATIVE and LOUD (D2 / ce-phz): if the public
+      // path can't be wired (no dns_registrar, no external IP, or a write
+      // error) the deploy FAILS with an actionable error rather than reporting
+      // a success that never reached clients. "Served but silently unreachable"
+      // is the exact anti-pattern this closes.
+      if (requestHostname !== defaultHostname) {
+        if (!dnsRegistrar) {
+          throw new Error(
+            `Cannot make "${requestHostname}" publicly reachable: no dns_registrar capability is available.\n` +
+              `Deploy a dns_registrar module (e.g. namecheap) so register_route can create the public A record.`,
+          );
+        }
+        if (!externalIp) {
+          throw new Error(
+            `Cannot make "${requestHostname}" publicly reachable: caddy has no known external IP.\n` +
+              `Caddy publishes its external IP (public_ip) from firewall.exposeService at install — redeploy caddy so it is available, then retry.`,
+          );
+        }
         const result = await dnsRegistrar.registerHost({
           fqdn: requestHostname,
           ip: externalIp,
         });
         if (!result.success) {
-          logger.warn(
-            `Public DNS registration for ${requestHostname} → ${externalIp} failed (non-fatal): ${result.error ?? 'unknown error'}`,
+          throw new Error(
+            `Public DNS registration for ${requestHostname} → ${externalIp} failed: ${result.error ?? 'unknown error'}.\n` +
+              `The hostname will not be publicly reachable and its TLS certificate cannot validate. Fix the dns_registrar and redeploy.`,
           );
         }
       }
@@ -795,32 +812,36 @@ export function createPublicWeb({
       // the caller's health_check depends on it.
       await onRoutesChanged?.();
 
-      // Register A record in internal DNS when available (split-horizon).
-      // Uses the firewall NAT IP (not Caddy's DMZ IP) so internal-zone
-      // users can reach the service via the iptables DNAT rules.
+      // Register A record in internal DNS when a resolver is deployed
+      // (split-horizon). Uses the firewall NAT IP (not Caddy's DMZ IP) so
+      // internal-zone users can reach the service via the iptables DNAT rules.
       // We register every hostname — the consumer's `register_route`
       // invocation is the trigger, but each hostname needs to resolve
       // internally regardless of which route prompted us.
-      if (dnsInternal && internalDnsIp && requestHostname !== defaultHostname) {
-        try {
-          // Source-based split-horizon (ISS-0156): when the default answer is the
-          // natIp, in-zone clients (who can't route to it) need caddy's zone IP.
-          // Carry it so the provider materializes per-zone view overrides; omit
-          // it on a flat network where natIp == caddyIp (no override needed).
-          const zoneRoutableValue =
-            caddyIp && internalDnsIp !== caddyIp ? caddyIp : undefined;
-          await dnsInternal.registerRecord({
-            host: requestHostname,
-            type: 'A',
-            value: internalDnsIp,
-            zoneRoutableValue,
-          });
-        } catch (error) {
-          const msg = error instanceof Error ? error.message : String(error);
-          logger.warn(
-            `Internal DNS registration for ${requestHostname} failed (non-fatal): ${msg}`,
+      //
+      // Like the public path, this is AUTHORITATIVE and LOUD (D2 / ce-phz):
+      // when an internal resolver is present (dnsInternal) the record MUST be
+      // wired — a missing target IP or a write error FAILS the deploy instead
+      // of being swallowed as a warning. (No dnsInternal at all means there is
+      // no internal zone to register in — legitimately nothing to wire.)
+      if (dnsInternal && requestHostname !== defaultHostname) {
+        if (!internalDnsIp) {
+          throw new Error(
+            `Cannot make "${requestHostname}" internally resolvable: no internal DNS target IP.\n` +
+              `Expected the firewall NAT IP or caddy's container IP (config.target_ip), but neither is set. Check caddy/firewall configuration and redeploy.`,
           );
         }
+        // Source-based split-horizon (ISS-0156): when the default answer is the
+        // natIp, in-zone clients (who can't route to it) need caddy's zone IP.
+        // Carry it so the provider materializes per-zone view overrides; omit
+        // it on a flat network where natIp == caddyIp (no override needed).
+        const zoneRoutableValue = caddyIp && internalDnsIp !== caddyIp ? caddyIp : undefined;
+        await dnsInternal.registerRecord({
+          host: requestHostname,
+          type: 'A',
+          value: internalDnsIp,
+          zoneRoutableValue,
+        });
       }
 
       return {
