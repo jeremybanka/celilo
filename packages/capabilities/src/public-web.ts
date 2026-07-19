@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DnsInternalCapability } from './dns-internal';
+import type { DnsRegistrarCapability } from './dns-registrar';
 import { MissingProviderInputError } from './errors';
 import { wrapWithLogging } from './logging';
 import type { HookLogger, RouteOps, WebRoute } from './types';
@@ -614,6 +615,21 @@ interface PublicWebCredentials {
    */
   firewallNatIp?: string;
   /**
+   * Public DNS registrar (D1 / #328). When present, register_route
+   * registers the route hostname's PUBLIC A record pointing at
+   * `externalIp` so a new hostname is reachable from a single deploy —
+   * symmetric with the internal `dnsInternal.registerRecord` above.
+   */
+  dnsRegistrar?: DnsRegistrarCapability;
+  /**
+   * The firewall's external (WAN) IP, published by caddy from its own
+   * `firewall.exposeService` at install (the `public_ip` hook output,
+   * persisted as a caddy secret). register_route points the public A
+   * record here — every hostname hits the same shared :443 ingress, so
+   * no new DNAT is needed (M1 / #328).
+   */
+  externalIp?: string;
+  /**
    * FQDNs caddy is configured to serve. A `register_route` whose
    * hostname isn't in this list throws `MissingProviderInputError`
    * targeting caddy's `managed_hostname` ensure block — the framework
@@ -664,6 +680,8 @@ export function createPublicWeb({
   routeOps,
   dnsInternal,
   firewallNatIp,
+  dnsRegistrar,
+  externalIp,
   hostnames,
   dnsManagedDomains = [],
   dnsRegistrarModuleId,
@@ -749,6 +767,27 @@ export function createPublicWeb({
         targetPort: request.targetPort,
         websocket: request.websocket,
       });
+
+      // Register the PUBLIC A record for a NEW hostname (D1 / #328) BEFORE we
+      // reconcile caddy — caddy reloads on reconcile and starts ACME, whose
+      // HTTP-01 challenge must resolve this hostname to the firewall's external
+      // IP. registerHost is a DDNS upsert, so this is idempotent and overwrites
+      // a stale/placeholder record (e.g. 1.2.3.4). The default hostname is
+      // caddy's own configured hostname (registered by caddy's on_install), so
+      // we skip it here — mirroring the internal-DNS guard below. Missing
+      // registrar / externalIp is left non-fatal in B1; making the route path's
+      // wiring authoritative-and-loud is ce-phz (D2).
+      if (dnsRegistrar && externalIp && requestHostname !== defaultHostname) {
+        const result = await dnsRegistrar.registerHost({
+          fqdn: requestHostname,
+          ip: externalIp,
+        });
+        if (!result.success) {
+          logger.warn(
+            `Public DNS registration for ${requestHostname} → ${externalIp} failed (non-fatal): ${result.error ?? 'unknown error'}`,
+          );
+        }
+      }
 
       // The route is persisted; signal the provider to reconcile its config
       // from web_routes (ISS-0035) instead of SSHing it from here, and wait
