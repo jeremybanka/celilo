@@ -293,6 +293,33 @@ have three options:
 The contract version is **declared per-manifest**, so you can migrate
 modules independently. There's no flag day.
 
+## Module Versioning — bump `version:` for content changes
+
+A published module version has two parts: **`X.Y.Z+N`**.
+
+- **`X.Y.Z`** — the **payload version**, from `manifest.yml#version`. This is the
+  version consumers see and can require. **You** own it: bump it whenever the
+  module's *content or behavior* changes in a way users should get.
+  - **patch** (`0.1.0 → 0.1.1`) — a **bug fix** or a behavior fix, no new surface.
+  - **minor** (`0.1.0 → 0.2.0`) — new capability/config/behavior, backward-compatible.
+  - **major** (`0.1.0 → 1.0.0`) — a breaking change to what the module provides.
+- **`+N`** — the **recipe revision**, **auto-assigned** by `celilo module publish`
+  (the next free slot for that `X.Y.Z` on the registry). It's a *build* revision
+  (Debian `upstream+pkgrev` model), for a **packaging/recipe change with no
+  behavior change** — e.g. a build tweak, or a dependency bump that doesn't alter
+  the output. **You never write `+N` yourself, and it is NOT a content bump.**
+
+**The trap:** if you fix a bug but leave `version: 0.1.0`, publish re-uses the
+base version and ships `0.1.0+2`. That's *wrong* for a fix — consumers can't
+require the fix, because `+N` isn't a semver bump. Edit `manifest.yml#version` to
+`0.1.1` first; it then publishes as `0.1.1+1`.
+
+> Rule of thumb: **did user-facing behavior change? → bump `X.Y.Z`.** Only a pure
+> packaging/recipe change with identical behavior justifies letting `+N`
+> increment on its own.
+
+Full model: [v2/MODULE_VERSIONING.md](../v2/MODULE_VERSIONING.md).
+
 ## IDE Validation Setup
 
 Celilo exports its Zod manifest schema as a JSON Schema file at
