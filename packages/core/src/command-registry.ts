@@ -403,6 +403,28 @@ export const COMMANDS: CommandDef[] = [
     ],
   },
   {
+    name: 'registry',
+    description: 'Administer the module registry (append-safe publish-token management)',
+    subcommands: [
+      {
+        name: 'token',
+        description: 'Manage the celilo-registry publish_tokens list (append-safe)',
+        subcommands: [
+          {
+            name: 'add',
+            description: 'Append a publish token without clobbering existing holders',
+            args: [{ name: 'token', description: 'Publish token to append' }],
+          },
+          {
+            name: 'rm',
+            description: 'Remove one publish token, leaving the rest intact',
+            args: [{ name: 'token', description: 'Publish token to remove' }],
+          },
+        ],
+      },
+    ],
+  },
+  {
     name: 'module',
     description: 'Manage modules (import, generate, configure)',
     subcommands: [

@@ -46,6 +46,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'package',
       'proxmox',
       'publish',
+      'registry',
       'restore',
       'service',
       'status',
@@ -68,6 +69,14 @@ export async function getCompletions(words: string[], current: number): Promise<
   if (command === 'capability' && currentIndex === 1) {
     const subcommands = ['list', 'info'];
     return filterSuggestions(subcommands, args[1] || '');
+  }
+
+  // Registry subcommands
+  if (command === 'registry' && currentIndex === 1) {
+    return filterSuggestions(['token'], args[1] || '');
+  }
+  if (command === 'registry' && args[1] === 'token' && currentIndex === 2) {
+    return filterSuggestions(['add', 'rm'], args[2] || '');
   }
 
   // Capability info - complete with capability names
