@@ -2418,6 +2418,34 @@ build:
     - assets/styles.css
 ```
 
+### Dependency Specs in a Module Build
+
+`celilo package` runs your `build:` in an **isolated staging copy** of the
+module, not in the monorepo. Which dependency spec is safe depends on where the
+dep lives:
+
+| Spec | Safe in a module build? | Why |
+|------|-------------------------|-----|
+| `^1.2.3` / `~1.2.3` (published npm) | ✅ | Resolves from npm during staging. |
+| `workspace:^` / `workspace:*` (sibling monorepo package) | ✅ | The packager rewrites the `workspace:` spec to a `file:` path pointing at the live monorepo member before `bun install` runs, so the bundle reflects the **current** workspace source — always fresh, no published-version lag. |
+| `file:../../some/path` (relative outside the module) | ❌ | The staging dir has no siblings; relative paths that escape the module don't resolve. |
+
+So a module that bundles a sibling monorepo package (e.g. celilo-website's
+`site/package.json` depends on `@celilo/visualizer: workspace:^`) can just build
+naturally:
+
+```yaml
+build:
+  command: cd site && bun install && bun run build
+  artifacts:
+    - site/dist/index.html
+```
+
+No `CELILO_MODULE_SOURCE_DIR` copy dance is needed — the packager resolves the
+`workspace:` dep for you (ISS-0147 / celilo#216). If a `workspace:` dep can't be
+matched to a monorepo member, `celilo package` fails loudly naming the offending
+dep rather than emitting a cryptic `bun install` error.
+
 ## Health Checks
 
 Health checks are implemented as `health_check` hook scripts. The script receives the full `HookContext` and returns structured results.
