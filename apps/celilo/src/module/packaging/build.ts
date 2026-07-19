@@ -10,6 +10,7 @@ import { validateModuleDirectory } from '../import';
 import { computeFileChecksum } from './checksum';
 import { includeNodeModulesPath } from './package-rules';
 import { signChecksums } from './signature';
+import { rewriteWorkspaceDeps } from './workspace-deps';
 
 /**
  * Checksums data structure
@@ -222,6 +223,24 @@ export async function buildModule(options: ModuleBuildOptions): Promise<ModuleBu
     const manifest = parseYaml(manifestContent);
     if (manifest.build?.command || manifest.build?.script) {
       log.info(`Building module (${manifest.build.command ? 'command' : 'script'})...`);
+
+      // Resolve `workspace:` build deps (ISS-0147 / celilo#216). The staged
+      // buildDir has no workspace root, so a sibling monorepo package pulled in
+      // via `workspace:^` won't resolve during the build's `bun install`.
+      // Rewrite those specs to `file:` paths pointing at the live monorepo
+      // members — always-fresh, no npm-pin lag, no hand-rolled
+      // CELILO_MODULE_SOURCE_DIR dance. Fails loudly naming any unresolvable dep.
+      try {
+        for (const rewrite of rewriteWorkspaceDeps(buildDir, sourceDir)) {
+          log.info(`Resolved workspace dep: ${rewrite}`);
+        }
+      } catch (rewriteError) {
+        return {
+          success: false,
+          error: rewriteError instanceof Error ? rewriteError.message : String(rewriteError),
+        };
+      }
+
       // The build runs in a staged copy of the module (buildDir), so
       // relative paths that reach outside the module (e.g. sibling packages
       // in a monorepo) don't resolve. Expose the ORIGINAL unstaged source
