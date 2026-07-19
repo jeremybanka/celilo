@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  changesetIgnoreList,
   invalidChangesetPackages,
+  missingIgnoredPackages,
   parseChangesetPackages,
 } from '../../../scripts/validate-changesets';
 
@@ -43,5 +45,27 @@ describe('invalidChangesetPackages', () => {
 
   test('empty named list → no errors (empty changeset is valid)', () => {
     expect(invalidChangesetPackages([], publishable)).toEqual([]);
+  });
+});
+
+describe('changesetIgnoreList', () => {
+  test('reads a populated ignore array', () => {
+    expect(changesetIgnoreList({ ignore: ['@celilo/e2e'] })).toEqual(['@celilo/e2e']);
+  });
+
+  test('empty / missing / non-object → []', () => {
+    expect(changesetIgnoreList({ ignore: [] })).toEqual([]);
+    expect(changesetIgnoreList({})).toEqual([]);
+    expect(changesetIgnoreList(null)).toEqual([]);
+  });
+});
+
+describe('missingIgnoredPackages (ce-i97 recurrence gate)', () => {
+  test('e2e ignore-listed → nothing missing', () => {
+    expect(missingIgnoredPackages(['@celilo/e2e'], ['@celilo/e2e'])).toEqual([]);
+  });
+
+  test('empty ignore list → e2e flagged (the exact ce-i97 bug)', () => {
+    expect(missingIgnoredPackages([], ['@celilo/e2e'])).toEqual(['@celilo/e2e']);
   });
 });
