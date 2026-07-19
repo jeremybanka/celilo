@@ -170,6 +170,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'run-hook',
       'secret',
       'status',
+      'where',
       'terraform-unlock',
       'types',
       'validate',
