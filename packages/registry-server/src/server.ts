@@ -20,7 +20,8 @@
  */
 
 import { join } from 'node:path';
-import { TokenAuth } from './auth';
+import { ADMIN_SCOPE, TokenAuth } from './auth';
+import { IntrospectionVerifier } from './introspection';
 import {
   type BootstrapEntry,
   bootstrapIndexEntry,
@@ -76,10 +77,16 @@ interface ServerOptions {
    * loaded into `auth` at startup so minted tokens survive a restart.
    */
   scopedTokenStore?: ScopedTokenStore;
+  /**
+   * RFC 7662 introspection verifier for idp identity tokens (ce-s7e). When
+   * present, a publish token unknown to the opaque set is verified against the
+   * idp and mapped to a scope. When absent, only the opaque-token path applies.
+   */
+  introspection?: IntrospectionVerifier;
 }
 
 export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve> {
-  const { dataDir, port, pathPrefix, publicUrl, auth } = options;
+  const { dataDir, port, pathPrefix, publicUrl, auth, introspection } = options;
   const storage = new RegistryStorage(dataDir);
   const scopedTokenStore =
     options.scopedTokenStore ??
@@ -134,9 +141,22 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
     return err('Unauthorized — provide a valid publish token in the Authorization header', 401);
   }
 
-  /** True when the request's token may publish/yank `pkg` (admin or exact scope). */
-  function authorizePackage(req: Request, pkg: string): boolean {
-    return auth.authorize(req.headers.get('Authorization') ?? '', pkg);
+  /**
+   * True when the request's token may publish/yank `pkg`. Two paths:
+   *   1. **Opaque publish token** (unchanged — build-bus Phase 3): a
+   *      locally-known token authorizes synchronously by admin/exact scope.
+   *   2. **idp identity token** (ce-s7e): a token unknown to the opaque set is
+   *      a candidate idp token — verified via RFC 7662 introspection and mapped
+   *      to a scope. Introspection fails CLOSED (deny) on any error.
+   */
+  async function authorizePackage(req: Request, pkg: string): Promise<boolean> {
+    const header = req.headers.get('Authorization') ?? '';
+    if (auth.authorize(header, pkg)) return true;
+    if (introspection) {
+      const scope = await introspection.scopeOf(header);
+      if (scope === ADMIN_SCOPE || scope === pkg) return true;
+    }
+    return false;
   }
 
   /** True when the request carries an admin (`*`-scoped) token — required to mint. */
@@ -242,7 +262,7 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
 
     // Scope check AFTER the name is known: a package-scoped token may publish
     // only its own package; an admin token publishes anything (ISS-0140).
-    if (!authorizePackage(req, name)) return unauthorized();
+    if (!(await authorizePackage(req, name))) return unauthorized();
 
     const fileOffset = 4 + metaLen;
     const fileLen = buf.readUInt32LE(fileOffset);
@@ -508,7 +528,7 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
           if (rl) return rl;
           const [name, version] = parts;
           if (!isValidName(name) || !isValidVersion(version)) return notFound();
-          if (!authorizePackage(req, name)) return unauthorized();
+          if (!(await authorizePackage(req, name))) return unauthorized();
           return setYanked(name, version, true);
         }
 
@@ -518,7 +538,7 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
           if (rl) return rl;
           const [name, version] = parts;
           if (!isValidName(name) || !isValidVersion(version)) return notFound();
-          if (!authorizePackage(req, name)) return unauthorized();
+          if (!(await authorizePackage(req, name))) return unauthorized();
           return setYanked(name, version, false);
         }
       }
@@ -541,6 +561,7 @@ export function startFromEnv(): void {
   const bootstrapUploadsDir = process.env.BOOTSTRAP_UPLOADS_DIR || undefined;
   const bootstrapCacheDir = process.env.BOOTSTRAP_CACHE_DIR || undefined;
   const auth = TokenAuth.fromEnv();
+  const introspection = IntrospectionVerifier.fromEnv();
 
   const server = startServer({
     dataDir,
@@ -551,6 +572,7 @@ export function startFromEnv(): void {
     bootstrapUploadsDir,
     bootstrapCacheDir,
     auth,
+    introspection,
   });
 
   const bootstrapBits = [
@@ -562,7 +584,9 @@ export function startFromEnv(): void {
   console.log(
     `[registry] listening on :${server.port} (prefix=${pathPrefix || '(none)'}, publicUrl=${publicUrl}${
       bootstrapBits ? `, bootstrap=[${bootstrapBits}]` : ''
-    }, auth=${auth.hasTokens() ? 'enabled' : 'disabled (publish will always 401)'})`,
+    }, auth=${auth.hasTokens() ? 'enabled' : 'disabled (publish will always 401)'}, introspection=${
+      introspection ? 'enabled' : 'disabled'
+    })`,
   );
 }
 
