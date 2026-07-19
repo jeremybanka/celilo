@@ -38,11 +38,33 @@ export function childProcessTransport(proc: ChildProcess): RemoteTransport {
 export function sshTransportWith(identityFile: string): (dest: string) => RemoteTransport {
   // -T: no pty (raw NDJSON pipe). -i: force the principal's key. -o
   // IdentitiesOnly=yes so a loaded agent key can't shadow the one we mean.
+  // ControlMaster=no + ControlPath=none: the RO and RW principals share one
+  // dest (celilo-api@<server>) and differ only by key, so an operator ssh
+  // config that multiplexes (Host * ControlMaster auto — %C hashes user+host,
+  // not the key) would collapse both onto whichever master connected first
+  // (RO), silently running every write as RO -> denied (126). Refusing to use
+  // or create a shared master keeps the principals isolated regardless of the
+  // operator's ssh config. (ce-h86)
   return (dest: string) =>
     childProcessTransport(
-      spawn('ssh', ['-T', '-o', 'IdentitiesOnly=yes', '-i', identityFile, dest], {
-        stdio: ['pipe', 'pipe', 'inherit'],
-      }),
+      spawn(
+        'ssh',
+        [
+          '-T',
+          '-o',
+          'IdentitiesOnly=yes',
+          '-o',
+          'ControlMaster=no',
+          '-o',
+          'ControlPath=none',
+          '-i',
+          identityFile,
+          dest,
+        ],
+        {
+          stdio: ['pipe', 'pipe', 'inherit'],
+        },
+      ),
     );
 }
 
