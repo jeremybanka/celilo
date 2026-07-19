@@ -38,6 +38,7 @@ export interface Leaf {
 export const READ_VERBS: ReadonlySet<string> = new Set([
   'list',
   'status',
+  'where',
   'get',
   'audit',
   'commands', // the MCP's own registry fetch rides the RO key

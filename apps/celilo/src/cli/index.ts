@@ -77,6 +77,7 @@ import { handleModuleUpdate } from './commands/module-update';
 import { handleModuleUpgrade } from './commands/module-upgrade';
 import { moduleVerify } from './commands/module-verify';
 import { handleModuleVersion } from './commands/module-version';
+import { handleModuleWhere } from './commands/module-where';
 import { handlePackage } from './commands/package';
 import { handleProxmoxInstanceList } from './commands/proxmox-instance-list';
 import { handleProxmoxInstanceResize } from './commands/proxmox-instance-resize';
@@ -1314,6 +1315,8 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return handleModuleList(parsed.flags);
       case 'status':
         return handleModuleStatus(parsed.args);
+      case 'where':
+        return handleModuleWhere(parsed.args, parsed.flags);
       case 'logs':
         return handleModuleLogs(parsed.args, parsed.flags);
       case 'health':

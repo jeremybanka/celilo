@@ -628,6 +628,18 @@ export const COMMANDS: CommandDef[] = [
         args: [{ name: 'id', description: 'Module ID', completion: 'module_ids' }],
       },
       {
+        name: 'where',
+        description: 'Show which host(s) serve a module (host discovery)',
+        args: [{ name: 'id', description: 'Module ID', completion: 'module_ids' }],
+        flags: [
+          {
+            name: 'json',
+            description: 'Output host discovery as stable JSON',
+            takesValue: false,
+          },
+        ],
+      },
+      {
         name: 'logs',
         description: 'Show deploy logs for a module',
         args: [{ name: 'id', description: 'Module ID', completion: 'module_ids' }],
