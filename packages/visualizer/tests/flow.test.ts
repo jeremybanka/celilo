@@ -54,6 +54,36 @@ describe('flow generator', () => {
       // the distance-field gradient steers streams away; a few edge grazes are ok
       expect(insideCount(false)).toBeLessThan(20);
     });
+
+    // Edge-seeded streams STOP at the obstacle, so its downstream shadow only
+    // gets water from the lee seeds. Without them the block merges with its own
+    // wake into one dark mass and a wordmark can't be read.
+    const shadowPoints = (leeFill: number): number => {
+      const r = generateFlow(W, H, {
+        seed: 9,
+        streams: 60,
+        dir: 'falls',
+        obstacleMask: mask,
+        snap: false,
+        leeFill,
+      });
+      let below = 0;
+      for (const s of r.streams)
+        for (const [x, y] of s.pts) if (x >= 100 && x < 156 && y > 156) below++;
+      return below;
+    };
+
+    it('smooth water fills the obstacle flow-shadow (lee seeds)', () => {
+      // NOT `> 0`: on a board this small the edge streams already graze under the
+      // block, so that assertion passes even with the lee seeds disabled and
+      // guards nothing. The invariant is that lee seeds measurably ADD fill.
+      expect(shadowPoints(1)).toBeGreaterThan(shadowPoints(0) * 1.3);
+    });
+
+    it('leeFill thins the shadow fill monotonically', () => {
+      expect(shadowPoints(1)).toBeGreaterThan(shadowPoints(0.5));
+      expect(shadowPoints(0.5)).toBeGreaterThan(shadowPoints(0));
+    });
   });
 
   it('connect-at-rocks ties streams off shorter at obstacles', () => {

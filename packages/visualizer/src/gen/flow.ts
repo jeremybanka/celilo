@@ -43,6 +43,7 @@ export interface FlowOptions {
   terminateP?: number; // 0..1 chance a rivulet ties off ON a rock/obstacle (45/90 only) and resumes beyond it
   pooling?: number; // 0..1 falls/river: near the outflow edge, slow + spread sideways into a pool
   turbulence?: number; // 0..~0.6 higher-frequency wander added to the flow heading (breaks up uniform runs)
+  leeFill?: number; // 0..1 smooth+obstacleMask: fraction of lee seeds used. 1 = fill the obstacle's whole flow-shadow; 0 = none, and the shape merges with its own wake
 }
 
 export interface FlowResult {
@@ -99,6 +100,13 @@ export interface FlowEngine {
   rocks: Rock[];
   W: number;
   H: number;
+  /**
+   * Sources just beyond the obstacle's downstream faces, which fill its
+   * flow-shadow. Empty unless `obstacleMask` is set. Structural, not density:
+   * edge-seeded streams STOP at the obstacle, so without these the shape merges
+   * with its own wake and letters can't be read.
+   */
+  leeSeeds: Point[];
   nextSeed(): Point;
   stream(seed?: Point): FlowStream | null;
 }
@@ -449,12 +457,12 @@ export function createFlowEngine(W: number, H: number, opts: FlowOptions = {}): 
     return out;
   };
 
-  return { rocks, W, H, nextSeed, stream };
+  return { rocks, W, H, leeSeeds: lee, nextSeed, stream };
 }
 
 // finite run: produce up to `streams` rivulets.
 export function generateFlow(W: number, H: number, opts: FlowOptions = {}): FlowResult {
-  const { streams = 48, dir = 'diagonal', snap = false } = opts;
+  const { streams = 48, dir = 'diagonal', snap = false, leeFill = 1 } = opts;
   const eng = createFlowEngine(W, H, opts);
   const out: FlowStream[] = [];
   const events: SimEvent[] = [];
@@ -494,9 +502,32 @@ export function generateFlow(W: number, H: number, opts: FlowOptions = {}): Flow
       for (const y of spread(streams - half, m, H - m)) seeds.push([m, y]);
     }
     for (const s of seeds) add(eng.stream(s));
+    // Edge seeds alone leave the obstacle's flow-shadow empty (streams stop AT it),
+    // so an obstacle merges with its own wake. The snap branch gets these via
+    // nextSeed(); the smooth branch seeds the edge directly, so pull them here.
+    // Their count is set by the obstacle's geometry, not the `streams` budget.
+    for (const s of thin(eng.leeSeeds, leeFill)) add(eng.stream(s));
   }
 
   return { W, H, rocks: eng.rocks, streams: out, events };
+}
+
+// Keep `frac` of a list, spread evenly across it rather than truncating — a
+// Bresenham-style accumulator, so thinning lee seeds thins the whole shadow
+// uniformly instead of leaving half the obstacle unfilled.
+function thin<T>(items: T[], frac: number): T[] {
+  if (frac >= 1) return items;
+  if (frac <= 0) return [];
+  const out: T[] = [];
+  let acc = 0;
+  for (const it of items) {
+    acc += frac;
+    if (acc >= 1) {
+      acc -= 1;
+      out.push(it);
+    }
+  }
+  return out;
 }
 
 function pickW(rng: Rng, brightPct: number): number {

@@ -1,3 +1,55 @@
+/* Bundled faces for the font dropdown. The canvas can only rasterize a family
+ * the browser actually knows — a name alone silently falls back to sans-serif,
+ * which is why "Theia" never rendered. Everything else in the dropdown is a
+ * system family that needs no declaration.
+ *
+ * To add a font: drop the file in demo/fonts/, add an @font-face per weight
+ * here, and add the family name to BUNDLED_FONTS in demo/flow.ts. */
+@font-face {
+  font-family: "Theia";
+  font-style: normal;
+  font-weight: 300;
+  font-display: block;
+  src: url("./fonts/theia-300.otf") format("opentype");
+}
+@font-face {
+  font-family: "Theia";
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url("./fonts/theia-400.otf") format("opentype");
+}
+@font-face {
+  font-family: "Theia";
+  font-style: normal;
+  font-weight: 500;
+  font-display: block;
+  src: url("./fonts/theia-500.otf") format("opentype");
+}
+
+/* Fira Sans — SIL OFL 1.1, see fonts/OFL-FiraSans.txt. Latin subset only. */
+@font-face {
+  font-family: "Fira Sans";
+  font-style: normal;
+  font-weight: 300;
+  font-display: block;
+  src: url("./fonts/fira-sans-300.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Fira Sans";
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url("./fonts/fira-sans-400.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Fira Sans";
+  font-style: normal;
+  font-weight: 500;
+  font-display: block;
+  src: url("./fonts/fira-sans-500.woff2") format("woff2");
+}
+
 :root {
   --board: #04282e;
   --trace: #46c8dc;

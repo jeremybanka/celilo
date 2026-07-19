@@ -101,7 +101,7 @@ export function drawObstacleMask(
     Math.round(board[2] + (c[2] - board[2]) * opacity),
   ];
   const body = blend(palette.stone);
-  const rim = blend(palette.trace);
+  const rim = blend(palette.stoneRim);
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const i = y * W + x;

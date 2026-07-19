@@ -14,7 +14,8 @@ export interface Palette {
   brightMin: number; // 190  — green&blue >= this => pad/ring (loaded-image masks)
   shades: [RGB, RGB, RGB]; // trace colour by rider width (1/2/3)
   hatch: RGB; // ground-fill hatch colour
-  stone: RGB; // rock / letter-obstacle body colour
+  stone: RGB; // rock / letter-obstacle body (fill) colour
+  stoneRim: RGB; // rock / letter-obstacle boundary (outline) colour
 }
 
 // Dark neon-on-dark theme (the original look).
@@ -31,6 +32,7 @@ export const DARK_PALETTE: Palette = {
   ],
   hatch: [22, 74, 86],
   stone: [26, 92, 106],
+  stoneRim: [70, 200, 220], // was palette.trace
 };
 
 // Light theme: dark traces on a pale board (printed-PCB / blueprint feel).
@@ -47,6 +49,7 @@ export const LIGHT_PALETTE: Palette = {
   ],
   hatch: [200, 214, 220],
   stone: [198, 212, 219],
+  stoneRim: [40, 120, 145], // was palette.trace
 };
 
 export const DEFAULT_PALETTE = DARK_PALETTE;

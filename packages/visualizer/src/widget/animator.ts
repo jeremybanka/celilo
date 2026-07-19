@@ -15,7 +15,13 @@ const rgb = (c: [number, number, number]) => `rgb(${c[0]},${c[1]},${c[2]})`;
 
 export interface PlayOptions {
   speed: number; // base paint rate (events/frame) before each path's speed factor
-  showJunctions: boolean;
+  /**
+   * Size+glow of the via/pad node drawn where each path terminates, 0..1.
+   * 1 = the full PCB via; 0 = none. Every path ends in one, so wherever many
+   * paths stop in the same place (a stalled corner of a letter, the outflow
+   * edge) the pads stack into a bright blob — turn this down to calm that.
+   */
+  junctionScale: number;
   palette?: Palette;
   onProgress?: (done: number, total: number) => void;
   onDone?: () => void;
@@ -82,12 +88,13 @@ export class Animator {
       ctx.stroke();
     };
     const node = (x: number, y: number, w: number, impact: boolean) => {
+      const s = opts.junctionScale;
       tctx.shadowColor = padCol;
-      tctx.shadowBlur = 12;
-      ring(tctx, x, y, w + (impact ? 5 : 3), traceCol, 1.5);
-      disc(tctx, x, y, w + 2, padCol);
+      tctx.shadowBlur = 12 * s;
+      ring(tctx, x, y, (w + (impact ? 5 : 3)) * s, traceCol, 1.5);
+      disc(tctx, x, y, (w + 2) * s, padCol);
       tctx.shadowBlur = 0;
-      disc(tctx, x, y, Math.max(1, w - 1), boardCol);
+      disc(tctx, x, y, Math.max(1, w - 1) * s, boardCol); // dark centre (via look)
     };
     const apply = (e: SimEvent, lane: Lane): void => {
       switch (e.kind) {
@@ -109,11 +116,11 @@ export class Animator {
           break;
         }
         case 'junction':
-          if (opts.showJunctions) node(e.at[0], e.at[1], e.w, false);
+          if (opts.junctionScale > 0) node(e.at[0], e.at[1], e.w, false);
           lane.head = null;
           break;
         case 'impact':
-          if (opts.showJunctions) node(e.at[0], e.at[1], e.w, true);
+          if (opts.junctionScale > 0) node(e.at[0], e.at[1], e.w, true);
           lane.head = null;
           break;
       }

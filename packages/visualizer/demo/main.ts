@@ -332,7 +332,7 @@ function run(): void {
         {
           palette: pal,
           speed: cSpeed.get(),
-          showJunctions: true,
+          junctionScale: 1,
           onProgress: (made) => {
             stats.textContent = `infinite — ${made} streams ${label}\npress STOP`;
           },
@@ -359,7 +359,7 @@ function run(): void {
     animator.play(renderBase, result.events, {
       palette: pal,
       speed: cSpeed.get(),
-      showJunctions: true,
+      junctionScale: 1,
       onProgress: (d, tot) => {
         stats.textContent = `painting ${d}/${tot}\n${summary}\ngen ${genMs}ms`;
       },
@@ -420,7 +420,7 @@ function run(): void {
   animator.play(renderBase, events, {
     palette: pal,
     speed: cSpeed.get(),
-    showJunctions: true,
+    junctionScale: 1,
     onProgress: (done, total) => {
       stats.textContent = `painting ${done}/${total}\n${summary}\ngen ${genMs}ms`;
     },
