@@ -1814,6 +1814,61 @@ one module each get a distinct `/srv/www/<slug>` directory.
 `unregister_routes()` likewise takes no arguments. It removes every
 route owned by the calling module.
 
+### `public_web` owns public reachability — wired authoritatively (#328)
+
+When you register a route on a **new public hostname** (via
+`register_route`, `publishStaticSite`, or `registerReverseProxy`),
+`public_web` **owns making that hostname publicly reachable** — not just
+served. On a route for a hostname other than caddy's default, it:
+
+1. Registers the **public A record** via `dns_registrar.registerHost({ fqdn,
+   ip: <caddy's firewall external IP> })` — idempotent (a DDNS upsert that
+   overwrites a stale/placeholder record), pointed at the shared `:443`
+   ingress caddy already opened, so **no per-hostname DNAT is needed**.
+2. Registers the matching **internal split-horizon A record** via
+   `dns_internal` when an internal resolver is deployed.
+
+This is symmetric with the serving path (`web_routes` is the source of
+truth, ISS-0035): registering a route makes the hostname *served*, *publicly
+resolvable*, and *internally resolvable* from a single `celilo module
+deploy`. You do **not** hand-wire DNS in your hook — publishing through
+`public_web` is enough.
+
+**This wiring is AUTHORITATIVE and LOUD, never best-effort (#328 / ce-phz).**
+If the public path can't be wired, `register_route` **throws and fails the
+deploy** with an actionable message rather than reporting a success that
+never reached clients — the "served but silently unreachable" anti-pattern.
+It fails loudly when:
+
+- **no `dns_registrar` provider is deployed** → "Deploy a dns_registrar
+  module (e.g. namecheap) so register_route can create the public A record."
+- **caddy has no known external IP** (its `public_ip` from
+  `firewall.exposeService` isn't available) → redeploy caddy, then retry.
+- **the registrar write fails** → "the hostname will not be publicly
+  reachable and its TLS certificate cannot validate. Fix the dns_registrar
+  and redeploy."
+- **an internal resolver is deployed but has no target IP** → the internal
+  record is required too, and a missing IP fails the deploy.
+
+A prior best-effort version swallowed these as warnings and returned
+success; that is gone. A `register_route` that returns *means* the hostname
+is wired end-to-end. (The `on_install` cert wait tolerates a hostname whose
+certificate is still converging — that's reported distinctly from
+"unhealthy" and does not relax this contract; see ce-qrn.)
+
+**What `requires: dns_registrar` on a consumer buys you.** Nothing for
+public reachability of your `public_web` routes — `public_web` reaches the
+deployed `dns_registrar` provider on its own (the framework loads *all*
+available capabilities, not only the ones you require), so a module that
+publishes through `public_web` should require **only** `public_web`.
+`requires: dns_registrar` is for a module that manages its **own** public
+hostname or custom DNS records **directly** from its hooks — e.g.
+authentik / forgejo / npm-cache-node call `dns_registrar.registerHost(...)`
+themselves. Declaring it gives you the typed, guaranteed-non-null
+`ctx.capabilities.dns_registrar`, resolvable `$capability:dns_registrar.*`
+template vars, and a deploy-ordering dependency on the registrar. If all you
+do is publish a static site or reverse proxy, don't require it.
+
 ### Capability call logging (HOOK_API_V2 D6)
 
 Every capability method call is automatically logged by the framework.
