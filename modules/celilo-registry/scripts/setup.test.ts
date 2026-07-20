@@ -75,6 +75,12 @@ function makeIdp(): IdpCapability & { calls: CreateOidcClientRequest[] } {
     async create_token() {
       return { token: 't', created: true };
     },
+    async list_tokens() {
+      return [];
+    },
+    async revoke_token() {
+      return { revoked: true };
+    },
   };
 }
 

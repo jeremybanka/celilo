@@ -53,6 +53,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'storage',
       'subscribers',
       'system',
+      'token',
       'version',
     ];
     return filterSuggestions(commands, args[0] || '');
@@ -77,6 +78,11 @@ export async function getCompletions(words: string[], current: number): Promise<
   }
   if (command === 'registry' && args[1] === 'token' && currentIndex === 2) {
     return filterSuggestions(['add', 'rm'], args[2] || '');
+  }
+
+  // Token subcommands (contributor identity tokens)
+  if (command === 'token' && currentIndex === 1) {
+    return filterSuggestions(['obtain', 'list', 'revoke'], args[1] || '');
   }
 
   // Capability info - complete with capability names

@@ -95,6 +95,12 @@ const fakeIdp: IdpCapability = {
   async create_token() {
     return { token: 'fake-token', created: true };
   },
+  async list_tokens() {
+    return [];
+  },
+  async revoke_token() {
+    return { revoked: true };
+  },
 };
 
 describe('defineHook', () => {
@@ -260,6 +266,12 @@ describe('defineCapabilityFunction', () => {
         async create_token() {
           return { token: 'fake-token', created: true };
         },
+        async list_tokens() {
+          return [];
+        },
+        async revoke_token() {
+          return { revoked: true };
+        },
       }),
     });
 
@@ -322,6 +334,12 @@ describe('defineCapabilityFunction', () => {
           },
           async create_token(): Promise<{ token: string; created: boolean }> {
             return { token: 'tok', created: true };
+          },
+          async list_tokens() {
+            return [];
+          },
+          async revoke_token(): Promise<{ revoked: boolean }> {
+            return { revoked: true };
           },
         };
       },
@@ -458,6 +476,12 @@ void defineCapabilityFunction({
     },
     async create_token() {
       return { token: 'x', created: true };
+    },
+    async list_tokens() {
+      return [];
+    },
+    async revoke_token() {
+      return { revoked: true };
     },
   }),
 });
