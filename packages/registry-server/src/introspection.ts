@@ -35,10 +35,43 @@ export interface IntrospectionConfig {
   clientSecret: string;
   /** Group whose members map to ADMIN_SCOPE (REGISTRY_ADMIN_GROUP). */
   adminGroup: string;
+  /**
+   * Group whose members may publish modules they own (REGISTRY_PUBLISHER_GROUP,
+   * ce-1ch). Configurable, not a literal. Members claim/publish per the
+   * module-owner table; admins additionally publish/reassign anything.
+   */
+  publisherGroup: string;
+}
+
+/**
+ * A verified idp identity (ce-1ch). `identify()` resolves an Authorization
+ * header to this via introspection, or null when the token is inactive/expired/
+ * unverifiable or carries no `sub` (ownership requires a stable subject).
+ */
+export interface VerifiedIdentity {
+  /**
+   * Verified subject — the owner key in the module-owner table. Optional: an
+   * admin identity may publish without one (admins need no ownership anchor),
+   * but the publisher/owner path requires it to attribute a claim.
+   */
+  sub?: string;
+  /** Member of the admin group → may publish/reassign any module. */
+  isAdmin: boolean;
+  /** Member of the publisher group → may claim + publish owned modules. */
+  isPublisher: boolean;
+  /**
+   * The group that grants this identity's publish rights (admin group when
+   * admin, else publisher group when publisher, else undefined). Recorded as
+   * the owner entry's `sourceGroup` at claim time.
+   */
+  group?: string;
 }
 
 /** Default admin group name when REGISTRY_ADMIN_GROUP is unset. */
 const DEFAULT_ADMIN_GROUP = 'celilo-admins';
+
+/** Default publisher group name when REGISTRY_PUBLISHER_GROUP is unset. */
+const DEFAULT_PUBLISHER_GROUP = 'celilo-authors';
 
 /**
  * Read introspection config from the environment (delivered by the module's
@@ -55,6 +88,7 @@ export function introspectionConfigFromEnv(): IntrospectionConfig | null {
     clientId,
     clientSecret,
     adminGroup: process.env.REGISTRY_ADMIN_GROUP?.trim() || DEFAULT_ADMIN_GROUP,
+    publisherGroup: process.env.REGISTRY_PUBLISHER_GROUP?.trim() || DEFAULT_PUBLISHER_GROUP,
   };
 }
 
@@ -116,6 +150,29 @@ export class IntrospectionVerifier {
     // expired-but-active token past us.
     if (typeof claims.exp === 'number' && claims.exp * 1000 <= Date.now()) return null;
     return claimToScope(claims, this.config.adminGroup);
+  }
+
+  /**
+   * Verify an Authorization header and resolve the caller's identity for the
+   * hybrid group + owner-table authorization (ce-1ch). Returns null on the same
+   * fail-closed conditions as {@link scopeOf}. `sub` may be absent (an admin can
+   * publish without one); the owner path in the server requires it and denies
+   * a publisher identity that lacks it.
+   */
+  async identify(header: string): Promise<VerifiedIdentity | null> {
+    const token = bearerToken(header);
+    if (!token) return null;
+    const claims = await this.introspect(token);
+    if (!claims || !claims.active) return null;
+    if (typeof claims.exp === 'number' && claims.exp * 1000 <= Date.now()) return null;
+    const isAdmin = claims.groups?.includes(this.config.adminGroup) ?? false;
+    const isPublisher = claims.groups?.includes(this.config.publisherGroup) ?? false;
+    const group = isAdmin
+      ? this.config.adminGroup
+      : isPublisher
+        ? this.config.publisherGroup
+        : undefined;
+    return { sub: claims.sub, isAdmin, isPublisher, group };
   }
 
   private async introspect(token: string): Promise<IntrospectionResult | null> {

@@ -73,10 +73,13 @@ export async function getCompletions(words: string[], current: number): Promise<
 
   // Registry subcommands
   if (command === 'registry' && currentIndex === 1) {
-    return filterSuggestions(['token'], args[1] || '');
+    return filterSuggestions(['token', 'owner'], args[1] || '');
   }
   if (command === 'registry' && args[1] === 'token' && currentIndex === 2) {
     return filterSuggestions(['add', 'rm'], args[2] || '');
+  }
+  if (command === 'registry' && args[1] === 'owner' && currentIndex === 2) {
+    return filterSuggestions(['list', 'show', 'set'], args[2] || '');
   }
 
   // Capability info - complete with capability names

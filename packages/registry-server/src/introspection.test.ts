@@ -11,6 +11,7 @@ const CONFIG = {
   clientId: 'celilo-registry',
   clientSecret: 'super-secret',
   adminGroup: 'celilo-admins',
+  publisherGroup: 'celilo-authors',
 };
 
 /** Replace global fetch with a stub returning `body` at `status`; restore after. */
@@ -51,6 +52,7 @@ describe('introspectionConfigFromEnv', () => {
     'OIDC_CLIENT_ID',
     'OIDC_CLIENT_SECRET',
     'REGISTRY_ADMIN_GROUP',
+    'REGISTRY_PUBLISHER_GROUP',
   ];
   afterEach(() => {
     for (const k of KEYS) delete process.env[k];
@@ -73,9 +75,12 @@ describe('introspectionConfigFromEnv', () => {
       clientId: 'cid',
       clientSecret: 'sec',
       adminGroup: 'celilo-admins',
+      publisherGroup: 'celilo-authors',
     });
     process.env.REGISTRY_ADMIN_GROUP = 'ops';
     expect(introspectionConfigFromEnv()?.adminGroup).toBe('ops');
+    process.env.REGISTRY_PUBLISHER_GROUP = 'authors';
+    expect(introspectionConfigFromEnv()?.publisherGroup).toBe('authors');
   });
 });
 
@@ -173,5 +178,70 @@ describe('IntrospectionVerifier.scopeOf', () => {
     const joined = logs.join('\n');
     expect(joined).not.toContain('top-secret-token');
     expect(joined).not.toContain('super-secret');
+  });
+});
+
+describe('IntrospectionVerifier.identify (ce-1ch)', () => {
+  const verifier = new IntrospectionVerifier(CONFIG);
+
+  test('admin-group member → isAdmin, group=adminGroup', async () => {
+    stubFetch(() => introspectResponse({ active: true, sub: 'alice', groups: ['celilo-admins'] }));
+    expect(await verifier.identify('Bearer t')).toEqual({
+      sub: 'alice',
+      isAdmin: true,
+      isPublisher: false,
+      group: 'celilo-admins',
+    });
+  });
+
+  test('publisher-group member → isPublisher, group=publisherGroup', async () => {
+    stubFetch(() => introspectResponse({ active: true, sub: 'bob', groups: ['celilo-authors'] }));
+    expect(await verifier.identify('Bearer t')).toEqual({
+      sub: 'bob',
+      isAdmin: false,
+      isPublisher: true,
+      group: 'celilo-authors',
+    });
+  });
+
+  test('member of neither publish group → verified but no group', async () => {
+    stubFetch(() => introspectResponse({ active: true, sub: 'carol', groups: ['users'] }));
+    expect(await verifier.identify('Bearer t')).toEqual({
+      sub: 'carol',
+      isAdmin: false,
+      isPublisher: false,
+      group: undefined,
+    });
+  });
+
+  test('admin with no sub → identified (admins publish without an ownership anchor)', async () => {
+    stubFetch(() => introspectResponse({ active: true, groups: ['celilo-admins'] }));
+    expect(await verifier.identify('Bearer t')).toEqual({
+      sub: undefined,
+      isAdmin: true,
+      isPublisher: false,
+      group: 'celilo-admins',
+    });
+  });
+
+  test('active:false → null (fail closed)', async () => {
+    stubFetch(() => introspectResponse({ active: false }));
+    expect(await verifier.identify('Bearer t')).toBeNull();
+  });
+
+  test('expired exp → null even if active', async () => {
+    const pastSec = Math.floor(Date.now() / 1000) - 60;
+    stubFetch(() =>
+      introspectResponse({ active: true, sub: 'alice', groups: ['celilo-admins'], exp: pastSec }),
+    );
+    expect(await verifier.identify('Bearer t')).toBeNull();
+  });
+
+  test('admin group is configurable, not a literal', async () => {
+    const custom = new IntrospectionVerifier({ ...CONFIG, adminGroup: 'ops', publisherGroup: 'devs' });
+    stubFetch(() => introspectResponse({ active: true, sub: 'dan', groups: ['ops'] }));
+    const id = await custom.identify('Bearer t');
+    expect(id?.isAdmin).toBe(true);
+    expect(id?.group).toBe('ops');
   });
 });

@@ -30,6 +30,7 @@ import {
   scanUploadsDir,
 } from './bootstrap';
 import { landingResponse } from './landing';
+import { ModuleOwnerStore, fileModuleOwnerPersistence } from './module-owner-store';
 import { type RateLimiter, clientIp, createRateLimiter } from './rate-limit';
 import { ScopedTokenStore, fileScopedTokenPersistence } from './scoped-token-store';
 import { type IndexEntry, RegistryStorage } from './storage';
@@ -83,6 +84,12 @@ interface ServerOptions {
    * idp and mapped to a scope. When absent, only the opaque-token path applies.
    */
   introspection?: IntrospectionVerifier;
+  /**
+   * Module-owner table for the hybrid group + owner authorization (ce-1ch).
+   * Defaults to a JSON file in `dataDir`. Records first-publish-claims so a
+   * verified non-admin publisher may only publish modules it owns.
+   */
+  moduleOwnerStore?: ModuleOwnerStore;
 }
 
 export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve> {
@@ -91,6 +98,9 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
   const scopedTokenStore =
     options.scopedTokenStore ??
     new ScopedTokenStore(fileScopedTokenPersistence(join(dataDir, 'scoped-tokens.json')));
+  const moduleOwnerStore =
+    options.moduleOwnerStore ??
+    new ModuleOwnerStore(fileModuleOwnerPersistence(join(dataDir, 'module-owners.json')));
   // Load persisted minted tokens into the in-memory authorizer.
   for (const entry of scopedTokenStore.list()) {
     auth.addHashed(entry.hash, entry.scope);
@@ -142,26 +152,73 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
   }
 
   /**
-   * True when the request's token may publish/yank `pkg`. Two paths:
-   *   1. **Opaque publish token** (unchanged — build-bus Phase 3): a
-   *      locally-known token authorizes synchronously by admin/exact scope.
-   *   2. **idp identity token** (ce-s7e): a token unknown to the opaque set is
-   *      a candidate idp token — verified via RFC 7662 introspection and mapped
-   *      to a scope. Introspection fails CLOSED (deny) on any error.
+   * True when the request's token may publish/yank `pkg`. Layered:
+   *   1. **Opaque publish token** (build-bus Phase 3): a locally-known token
+   *      authorizes synchronously by admin/exact scope.
+   *   2. **idp identity token** (ce-s7e verify-bridge + ce-1ch owner table): a
+   *      token unknown to the opaque set is verified via RFC 7662 introspection
+   *      to a {@link VerifiedIdentity}, then gated by the hybrid group + owner
+   *      rule (see {@link authorizeIdentity}). Fails CLOSED (deny) on any error.
    */
   async function authorizePackage(req: Request, pkg: string): Promise<boolean> {
     const header = req.headers.get('Authorization') ?? '';
     if (auth.authorize(header, pkg)) return true;
-    if (introspection) {
-      const scope = await introspection.scopeOf(header);
-      if (scope === ADMIN_SCOPE || scope === pkg) return true;
+    if (!introspection) return false;
+    const identity = await introspection.identify(header);
+    if (!identity) return false;
+    return authorizeIdentity(identity, pkg);
+  }
+
+  /**
+   * Hybrid group + owner-table decision for a verified identity (ce-1ch, D-C):
+   *   - **admin group** → publish anything; first publish of an unclaimed name
+   *     records ownership (so a subsequent non-admin owner check has an anchor).
+   *   - **publisher group** → unclaimed name: claim it + allow; owned by this
+   *     `sub`: allow; owned by someone else: **DENY** (confused-deputy defense).
+   *   - anything else → deny.
+   */
+  function authorizeIdentity(
+    identity: { sub?: string; isAdmin: boolean; isPublisher: boolean; group?: string },
+    pkg: string,
+  ): boolean {
+    const owner = moduleOwnerStore.get(pkg);
+    if (identity.isAdmin) {
+      // Admins publish anything; claim an unclaimed name only when we have a
+      // sub to attribute it to (an admin token without a sub still publishes).
+      if (!owner && identity.sub) {
+        moduleOwnerStore.claim(pkg, identity.sub, identity.group ?? ADMIN_SCOPE);
+      }
+      return true;
+    }
+    if (identity.isPublisher) {
+      // Ownership can't be attributed without a stable subject → deny.
+      if (!identity.sub) return false;
+      if (!owner) {
+        moduleOwnerStore.claim(pkg, identity.sub, identity.group ?? '');
+        return true;
+      }
+      return owner.ownerSub === identity.sub;
     }
     return false;
   }
 
-  /** True when the request carries an admin (`*`-scoped) token — required to mint. */
+  /** True when the request carries an admin (`*`-scoped) opaque token. */
   function authorizeAdmin(req: Request): boolean {
     return auth.isAdmin(req.headers.get('Authorization') ?? '');
+  }
+
+  /**
+   * True when the request is admin — via an opaque `*`-scoped token OR a
+   * verified idp identity in the admin group (ce-1ch). Used to gate the
+   * owner-table management endpoints; the CLI drives these with the opaque
+   * admin token, but an operator's idp admin token works too.
+   */
+  async function authorizeAdminReq(req: Request): Promise<boolean> {
+    const header = req.headers.get('Authorization') ?? '';
+    if (auth.isAdmin(header)) return true;
+    if (!introspection) return false;
+    const identity = await introspection.identify(header);
+    return identity?.isAdmin ?? false;
   }
 
   /**
@@ -342,6 +399,38 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
     return Response.json({ ok: true, repo, revoked: removed.length });
   }
 
+  /** List the whole module-owner table (ce-1ch). Admin-only. */
+  async function handleOwnerList(req: Request): Promise<Response> {
+    if (!(await authorizeAdminReq(req))) return unauthorized();
+    return Response.json({ owners: moduleOwnerStore.list() });
+  }
+
+  /** Show the owner of one module name (ce-1ch). Admin-only. */
+  async function handleOwnerShow(req: Request, name: string): Promise<Response> {
+    if (!(await authorizeAdminReq(req))) return unauthorized();
+    if (!isValidName(name)) return err('Invalid module name');
+    const owner = moduleOwnerStore.get(name);
+    if (!owner) return notFound();
+    return Response.json({ owner });
+  }
+
+  /** Reassign ownership of a module name to a new subject (ce-1ch). Admin-only. */
+  async function handleOwnerSet(req: Request, name: string): Promise<Response> {
+    if (!(await authorizeAdminReq(req))) return unauthorized();
+    if (!isValidName(name)) return err('Invalid module name');
+    let body: { ownerSub?: unknown };
+    try {
+      body = (await req.json()) as { ownerSub?: unknown };
+    } catch {
+      return err('Invalid JSON body');
+    }
+    const ownerSub = typeof body.ownerSub === 'string' ? body.ownerSub.trim() : '';
+    if (!ownerSub) return err('ownerSub is required');
+    const owner = moduleOwnerStore.reassign(name, ownerSub, 'admin-reassign');
+    console.log(`[registry] reassigned owner of ${name} → ${ownerSub}`);
+    return Response.json({ ok: true, owner });
+  }
+
   const server = Bun.serve({
     port,
     async fetch(req, srv) {
@@ -460,6 +549,22 @@ export function startServer(options: ServerOptions): ReturnType<typeof Bun.serve
         const rl = rateLimitOrNull(req, srv);
         if (rl) return rl;
         return handleRevokeToken(req);
+      }
+
+      // Module-owner table management (admin-only — ce-1ch). Matched before the
+      // generic `${apiBase}/{name}` handlers so a name of "owners" can't shadow
+      // them.
+      if (method === 'GET' && suffix === `${apiBase}/owners`) {
+        return handleOwnerList(req);
+      }
+      if (suffix.startsWith(`${apiBase}/owners/`)) {
+        const name = decodeURIComponent(suffix.slice(`${apiBase}/owners/`.length));
+        if (method === 'GET') return handleOwnerShow(req, name);
+        if (method === 'POST') {
+          const rl = rateLimitOrNull(req, srv);
+          if (rl) return rl;
+          return handleOwnerSet(req, name);
+        }
       }
 
       if (suffix.startsWith(`${apiBase}/`)) {
