@@ -159,6 +159,18 @@ export interface RegisterReverseProxyResult {
  * This is the shape that `context.capabilities.public_web` has in a hook
  * script. Consumers import this type via `@celilo/capabilities` rather
  * than redeclaring it locally.
+ *
+ * `public_web` OWNS public reachability for the routes it registers (#328):
+ * registering a route on a new hostname makes it served AND publicly
+ * resolvable (public A record via the deployed `dns_registrar`, pointed at
+ * caddy's firewall external IP) AND internally resolvable (via `dns_internal`
+ * when a resolver is deployed) — from one deploy. Consumers therefore need
+ * only `requires: public_web`; you do NOT `requires: dns_registrar` just to
+ * reach clients (public_web reaches the registrar itself). This DNS wiring is
+ * AUTHORITATIVE and LOUD (#328 / ce-phz): if a route's hostname can't be made
+ * reachable, the registering call THROWS and fails the deploy — it never
+ * reports a success that didn't reach clients ("served but silently
+ * unreachable" is the anti-pattern it closes).
  */
 export interface PublicWebCapability {
   /**
@@ -178,7 +190,11 @@ export interface PublicWebCapability {
    * Prefer this over `register_route` for new modules.
    */
   registerReverseProxy(request: RegisterReverseProxyRequest): Promise<RegisterReverseProxyResult>;
-  /** Primitive: register a single route. */
+  /**
+   * Primitive: register a single route. For a new hostname this also wires
+   * public + internal DNS authoritatively (see the interface note above):
+   * it throws and fails the deploy if the hostname can't be made reachable.
+   */
   register_route(request: RegisterRouteRequest): Promise<RegisterRouteResult>;
   /** Primitive: upload static assets for an already-registered route. */
   upload_static_assets(request: UploadStaticAssetsRequest): Promise<UploadStaticAssetsResult>;
