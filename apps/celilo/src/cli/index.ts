@@ -443,8 +443,11 @@ Usage:
   celilo registry <subcommand> [args...]
 
 Subcommands:
-  token add <token>       Append a publish token (append-safe; never clobbers others)
-  token rm <token>        Remove one publish token, leaving the rest intact
+  token add <token>            Append a publish token (append-safe; never clobbers others)
+  token rm <token>             Remove one publish token, leaving the rest intact
+  owner list                   List the module-owner table (who may publish what)
+  owner show <module>          Show the owner of one module name
+  owner set <module> <sub>     Reassign a module name to a new owner (admin)
 
 Description:
   The celilo-registry module's publish_tokens secret is a newline-separated list
@@ -452,11 +455,19 @@ Description:
   the whole list, clobbering every other holder. These commands read-modify-write
   the list instead.
 
+  The module-owner table (owner *) gates which module NAMES a verified publisher
+  may publish: the first verified publisher of an unclaimed name owns it
+  (first-publish-claims); thereafter only that owner or an admin may publish it.
+  'owner set' is the admin reassignment. These read the admin token from the local
+  publish_tokens list; pass --registry to target a non-default registry.
+
   Run on the host where celilo-registry is deployed (where the master key lives).
 
 Examples:
   celilo registry token add ci-token-abc123
-  celilo registry token rm ci-token-abc123
+  celilo registry owner list
+  celilo registry owner show homebridge
+  celilo registry owner set homebridge alice
 `;
 
   return { success: true, message: helpText.trim() };
@@ -1290,6 +1301,21 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         success: false,
         error:
           'Token action required (add or rm)\n\nUsage:\n  celilo registry token add <token>\n  celilo registry token rm <token>',
+      };
+    }
+
+    if (parsed.subcommand === 'owner') {
+      const action = parsed.args[0];
+      const ownerArgs = parsed.args.slice(1);
+      const { handleRegistryOwnerList, handleRegistryOwnerShow, handleRegistryOwnerSet } =
+        await import('./commands/registry-owner');
+      if (action === 'list') return handleRegistryOwnerList(parsed.flags);
+      if (action === 'show') return handleRegistryOwnerShow(ownerArgs, parsed.flags);
+      if (action === 'set') return handleRegistryOwnerSet(ownerArgs, parsed.flags);
+      return {
+        success: false,
+        error:
+          'Owner action required (list, show, or set)\n\nUsage:\n  celilo registry owner list\n  celilo registry owner show <module>\n  celilo registry owner set <module> <owner-sub>',
       };
     }
 

@@ -226,3 +226,89 @@ describe('RegistryClient.publish — Cargo binary protocol', () => {
     ).rejects.toThrow('token invalid');
   });
 });
+
+// ── module-owner admin endpoints (ce-1ch) ─────────────────────────────────────
+
+describe('RegistryClient owner methods', () => {
+  let fetchSpy: ReturnType<typeof spyOn>;
+
+  beforeEach(() => {
+    fetchSpy = spyOn(globalThis, 'fetch');
+  });
+  afterEach(() => {
+    fetchSpy.mockRestore();
+  });
+
+  test('listOwners GETs /owners with the admin token and returns the array', async () => {
+    const owners = [
+      {
+        moduleName: 'homebridge',
+        ownerSub: 'alice',
+        claimedAt: 'T',
+        sourceGroup: 'celilo-authors',
+      },
+    ];
+    fetchSpy.mockResolvedValue(new Response(JSON.stringify({ owners }), { status: 200 }));
+    const client = new RegistryClient('https://reg.example.com');
+    const result = await client.listOwners('admin-tok');
+    const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://reg.example.com/api/v1/modules/owners');
+    expect((init.headers as Record<string, string>).Authorization).toBe('admin-tok');
+    expect(result).toEqual(owners);
+  });
+
+  test('listOwners throws the server error detail on failure', async () => {
+    fetchSpy.mockResolvedValue(
+      new Response(JSON.stringify({ errors: [{ detail: 'Unauthorized' }] }), { status: 401 }),
+    );
+    const client = new RegistryClient('https://reg.example.com');
+    await expect(client.listOwners('nope')).rejects.toThrow('Unauthorized');
+  });
+
+  test('getOwner returns null on 404 (unclaimed)', async () => {
+    fetchSpy.mockResolvedValue(new Response(null, { status: 404 }));
+    const client = new RegistryClient('https://reg.example.com');
+    expect(await client.getOwner('never-claimed', 'admin-tok')).toBeNull();
+  });
+
+  test('getOwner returns the owner entry on 200', async () => {
+    const owner = {
+      moduleName: 'caddy',
+      ownerSub: 'bob',
+      claimedAt: 'T',
+      sourceGroup: 'celilo-admins',
+    };
+    fetchSpy.mockResolvedValue(new Response(JSON.stringify({ owner }), { status: 200 }));
+    const client = new RegistryClient('https://reg.example.com');
+    expect(await client.getOwner('caddy', 'admin-tok')).toEqual(owner);
+  });
+
+  test('setOwner POSTs ownerSub and returns the updated entry', async () => {
+    const owner = {
+      moduleName: 'homebridge',
+      ownerSub: 'carol',
+      claimedAt: 'T',
+      sourceGroup: 'admin-reassign',
+    };
+    fetchSpy.mockResolvedValue(new Response(JSON.stringify({ ok: true, owner }), { status: 200 }));
+    const client = new RegistryClient('https://reg.example.com');
+    const result = await client.setOwner('homebridge', 'carol', 'admin-tok');
+    const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://reg.example.com/api/v1/modules/owners/homebridge');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body as string)).toEqual({ ownerSub: 'carol' });
+    expect(result).toEqual(owner);
+  });
+
+  test('setOwner throws the server error detail on failure', async () => {
+    fetchSpy.mockResolvedValue(
+      new Response(JSON.stringify({ errors: [{ detail: 'ownerSub is required' }] }), {
+        status: 400,
+      }),
+    );
+    const client = new RegistryClient('https://reg.example.com');
+    await expect(client.setOwner('homebridge', '', 'admin-tok')).rejects.toThrow(
+      'ownerSub is required',
+    );
+  });
+});

@@ -422,6 +422,38 @@ export const COMMANDS: CommandDef[] = [
           },
         ],
       },
+      {
+        name: 'owner',
+        description: 'Administer the module-owner table (who may publish which module names)',
+        subcommands: [
+          {
+            name: 'list',
+            description: 'List the whole module-owner table',
+            flags: [
+              { name: 'registry', description: 'Registry URL', takesValue: true },
+            ],
+          },
+          {
+            name: 'show',
+            description: 'Show the owner of one module name',
+            args: [{ name: 'module', description: 'Module name to look up' }],
+            flags: [
+              { name: 'registry', description: 'Registry URL', takesValue: true },
+            ],
+          },
+          {
+            name: 'set',
+            description: 'Reassign a module name to a new owner (admin)',
+            args: [
+              { name: 'module', description: 'Module name to reassign' },
+              { name: 'owner-sub', description: 'New owner subject (idp sub)' },
+            ],
+            flags: [
+              { name: 'registry', description: 'Registry URL', takesValue: true },
+            ],
+          },
+        ],
+      },
     ],
   },
   {

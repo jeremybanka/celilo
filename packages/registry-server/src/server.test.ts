@@ -547,6 +547,7 @@ describe('publish via idp introspection (ce-s7e)', () => {
         clientId: 'celilo-registry',
         clientSecret: 'sec',
         adminGroup: 'celilo-admins',
+        publisherGroup: 'celilo-authors',
       }),
     });
     idpBaseUrl = `http://localhost:${idpServer.port}`;
@@ -608,5 +609,163 @@ describe('publish via idp introspection (ce-s7e)', () => {
     claimsByToken.set('idp-tok', { active: true, groups: ['celilo-admins'] });
     const res = await publishTo('idp-tok');
     expect(res.status).toBe(401);
+  });
+});
+
+// ── module-owner table: hybrid group + owner authorization (ce-1ch) ──────────
+// A verified idp publisher may publish only module names it owns. The first
+// verified publisher of an unclaimed name claims it (first-publish-claims);
+// another publisher is then DENIED (confused-deputy defense). Admins publish or
+// reassign anything.
+
+describe('module-owner authorization (ce-1ch)', () => {
+  let idp: ReturnType<typeof Bun.serve> | null = null;
+  let srv: ReturnType<typeof startServer> | null = null;
+  let dir: string;
+  let url: string;
+  const claimsByToken = new Map<string, Record<string, unknown>>();
+
+  beforeEach(() => {
+    claimsByToken.clear();
+    idp = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const form = new URLSearchParams(await req.text());
+        const token = form.get('token') ?? '';
+        return Response.json(claimsByToken.get(token) ?? { active: false });
+      },
+    });
+    dir = mkdtempSync(join(tmpdir(), 'celilo-registry-owner-test-'));
+    srv = startServer({
+      dataDir: dir,
+      port: 0,
+      pathPrefix: '',
+      publicUrl: 'https://example.test',
+      auth: new TokenAuth([{ token: 'opaque-admin', scope: ADMIN_SCOPE }]),
+      introspection: new IntrospectionVerifier({
+        endpoint: `http://localhost:${idp.port}/introspect`,
+        clientId: 'celilo-registry',
+        clientSecret: 'sec',
+        adminGroup: 'celilo-admins',
+        publisherGroup: 'celilo-authors',
+      }),
+    });
+    url = `http://localhost:${srv.port}`;
+  });
+
+  afterEach(() => {
+    srv?.stop();
+    srv = null;
+    idp?.stop();
+    idp = null;
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  function publish(token: string, name: string, vers: string): Promise<Response> {
+    const meta = Buffer.from(JSON.stringify({ name, vers }), 'utf-8');
+    const file = Buffer.from('fake netapp bytes');
+    const metaLen = Buffer.alloc(4);
+    metaLen.writeUInt32LE(meta.length, 0);
+    const fileLen = Buffer.alloc(4);
+    fileLen.writeUInt32LE(file.length, 0);
+    const body = Buffer.concat([metaLen, meta, fileLen, file]);
+    return fetch(`${url}/api/v1/modules/new`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${token}` },
+      body,
+    });
+  }
+
+  test('publisher claims an unclaimed name on first publish', async () => {
+    claimsByToken.set('alice-tok', { active: true, sub: 'alice', groups: ['celilo-authors'] });
+    expect((await publish('alice-tok', 'homebridge', '1.0.0+1')).status).toBe(200);
+    // The owner endpoint (admin) now shows alice owns it.
+    const res = await fetch(`${url}/api/v1/modules/owners/homebridge`, {
+      headers: { Authorization: 'Bearer opaque-admin' },
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { owner: { ownerSub: string; sourceGroup: string } };
+    expect(body.owner.ownerSub).toBe('alice');
+    expect(body.owner.sourceGroup).toBe('celilo-authors');
+  });
+
+  test('owner may publish more versions of a name it owns', async () => {
+    claimsByToken.set('alice-tok', { active: true, sub: 'alice', groups: ['celilo-authors'] });
+    expect((await publish('alice-tok', 'homebridge', '1.0.0+1')).status).toBe(200);
+    expect((await publish('alice-tok', 'homebridge', '1.0.0+2')).status).toBe(200);
+  });
+
+  test('CONFUSED DEPUTY: a different publisher cannot publish someone else’s name', async () => {
+    claimsByToken.set('alice-tok', { active: true, sub: 'alice', groups: ['celilo-authors'] });
+    claimsByToken.set('bob-tok', { active: true, sub: 'bob', groups: ['celilo-authors'] });
+    expect((await publish('alice-tok', 'homebridge', '1.0.0+1')).status).toBe(200);
+    // Bob is a valid publisher but does NOT own homebridge → denied.
+    expect((await publish('bob-tok', 'homebridge', '1.0.0+2')).status).toBe(401);
+  });
+
+  test('an identity in neither publish group is denied even when verified', async () => {
+    claimsByToken.set('carol-tok', { active: true, sub: 'carol', groups: ['users'] });
+    expect((await publish('carol-tok', 'anything', '1.0.0+1')).status).toBe(401);
+  });
+
+  test('admin group may publish any name and claims it', async () => {
+    claimsByToken.set('admin-tok', { active: true, sub: 'ops', groups: ['celilo-admins'] });
+    expect((await publish('admin-tok', 'caddy', '1.0.0+1')).status).toBe(200);
+    const res = await fetch(`${url}/api/v1/modules/owners/caddy`, {
+      headers: { Authorization: 'Bearer opaque-admin' },
+    });
+    expect((await res.json() as { owner: { ownerSub: string } }).owner.ownerSub).toBe('ops');
+  });
+
+  test('admin reassign lets a new owner publish the name', async () => {
+    claimsByToken.set('alice-tok', { active: true, sub: 'alice', groups: ['celilo-authors'] });
+    claimsByToken.set('bob-tok', { active: true, sub: 'bob', groups: ['celilo-authors'] });
+    expect((await publish('alice-tok', 'homebridge', '1.0.0+1')).status).toBe(200);
+    // Bob denied before reassignment.
+    expect((await publish('bob-tok', 'homebridge', '1.0.0+2')).status).toBe(401);
+    // Admin reassigns homebridge to bob.
+    const reassign = await fetch(`${url}/api/v1/modules/owners/homebridge`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer opaque-admin', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ownerSub: 'bob' }),
+    });
+    expect(reassign.status).toBe(200);
+    // Now bob may publish.
+    expect((await publish('bob-tok', 'homebridge', '1.0.0+2')).status).toBe(200);
+  });
+
+  test('owner list endpoint requires admin', async () => {
+    const anon = await fetch(`${url}/api/v1/modules/owners`);
+    expect(anon.status).toBe(401);
+    const ok = await fetch(`${url}/api/v1/modules/owners`, {
+      headers: { Authorization: 'Bearer opaque-admin' },
+    });
+    expect(ok.status).toBe(200);
+    expect((await ok.json() as { owners: unknown[] }).owners).toEqual([]);
+  });
+
+  test('owner reassign requires admin (a plain publisher cannot)', async () => {
+    claimsByToken.set('alice-tok', { active: true, sub: 'alice', groups: ['celilo-authors'] });
+    const res = await fetch(`${url}/api/v1/modules/owners/homebridge`, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer alice-tok', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ownerSub: 'alice' }),
+    });
+    expect(res.status).toBe(401);
+  });
+
+  test('owner show for an unclaimed name → 404', async () => {
+    const res = await fetch(`${url}/api/v1/modules/owners/never-claimed`, {
+      headers: { Authorization: 'Bearer opaque-admin' },
+    });
+    expect(res.status).toBe(404);
+  });
+
+  test('an idp admin token may drive the owner endpoints too', async () => {
+    claimsByToken.set('admin-tok', { active: true, sub: 'ops', groups: ['celilo-admins'] });
+    const res = await fetch(`${url}/api/v1/modules/owners`, {
+      headers: { Authorization: 'Bearer admin-tok' },
+    });
+    expect(res.status).toBe(200);
   });
 });

@@ -114,6 +114,28 @@ function writeTokens(store: TokenStore, tokens: string[]): void {
 }
 
 /**
+ * Resolve the local admin/bootstrap publish token (ce-1ch) — the first
+ * bootstrap line with no package scope (a bare `<token>`), which the admin
+ * owner-management endpoints require. Runs on-mgr where publish_tokens lives.
+ * Returns the raw token or a CommandError describing what's missing.
+ */
+export async function resolveAdminToken(): Promise<string | CommandError> {
+  const store = await readTokenStore();
+  if (isError(store)) return store;
+  // A scoped line is `<token> <package>`; the admin/bootstrap token is a bare
+  // single-field line. Pick the first one.
+  const admin = store.tokens.find((line) => line.split(/\s+/).length === 1);
+  if (!admin) {
+    return {
+      success: false,
+      error:
+        'No admin publish token found in publish_tokens.\n\nAdd one with: celilo registry token add <admin-token>',
+    };
+  }
+  return admin;
+}
+
+/**
  * Handle `celilo registry token add <token>`.
  * Appends a token to publish_tokens without clobbering existing holders.
  * Idempotent — adding a token that's already present is a no-op.
