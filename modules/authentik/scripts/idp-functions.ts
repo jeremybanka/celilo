@@ -102,6 +102,20 @@ export function createAuthentikIdp(deps: CreateAuthentikIdpDeps): IdpCapability 
     return mappings;
   }
 
+  /**
+   * Resolve a username to its authentik pk. Throws if the user is absent —
+   * token operations can't proceed without a real account.
+   */
+  async function findUserId(username: string): Promise<number> {
+    const resp = (await authentikApiJson(
+      `/api/v3/core/users/?username=${encodeURIComponent(username)}`,
+    )) as { results: Array<{ pk: number }> };
+    if (resp.results.length === 0) {
+      throw new Error(`user '${username}' not found. Call create_user first.`);
+    }
+    return resp.results[0].pk;
+  }
+
   async function ensureGroup(name: string): Promise<string> {
     const data = (await authentikApiJson(
       `/api/v3/core/groups/?name=${encodeURIComponent(name)}`,
@@ -293,15 +307,7 @@ export function createAuthentikIdp(deps: CreateAuthentikIdpDeps): IdpCapability 
       const { username, identifier, description } = request;
 
       // Find the user by username so we can mint a token for their pk.
-      const userResp = (await authentikApiJson(
-        `/api/v3/core/users/?username=${encodeURIComponent(username)}`,
-      )) as { results: Array<{ pk: number }> };
-      if (userResp.results.length === 0) {
-        throw new Error(
-          `Cannot create token: user '${username}' not found. Call create_user first.`,
-        );
-      }
-      const userId = userResp.results[0].pk;
+      const userId = await findUserId(username);
 
       // Idempotency: if a token with this identifier already exists,
       // return it as-is. Authentik's `key` field on a token is the
@@ -348,6 +354,51 @@ export function createAuthentikIdp(deps: CreateAuthentikIdpDeps): IdpCapability 
       )) as { key: string };
 
       return { token: view.key, created: true };
+    },
+
+    async list_tokens(request) {
+      const { username } = request;
+      const userId = await findUserId(username);
+
+      // Only `intent: 'api'` tokens — the long-lived service/publish tokens
+      // create_token mints. Session/recovery tokens authentik manages
+      // internally aren't contributor-facing and would be noise (and un-
+      // revocable via this path).
+      const data = (await authentikApiJson(`/api/v3/core/tokens/?user=${userId}`)) as {
+        results: Array<{
+          identifier: string;
+          description?: string;
+          expiring?: boolean;
+          expires?: string | null;
+          intent?: string;
+        }>;
+      };
+
+      return data.results
+        .filter((t) => t.intent === 'api')
+        .map((t) => ({
+          identifier: t.identifier,
+          description: t.description ?? '',
+          expiring: t.expiring ?? false,
+          expires: t.expires ?? null,
+        }));
+    },
+
+    async revoke_token(request) {
+      const { identifier } = request;
+
+      // Token endpoints route by `identifier`, not pk (see the create_token
+      // note). A DELETE on a missing identifier 404s — treat that as an
+      // idempotent no-op so `revoke` is safe to re-run.
+      const resp = await authentikApi(`/api/v3/core/tokens/${encodeURIComponent(identifier)}/`, {
+        method: 'DELETE',
+      });
+      if (resp.status === 404) return { revoked: false };
+      if (!resp.ok) {
+        const body = await resp.text();
+        throw new Error(`Failed to revoke token '${identifier}': ${resp.status} ${body}`);
+      }
+      return { revoked: true };
     },
   };
 }
