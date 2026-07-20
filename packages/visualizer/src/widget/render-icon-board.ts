@@ -198,7 +198,7 @@ export function renderIconBoard(
     animator.play(base, result.events, {
       palette: opts.palette,
       speed: instant ? Math.max(1, result.events.length) : opts.paintSpeed,
-      showJunctions: true,
+      junctionScale: 1,
       onDone: () => {
         if (destroyed || myGen !== generation) return;
         painted = true;

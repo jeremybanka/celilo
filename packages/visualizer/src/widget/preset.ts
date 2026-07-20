@@ -55,6 +55,14 @@ export interface CeliloMarkOptions {
   turbulence: number;
   /** fraction of bright/thick traces, 0..1 */
   brightPct: number;
+  /**
+   * Fraction of lee seeds used, 0..1 — the water filling the letterform's
+   * flow-shadow. 1 fills it; 0 lets each letter merge with its own wake.
+   * smooth geometry only (the 45/90 path gets these via the engine).
+   */
+  leeFill: number;
+  /** size+glow of the via/pad node at each stream terminus, 0..1. 0 = none */
+  junctionScale: number;
   /** opacity the letterform obstacle is drawn at, 0..1 */
   obstacleOpacity: number;
   // --- animation ---
@@ -86,6 +94,8 @@ export const CELILO_MARK_PRESET: CeliloMarkOptions = {
   pooling: 0,
   turbulence: 0,
   brightPct: 0.1,
+  leeFill: 1,
+  junctionScale: 1,
   obstacleOpacity: 0,
   paintSpeed: 1,
   pulse: { intensity: 0.33, density: 0.2, color: '#ffffff', speed: 0.15 },

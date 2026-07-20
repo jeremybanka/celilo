@@ -51,9 +51,14 @@ export function renderCeliloMark(
 
   // --- build the two-layer canvas structure inside the container ---
   // trace layer accumulates the painted copper; head layer is the glow overlay.
+  // Responsive: fill the container up to the mark's logical width (set in
+  // sizeCanvases), and shrink to fit on anything narrower (e.g. a phone).
+  // A fixed inline-block at opts.width px overflowed small viewports.
   const wrap = document.createElement('div');
   wrap.style.position = 'relative';
-  wrap.style.display = 'inline-block';
+  wrap.style.display = 'block';
+  wrap.style.width = '100%';
+  wrap.style.marginInline = 'auto'; // stay centred when the container is wider than the mark
   wrap.style.lineHeight = '0';
   const traceCanvas = document.createElement('canvas');
   const headCanvas = document.createElement('canvas');
@@ -87,12 +92,21 @@ export function renderCeliloMark(
     );
     const W = Math.round(opts.width * dpr);
     const H = Math.round(opts.height * dpr);
-    for (const c of [traceCanvas, headCanvas]) {
-      c.width = W;
-      c.height = H;
-      c.style.width = `${opts.width}px`;
-      c.style.height = `${opts.height}px`;
-    }
+    // Cap the display size at the logical width; the backing store stays W×H
+    // (crisp) while CSS scales the on-screen box down to fit a narrow container.
+    wrap.style.maxWidth = `${opts.width}px`;
+    traceCanvas.width = W;
+    traceCanvas.height = H;
+    // In-flow, block: full container width, height derived from the W:H backing
+    // store so the aspect ratio is preserved as it scales.
+    traceCanvas.style.display = 'block';
+    traceCanvas.style.width = '100%';
+    traceCanvas.style.height = 'auto';
+    headCanvas.width = W;
+    headCanvas.height = H;
+    // Absolute overlay: fill the wrap (which is sized by the trace canvas above).
+    headCanvas.style.width = '100%';
+    headCanvas.style.height = '100%';
     return { W, H };
   }
 
@@ -156,6 +170,7 @@ export function renderCeliloMark(
       terminateP: opts.connectAtObstacle,
       pooling: opts.pooling,
       turbulence: opts.turbulence * 0.6,
+      leeFill: opts.leeFill,
       obstacleMask: mask,
     });
     if (destroyed || myGen !== generation) return;
@@ -168,7 +183,7 @@ export function renderCeliloMark(
       palette: opts.palette,
       // reduced motion: collapse the paint-in to effectively one frame, then no pulse.
       speed: reduce ? result.events.length : opts.paintSpeed,
-      showJunctions: true,
+      junctionScale: opts.junctionScale,
       onDone: () => {
         if (destroyed || myGen !== generation) return;
         if (reduce) return; // static mark, no steady-state loop

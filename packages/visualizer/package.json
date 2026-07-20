@@ -26,7 +26,7 @@
     "directory": "packages/visualizer"
   },
   "scripts": {
-    "dev": "bun demo/index.html",
+    "dev": "bun demo/index.html demo/flow.html",
     "test": "bun test tests/",
     "typecheck": "tsc --noEmit"
   },
