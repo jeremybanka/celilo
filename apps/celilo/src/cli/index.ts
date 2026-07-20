@@ -194,6 +194,7 @@ Commands:
   proxmox                  Proxmox cluster introspection (proxmox node list)
   publish                  Publish workspace packages to npm and modules to celilo.computer
   registry                 Administer the module registry (append-safe publish-token management)
+  token                    Manage contributor identity tokens (idp-issued per-user publish tokens)
   subscribers              Manage build-bus subscribers (cross-machine publish-event delivery)
   api                      Manage remote-API access (principals, grants, authorized_keys)
   completion               Generate shell completion scripts (bash/zsh)
@@ -456,6 +457,41 @@ Description:
 Examples:
   celilo registry token add ci-token-abc123
   celilo registry token rm ci-token-abc123
+`;
+
+  return { success: true, message: helpText.trim() };
+}
+
+function displayTokenHelp(): CommandResult {
+  const helpText = `
+Celilo - Contributor Identity Tokens (idp-issued, per-user)
+
+Usage:
+  celilo token <subcommand> [args...]
+
+Subcommands:
+  obtain --user <username>    Mint (or return) a per-user API token for publishing
+  list   --user <username>    List a user's API tokens (metadata only, no secret)
+  revoke <identifier>         Revoke a token by identifier; next publish denied
+
+Options:
+  --user <username>           The idp user the token is bound to
+  --identifier <id>           Token identifier (default: celilo-publish-<user>)
+  --description <text>        Human-readable description (obtain only)
+
+Description:
+  Issues per-user API tokens from the idp (authentik) so a module contributor
+  authenticates publishes AS THEMSELVES — no admin/shared token on their machine.
+  The token is consumed by 'celilo author init'. Shown once at mint; the idp
+  stores it hashed and celilo persists nothing.
+
+  Distinct from 'celilo registry token add/rm', which manages the raw bootstrap
+  publish_tokens list. Run on the host where the idp is deployed (celilo-mgr).
+
+Examples:
+  celilo token obtain --user alice
+  celilo token list --user alice
+  celilo token revoke celilo-publish-alice
 `;
 
   return { success: true, message: helpText.trim() };
@@ -1260,6 +1296,27 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     return {
       success: false,
       error: `Unknown registry subcommand: ${parsed.subcommand}\n\nRun "celilo registry --help" for usage`,
+    };
+  }
+
+  if (parsed.command === 'token') {
+    if (parsed.flags.help || parsed.flags.h || !parsed.subcommand) {
+      return displayTokenHelp();
+    }
+
+    const tokenFlagError = checkFlags('token', parsed.subcommand, parsed.flags, parsed.args);
+    if (tokenFlagError) return tokenFlagError;
+
+    const { handleTokenObtain, handleTokenList, handleTokenRevoke } = await import(
+      './commands/token'
+    );
+    if (parsed.subcommand === 'obtain') return handleTokenObtain(parsed.args, parsed.flags);
+    if (parsed.subcommand === 'list') return handleTokenList(parsed.args, parsed.flags);
+    if (parsed.subcommand === 'revoke') return handleTokenRevoke(parsed.args, parsed.flags);
+
+    return {
+      success: false,
+      error: `Unknown token subcommand: ${parsed.subcommand}\n\nRun "celilo token --help" for usage`,
     };
   }
 

@@ -425,6 +425,46 @@ export const COMMANDS: CommandDef[] = [
     ],
   },
   {
+    name: 'token',
+    description: 'Manage contributor identity tokens (idp-issued per-user publish tokens)',
+    subcommands: [
+      {
+        name: 'obtain',
+        description: 'Mint (or return) a per-user API token bound to an idp identity',
+        args: [{ name: 'username', description: 'The idp user the token is bound to' }],
+        flags: [
+          { name: 'user', description: 'The idp user the token is bound to', takesValue: true },
+          {
+            name: 'identifier',
+            description: 'Token identifier (default: celilo-publish-<user>)',
+            takesValue: true,
+          },
+          {
+            name: 'description',
+            description: 'Human-readable description shown in the idp',
+            takesValue: true,
+          },
+        ],
+      },
+      {
+        name: 'list',
+        description: "List a user's API tokens (metadata only, never the secret)",
+        args: [{ name: 'username', description: 'The idp user whose tokens to list' }],
+        flags: [
+          { name: 'user', description: 'The idp user whose tokens to list', takesValue: true },
+        ],
+      },
+      {
+        name: 'revoke',
+        description: 'Revoke a token by identifier; the next publish with it is denied',
+        args: [{ name: 'identifier', description: 'Token identifier to revoke' }],
+        flags: [
+          { name: 'identifier', description: 'Token identifier to revoke', takesValue: true },
+        ],
+      },
+    ],
+  },
+  {
     name: 'module',
     description: 'Manage modules (import, generate, configure)',
     subcommands: [

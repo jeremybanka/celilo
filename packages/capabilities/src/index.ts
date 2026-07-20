@@ -110,6 +110,10 @@ export type {
   CreateUserResult,
   CreateTokenRequest,
   CreateTokenResult,
+  ListTokensRequest,
+  TokenInfo,
+  RevokeTokenRequest,
+  RevokeTokenResult,
 } from './idp';
 export type {
   SourceForgeCapability,

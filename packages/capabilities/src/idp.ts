@@ -65,6 +65,33 @@ export interface CreateTokenResult {
   created: boolean;
 }
 
+export interface ListTokensRequest {
+  /** Username whose API tokens to list. Must already exist. */
+  username: string;
+}
+
+/** Metadata for one API token. Never carries the bearer string. */
+export interface TokenInfo {
+  /** Stable identifier (API-side primary key), used to revoke. */
+  identifier: string;
+  /** Human-readable description. */
+  description: string;
+  /** True if the token has an expiry. */
+  expiring: boolean;
+  /** ISO expiry timestamp when `expiring`, else null. */
+  expires: string | null;
+}
+
+export interface RevokeTokenRequest {
+  /** Identifier of the token to revoke (as shown by `list_tokens`). */
+  identifier: string;
+}
+
+export interface RevokeTokenResult {
+  /** True if a token was deleted; false if none with that identifier existed. */
+  revoked: boolean;
+}
+
 /**
  * Public interface exposed by the `idp` capability to consuming modules.
  */
@@ -94,4 +121,18 @@ export interface IdpCapability {
    * it as an encrypted secret reachable by future hook invocations.
    */
   create_token(request: CreateTokenRequest): Promise<CreateTokenResult>;
+
+  /**
+   * List a user's API tokens (metadata only — never the bearer string,
+   * which the idp only exposes at creation). Backs `celilo token list`.
+   */
+  list_tokens(request: ListTokensRequest): Promise<TokenInfo[]>;
+
+  /**
+   * Revoke an API token by identifier. Idempotent: revoking a token that
+   * doesn't exist returns `{ revoked: false }` rather than throwing. Backs
+   * `celilo token revoke`; the next publish with the revoked token is denied
+   * at the registry (introspection sees it inactive).
+   */
+  revoke_token(request: RevokeTokenRequest): Promise<RevokeTokenResult>;
 }
