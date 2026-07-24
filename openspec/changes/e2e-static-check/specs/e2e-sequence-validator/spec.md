@@ -2,12 +2,12 @@
 
 ### Requirement: Pre-flight validation aborts before Docker
 
-`net.runCeliloSequence(steps)` SHALL validate the whole sequence against manifest data before
-any container is started. It SHALL walk the steps in order, maintaining a model of celilo
-state (imported set, deployed set, per-module config and secret sets, approved-aspect set),
-collect **every** violation without short-circuiting, and — if any exist — throw a single
-error naming each offending step index, its original line, and a concrete suggested fix. If
-the sequence is clean, it SHALL run each step the way `net.celilo()` runs it today.
+`net.runCeliloSequence(steps)` SHALL validate the whole sequence against manifest data
+before any container starts. It SHALL walk the steps in order, modeling celilo state
+(imported/deployed sets, per-module config and secret sets, approved aspects), collect
+**every** violation without short-circuiting, and if any exist throw one error naming each
+offending step index, its line, and a suggested fix. A clean sequence SHALL run each step
+as `net.celilo()` does today.
 
 #### Scenario: Violations reported before spin-up
 

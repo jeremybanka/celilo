@@ -3,12 +3,11 @@
 ### Requirement: isp-router capability provider
 
 The `greenwave` module SHALL provide an `isp-router` capability that manages the ISP
-router over its REST API. The capability SHALL expose `get_public_ip()`,
-`add_port_forward(opts)`, and `list_port_forwards()`. All router interaction SHALL use
-the REST API (authenticate for a session cookie, read/write configuration objects, log
-out) and SHALL NOT use SSH. The module SHALL be config-only — it stores credentials and
-provides capabilities and SHALL NOT provision infrastructure via Terraform, because the
-router already exists.
+router over its REST API, exposing `get_public_ip()`, `add_port_forward(opts)`, and
+`list_port_forwards()`. All router interaction SHALL use the REST API (session-cookie
+auth, read/write config objects, log out), never SSH. The module SHALL be config-only
+(stores credentials, provides capabilities) and SHALL NOT provision infrastructure via
+Terraform — the router already exists.
 
 #### Scenario: Report the WAN public IP
 

@@ -2,15 +2,11 @@
 
 ### Requirement: Bootstrap provisions Celilo onto an existing host via Ansible
 
-The system SHALL provide an Ansible playbook, run from the operator's own machine, that
-provisions a Celilo management server onto an **already-running** Ubuntu or macOS host. The
-playbook SHALL NOT create that host, and SHALL NOT create Proxmox networks/VLANs, an LXC
-container, firewall rules, or TLS — those are out of scope for this path. Proxmox access SHALL
-be configured with an API key.
-
-The playbook SHALL install runtime dependencies, install the Celilo application, initialize
-the SQLite database, generate `CELILO_SECRET_KEY` and an admin password, create the initial
-admin user, install a systemd service, and serve the management UI over HTTP.
+The system SHALL provide an Ansible playbook, run from the operator's machine, that
+provisions a Celilo management server onto an **already-running** Ubuntu or macOS host
+(NOT creating the host, Proxmox networks/VLANs, an LXC, firewall rules, or TLS — out of
+scope; Proxmox access uses an API key). It SHALL install dependencies + Celilo, init the
+SQLite DB, generate secrets + admin user, install a systemd service, and serve the UI over HTTP.
 
 #### Scenario: Fresh provision of an existing host
 

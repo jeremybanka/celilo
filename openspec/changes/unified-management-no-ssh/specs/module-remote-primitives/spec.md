@@ -3,11 +3,10 @@
 ### Requirement: Modules reach remote systems only through typed primitives
 
 A module hook SHALL reach a remote system only through a celilo runtime primitive
-(`ctx.probe`, `ctx.converge`, `ctx.applyRenderedConfig`, `ctx.restartService`/
-`reloadService`, `ctx.runAppCommand`/`runAppCommandWithSecret`, `ctx.waitFor`,
-`ctx.tailLog`/`grepLog`, `ctx.fetchFile`/`pushFile`/`streamBackup`/`streamRestore`) or a
-typed capability method. A module hook SHALL NOT hand-build a raw `ssh`/`child_process`
-call. SSH SHALL exist only inside Ansible's transport and the primitives' implementations.
+(`ctx.probe`, `ctx.converge`, `ctx.applyRenderedConfig`, `ctx.runAppCommand`,
+`ctx.waitFor`, `ctx.tailLog`, `ctx.streamBackup`, and peers) or a typed capability
+method. It SHALL NOT hand-build a raw `ssh`/`child_process` call. SSH SHALL exist only
+inside Ansible's transport and the primitives' own implementations.
 
 #### Scenario: Hook restarts a service
 

@@ -2,13 +2,12 @@
 
 ### Requirement: celilo publish command surface
 
-The publish flow SHALL be exposed as a top-level `celilo publish` subcommand within
-`@celilo/cli`, replacing `scripts/publish.ts`. It SHALL provide subcommands `publish modules
-[<name>]`, `publish e2e`, `publish status`, and `publish history`, and flags `--dry-run`,
-`--release-touch`, `--alpha`, `--promote <pkg>@<v>`, `--allow-stale`, and `-y`. Every
-subcommand SHALL be registered in the completion infrastructure and pass the completion
-coverage test. During migration `scripts/publish.ts` SHALL remain a passthrough preserving the
-existing flag surface.
+The publish flow SHALL be a top-level `celilo publish` subcommand in `@celilo/cli`,
+replacing `scripts/publish.ts`. It SHALL provide `publish modules [<name>]`, `publish
+e2e`, `publish status`, and `publish history`, with flags `--dry-run`, `--release-touch`,
+`--alpha`, `--promote <pkg>@<v>`, `--allow-stale`, and `-y`. Every subcommand SHALL be
+registered in completion and pass the coverage test. During migration `scripts/publish.ts`
+SHALL remain a passthrough preserving the flag surface.
 
 #### Scenario: Passthrough preserves muscle memory
 

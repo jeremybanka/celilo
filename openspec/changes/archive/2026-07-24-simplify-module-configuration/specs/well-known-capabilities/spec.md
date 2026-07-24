@@ -36,11 +36,11 @@ that states the security rationale.
 ### Requirement: Module variables are classified so standard modules need no infra config
 
 A module manifest SHALL declare only app-specific values. Infrastructure-tier values —
-hostname and zone (from the well-known capability), zone network config (VLAN / gateway
-/ subnet), VMID and container IP (IPAM-allocated), inventory keys (auto-derived), and
-capability-sourced values — SHALL be supplied by Celilo rather than the user. Modules
-MAY declare `resources.vm` defaults (cores / memory / rootfs_size) that the user MAY
-override; these are recommended defaults, not canonical deployed-instance sizing.
+hostname and zone (from the well-known capability), zone network config (VLAN/gateway/
+subnet), VMID and container IP (IPAM-allocated), inventory keys (auto-derived), and
+capability-sourced values — SHALL be supplied by Celilo, not the user. Modules MAY declare
+overridable `resources.vm` defaults (cores/memory/rootfs_size) — recommended defaults, not
+canonical instance sizing.
 
 #### Scenario: A well-known module imports with zero infrastructure config
 

@@ -2,11 +2,11 @@
 
 ### Requirement: Web frontend stack and single-origin serving
 
-celilo SHALL provide a web frontend as a React + TypeScript single-page app built with
-Vite, using tRPC for the type-safe API, TanStack Query for server state, Jotai for shared
-client state, and React Router for routing. The Bun backend SHALL be the single origin: it
-SHALL serve the built SPA (falling back to `index.html` for client routes), host the core
-tRPC API, and proxy module APIs — so no separate reverse proxy is required for API routing.
+celilo SHALL provide a web frontend as a React + TypeScript SPA built with Vite, using
+tRPC (type-safe API), TanStack Query (server state), Jotai (shared client state), and
+React Router. The Bun backend SHALL be the single origin: serving the built SPA (falling
+back to `index.html` for client routes), hosting the core tRPC API, and proxying module
+APIs — no separate reverse proxy needed for API routing.
 
 #### Scenario: SPA served with client-route fallback
 
@@ -20,13 +20,12 @@ tRPC API, and proxy module APIs — so no separate reverse proxy is required for
 
 ### Requirement: Module-provided UI via federation
 
-A module MAY ship its own UI that the core app loads at runtime via Module Federation and
-renders inside an error boundary in the shared browser context (trusting the vetted
-module; no sandbox in this iteration). A module's UI contribution SHALL be organized as a
-`ui/` directory (frontend React components) and a `trpc/` directory (the module's tRPC
-backend, which also handles capability-driven configuration requests from other modules).
-The module UI entry point SHALL conform to a shared interface enforced via the TypeScript
-`satisfies` operator, and the manifest SHALL point to the built UI via a `ui.module_path`.
+A module MAY ship a UI the core app loads at runtime via Module Federation, rendered in an
+error boundary in the shared browser context (vetted module, no sandbox this iteration). A
+module's UI SHALL be a `ui/` directory (React components) plus a `trpc/` directory (its
+tRPC backend, which also serves capability-driven config requests). The UI entry point
+SHALL conform to a shared interface (TypeScript `satisfies`); the manifest SHALL point to
+the built UI via `ui.module_path`.
 
 #### Scenario: Core app renders a module UI
 

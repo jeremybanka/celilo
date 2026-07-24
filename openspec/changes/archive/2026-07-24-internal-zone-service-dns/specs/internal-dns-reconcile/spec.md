@@ -3,13 +3,10 @@
 ### Requirement: Service-name records resolve to the reachable ingress
 
 Internal split-horizon DNS records for user-facing **service names** (e.g.
-`www.<domain>`, `auth.<domain>`) SHALL resolve to the firewall's `natIp` (its LAN-side
-DNAT ingress), NOT to the provider's zone-side container IP, so that systems in the
-`internal` placement zone can reach the service through the firewall's DNAT.
-
-Container **hostname** records (inter-service identity) SHALL continue to resolve to the
-provider's zone-side container IP. External DNS SHALL continue to resolve to the
-firewall's external IP.
+`www.<domain>`, `auth.<domain>`) SHALL resolve to the firewall's `natIp` (LAN-side DNAT
+ingress), NOT the provider's zone-side container IP, so `internal`-zone systems reach the
+service via the firewall's DNAT. Container **hostname** records SHALL keep resolving to the
+provider's zone-side IP; external DNS SHALL keep resolving to the firewall's external IP.
 
 #### Scenario: Service name resolved from the internal zone
 
