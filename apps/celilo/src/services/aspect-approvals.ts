@@ -1,7 +1,7 @@
 /**
  * Aspect approvals — operator consent for a module's base-module aspect.
  *
- * Per v2/CELILO_BASE.md D2: when an operator imports a module that
+ * Per openspec/specs/base-module-aspects/spec.md D2: when an operator imports a module that
  * declares a `base_module_aspect`, they consent to that aspect's
  * scope (applicable_zones + triggers) ONCE at import time. The
  * consent is recorded in the `aspect_approvals` table and consulted

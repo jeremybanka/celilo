@@ -12,7 +12,7 @@
  * Calls restoreFromArtifactFile, then runs Drizzle migrations on the
  * restored DB so a backup from an older celilo still opens cleanly.
  *
- * Phase 4 of v2/SYSTEM_BACKUP_TERRAFORM_STATE.md.
+ * Phase 4 of openspec/specs/management-server-backup/spec.md.
  */
 
 import { existsSync } from 'node:fs';

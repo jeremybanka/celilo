@@ -1,6 +1,6 @@
 /**
  * Behavior tests for the celilo-mgmt module's on_backup / on_restore
- * hooks (Phase 3 of v2/SYSTEM_BACKUP_TERRAFORM_STATE.md).
+ * hooks (Phase 3 of openspec/specs/management-server-backup/spec.md).
  *
  * We import the hook scripts directly and call their handlers with a
  * synthesized HookContext, then assert on the side-effects (files

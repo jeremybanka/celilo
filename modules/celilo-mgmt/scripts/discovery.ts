@@ -3,7 +3,7 @@
  *
  * Pure parsers (parseInternalNetwork, parseNameservers, chooseDns) are
  * separated from the IO wrappers so they can be unit-tested without a
- * host — see discovery.test.ts. Per v2/NETWORK_CONFIG_TO_FIREWALL.md,
+ * host — see discovery.test.ts. Per openspec/specs/progressive-zone-disclosure/spec.md,
  * celilo-mgmt discovers the `internal` network + DNS at install rather
  * than relying on hard-coded defaults.
  */

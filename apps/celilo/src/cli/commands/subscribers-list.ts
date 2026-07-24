@@ -1,7 +1,7 @@
 /**
  * `celilo subscribers list` — show registered build-bus subscribers.
  *
- * Reads the static-config subscriber list ([[v2/BUILD_BUS.md]] Phase
+ * Reads the static-config subscriber list ([[openspec/changes/build-bus-poll-cd/proposal.md]] Phase
  * 2-lite — registry-server switchboard is deferred). Doesn't print
  * the HMAC secret in cleartext — only a truncated hash so operators
  * can disambiguate subscribers without leaking credentials into

@@ -127,4 +127,4 @@ this; lunacycle would copy forgejo's task verbatim.
 
 - Issues: ISS-0095 (this), ISS-0094 (caddy→natIp; this is the companion that makes 0094
   safe to deploy), ISS-0114/0115 (the bare-ref rule + capability-chain), ISS-0096.
-- Docs: v2/INTERNAL_ZONE_SERVICE_DNS.md, v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md.
+- Docs: v2/INTERNAL_ZONE_SERVICE_DNS.md, openspec/specs/internal-dns-split-horizon/spec.md.

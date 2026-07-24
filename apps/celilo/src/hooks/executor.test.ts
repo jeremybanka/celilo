@@ -469,7 +469,7 @@ describe('Hook Executor', () => {
       // cross_module_read is a privilege granted by the framework to the
       // hooks that use it (backup/restore), not a provider-loaded
       // capability. It must not block other hooks like on_install
-      // (regression: celilo-mgmt deploy, v2/NETWORK_CONFIG_TO_FIREWALL.md).
+      // (regression: celilo-mgmt deploy, openspec/specs/progressive-zone-disclosure/spec.md).
       expect(checkRequiredCapabilities('on_install', ['cross_module_read'], {})).toBeNull();
       // Real missing providers still flagged alongside a privilege.
       const mixed = checkRequiredCapabilities('on_install', ['cross_module_read', 'idp'], {});

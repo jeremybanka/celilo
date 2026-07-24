@@ -2,7 +2,7 @@
  * Umbrella planner — composes the per-phase planners into a single
  * `PublishPlan`.
  *
- * The planner is the value-add of v2/PUBLILO_CLI.md Phase 2: it does
+ * The planner is the value-add of openspec/changes/publilo-cli/proposal.md Phase 2: it does
  * all the world-reads (npm view, git log, fs walks) and produces a
  * typed description of every side effect the executor will perform.
  * Dry-run prints the plan and exits; a real publish confirms the plan

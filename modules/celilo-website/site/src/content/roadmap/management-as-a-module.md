@@ -43,4 +43,4 @@ Bootstrap the standby and restore from the primary's backup, and you have an
 identical box ready to take over. The special case disappears; the control plane
 is deployed, backed up, and upgraded exactly like every other module in the fleet.
 
-<!-- ponytail: starter content — source of record: v2/MANAGEMENT_AS_NETAPP.md -->
+<!-- ponytail: starter content — source of record: openspec/specs/management-as-module/spec.md -->

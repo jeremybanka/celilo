@@ -31,4 +31,4 @@ One command. The envelope describes itself, so restore doesn't need flags tellin
 it what kind of system it's rebuilding — it reads that from the artifact.
 
 <!-- ponytail: starter content — replace with the authoritative writeup.
-     Source of record: v2/SYSTEM_BACKUP_TERRAFORM_STATE.md -->
+     Source of record: openspec/specs/management-server-backup/spec.md -->

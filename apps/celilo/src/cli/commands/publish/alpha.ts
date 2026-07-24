@@ -1,11 +1,11 @@
 /**
  * Alpha-tagging logic — `--alpha` publish + `--promote` graduation.
  *
- * The semantics live in `v2/FIRST_PUBLILO_ALPHA_TAGGING.md`; this
+ * The semantics live in `openspec/specs/alpha-publish-tagging/spec.md`; this
  * module is the implementation surface those flags drive. Per
- * v2/PUBLILO_CLI.md Phase 3, the alpha-specific helpers live here
+ * openspec/changes/publilo-cli/proposal.md Phase 3, the alpha-specific helpers live here
  * (not in helpers.ts) so it's clear where to look when extending the
- * model — e.g. to add `--beta` once `v2/BUILD_BUS.md`'s validation
+ * model — e.g. to add `--beta` once `openspec/changes/build-bus-poll-cd/proposal.md`'s validation
  * signal lands.
  *
  * Two-layer design for testability:

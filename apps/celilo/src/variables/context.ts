@@ -148,7 +148,7 @@ function autoDeriveInventoryVariables(
  * its deployed systems. `$self:` supports the optional `[N]` array-index suffix
  * (e.g. `$self:domains[0]`). `$infra:` references a provider's deployed system
  * by name (the replacement for the old `$self:target_ip` — see
- * v2/MODULE_SYSTEMS_ADDRESSING.md). Non-string values and strings that don't
+ * openspec/specs/module-systems-addressing/spec.md). Non-string values and strings that don't
  * start with one of those prefixes are returned unchanged.
  */
 function resolveSelfRefsInObject(
@@ -323,7 +323,7 @@ export async function buildResolutionContext(
     }
   }
 
-  // Deployed-system recording (v2/MODULE_SYSTEMS_ADDRESSING.md).
+  // Deployed-system recording (openspec/specs/module-systems-addressing/spec.md).
   // Record this module's system(s) into module_systems at generate time, so
   // `$infra:<name>.…` resolves in templates. The address comes from:
   //   - machine pool      → the machine's own IP; no vmid (no container).
@@ -468,7 +468,7 @@ export async function buildResolutionContext(
       providerSystems,
     );
 
-    // Evaluate computed-field markers (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md
+    // Evaluate computed-field markers (openspec/specs/internal-dns-split-horizon/spec.md
     // D1) in the PROVIDER's context, so consumers — both `$capability:` template
     // refs AND `variables.imports` — see the real value (e.g. domain_list as an
     // array) rather than the raw marker. Only build the provider lookup when a
@@ -498,7 +498,7 @@ export async function buildResolutionContext(
     systemConfigMap[row.key] = row.value;
   }
 
-  // LXC nameserver list (v2/LXC_INTERNAL_DNS.md). Proxmox's `nameserver` is a
+  // LXC nameserver list (openspec/specs/lxc-dns-at-birth/spec.md). Proxmox's `nameserver` is a
   // space-separated primary/secondary list. Compose it so every celilo-built
   // LXC boots with a working resolver — before Ansible's apt update, and
   // independent of which Proxmox node it lands on (the nodes' DNS defaults
@@ -566,7 +566,7 @@ export async function buildResolutionContext(
   // Build the `$infra:<name>.<field>` lookup from the systems recorded above
   // (proxmox/machine at generate; DigitalOcean gets refreshed at deploy from
   // terraform outputs). This is what lets `$infra:` resolve in templates.
-  // v2/MODULE_SYSTEMS_ADDRESSING.md.
+  // openspec/specs/module-systems-addressing/spec.md.
   let infraSystemsMap: Record<string, import('./types').InfraSystemFields> = {};
   if (module?.manifestData) {
     const { buildInfraSystemsMap } = await import('../services/deployed-systems');

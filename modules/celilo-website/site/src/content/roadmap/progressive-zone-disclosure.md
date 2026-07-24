@@ -37,4 +37,4 @@ Deploy the firewall, name its networks, and Celilo can allocate in them. Your
 topology reveals itself one module at a time, and Celilo never pretends to know
 more than it does.
 
-<!-- ponytail: starter content — source of record: v2/NETWORK_CONFIG_TO_FIREWALL.md -->
+<!-- ponytail: starter content — source of record: openspec/specs/progressive-zone-disclosure/spec.md -->

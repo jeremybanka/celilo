@@ -30,7 +30,7 @@ export interface InventoryHost {
   /**
    * The management box deploying to itself (127.0.0.1) uses Ansible's
    * local connection — no SSH, no ansible_host/key. See
-   * v2/CELILO_BOOTSTRAP_VIRTUAL_PACKAGE.md.
+   * openspec/specs/bootstrap-meta-package/spec.md.
    */
   local?: boolean;
 }
@@ -201,7 +201,7 @@ export function buildHostVars(moduleId: string, db: DbClient): Record<string, un
   }
 
   // The host's IP is sourced from the deployed-systems model now, not a
-  // `target_ip` config row (v2/MODULE_SYSTEMS_ADDRESSING.md). Emit it as the
+  // `target_ip` config row (openspec/specs/module-systems-addressing/spec.md). Emit it as the
   // `target_ip` host_var so Ansible templates that reference `{{ target_ip }}`
   // (zone files, DNS record tasks) keep working. Single-system modules have one.
   const recordedSystems = getModuleSystems(moduleId, db);
@@ -266,7 +266,7 @@ export function extractInventoryHost(moduleId: string, db: DbClient): InventoryH
   }
 
   // The host's IP now comes from the deployed-systems model, not a `target_ip`
-  // config row (v2/MODULE_SYSTEMS_ADDRESSING.md). Inject it so the
+  // config row (openspec/specs/module-systems-addressing/spec.md). Inject it so the
   // ansible_host derivation below and the Ansible `{{ target_ip }}` host_var
   // (zone files, DNS record tasks) resolve. Single-system modules have one.
   const recordedSystems = getModuleSystems(moduleId, db);

@@ -214,7 +214,7 @@ export const EnsureSchema = z.object({
 export type Ensure = z.infer<typeof EnsureSchema>;
 
 /**
- * A computed capability field (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D1).
+ * A computed capability field (openspec/specs/internal-dns-split-horizon/spec.md D1).
  *
  * Declared alongside `data`, but derived ON ACCESS from other values via the
  * `value:` DSL (see src/variables/computed/) and never persisted. The result
@@ -275,7 +275,7 @@ export const LifecycleHookSchema = z.object({
 /**
  * Build-bus upstream-publish hook. Fires when a publish event lands
  * on the local event bus from the receiver daemon
- * ([[v2/BUILD_BUS.md]] Phase 4). Each module can declare multiple
+ * ([[openspec/changes/build-bus-poll-cd/proposal.md]] Phase 4). Each module can declare multiple
  * entries, each with its own match rule + action script.
  *
  * The action script runs with `CELILO_EVENT_PAYLOAD` in its env (the
@@ -326,7 +326,7 @@ export const SystemResourceSchema = z.object({
 });
 
 /**
- * One system a module deploys (v2/MODULE_SYSTEMS_ADDRESSING.md). A module
+ * One system a module deploys (openspec/specs/module-systems-addressing/spec.md). A module
  * declares 0..N of these under `requires.systems`. `name` is the stable
  * authoring-time handle — referenced in templates via `$infra:<name>.…` and the
  * per-system key in `module_systems`. `resources` carries the per-system machine
@@ -390,7 +390,7 @@ export const ModuleSubscriptionSchema = z
     handler: z.string().min(1).optional(),
     /**
      * Name of one of THIS module's own hooks to invoke when a matching event
-     * fires (v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md). The framework synthesizes
+     * fires (openspec/specs/event-driven-hook-subscriptions/spec.md). The framework synthesizes
      * a `celilo events run-hook` handler that runs the hook in a
      * fault-isolated subprocess with backend access (DB, capabilities,
      * secrets). Mutually exclusive with `handler`.
@@ -445,7 +445,7 @@ export const ModuleManifestSchema = z
 
     /**
      * How `manifest.yml#version` (the PAYLOAD version) is determined — see
-     * v2/MODULE_VERSIONING.md / ISS-0151. The capability *contract* version
+     * openspec/changes/module-version-semantics/proposal.md / ISS-0151. The capability *contract* version
      * lives in `provides.capabilities[].version` and is unrelated to this.
      *
      * - `changeset` — first-party apps/content (lunacycle): the version is
@@ -471,7 +471,7 @@ export const ModuleManifestSchema = z
       .object({
         capabilities: z.array(CapabilityRequirementSchema).default([]),
         /**
-         * The 0..N systems this module deploys (v2/MODULE_SYSTEMS_ADDRESSING.md).
+         * The 0..N systems this module deploys (openspec/specs/module-systems-addressing/spec.md).
          * Preferred over the singular `system`. A module declaring
          * `systems` gets one host per entry, each addressable as `$infra:<name>`.
          */
@@ -545,7 +545,7 @@ export const ModuleManifestSchema = z
          * to (de)register a single host's A records when celilo's bridge
          * delivers a system.created/destroyed event. Inputs (hostname,
          * target_ip, op) come from the contract — see contracts/v1.ts and
-         * [[v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md]] D5.
+         * [[openspec/specs/internal-dns-split-horizon/spec.md]] D5.
          */
         on_system_event: LifecycleHookSchema.optional(),
         /**
@@ -553,7 +553,7 @@ export const ModuleManifestSchema = z
          * change event. The caddy `public_web` provider declares this to
          * re-render its Caddyfile from web_routes when a consumer registers or
          * unregisters a route (ISS-0035). See
-         * [[v2/PUBLIC_WEB_PROVIDER_RECONCILE.md]].
+         * [[openspec/specs/public-web-provider-reconcile/spec.md]].
          */
         reconcile_routes: LifecycleHookSchema.optional(),
         /**
@@ -569,7 +569,7 @@ export const ModuleManifestSchema = z
         /**
          * Build-bus upstream publish hooks. Array (a module can react
          * to multiple upstream packages with different actions). See
-         * [[v2/BUILD_BUS.md]] Phase 4.
+         * [[openspec/changes/build-bus-poll-cd/proposal.md]] Phase 4.
          */
         on_upstream_publish: z.array(UpstreamPublishHookSchema).optional(),
       })
@@ -645,7 +645,7 @@ export const ModuleManifestSchema = z
 
     /**
      * Event-bus subscriptions this module wants registered. See
-     * `infra/design/SQLITE_EVENT_BUS.md`. Truly optional so existing
+     * `infra/openspec/specs/event-bus/spec.md`. Truly optional so existing
      * test fixtures and manifests don't need a churn-pass; readers
      * use `manifest.subscriptions ?? []`.
      */
@@ -654,7 +654,7 @@ export const ModuleManifestSchema = z
     /**
      * Optional base-module aspect — lightweight fleet-configuration
      * code applied to OTHER systems in declared zones, on top of
-     * the module's primary deployment. See v2/CELILO_BASE.md.
+     * the module's primary deployment. See openspec/specs/base-module-aspects/spec.md.
      *
      * Modules without this block work exactly as today. When
      * declared, the operator approves the aspect's scope at
@@ -723,7 +723,7 @@ export const ModuleManifestSchema = z
         ansible_vars: z.record(z.string(), z.string()).optional(),
 
         /**
-         * Optional Proxmox reconciliation (v2/CELILO_BASE.md D5).
+         * Optional Proxmox reconciliation (openspec/specs/base-module-aspects/spec.md D5).
          *
          * When an aspect manages a setting that Proxmox also owns
          * authoritatively (DNS resolver via `proxmox_lxc.nameserver`
@@ -779,7 +779,7 @@ export type BaseModuleAspect = NonNullable<ModuleManifest['base_module_aspect']>
 export type BaseModuleAspectTrigger = BaseModuleAspect['triggers'][number];
 
 /**
- * Normalize a manifest's declared systems (v2/MODULE_SYSTEMS_ADDRESSING.md).
+ * Normalize a manifest's declared systems (openspec/specs/module-systems-addressing/spec.md).
  * Returns `requires.systems` if present; else the singular `requires.system`
  * as one entry named `main`; else `[]` (config-only module like namecheap).
  * This is the single place the system→systems sugar lives, so the rest of the

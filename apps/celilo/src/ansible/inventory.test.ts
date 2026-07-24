@@ -97,7 +97,7 @@ describe('generateHostsIni', () => {
 
   test('emits ansible_connection=local for a local machine (no SSH host/key)', () => {
     // The management box deploying to itself uses Ansible's local
-    // connection (v2/CELILO_BOOTSTRAP_VIRTUAL_PACKAGE.md).
+    // connection (openspec/specs/bootstrap-meta-package/spec.md).
     const hosts: InventoryHost[] = [
       {
         hostname: 'celilo-mgr',

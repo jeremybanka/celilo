@@ -705,7 +705,7 @@ async function buildFirewallChain(
 ): Promise<unknown> {
   // The shared-core port-forward registry, injected into every firewall provider
   // in the chain so exposeService/converge reconcile against the one canonical
-  // store (v2/UNIFIED_MANAGEMENT.md).
+  // store (openspec/changes/unified-management-no-ssh/proposal.md).
   const store = buildPortForwardStore(db);
   // Zone matrix for the default-DROP posture — same set for every layer in the chain.
   const zones = loadFirewallZones(db);

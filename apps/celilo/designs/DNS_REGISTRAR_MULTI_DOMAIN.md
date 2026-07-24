@@ -549,7 +549,7 @@ integration test that uses N≥2.
 - `modules/authentik/manifest.yml` + scripts/setup-admin.ts
 - `packages/e2e/docker-compose.shared.yml`
 - `packages/e2e/config/dns/knot-namecheap.conf`
-- `design/MODULE_DEVELOPMENT_GUIDE.md` (new-module N≥2 checklist).
+- `reference/MODULE_DEVELOPMENT_GUIDE.md` (new-module N≥2 checklist).
 
 **Reference (read but don't change):**
 - `apps/celilo/designs/CROSS_MODULE_CONFIG_INTERVIEW.md` — the

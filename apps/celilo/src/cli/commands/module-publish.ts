@@ -166,7 +166,7 @@ export async function publishOneModule(
   // Stale-check: src commits past the last manifest.yml commit. Only fires
   // when the dir is in git history; brand-new uncommitted modules pass.
   //
-  // Skipped for changeset/pin modules (ISS-0151 / v2/MODULE_VERSIONING.md): a
+  // Skipped for changeset/pin modules (ISS-0151 / openspec/changes/module-version-semantics/proposal.md): a
   // changeset module's version is authored via .changeset/ + `celilo module
   // version` and ordered by +N, so source-after-manifest is normal, not drift;
   // a pin module's version is checked against its upstream resolver. The gate

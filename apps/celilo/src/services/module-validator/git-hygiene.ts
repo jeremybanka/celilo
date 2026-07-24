@@ -94,7 +94,7 @@ export function checkGitHygiene(modulePath: string, versionSourceKind?: string):
   // `celilo module version` and ordered by the +N revision, so source moving
   // past the manifest is the NORMAL case, not drift; for pin modules the version
   // is checked against the upstream resolver, not git ancestry. Skip the gate for
-  // both (v2/MODULE_VERSIONING.md / ISS-0151).
+  // both (openspec/changes/module-version-semantics/proposal.md / ISS-0151).
   if (versionSourceKind === 'changeset' || versionSourceKind === 'pin') {
     checks.push({
       category: 'git_hygiene',

@@ -5,7 +5,7 @@ name: NPM Cache Node
 version: 0.1.0
 description: >-
   Self-hosted npm registry as a pass-through cache. Phase 1 of
-  v2/NPM_CACHE_NODE.md ships the read-side: proxy npm registry
+  openspec/changes/private-npm-registry/proposal.md ships the read-side: proxy npm registry
   requests to upstream (npmjs.com by default), store on disk by
   scope/name/version, serve subsequent hits from cache. Later
   phases add the security-scan daemon, write-through publish with
@@ -44,7 +44,7 @@ requires:
     zone: app
 
 provides:
-  # Phase 4 (per v2/NPM_CACHE_NODE.md decision 9 + implementation
+  # Phase 4 (per openspec/changes/private-npm-registry/proposal.md decision 9 + implementation
   # plan) will start providing the `npm_registry` capability so
   # consumer modules — most notably the Forgejo Actions runner —
   # can declare it as a requirement and get registry URL + publish
@@ -115,7 +115,7 @@ variables:
 
 secrets:
   declares:
-    # Phase 3.1 (v2/NPM_CACHE_NODE.md, decision 7): gate the write
+    # Phase 3.1 (openspec/changes/private-npm-registry/proposal.md, decision 7): gate the write
     # path on a static, operator-set publish token. Same SHA-256
     # token model as celilo-registry. Reads stay open (it's a
     # mirror); this only gates PUT. On-demand token minting/

@@ -67,7 +67,7 @@ warn() { printf '%s[celilo]%s %s\n' "$YELLOW" "$RESET" "$*"; }
 fail() { printf '%s[celilo]%s %s\n' "$RED"   "$RESET" "$*" >&2; exit 1; }
 
 # ---------- bootstrap.sh pointer ----------
-# Phase 5 of v2/MANAGEMENT_AS_NETAPP.md — install.sh installs JUST the
+# Phase 5 of openspec/specs/management-as-module/spec.md — install.sh installs JUST the
 # CLI, which is what you want on a laptop / CI runner. Operators trying
 # to stand up a homelab management server should use bootstrap.sh
 # instead. Print the pointer up front so they can re-run with the

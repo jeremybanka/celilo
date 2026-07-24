@@ -1,7 +1,7 @@
 /**
  * Parser for the computed-variable DSL.
  *
- * Computed variables (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md, D1) are
+ * Computed variables (openspec/specs/internal-dns-split-horizon/spec.md, D1) are
  * declared in a manifest with `type: computed` and a `value:` expression
  * derived on access from other values, e.g.:
  *

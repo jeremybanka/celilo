@@ -8,7 +8,7 @@ description: >-
   Replaces install.sh + 'celilo system init' as the bootstrap path
   for spinning up (or recovering) a management box. Ships the
   daemon, runs DB migrations, registers the host machine with
-  itself, and (Phase 6 of v2/MANAGEMENT_AS_NETAPP.md) subscribes to
+  itself, and (Phase 6 of openspec/specs/management-as-module/spec.md) subscribes to
   build-bus events for self-update.
 
 requires:
@@ -28,7 +28,7 @@ requires:
     storage: local-lvm
     # The management box bootstraps on the pre-existing internal LAN —
     # it's the first thing deployed, before any firewall exists to create
-    # dmz/app/secure (v2/NETWORK_CONFIG_TO_FIREWALL.md). Requiring `secure`
+    # dmz/app/secure (openspec/specs/progressive-zone-disclosure/spec.md). Requiring `secure`
     # here would be a chicken-and-egg: secure is firewall-provided, and the
     # firewall is deployed by celilo, which runs on this box.
     zone: internal
@@ -84,7 +84,7 @@ variables:
       # listen_port below): the default satisfies them, so they don't
       # force an interview prompt. `required: true` would make the deploy
       # interactive (operator must confirm), defeating the silent
-      # non-interactive deploy this module needs (v2/NETWORK_CONFIG_TO_FIREWALL.md).
+      # non-interactive deploy this module needs (openspec/specs/progressive-zone-disclosure/spec.md).
       required: false
       source: user
       default: /var/celilo/celilo.db
@@ -105,7 +105,7 @@ variables:
       description: TCP port the build-bus webhook receiver listens on (celilo subscribers serve).
 
     # Network topology, DNS, and the fleet SSH key are NOT module
-    # variables. Per v2/NETWORK_CONFIG_TO_FIREWALL.md, celilo-mgmt's
+    # variables. Per openspec/specs/progressive-zone-disclosure/spec.md, celilo-mgmt's
     # on_install DISCOVERS the `internal` zone (from the box's primary
     # interface) and DNS (from /etc/resolv.conf), and GENERATES the
     # fleet SSH key — writing all of them to system config. dmz/app/
@@ -137,7 +137,7 @@ hooks:
     script: ./scripts/health-check.ts
     timeout: 30000
 
-  # Phase 3 of v2/SYSTEM_BACKUP_TERRAFORM_STATE.md — celilo-mgmt's
+  # Phase 3 of openspec/specs/management-server-backup/spec.md — celilo-mgmt's
   # on_backup IS the system backup. Gathers: celilo.db (SQLite .backup
   # API snapshot), master.key, a machine-pool.json snapshot, and a
   # copy of every other module's terraform state via the cross_module_read
@@ -164,7 +164,7 @@ hooks:
     script: ./scripts/on_restore.ts
     timeout: 600000
 
-  # Phase 6 of v2/MANAGEMENT_AS_NETAPP.md — celilo-mgmt is the
+  # Phase 6 of openspec/specs/management-as-module/spec.md — celilo-mgmt is the
   # canonical build-bus subscriber. When the publisher (turnip)
   # ships a new @celilo/cli or @celilo/e2e to npm, the build-bus
   # receiver on this host emits a 'build-bus.publish' local event;
@@ -193,7 +193,7 @@ hooks:
       script: ./scripts/on_upstream_publish.sh
       timeout: 300
 
-# Build-bus Phase 2 (ISS-0139 / v2/BUILD_BUS.md): the registry-poll CD job.
+# Build-bus Phase 2 (ISS-0139 / openspec/changes/build-bus-poll-cd/proposal.md): the registry-poll CD job.
 # Every 15m the dispatcher runs `celilo module upgrade` (no args = the poll),
 # which upgrades every INSTALLED module that opted into `auto_upgrade` and has a
 # newer registry version — update → (backup if safe) → deploy → verify, with

@@ -44,7 +44,7 @@ export interface CreateKnotDnsInternalDeps {
   zone: string;
   /**
    * Additional zones Knot is authoritative for (multi-domain split-horizon,
-   * v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md). When a record request omits
+   * openspec/specs/internal-dns-split-horizon/spec.md). When a record request omits
    * `zone`, the host is longest-suffix-matched across `[zone, ...zones]` so
    * the nsupdate `zone` line names the right authority (a mismatched zone
    * yields NOTAUTH). Optional; absent = single-zone behaviour.
@@ -177,7 +177,7 @@ export default defineCapabilityFunction<
   capability: 'dns_internal',
   handler: ({ config, secrets, systems, logger }) => {
     const cfg = config as unknown as Record<string, unknown>;
-    // The knot server's own host (v2/MODULE_SYSTEMS_ADDRESSING.md).
+    // The knot server's own host (openspec/specs/module-systems-addressing/spec.md).
     const serverIp = systems[0]?.ipv4_address ?? '';
 
     // managed_domains is imported from $capability:dns_registrar.domain_list

@@ -1,0 +1,48 @@
+## Status
+
+**~80% done (16/20 implementation tasks fully done; 1 partial, 3 not-done).** Archive candidate: **NO**.
+Evidence:
+- Full primitive set lives on the Runner seam: `packages/capabilities/src/remote.ts` (probe:368, serviceCtl:168, streaming:65-113, applyRenderedConfig:266, runAppCommand(+Secret):189/211, waitFor:139, tail/grepLog:316/327).
+- Modules converted: iptables converge via `applyRenderedConfig`+`iptables-restore` (`modules/iptables/scripts/firewall-functions.ts:161-203`); authentik/forgejo backup-restore streaming; caddy/knot `applyRenderedConfig`.
+- Recurrence gate is a `bun test` scan, NOT Biome `noRestrictedImports` + a `.netapp` publish scan (`apps/celilo/src/policy/no-hand-built-ssh.test.ts`); `HookContext` is still duplicated (`packages/capabilities/src/types.ts:68` and `apps/celilo/src/hooks/types.ts:52`).
+
+**Capabilities touched:** `module-remote-primitives`
+
+## 1. Land the primitives on the Runner seam
+
+- [ ] 1.1 De-duplicate `HookContext` across `packages/capabilities/src/types.ts` and `apps/celilo/src/hooks/types.ts` — not done: still declared independently in both (`packages/capabilities/src/types.ts:68`, `apps/celilo/src/hooks/types.ts:52`), the latter's comment even says "kept in sync"
+- [x] 1.2 `probe(system, check)` — read-only health wrapper — done: `packages/capabilities/src/remote.ts:368` (systemd/http/command variants)
+- [x] 1.3 restart/reload service — DONE (superseded): unified as `serviceCtl(target, unit, action)` covering start/stop/restart/reload/enable/disable rather than separate `restartService`/`reloadService`, `packages/capabilities/src/remote.ts:168`
+- [x] 1.4 `fetchFile` / `pushFile` / `streamBackup` / `streamRestore` — binary streaming — done: `packages/capabilities/src/remote.ts:65,83,94,105`
+- [x] 1.5a `applyRenderedConfig(system, path, content, {validate,apply})` — done: `packages/capabilities/src/remote.ts:266` (backup→write-stdin→validate→apply→rollback)
+- [ ] 1.5b Standalone `converge(system)` (re-run Ansible for desired state) — not found: `applyRenderedConfig` is the only "converge" primitive; no separate Ansible-reconcile primitive exists on the seam
+- [x] 1.6 `runAppCommand` + `runAppCommandWithSecret` (secret on stdin, redacted) — done: `packages/capabilities/src/remote.ts:189,211`
+- [x] 1.7 `waitFor(predicate, {attempts, intervalMs, onAttempt})` combinator — done: `packages/capabilities/src/remote.ts:139`
+- [x] 1.8 `tailLog` / `grepLog(system, unit, …)` — done: `packages/capabilities/src/remote.ts:316,327`
+
+## 2. Convert modules (biggest win first)
+
+- [x] 2.1 iptables → full desired-ruleset reconcile; remove per-rule SSH and manual `iptables-save` — DONE (superseded): converge via `applyRenderedConfig`+`iptables-restore` from a port-forward registry store (not Ansible), `modules/iptables/scripts/firewall-functions.ts:161-203`, renderer `modules/iptables/scripts/ruleset-renderer.ts`; per-rule `iptables -A` removed. Note: `ensureEgressNat` still uses `iptables-save` for its separate additive-MASQUERADE path (`firewall-functions.ts:210-228`)
+- [x] 2.2 Backup/restore streaming (authentik, forgejo) → `streamBackup`/`streamRestore` — done: `modules/authentik/scripts/backup.ts`,`restore.ts`; `modules/forgejo/scripts/backup.ts`,`restore.ts`
+- [x] 2.3 restart/reload across caddy, authentik, forgejo, runner, builder, knot → `serviceCtl` — done: `modules/{caddy/teardown,authentik/restore,forgejo/restore,forgejo-builder/setup,forgejo-runner/setup}.ts`; knot reload via `applyRenderedConfig.apply`
+- [x] 2.4 caddy Caddyfile + knot Unbound views → `applyRenderedConfig` — done: `modules/caddy/scripts/reconcile.ts`, `modules/knot-unbound-internal/scripts/dns-internal-functions.ts`
+- [x] 2.5 OIDC/token/admin-bootstrap → `runAppCommandWithSecret` with `// escape-hatch:` comments — done: `modules/{forgejo,forgejo-runner,forgejo-builder}/scripts/setup.ts`; 24 `escape-hatch:` comments across module scripts
+- [ ] 2.6 caddy ACME poll + heartbeat → `waitFor` — not done: caddy still uses a hand-rolled `while (… Date.now() < deadline) { … setTimeout }` poll, `modules/caddy/scripts/setup-network.ts:325-341`
+
+## 3. Recurrence gate
+
+- [x] 3.1 Mechanical recurrence gate banning hand-built SSH in `modules/**/scripts/` — DONE (superseded): implemented as a `bun test` source scan, NOT Biome `noRestrictedImports`. Bans `StrictHostKeyChecking`, `ssh … root@` strings, and `ssh2` imports (`apps/celilo/src/policy/no-hand-built-ssh.test.ts:52-89`). NOTE gaps vs the task text: `node:child_process` and `net` are deliberately NOT banned (many `on_install` shell local `celilo` commands)
+- [ ] 3.2 `.netapp` publish-time static scan rejecting those imports, raw `ssh root@` strings, and uncommented `runAppCommand*` calls — not found: no publish-time scan in `apps/celilo/src/module/packaging/build.ts`; the test scan (3.1) runs at test time only and does not check for uncommented `runAppCommand*`
+
+## 4. Shipped primitives guide
+
+- [x] 4.1 Write `apps/celilo/MODULE_PRIMITIVES.md` — done: `apps/celilo/MODULE_PRIMITIVES.md` (164 lines)
+- [x] 4.2 Add to `apps/celilo/package.json#files[]` and reference from `AGENTS.md` — done: `apps/celilo/package.json:18`, `apps/celilo/AGENTS.md:81`
+- [x] 4.3 Correct `reference/MODULE_DEVELOPMENT_GUIDE.md` SSH-teaching examples — done: `reference/MODULE_DEVELOPMENT_GUIDE.md:163-203` (probe quick start + "never a hand-built ssh string" callouts), `:1071` ("Where hooks run")
+- [x] 4.4 Keep the guide in lockstep — done (process): guide documents the primitives alongside the code
+
+## 5. Verify
+
+- [ ] 5.1 `bun test && bun run test:integration` — (manual/runtime — not verified here); the gate test `apps/celilo/src/policy/no-hand-built-ssh.test.ts` and per-module tests exist
+- [ ] 5.2 cele2e regression on converted modules — (manual/runtime — not verified here)
+- [ ] 5.3 Confirm the gate: a module with a `node:child_process` import fails lint and publish — NOT satisfied as written: `child_process` is intentionally not banned and there is no publish-time scan; the shipped gate catches raw `ssh` strings / `ssh2` at test time only (`no-hand-built-ssh.test.ts`)

@@ -126,7 +126,7 @@ describe('technitium DNS pipeline', () => {
     // Two registrar-managed domains. technitium imports the dns_registrar
     // computed `domain_list` (= keys of this map) and must create a Primary
     // split-horizon zone for EACH — the multi-domain path
-    // (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md step 3). example.net is the
+    // (openspec/specs/internal-dns-split-horizon/spec.md step 3). example.net is the
     // second zone: it is NOT technitium's own `domain`, and no other assertion
     // in this test resolves a name under it — so making technitium authoritative
     // for it can't collide with the recursive-resolution checks (which use
@@ -294,8 +294,8 @@ describe('technitium DNS pipeline', () => {
       // infra.example.net record comes ONLY from that hook (Ansible seeds the
       // primary `domain` zone only). So this directly exercises multi-zone
       // auto-registration; it would catch a regression where records land in
-      // the wrong zone (v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md,
-      // v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D2/D5). The A record is the
+      // the wrong zone (openspec/specs/event-driven-hook-subscriptions/spec.md,
+      // openspec/specs/internal-dns-split-horizon/spec.md D2/D5). The A record is the
       // resolver's own dmz address now.
       progress('verifying multi-zone DNS registration', 'second-zone A record registered');
       const secondZoneRecord = await net.exec(
@@ -417,7 +417,7 @@ describe('technitium DNS pipeline', () => {
   // system.created event, and removing it deregisters via system.destroyed —
   // both through the provider's on_system_event hook. This is the only stage
   // that covers deregistration and the dispatcher-delivered register path.
-  // v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md, v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D5.
+  // openspec/specs/event-driven-hook-subscriptions/spec.md, openspec/specs/internal-dns-split-horizon/spec.md D5.
   test('event-driven DNS: late deploy registers, removal deregisters', async () => {
     requireStage('technitium');
     try {

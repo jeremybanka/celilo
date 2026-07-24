@@ -1,5 +1,5 @@
 /**
- * Webhook fan-out for the build bus ([[v2/BUILD_BUS.md]] Phase 2).
+ * Webhook fan-out for the build bus ([[openspec/changes/build-bus-poll-cd/proposal.md]] Phase 2).
  *
  * Given a PublishEvent and a subscriber list, this module:
  *   1. Filters subscribers whose match rule fires for the event.

@@ -21,7 +21,7 @@ const TEST_DB_PATH = './test-context.db';
 /**
  * Select a proxmox container_service for a module + give it a hostname, so the
  * deployed-system recording in buildResolutionContext fires (IPAM allocates and
- * records into module_systems). v2/MODULE_SYSTEMS_ADDRESSING.md.
+ * records into module_systems). openspec/specs/module-systems-addressing/spec.md.
  */
 function setupProxmoxInfra(db: DbClient, moduleId: string, zone: string): void {
   const serviceId = `svc-${moduleId}`;

@@ -8,7 +8,7 @@ The module-authoring MCP server is no longer `private` — it publishes to npm s
 external (byoi) authors can `bun add` it, which is the whole point of the tool.
 
 Also teaches version discipline (the reason a bug fix mis-published as `0.1.0+2`):
-a new `guide://versioning` resource (serves `v2/MODULE_VERSIONING.md`) plus a
+a new `guide://versioning` resource (serves `openspec/changes/module-version-semantics/proposal.md`) plus a
 versioning rule + publish step in the `instructions` blob, and a "Module
 Versioning" section in the Module Development Guide. `+N` is an auto-assigned
 build/recipe revision, not a content bump — bump `manifest.yml#version` for a fix.

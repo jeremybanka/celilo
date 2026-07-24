@@ -21,7 +21,7 @@
     group: knot
     mode: "0750"
 
-# Multi-domain split-horizon (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D1):
+# Multi-domain split-horizon (openspec/specs/internal-dns-split-horizon/spec.md D1):
 # the authoritative zone set is the operator-set `domain` plus every
 # registrar-managed domain imported via `managed_domains` (from the
 # dns_registrar computed `domain_list`), deduped. Empty `managed_domains`
@@ -85,7 +85,7 @@
     dest: /etc/unbound/unbound.conf.d/celilo-views.conf
     content: |
       # Managed by celilo — source-based split-horizon views
-      # (v2/INTERNAL_DNS_ZONE_VIEWS.md, ISS-0156). Seeded empty by Ansible;
+      # (openspec/specs/internal-dns-zone-views/spec.md, ISS-0156). Seeded empty by Ansible;
       # the dns_internal reconcile_views function rewrites this wholesale.
     owner: root
     group: root

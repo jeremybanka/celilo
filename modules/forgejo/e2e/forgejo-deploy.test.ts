@@ -3,7 +3,7 @@
 // under `--complete` / explicit pattern. Remove this line once ISS-0163 is fixed.
 /**
  * E2E test: forgejo deploys behind Caddy with Authentik OIDC + git-over-SSH
- * exposed via the firewall. Phase 1.6 of v2/CI_PIPELINE.md.
+ * exposed via the firewall. Phase 1.6 of openspec/specs/forgejo-runner/spec.md.
  *
  * Topology: direct-internet (fw-main only, no greenwave)
  *   fw-main    192.168.0.254   iptables NAT + external routing
@@ -14,7 +14,7 @@
  * Dependency order:
  *   namecheap → iptables → caddy → authentik → forgejo
  *
- * Stages (from spec v2/CI_PIPELINE.md "E2E Test Plan"):
+ * Stages (from spec openspec/specs/forgejo-runner/spec.md "E2E Test Plan"):
  *   1. Prerequisites — boot network, deploy namecheap/iptables/caddy/authentik.
  *      Authentik is the slow one (first-boot migrations), so it's part of
  *      the prereq stage rather than a sibling.
@@ -864,7 +864,7 @@ describe('forgejo deploy', () => {
 
   // ── Stage 7: source_forge capability (issue/revoke runner token) ────────────
   //
-  // Verifies the source_forge capability (v2/FORGEJO_RUNNER.md Phase A) against
+  // Verifies the source_forge capability (openspec/specs/forgejo-runner/spec.md Phase A) against
   // the REAL deployed Forgejo, before the forgejo-runner module (Phase B) is
   // built on top of it. Creates the `celilo` org (the production registration
   // scope), then deploys the hostless `source-forge-probe` consumer whose
@@ -999,7 +999,7 @@ describe('forgejo deploy', () => {
 
   // ── Stage 7b: forgejo-runner deploys + registers ─────────────────────────
   //
-  // The Phase B payoff (v2/FORGEJO_RUNNER.md): deploy the runner to its dmz
+  // The Phase B payoff (openspec/specs/forgejo-runner/spec.md): deploy the runner to its dmz
   // LXC. Its on_install hook calls source_forge.issue_runner_token (org `celilo`,
   // created in stage 7), SSHes into the LXC, runs `forgejo-runner register`,
   // and starts the daemon. We verify on the runner host directly — the .runner

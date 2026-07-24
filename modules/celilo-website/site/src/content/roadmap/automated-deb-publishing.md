@@ -33,4 +33,4 @@ and never leaves it — CI signs by invoking the `apt_publish` capability, not b
 holding the raw key. The result is a repo an operator can trust the same way
 they trust any signed apt source, updated automatically on every tagged release.
 
-<!-- ponytail: starter content — source of record: v2/CELILO_APT_PACKAGE.md -->
+<!-- ponytail: starter content — source of record: openspec/specs/apt-package-install/spec.md -->

@@ -14,7 +14,7 @@ provider "proxmox" {
   pm_tls_insecure     = true
 }
 
-# Forgejo Actions runner LXC. Phase B of v2/FORGEJO_RUNNER.md.
+# Forgejo Actions runner LXC. Phase B of openspec/specs/forgejo-runner/spec.md.
 #
 # Mirrors the forgejo server's proxmox_lxc shape, but lives in the DMZ
 # (Decision 6): the runner needs zero inbound (it polls the forge for jobs)

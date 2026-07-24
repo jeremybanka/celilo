@@ -1,7 +1,7 @@
 # celilo-apt-repo
 
 Debian apt repository for the `celilo` package, deployed as a celilo
-module. Implements [v2/CELILO_APT_PACKAGE.md](../../v2/CELILO_APT_PACKAGE.md)
+module. Implements [openspec/specs/apt-package-install/spec.md](../../openspec/specs/apt-package-install/spec.md)
 Phase 3.
 
 ## What it does
@@ -103,9 +103,9 @@ from npm during postinst).
 
 ## Related
 
-- [v2/CELILO_APT_PACKAGE.md](../../v2/CELILO_APT_PACKAGE.md) — design doc.
-- [v2/CELILO_MGMT_MIGRATION.md](../../v2/CELILO_MGMT_MIGRATION.md) —
+- [openspec/specs/apt-package-install/spec.md](../../openspec/specs/apt-package-install/spec.md) — design doc.
+- [openspec/specs/management-server-backup/spec.md](../../openspec/specs/management-server-backup/spec.md) —
   the migration this module unblocks (Phase 4 of CELILO_APT_PACKAGE
   is P5 of the migration).
-- [v2/CELILO_BOOTSTRAP_VIRTUAL_PACKAGE.md](../../v2/CELILO_BOOTSTRAP_VIRTUAL_PACKAGE.md)
+- [openspec/specs/bootstrap-meta-package/spec.md](../../openspec/specs/bootstrap-meta-package/spec.md)
   — v1.1 meta-package layered on top.

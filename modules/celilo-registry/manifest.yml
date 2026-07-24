@@ -26,7 +26,7 @@ requires:
     zone: app
 
 provides:
-  # Build-bus Phase 3 (ISS-0140 / v2/BUILD_BUS.md): the registry mints + revokes
+  # Build-bus Phase 3 (ISS-0140 / openspec/changes/build-bus-poll-cd/proposal.md): the registry mints + revokes
   # per-repo, package-scoped publish tokens. `source_forge.registerRepo` consumes
   # this to obtain the token it sets as a repo's CELILO_PUBLISH_TOKEN Actions
   # secret — so each app's CI can publish only its own module, never another.

@@ -1,6 +1,6 @@
 /**
  * Type definitions for `celilo publish` — the planner/executor split per
- * v2/PUBLILO_CLI.md Phase 2.
+ * openspec/changes/publilo-cli/proposal.md Phase 2.
  *
  * The umbrella `PublishPlan` enumerates everything a publish run intends
  * to do. It's produced by the pure planner (`plan.ts`) and consumed by
@@ -239,7 +239,7 @@ export interface ModuleItem {
 
 /**
  * Umbrella plan — the central data structure of Phase 2 of the publish
- * CLI refactor (v2/PUBLILO_CLI.md). One plan covers all four phases of
+ * CLI refactor (openspec/changes/publilo-cli/proposal.md). One plan covers all four phases of
  * a publish run; the executor consumes it top-to-bottom.
  */
 export interface PublishPlan {

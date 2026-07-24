@@ -7,7 +7,7 @@
  *   - `$self` in `pattern`    → the module's id
  *   - `${MODULE_PATH}` in `handler` → the module's installed targetPath
  *   - a `hook:` subscription   → a synthesized `celilo events run-hook
- *     <module> <sub-name>` handler (v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md)
+ *     <module> <sub-name>` handler (openspec/specs/event-driven-hook-subscriptions/spec.md)
  *
  * The bus subscriber's name is namespaced as `<module-id>.<sub-name>`
  * so two modules can declare a subscription named `smoke` without

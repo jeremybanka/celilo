@@ -36,4 +36,4 @@ still do its job, where its outbound traffic can eventually be locked down to
 just the destinations it legitimately needs. The box that runs code is treated
 like the box that runs code.
 
-<!-- ponytail: starter content — source of record: v2/FORGEJO_RUNNER.md -->
+<!-- ponytail: starter content — source of record: openspec/specs/forgejo-runner/spec.md -->

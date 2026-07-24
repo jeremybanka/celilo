@@ -2,7 +2,7 @@
  * source_forge Capability Functions
  *
  * Provides runner-registration-token management for modules that require the
- * `source_forge` capability (the forgejo-actions runner — v2/FORGEJO_RUNNER.md).
+ * `source_forge` capability (the forgejo-actions runner — openspec/specs/forgejo-runner/spec.md).
  *
  * Authenticates as the `celilo-bot` service account via a scoped API token
  * (ISS-0123). The token is minted by the forgejo `on_install` hook via
@@ -12,7 +12,7 @@
  *
  * The `fetchImpl` seam lets unit tests assert on exact API calls without a
  * live Forgejo server. Exact endpoint response shapes are verified against a
- * real Forgejo in v2/FORGEJO_RUNNER.md Phase B (e2e).
+ * real Forgejo in openspec/specs/forgejo-runner/spec.md Phase B (e2e).
  */
 
 import { defineCapabilityFunction } from '@celilo/capabilities';

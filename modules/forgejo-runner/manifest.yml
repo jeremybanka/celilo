@@ -5,7 +5,7 @@ name: Forgejo Runner
 version: 0.1.0
 description: >-
   Self-hosted Forgejo Actions runner (host-mode) for celilo CI. Phase B of
-  v2/FORGEJO_RUNNER.md. Consumes the forgejo server's source_forge capability to
+  openspec/specs/forgejo-runner/spec.md. Consumes the forgejo server's source_forge capability to
   obtain a registration token, installs act_runner, and registers a host-mode
   runner that polls the forge for jobs. Outbound-only (no inbound exposure);
   lives in the dmz so egress can be allow-listed (Decision 6). v1 ships the

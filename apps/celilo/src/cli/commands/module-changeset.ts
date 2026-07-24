@@ -1,6 +1,6 @@
 /**
  * `celilo module changeset [<module-dir>] --bump <major|minor|patch> [-m <msg>]`
- * — author a changeset for a module (ISS-0151 / v2/MODULE_VERSIONING.md).
+ * — author a changeset for a module (ISS-0151 / openspec/changes/module-version-semantics/proposal.md).
  *
  * Writes `.changeset/<name>.md` keyed by the MODULE id (Option A), the same
  * on-disk format `celilo module version` consumes. This is the thin authoring

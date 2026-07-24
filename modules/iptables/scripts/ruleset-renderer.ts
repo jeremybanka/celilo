@@ -1,6 +1,6 @@
 /**
  * Pure renderer: the desired port-forward set + the firewall's runtime state →
- * a COMPLETE `iptables-restore` file (v2/UNIFIED_MANAGEMENT.md firewall converge).
+ * a COMPLETE `iptables-restore` file (openspec/changes/unified-management-no-ssh/proposal.md firewall converge).
  *
  * This replaces the per-rule `iptables -A` / check-then-add / try-both-shapes-and-
  * delete lifecycle with a single rendered ruleset applied atomically via

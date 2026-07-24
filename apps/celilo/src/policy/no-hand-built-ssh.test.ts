@@ -1,5 +1,5 @@
 /**
- * Recurrence gate for v2/UNIFIED_MANAGEMENT.md: **modules never hand-build SSH.**
+ * Recurrence gate for openspec/changes/unified-management-no-ssh/proposal.md: **modules never hand-build SSH.**
  *
  * Module hooks reach a remote box through the typed primitives in
  * `@celilo/capabilities` (probe / serviceCtl / applyRenderedConfig / … — see

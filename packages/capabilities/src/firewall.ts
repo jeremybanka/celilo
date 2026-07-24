@@ -83,7 +83,7 @@ export interface PortForward {
 
 /**
  * The desired-state port-forward store, injected framework-side into a firewall
- * provider (the DB-backed shared-core registry — v2/UNIFIED_MANAGEMENT.md).
+ * provider (the DB-backed shared-core registry — openspec/changes/unified-management-no-ssh/proposal.md).
  * `exposeService` upserts, `unexposeService` removes, and converge `list`s to
  * render the complete ruleset. Keyed by `firewallIp` (the converge target).
  */

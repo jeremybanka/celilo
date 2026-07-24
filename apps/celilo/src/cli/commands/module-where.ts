@@ -71,7 +71,7 @@ export async function handleModuleWhere(
     // actually lives rather than a bare "not found".
     return {
       success: false,
-      error: `Module not found: ${moduleId}\n\nHost discovery covers deployed modules only. CI/build infrastructure (the celilo-builder VM, Forgejo CI runners) is not tracked here — see v2/FORGEJO_RUNNER.md and v2/BUILD_BUS.md for that topology.`,
+      error: `Module not found: ${moduleId}\n\nHost discovery covers deployed modules only. CI/build infrastructure (the celilo-builder VM, Forgejo CI runners) is not tracked here — see openspec/specs/forgejo-runner/spec.md and openspec/changes/build-bus-poll-cd/proposal.md for that topology.`,
     };
   }
 

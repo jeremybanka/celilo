@@ -4,7 +4,7 @@
  * routes via fetch. Upstream is mocked.
  *
  * Covers the foundational-stage assertions from
- * v2/NPM_CACHE_NODE.md "Testing Strategy" — pass-through, cache
+ * openspec/changes/private-npm-registry/proposal.md "Testing Strategy" — pass-through, cache
  * hit, upstream-down resilience — without needing to spin up a
  * real cele2e network.
  */

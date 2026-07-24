@@ -1,6 +1,6 @@
 /**
  * File-direct restore + system-file swap. Powers the `celilo restore`
- * top-level convenience command (Phase 4 of v2/SYSTEM_BACKUP_TERRAFORM_STATE.md).
+ * top-level convenience command (Phase 4 of openspec/specs/management-server-backup/spec.md).
  *
  * The generic `restoreModuleBackup` reads from a configured storage
  * destination — which on a fresh-bootstrap box doesn't exist yet.

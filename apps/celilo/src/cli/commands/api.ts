@@ -2,7 +2,7 @@
  * `celilo api ...` — manage remote-API principals (Slice 2a).
  *
  * grant / list / revoke operate on the api_principals table; authorized-keys
- * renders the forced-command file for the API account. See v2/API_COMMUNICATION.md.
+ * renders the forced-command file for the API account. See openspec/changes/replace-ssh-cli-api/proposal.md.
  */
 
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';

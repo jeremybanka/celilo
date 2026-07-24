@@ -119,7 +119,7 @@ builder.
 4. **Variable resolution** — done: everything a VM cloud-init needs already
    resolved (cidr, zone gateway, fleet key) except the clone source; added
    `vm_template` to the Proxmox provider config + `extractProxmoxProperties`. ✅ committed.
-5. **Operator doc** — `v2/PROXMOX_VM_TEMPLATE.md`, the one-time `qm` recipe for
+5. **Operator doc** — `reference/PROXMOX_VM_TEMPLATE.md`, the one-time `qm` recipe for
    the cloud-init template + pointing celilo's `vm_template` at it. ✅ committed.
 6. **First consumer** — `modules/forgejo-builder`, a **separate** VM-typed module
    (`requires.system.type: vm`), *not* the light runner — one type per module, per
@@ -146,7 +146,7 @@ multi-label runner), `terraform/` (the `proxmox_vm_qemu` clone), `celilo/types.d
 
 **Settled / in place:** runner mode = multi-label (baked into the manifest); org
 secrets (`NPM_TOKEN`/`CELILO_PUBLISH_TOKEN`/`APT_UPLOAD_TOKEN`) provisioned on the
-forge org; operator runbook (`v2/PROXMOX_VM_TEMPLATE.md`).
+forge org; operator runbook (`reference/PROXMOX_VM_TEMPLATE.md`).
 
 **Before it can deploy:**
 - Wire `vm_template` into the **service-add interview** (`service-add-proxmox.ts`

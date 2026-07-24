@@ -17,7 +17,7 @@ Today that knowledge is spread across code (`packages/capabilities`,
 `MODULE_DEVELOPMENT_GUIDE.md`, `CELILO_SUBSYSTEMS.md`, `GLOSSARY.md`). A developer's
 coding agent, working in **the developer's own repo**, has none of it checked out.
 
-## The persona (settled by [v2/CELE2E_CONSUMER_FIRST.md](../../../v2/CELE2E_CONSUMER_FIRST.md))
+## The persona (settled by [openspec/changes/cele2e-consumer-tool/proposal.md](../../../openspec/changes/cele2e-consumer-tool/proposal.md))
 
 PR #318 made the framing canonical. `@celilo/e2e` — and by extension this whole
 authoring surface — has two users, but really one that matters:

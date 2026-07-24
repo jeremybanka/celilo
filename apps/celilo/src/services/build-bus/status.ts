@@ -1,6 +1,6 @@
 /**
  * Delivery-history aggregator for `celilo subscribers status`
- * ([[v2/BUILD_BUS.md]] Phase 6).
+ * ([[openspec/changes/build-bus-poll-cd/proposal.md]] Phase 6).
  *
  * Reads recent `webhook.delivered` + `webhook.failed` events from
  * the local event bus, groups by subscriber URL, and produces a

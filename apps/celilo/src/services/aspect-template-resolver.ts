@@ -59,7 +59,7 @@ export async function resolveAspectTemplate(
   });
 
   // $infra:<system-name>.<field> — the provider's deployed system, by name
-  // (v2/MODULE_SYSTEMS_ADDRESSING.md). This is how an aspect references the
+  // (openspec/specs/module-systems-addressing/spec.md). This is how an aspect references the
   // provider's own host IP (e.g. knot's dns-client-config aspect sets every
   // fleet machine's nameserver to $infra:main.ipv4_address). Without this the
   // literal template string would leak into resolv.conf.

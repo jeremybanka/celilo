@@ -46,7 +46,7 @@ describe('resources', () => {
     const fw = readResource('capability://firewall');
     expect(fw[0]?.text).toContain('FirewallCapability');
 
-    // the versioning guide is served (from v2/MODULE_VERSIONING.md in the monorepo)
+    // the versioning guide is served (from openspec/changes/module-version-semantics/proposal.md in the monorepo)
     expect(uris).toContain('guide://versioning');
     expect(readResource('guide://versioning')[0]?.text.length ?? 0).toBeGreaterThan(0);
   });

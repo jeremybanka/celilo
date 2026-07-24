@@ -15,7 +15,7 @@ provider "proxmox" {
 }
 
 # Minimal qemu VM cloned from the operator's cloud-init template
-# (v2/PROXMOX_VM_TEMPLATE.md). Mirrors forgejo-builder's proxmox_vm_qemu shape
+# (reference/PROXMOX_VM_TEMPLATE.md). Mirrors forgejo-builder's proxmox_vm_qemu shape
 # exactly — celilo injects `nameserver` + the lifecycle `ignore_changes` for
 # proxmox_vm_qemu at generate time (injectProxmoxDns); do NOT hand-write them
 # here, same as the LXC templates. This is the throwaway that proves the generic

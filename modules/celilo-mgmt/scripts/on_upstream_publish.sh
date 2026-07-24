@@ -55,7 +55,7 @@ fi
 echo "  installed:  ${BEFORE_VERSION}"
 echo "  target:     ${VERSION}"
 
-# Phase 4 of v2/MANAGEMENT_AS_NETAPP.md ships the backup hook. Until
+# Phase 4 of openspec/specs/management-as-module/spec.md ships the backup hook. Until
 # then we log the intent so failed updates leave a paper trail.
 echo "[celilo-mgmt] (Phase 4) pre-update backup would run here"
 

@@ -79,7 +79,7 @@ function snakeCaseKeys(obj: Record<string, unknown>): Record<string, unknown> {
 
 /**
  * `celilo events run-hook <module> <sub-name> [<event_id>]` — the generic
- * runner a `hook:` subscription resolves to (v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md).
+ * runner a `hook:` subscription resolves to (openspec/specs/event-driven-hook-subscriptions/spec.md).
  *
  * The dispatcher spawns this as a fault-isolated subprocess. It re-reads the
  * module's manifest to find the named subscription's `hook` + `hook_inputs`,

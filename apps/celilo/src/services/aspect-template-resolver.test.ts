@@ -14,7 +14,7 @@ const TEST_DB_PATH = './test-aspect-resolver.db';
  * resolver (separate from variables/resolver.ts); it previously handled
  * only $self:/$system:/$capability:, so knot's migrated
  * `knot_server_ip: $infra:main.ipv4_address` leaked into resolv.conf
- * unresolved and broke DNS on every fleet machine. v2/MODULE_SYSTEMS_ADDRESSING.md.
+ * unresolved and broke DNS on every fleet machine. openspec/specs/module-systems-addressing/spec.md.
  */
 function seedModuleWithSystem(db: DbClient, moduleId: string, ip: string): void {
   db.insert(modules)

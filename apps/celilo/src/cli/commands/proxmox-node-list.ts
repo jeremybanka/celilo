@@ -1,6 +1,6 @@
 /**
  * `celilo proxmox node list` — live per-node capacity from the Proxmox cluster
- * (ISS-0060, Phase 1 of v2/PROXMOX_CAPACITY_AND_LIFECYCLE.md).
+ * (ISS-0060, Phase 1 of openspec/changes/proxmox-capacity-lifecycle/proposal.md).
  *
  * Reads reality from the Proxmox API via `ProxmoxClient`, never a cached DB
  * value — the foundation for capacity-aware placement (ISS-0061) and

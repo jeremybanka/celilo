@@ -55,7 +55,7 @@ export interface HookContext {
   /** Module secret values (decrypted) */
   secrets: Record<string, string>;
   /**
-   * The 0..N systems this module has deployed onto (v2/MODULE_SYSTEMS_ADDRESSING.md).
+   * The 0..N systems this module has deployed onto (openspec/specs/module-systems-addressing/spec.md).
    * Always an array — no singular convenience, so the 0/1/N reality stays visible.
    */
   systems: DeployedSystem[];

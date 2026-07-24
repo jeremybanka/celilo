@@ -155,13 +155,13 @@ EOF
 
 ## Future Enhancements
 
-See `design/FUTURE_IDEAS.md` for:
+See Forgejo issue celilo#361 (VPS provisioning) for:
 - Automated VPS provisioning with Terraform
 - Multi-cloud provider support (DO, Linode, Vultr, AWS)
 - Automated DNS record management APIs
 
 ## References
 
-- [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](../../../design/TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - Section 4
+- [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](../../../openspec/specs/module-lifecycle/spec.md) - Section 4
 - [Reference Implementation](../../../reference_implementation/docs/dns.md)
 - [Knot DNS Documentation](https://www.knot-dns.cz/docs/)

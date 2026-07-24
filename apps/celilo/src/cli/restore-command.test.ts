@@ -1,6 +1,6 @@
 /**
  * Tests for the `celilo restore` top-level command (Phase 4 of
- * v2/SYSTEM_BACKUP_TERRAFORM_STATE.md).
+ * openspec/specs/management-server-backup/spec.md).
  *
  * Covers the CLI surface: routing, argument parsing, pre-flight
  * gating, error propagation. The actual file-direct restore +

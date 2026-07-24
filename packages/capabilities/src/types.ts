@@ -35,7 +35,7 @@ export interface HookLogger {
 /**
  * One host a module has deployed onto. A module relates to 0..N of these,
  * never a single `target_ip`. Keyed by `hostname` (unique within the module).
- * See v2/MODULE_SYSTEMS_ADDRESSING.md.
+ * See openspec/specs/module-systems-addressing/spec.md.
  *
  *   - 0: API-only modules (e.g. namecheap — no host).
  *   - 1: the common case (technitium, homebridge, …).
@@ -73,7 +73,7 @@ export interface HookContext {
   /**
    * The 0..N systems this module has deployed onto. Always an array — there is
    * deliberately no singular convenience, so the 0/1/N reality stays visible at
-   * every call site. See v2/MODULE_SYSTEMS_ADDRESSING.md.
+   * every call site. See openspec/specs/module-systems-addressing/spec.md.
    */
   systems: DeployedSystem[];
   /** Logger for reporting progress */

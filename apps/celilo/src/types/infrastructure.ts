@@ -96,7 +96,7 @@ export interface Machine {
   /**
    * Appliance / API-only machines (e.g., greenwave) where celilo has
    * no shell access. Base-module aspects skip these — see
-   * v2/CELILO_BASE.md D8. Optional on the type because most call
+   * openspec/specs/base-module-aspects/spec.md D8. Optional on the type because most call
    * sites don't care; the DB column defaults to false so the
    * effective value is well-defined regardless.
    */

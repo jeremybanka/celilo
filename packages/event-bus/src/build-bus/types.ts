@@ -1,6 +1,6 @@
 /**
  * Cross-machine publish-event types for the build bus
- * ([[v2/BUILD_BUS.md]]).
+ * ([[openspec/changes/build-bus-poll-cd/proposal.md]]).
  *
  * The local SQLite event bus is per-machine; the build bus extends
  * **publish events** (specifically) across machines via signed HTTP

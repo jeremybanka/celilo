@@ -1,5 +1,5 @@
 /**
- * Port-forward registry — the DB-backed `PortForwardStore` (v2/UNIFIED_MANAGEMENT.md).
+ * Port-forward registry — the DB-backed `PortForwardStore` (openspec/changes/unified-management-no-ssh/proposal.md).
  *
  * The shared-core desired-state store for the `firewall` capability. The
  * capability-loader constructs one of these and injects it into the firewall

@@ -13,7 +13,7 @@ A minimal Model Context Protocol server over stdio (newline-delimited JSON-RPC
 2.0), hand-rolled like `@celilo/mcp-server` — no SDK dependency.
 
 Design: [`apps/celilo/designs/DEVELOPER_MCP_SERVER.md`](../../apps/celilo/designs/DEVELOPER_MCP_SERVER.md).
-The consumer-tool framing it builds on: [`v2/CELE2E_CONSUMER_FIRST.md`](../../v2/CELE2E_CONSUMER_FIRST.md).
+The consumer-tool framing it builds on: [`openspec/changes/cele2e-consumer-tool/proposal.md`](../../openspec/changes/cele2e-consumer-tool/proposal.md).
 
 ## Run it
 

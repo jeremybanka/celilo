@@ -1,6 +1,6 @@
 /**
  * Build-bus public API surface. Cross-machine publish-event
- * primitives live here ([[v2/BUILD_BUS.md]] Phase 1).
+ * primitives live here ([[openspec/changes/build-bus-poll-cd/proposal.md]] Phase 1).
  *
  * Use:
  *

@@ -1,5 +1,5 @@
 /**
- * Changeset-driven module versioning (ISS-0151 / v2/MODULE_VERSIONING.md).
+ * Changeset-driven module versioning (ISS-0151 / openspec/changes/module-version-semantics/proposal.md).
  *
  * For `version_source: { kind: changeset }` modules, the payload version is
  * authored via `.changeset/*.md` files — the same on-disk format the changesets

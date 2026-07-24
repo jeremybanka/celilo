@@ -70,7 +70,7 @@ export interface TypedHookContext<
   secrets: Record<string, string>;
   /**
    * The 0..N systems this module has deployed onto
-   * (v2/MODULE_SYSTEMS_ADDRESSING.md). Always an array — there is deliberately
+   * (openspec/specs/module-systems-addressing/spec.md). Always an array — there is deliberately
    * no singular convenience, so the 0/1/N reality stays visible at every call
    * site. Replaces the old framework-injected `config.target_ip`.
    */

@@ -1,0 +1,53 @@
+# Reference: celilo app PR-validation workflow (build-bus Phase 4, ISS-0141).
+#
+# Copy into your app repo as `.forgejo/workflows/pr-validate.yml`. celilo never
+# commits this for you — your app owns its workflows (openspec/changes/build-bus-poll-cd/proposal.md).
+#
+# Runs on the LIGHT celilo runner (label `native`), which is DELIBERATELY minimal:
+# mise + build-essential only, NO node. So:
+#   - use git-native checkout, NOT actions/checkout (a JS action that needs node);
+#   - materialize your toolchain from the repo's .mise.toml with `mise install`
+#     (pin bun, and node too if you use nx / native node deps);
+#   - run everything via `mise exec -- …`.
+# This mirrors celilo's own infra .forgejo/workflows/ci.yml.
+
+name: pr-validate
+
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate:
+    runs-on: native
+    steps:
+      - name: Checkout (git-native, token auth — no JS action / node)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          host="${GITHUB_SERVER_URL#http*://}"
+          git init -q .
+          git remote add origin "https://token:${TOKEN}@${host}/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git checkout -q "${GITHUB_SHA}"
+
+      - name: Materialize toolchain (mise from .mise.toml — pin bun [+ node])
+        run: mise install --yes
+
+      # --ignore-scripts skips native postinstall builds (e.g. better-sqlite3
+      # needs node-gyp+python the minimal runner lacks). Add it if you have native
+      # deps without prebuilts that your CI doesn't actually exercise; drop it if a
+      # gate needs a native binding. (Pin the build toolchain in .mise.toml instead
+      # if you DO need the native build.)
+      - name: Install deps
+        run: mise exec -- bun install --frozen-lockfile --ignore-scripts
+
+      - name: Lint
+        run: mise exec -- bun run lint
+
+      - name: Typecheck
+        run: mise exec -- bun run typecheck
+
+      - name: Unit tests
+        run: mise exec -- bun run test:unit

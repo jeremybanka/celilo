@@ -35,4 +35,4 @@ the package leaves your state in place; only an explicit `apt purge` touches it,
 and even then it asks first and defaults to "no." Losing a master key to a
 routine cleanup shouldn't be possible by accident.
 
-<!-- ponytail: starter content — source of record: v2/CELILO_APT_PACKAGE.md -->
+<!-- ponytail: starter content — source of record: openspec/specs/apt-package-install/spec.md -->

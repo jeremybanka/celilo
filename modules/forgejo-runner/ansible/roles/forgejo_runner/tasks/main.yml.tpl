@@ -1,5 +1,5 @@
 ---
-# Forgejo Actions runner install. Phase B of v2/FORGEJO_RUNNER.md.
+# Forgejo Actions runner install. Phase B of openspec/specs/forgejo-runner/spec.md.
 #
 # The runner ships a single static binary per arch. This role installs the
 # binary, a dedicated system user, the config file, and the systemd unit —
