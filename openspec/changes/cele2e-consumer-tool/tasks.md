@@ -10,6 +10,8 @@ Evidence:
 - `pack-celilo-packages.ts` takes the root from cwd, not `import.meta.dir` — `packages/e2e/scripts/pack-celilo-packages.ts:56-70` (task 1.2 done).
 - Still present / unshipped: `resolveSuiteRoot` (`src/cli/index.ts:77`, still keys on `modules/`), `getRegistryVolumes`' `import.meta.dir` sniff (`src/docker-compose-generator.ts:32-34`), `scripts/` still in `packages/e2e/package.json` `files[]`.
 
+**Capabilities touched:** `cele2e-consumer-package`
+
 ## 1. Phase 0 — stop the bleeding
 
 - [x] 1.1 Point `findMonorepoRoot` at the `apps/celilo/package.json` marker instead of `modules/` — done: `packages/e2e/src/cli/build.ts:40-49` (ce-dbc).

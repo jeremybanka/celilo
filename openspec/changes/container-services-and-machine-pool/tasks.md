@@ -13,6 +13,8 @@ Key facts:
   in `container_services` (no `system_config.proxmox.*` fields remain) — so the
   migration source §1 targets is already gone.
 
+**Capabilities touched:** `infrastructure-selection`
+
 ## 1. Proxmox config migration out of system_config
 
 <!-- Dropped as obsolete: `celilo migrate-proxmox-config` — there are no `system_config.proxmox.*`

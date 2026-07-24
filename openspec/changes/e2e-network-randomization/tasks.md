@@ -8,6 +8,8 @@ Evidence:
 - Literals still hard-coded: `src/docker-compose-generator.ts` (15 `192.168` matches), `src/types.ts` (7), `src/fixtures.ts` (2), `src/network-builder.ts` (1).
 - `types.ts:78` still documents the fixed `192.168.0.101` internal address.
 
+**Capabilities touched:** `e2e-network-randomization`
+
 ## 1. Phase A — generator + types parameterization
 
 - [ ] 1.1 At network build, pick a random RFC1918 /24 for `internal`, avoiding the public-sim ranges (`100.100.0.0/16`) and the `dmz`/`app`/`secure` ranges — not found.

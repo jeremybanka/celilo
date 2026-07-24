@@ -7,6 +7,8 @@ Evidence:
 - Validator files absent: `packages/e2e/src/celilo-sequence-validator.ts`, `celilo-rules.ts`, `celilo-sequence-validator.test.ts` — none exist (`ls packages/e2e/src/` confirms).
 - No surface / types: `grep -rn "runCeliloSequence\|SequenceStep\|CeliloState" packages/ apps/` → 0 hits.
 
+**Capabilities touched:** `e2e-sequence-validator`
+
 ## 1. Public surface
 
 - [ ] 1.1 Add `runCeliloSequence(steps: SequenceStep[])` to `NetworkHandle` in `types.ts` — not found.

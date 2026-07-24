@@ -6,6 +6,8 @@ Evidence: `packages/capabilities/src/define-hook.ts` (`defineHook` + `CELILO_HOO
 `packages/capabilities/src/capability-registry.ts:30` (`CapabilityRegistry`),
 `apps/celilo/src/hooks/executor.ts:205` (raw-hook rejection — brand required).
 
+**Capabilities touched:** `hook-authoring-api`
+
 ## 1. Type exports + authoring helpers (non-breaking)
 
 - [x] 1.1 Add `PublicWebCapability`, `IdpCapability`, `DnsRegistrarCapability`, `FirewallCapability` interfaces — done: `packages/capabilities/src/{public-web,idp,dns-registrar,firewall}.ts` (exported via `index.ts:103-139`)

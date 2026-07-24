@@ -16,6 +16,8 @@ Evidence:
 - operator entrypoint = `bootstrap.sh` (curl | bash), not a playbook: `modules/celilo-website/site/public/bootstrap.sh`, `.../install.sh:8-16`.
 - no `CELILO_SECRET_KEY` / admin user / HTTP-UI systemd unit anywhere (grep clean).
 
+**Capabilities touched:** `bootstrap-provisioning`
+
 ## 1. Playbook scaffold
 
 - [x] 1.1 Create `bootstrap/` Ansible playbook + inventory — DONE (superseded): repeatable provisioning path exists as `modules/celilo-website/site/public/bootstrap.sh` + the `.deb` postinst (`packaging/celilo/scripts/postinst`), not an Ansible playbook run from the operator's machine.

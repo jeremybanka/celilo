@@ -7,6 +7,8 @@ generate-time hostname/zone auto-assign `apps/celilo/src/variables/context.ts:61
 Caveat: task 3.1's separate `resources.vm` section was NOT built — sizing routes through
 `requires.systems[].resources` instead (CLAUDE.md makes `requires.system` the canonical floor).
 
+**Capabilities touched:** `well-known-capabilities`
+
 ## 1. Well-known capability registry
 
 - [x] 1.1 Define `WellKnownCapability` type — done: `apps/celilo/src/capabilities/well-known.ts:20-25` (`canonical_hostname`, `required_zone`, `zone_enforced`, plus `data_schema`)

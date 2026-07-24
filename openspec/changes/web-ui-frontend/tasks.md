@@ -6,6 +6,8 @@ Evidence:
 - No tRPC server or client — no `@trpc/server`/`@trpc/client`/`initTRPC` in `apps/celilo/src`; no `jotai`, `@tanstack/react-query`, `tailwindcss`, or `react-router` deps.
 - No Bun SPA-serving / `/api/functions/*` proxy route and no Module Federation config found.
 
+**Capabilities touched:** `web-ui`
+
 ## 1. Frontend project + core stack
 
 - [ ] 1.1 Scaffold `frontend/` with Vite + React (strict TS), Tailwind, Shadcn UI — not found; no `frontend/` dir, no vite config

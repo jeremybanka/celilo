@@ -5,6 +5,8 @@
 trust and publish-event-flow tasks are Sections 5–6.)
 Evidence: `modules/npm-cache-node/server/src/index.ts:88` (PUT publish) + `:170-182` (serve-local-over-upstream); `modules/npm-cache-node/server/src/auth.ts` (SHA-256 tokens); `apps/celilo/src/cli/commands/publish/workspace.ts:337` (registry target). Only Phase 3.1 (the private fleet registry) is built; Phase 4 capability, security scan, forwarding, peer chaining, and the publish-event build-bus flow are all unstarted (setup.ts:24-33 explicitly defers Phase 4).
 
+**Capabilities touched:** `private-npm-registry`
+
 ## 1. Private fleet registry (Phase 3.1 — prioritized)
 
 - [x] 1.1 `PUT /<pkg>` publish endpoint accepting tarballs from authenticated publishers — done: `modules/npm-cache-node/server/src/index.ts:88-99` + `handlePublish` `:192-238`; body parse `publish-body.ts`

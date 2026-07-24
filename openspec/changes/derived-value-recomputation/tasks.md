@@ -9,6 +9,8 @@ Evidence:
 - no `source` column: `apps/celilo/src/db/schema.ts:63-79`.
 - `set` only rejects `source: infrastructure`, not all derived: `apps/celilo/src/cli/commands/module-config.ts:82`.
 
+**Capabilities touched:** `module-config-derivation`
+
 ## 1. Schema and migration
 
 - [ ] 1.1 Add `source` column to `module_configs` — not found. `db/schema.ts:63-79` has `id/moduleId/key/value/valueJson/createdAt/updatedAt`, no `source`.

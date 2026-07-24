@@ -8,6 +8,8 @@ Evidence:
 - App release workflow reference exists and wires the builder: `reference/forgejo-workflows/release.yml:29` (`runs-on: celilo-builder`) → publish via `celilo module publish` at `:80`.
 - App-CD publish path is already non-interactive (no prompt to block on): `apps/celilo/src/cli/commands/module-publish.ts:176`.
 
+**Capabilities touched:** `build-bus-release-loop`
+
 ## 1. Builder VM for release e2e (ISS-0129)
 
 - [x] 1.1 Provision a dedicated builder VM sized for the release e2e/build suite (address the under-RAM gap) — done: implemented as the `forgejo-builder` module, a real-kernel VM (`requires.system.type: vm`) sized cpu 4 / memory 8192 / disk 80 — `modules/forgejo-builder/manifest.yml:18-26`. (Live deployment to prod is the section-3 verify step; the reference `release.yml:16-19` notes the runner still needs deploying to activate the loop.)

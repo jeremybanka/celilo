@@ -3,6 +3,8 @@
 **~80% done (12/15 implementation tasks).** Archive candidate: **NO** (environment-awareness + one e2e remain).
 Evidence: `apps/celilo/src/cli/commands/publish/` (full dir — plan.ts, execute.ts, types.ts, alpha.ts, changesets.ts); `apps/celilo/test-integration/publish/harness.ts` (verdaccio); `scripts/publish.ts` (passthrough shim). Gaps: `PublishEnvironment` detection (5.1/5.2) and the fresh-dir consumer e2e (6.3) are unbuilt.
 
+**Capabilities touched:** `publish-cli`
+
 ## 1. Skeleton
 
 - [x] 1.1 Create `apps/celilo/src/cli/commands/publish/` and move `scripts/publish.ts` logic — done: full dir exists (`index.ts`, `workspace.ts`, `preflight.ts`, `consumer-pins.ts`, `global-install.ts`, `module-registry.ts`, `alpha.ts`, `changesets.ts`, `types.ts`, `plan.ts`, `execute.ts`, `helpers.ts`)

@@ -6,6 +6,8 @@ Evidence:
 - No `docs/[...slug].astro` route — `src/pages/docs/` contains only `network.astro`. (`src/pages/docs.astro` is a pre-existing hand-authored landing page, not the collection route.)
 - All eight source docs still present in `reference/` (`reference/MODULE_DEVELOPMENT_GUIDE.md`, etc.); none migrated — grep for any target slug across `site/src` returns nothing.
 
+**Capabilities touched:** `documentation-site`
+
 ## 1. Add the docs collection
 
 - [ ] 1.1 Define a `docs` content collection in `modules/celilo-website/site/src/content/` with a schema (title, description, category, order) — not found; `content/config.ts:24` has only `blog`, `roadmap`

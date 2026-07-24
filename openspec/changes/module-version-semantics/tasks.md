@@ -3,6 +3,8 @@
 **~60% done (8/13 implementation tasks; 3 partial, 2 not-done).** Archive candidate: **NO**.
 Evidence: `apps/celilo/src/manifest/schema.ts:461` (`version_source`); `apps/celilo/src/cli/commands/module-version.ts` + `module-check.ts`; `apps/celilo/src/services/deploy-posture.ts:84`. Gap: pin-resolver stamping/drift is a no-op, no module has migrated to `pin`/`changeset`.
 
+**Capabilities touched:** `module-version-semantics`
+
 ## 1. Manifest schema
 
 - [x] 1.1 Add optional `version_source` (`kind: pin | changeset | recipe`, `resolver` path) — done: `apps/celilo/src/manifest/schema.ts:461-468` (strict object, `kind` enum, optional `resolver`)

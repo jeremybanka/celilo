@@ -5,6 +5,8 @@ Evidence: VMID reservations `apps/celilo/src/ipam/allocator.ts:97-120,297-344`;
 transactional generate-time allocation `apps/celilo/src/variables/context.ts:335-404`;
 `module generate` has NO `--no-auto-config` / `--zone` override `apps/celilo/src/cli/commands/module-generate.ts`.
 
+**Capabilities touched:** `zero-config-generate`
+
 ## 1. VMID reservation system
 
 - [x] 1.1 `vmidReservations` table migration — done: `apps/celilo/src/db/schema.ts:223` (`vmid_reservations`), migration `apps/celilo/drizzle/0000_complex_puma.sql`

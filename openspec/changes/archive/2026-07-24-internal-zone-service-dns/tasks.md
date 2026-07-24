@@ -13,6 +13,8 @@ Evidence:
   (`apps/celilo/src/hooks/capability-loader.ts:117-130`), read off the firewall provider's
   `nat_ip` config, NOT persisted onto caddy.
 
+**Capabilities touched:** `internal-dns-reconcile`
+
 ## 1. Route natIp into internal DNS
 
 - [x] 1.1 In `modules/caddy/scripts/setup-network.ts`, pass `firewallResult.natIp` (not the container IP) to `dns_internal.registerRecord()` for the service name — done: `setup-network.ts:267-272` (`value: natIp`). Test: `modules/caddy/scripts/setup-network.test.ts:265`.

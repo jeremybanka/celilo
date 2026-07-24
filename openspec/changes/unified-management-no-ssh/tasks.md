@@ -6,6 +6,8 @@ Evidence:
 - Modules converted: iptables converge via `applyRenderedConfig`+`iptables-restore` (`modules/iptables/scripts/firewall-functions.ts:161-203`); authentik/forgejo backup-restore streaming; caddy/knot `applyRenderedConfig`.
 - Recurrence gate is a `bun test` scan, NOT Biome `noRestrictedImports` + a `.netapp` publish scan (`apps/celilo/src/policy/no-hand-built-ssh.test.ts`); `HookContext` is still duplicated (`packages/capabilities/src/types.ts:68` and `apps/celilo/src/hooks/types.ts:52`).
 
+**Capabilities touched:** `module-remote-primitives`
+
 ## 1. Land the primitives on the Runner seam
 
 - [ ] 1.1 De-duplicate `HookContext` across `packages/capabilities/src/types.ts` and `apps/celilo/src/hooks/types.ts` — not done: still declared independently in both (`packages/capabilities/src/types.ts:68`, `apps/celilo/src/hooks/types.ts:52`), the latter's comment even says "kept in sync"

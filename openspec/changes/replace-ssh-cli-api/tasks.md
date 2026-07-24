@@ -6,6 +6,8 @@ Evidence:
 - Interview bridge forwards ONLY the generic `interview.required.*.*` family; config/secret/ensure/aspect deferred as a follow-up: `apps/celilo/src/services/remote-responder.ts:49` (+ comment lines 10-12).
 - `cancel` message and remote envelope-secret-set are unimplemented: `packages/core/src/protocol.ts:37` ("Slice 3+: CancelMessageSchema").
 
+**Capabilities touched:** `remote-cli-api`
+
 ## 1. Wire protocol + core (shipped — verify)
 
 - [x] 1.1 Versioned Zod tagged union covers `command`/`progress`/`log`/`result`/`error` — done: `packages/core/src/protocol.ts:19-114` (also `ready` handshake)

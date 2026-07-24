@@ -7,6 +7,8 @@ retrieval, NOT wired to any function-call flow `apps/celilo/src/services/cross-m
 in the manifest schema or any module; `src/api/module-functions.ts` does not exist; live `modules/dns-external`
 does not exist (only `modules/archive/dns-external`); `modules/caddy` has no TSIG/RFC2136 wiring.
 
+**Capabilities touched:** `cross-module-function-calls`
+
 ## 1. Manifest schema
 
 - [ ] 1.1 Add `requires_function_calls` (capability, function, phase, parameters, returns) — NOT-DONE: absent from `apps/celilo/src/manifest/schema.ts` and all modules

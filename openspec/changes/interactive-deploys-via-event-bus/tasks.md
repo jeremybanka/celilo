@@ -11,6 +11,8 @@ Evidence:
 - `noInteractive` still threaded everywhere: `services/deploy-terraform.ts:31`, `deploy-ansible.ts:142`, `module-deploy.ts:759`, `build-stream.ts:22`, `aspect-runner.ts:110`, `health-runner.ts:48`, `backup-restore.ts:338`.
 - re-emit fields declared but no logic reads them / no retry loop: `services/bus-interview.ts:88-90,230-232` (only payload fields; no `pattern.test`/retry loop in the 471-line file).
 
+**Capabilities touched:** `bus-mediated-interview`
+
 ## 1. Retire --no-interactive
 
 - [x] 1.1 Drop `--no-interactive` from the deploy CLI/parsing — done: deploy no longer parses it, `cli/commands/module-deploy.ts:19`. (The `backup` command keeps its own `--no-interactive` for cron, `cli/index.ts:743` — separate surface, out of scope.)

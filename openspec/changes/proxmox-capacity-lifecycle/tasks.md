@@ -14,6 +14,8 @@ Key facts about the shipped design (it evolved from this proposal):
   redeploy**, not direct `pct set`/`pct resize`: `apps/celilo/src/cli/commands/proxmox-instance-resize.ts:37`.
 - `ProxmoxClient` + live node/placement reconcile are real: `apps/celilo/src/api-clients/proxmox.ts:618`, `apps/celilo/src/services/placement-reconcile.ts`.
 
+**Capabilities touched:** `proxmox-lifecycle`
+
 ## 1. Phase 0 — `requires.machine` → `requires.system` rename
 
 - [x] 1.1 Rename the field in `schemas/module-manifest.schema.json` — done: schema uses `requires.system` / `requires.systems` (`schemas/module-manifest.schema.json:137`); no `requires.machine`.

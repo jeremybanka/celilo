@@ -12,6 +12,8 @@ Evidence: `apps/celilo/src/db/schema.ts:15-24` (one `ERROR` state only);
 grep for `retryFromError|markAsFixed|DEPLOYMENT_FAILED` across `apps/celilo/src/`
 returns nothing; `apps/celilo/src/services/module-deploy.ts:742-747` (manual-retry model).
 
+**Capabilities touched:** `module-error-recovery`
+
 ## 1. Error states in the state machine
 
 - [ ] 1.1 Add `VALIDATION_FAILED`, `PREREQ_FAILED`, `GENERATING_FAILED`, `DEPLOYMENT_FAILED` states — not done: only a single generic `ERROR` state exists (`apps/celilo/src/db/schema.ts:23`); no per-phase failure states
