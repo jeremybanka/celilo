@@ -84,6 +84,7 @@ export function readDoc(name: string): string | null {
   if (root) {
     candidates.push(join(root, 'apps/celilo', name));
     candidates.push(join(root, 'design', name));
+    candidates.push(join(root, 'v2', name));
     candidates.push(join(root, name));
   }
   for (const p of candidates) {

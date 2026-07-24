@@ -43,7 +43,7 @@ variables:
       required: true
       description: >-
         Cloud-init VM template to clone (auto-derived from the container service's
-        vm_template). Built once per node — see v2/PROXMOX_VM_TEMPLATE.md. Required:
+        vm_template). Built once per node — see reference/PROXMOX_VM_TEMPLATE.md. Required:
         deploying against a service with no VM template configured fails loudly.
       source: infrastructure
 

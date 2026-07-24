@@ -293,6 +293,33 @@ have three options:
 The contract version is **declared per-manifest**, so you can migrate
 modules independently. There's no flag day.
 
+## Module Versioning — bump `version:` for content changes
+
+A published module version has two parts: **`X.Y.Z+N`**.
+
+- **`X.Y.Z`** — the **payload version**, from `manifest.yml#version`. This is the
+  version consumers see and can require. **You** own it: bump it whenever the
+  module's *content or behavior* changes in a way users should get.
+  - **patch** (`0.1.0 → 0.1.1`) — a **bug fix** or a behavior fix, no new surface.
+  - **minor** (`0.1.0 → 0.2.0`) — new capability/config/behavior, backward-compatible.
+  - **major** (`0.1.0 → 1.0.0`) — a breaking change to what the module provides.
+- **`+N`** — the **recipe revision**, **auto-assigned** by `celilo module publish`
+  (the next free slot for that `X.Y.Z` on the registry). It's a *build* revision
+  (Debian `upstream+pkgrev` model), for a **packaging/recipe change with no
+  behavior change** — e.g. a build tweak, or a dependency bump that doesn't alter
+  the output. **You never write `+N` yourself, and it is NOT a content bump.**
+
+**The trap:** if you fix a bug but leave `version: 0.1.0`, publish re-uses the
+base version and ships `0.1.0+2`. That's *wrong* for a fix — consumers can't
+require the fix, because `+N` isn't a semver bump. Edit `manifest.yml#version` to
+`0.1.1` first; it then publishes as `0.1.1+1`.
+
+> Rule of thumb: **did user-facing behavior change? → bump `X.Y.Z`.** Only a pure
+> packaging/recipe change with identical behavior justifies letting `+N`
+> increment on its own.
+
+Full model: [openspec/changes/module-version-semantics/proposal.md](../openspec/changes/module-version-semantics/proposal.md).
+
 ## IDE Validation Setup
 
 Celilo exports its Zod manifest schema as a JSON Schema file at
@@ -1787,6 +1814,61 @@ one module each get a distinct `/srv/www/<slug>` directory.
 `unregister_routes()` likewise takes no arguments. It removes every
 route owned by the calling module.
 
+### `public_web` owns public reachability — wired authoritatively (#328)
+
+When you register a route on a **new public hostname** (via
+`register_route`, `publishStaticSite`, or `registerReverseProxy`),
+`public_web` **owns making that hostname publicly reachable** — not just
+served. On a route for a hostname other than caddy's default, it:
+
+1. Registers the **public A record** via `dns_registrar.registerHost({ fqdn,
+   ip: <caddy's firewall external IP> })` — idempotent (a DDNS upsert that
+   overwrites a stale/placeholder record), pointed at the shared `:443`
+   ingress caddy already opened, so **no per-hostname DNAT is needed**.
+2. Registers the matching **internal split-horizon A record** via
+   `dns_internal` when an internal resolver is deployed.
+
+This is symmetric with the serving path (`web_routes` is the source of
+truth, ISS-0035): registering a route makes the hostname *served*, *publicly
+resolvable*, and *internally resolvable* from a single `celilo module
+deploy`. You do **not** hand-wire DNS in your hook — publishing through
+`public_web` is enough.
+
+**This wiring is AUTHORITATIVE and LOUD, never best-effort (#328 / ce-phz).**
+If the public path can't be wired, `register_route` **throws and fails the
+deploy** with an actionable message rather than reporting a success that
+never reached clients — the "served but silently unreachable" anti-pattern.
+It fails loudly when:
+
+- **no `dns_registrar` provider is deployed** → "Deploy a dns_registrar
+  module (e.g. namecheap) so register_route can create the public A record."
+- **caddy has no known external IP** (its `public_ip` from
+  `firewall.exposeService` isn't available) → redeploy caddy, then retry.
+- **the registrar write fails** → "the hostname will not be publicly
+  reachable and its TLS certificate cannot validate. Fix the dns_registrar
+  and redeploy."
+- **an internal resolver is deployed but has no target IP** → the internal
+  record is required too, and a missing IP fails the deploy.
+
+A prior best-effort version swallowed these as warnings and returned
+success; that is gone. A `register_route` that returns *means* the hostname
+is wired end-to-end. (The `on_install` cert wait tolerates a hostname whose
+certificate is still converging — that's reported distinctly from
+"unhealthy" and does not relax this contract; see ce-qrn.)
+
+**What `requires: dns_registrar` on a consumer buys you.** Nothing for
+public reachability of your `public_web` routes — `public_web` reaches the
+deployed `dns_registrar` provider on its own (the framework loads *all*
+available capabilities, not only the ones you require), so a module that
+publishes through `public_web` should require **only** `public_web`.
+`requires: dns_registrar` is for a module that manages its **own** public
+hostname or custom DNS records **directly** from its hooks — e.g.
+authentik / forgejo / npm-cache-node call `dns_registrar.registerHost(...)`
+themselves. Declaring it gives you the typed, guaranteed-non-null
+`ctx.capabilities.dns_registrar`, resolvable `$capability:dns_registrar.*`
+template vars, and a deploy-ordering dependency on the registrar. If all you
+do is publish a static site or reverse proxy, don't require it.
+
 ### Capability call logging (HOOK_API_V2 D6)
 
 Every capability method call is automatically logged by the framework.
@@ -2390,6 +2472,34 @@ build:
     - assets/bundle.js
     - assets/styles.css
 ```
+
+### Dependency Specs in a Module Build
+
+`celilo package` runs your `build:` in an **isolated staging copy** of the
+module, not in the monorepo. Which dependency spec is safe depends on where the
+dep lives:
+
+| Spec | Safe in a module build? | Why |
+|------|-------------------------|-----|
+| `^1.2.3` / `~1.2.3` (published npm) | ✅ | Resolves from npm during staging. |
+| `workspace:^` / `workspace:*` (sibling monorepo package) | ✅ | The packager rewrites the `workspace:` spec to a `file:` path pointing at the live monorepo member before `bun install` runs, so the bundle reflects the **current** workspace source — always fresh, no published-version lag. |
+| `file:../../some/path` (relative outside the module) | ❌ | The staging dir has no siblings; relative paths that escape the module don't resolve. |
+
+So a module that bundles a sibling monorepo package (e.g. celilo-website's
+`site/package.json` depends on `@celilo/visualizer: workspace:^`) can just build
+naturally:
+
+```yaml
+build:
+  command: cd site && bun install && bun run build
+  artifacts:
+    - site/dist/index.html
+```
+
+No `CELILO_MODULE_SOURCE_DIR` copy dance is needed — the packager resolves the
+`workspace:` dep for you (ISS-0147 / celilo#216). If a `workspace:` dep can't be
+matched to a monorepo member, `celilo package` fails loudly naming the offending
+dep rather than emitting a cryptic `bun install` error.
 
 ## Health Checks
 

@@ -61,20 +61,44 @@ function certExists(target: RemoteTarget, hostname: string, run: Runner): boolea
   return r.ok && r.stdout.trim().length > 0;
 }
 
+const NO_LISTENER_SENTINEL = '(no :80/:443 listener)';
+
+interface AcmeConvergenceSignals {
+  /** Caddy host can resolve the hostname to an address. */
+  resolves: boolean;
+  /**
+   * Caddy is listening on :80/:443 — i.e. it can actually answer the ACME
+   * HTTP-01 challenge. False means it can't, so the cert can never validate.
+   */
+  listening: boolean;
+  /** Human-readable diagnostic blob for the loud-failure message. */
+  diagnostics: string;
+}
+
 /**
- * On an ACME timeout, capture WHY a hostname's cert never issued: does the caddy
- * host resolve the name (getent), was caddy actually listening on :80/:443, and
- * what did caddy's ACME/TLS journal say (Pebble's reported failure mode). Makes
- * an intermittent in-suite ACME flake self-diagnosing. Best-effort.
+ * On an ACME timeout, probe WHY a hostname's cert never issued AND decide
+ * whether this is normal convergence or a genuine wiring failure (M2 / #328).
+ *
+ * Same on-box reads the old `diagnoseAcme` used — does the caddy host resolve
+ * the name (getent), is caddy listening on :80/:443, and what did caddy's
+ * ACME/TLS journal say — but returns the two structured signals the caller
+ * needs alongside the text. If the name resolves and caddy is serving :80/:443,
+ * the public path is wired and the cert is merely still converging; if either
+ * is missing the cert can never validate and the deploy must fail loudly (D2).
+ * Best-effort — a failed probe reads as "not wired" (loud), never a false OK.
  */
-function diagnoseAcme(target: RemoteTarget, hostname: string, run: Runner): string {
+function probeAcmeConvergence(
+  target: RemoteTarget,
+  hostname: string,
+  run: Runner,
+): AcmeConvergenceSignals {
   const text = (r: RunResultLike): string => r.stdout.trim() || r.stderr.trim() || '(empty)';
   // escape-hatch: best-effort diagnostic reads (name resolution + :80/:443
   // listeners) with no capability; the journal read uses tailLog.
   const resolved = runAppCommand(target, `getent hosts ${hostname}`, run, { timeoutMs: 10_000 });
   const listeners = runAppCommand(
     target,
-    "ss -tlnp 2>/dev/null | grep -E ':(80|443)\\b' || netstat -tlnp 2>/dev/null | grep -E ':(80|443)\\b' || echo '(no :80/:443 listener)'",
+    `ss -tlnp 2>/dev/null | grep -E ':(80|443)\\b' || netstat -tlnp 2>/dev/null | grep -E ':(80|443)\\b' || echo '${NO_LISTENER_SENTINEL}'`,
     run,
     { timeoutMs: 10_000 },
   );
@@ -88,11 +112,14 @@ function diagnoseAcme(target: RemoteTarget, hostname: string, run: Runner): stri
     runner: run,
     timeoutMs: 10_000,
   });
-  return (
-    `resolves(getent): ${text(resolved)}\n` +
-    `caddy :80/:443 listeners:\n${text(listeners)}\n` +
-    `caddy journal (acme/tls):\n${text(journal)}`
-  );
+  return {
+    resolves: resolved.ok && resolved.stdout.trim().length > 0,
+    listening: listeners.ok && !listeners.stdout.includes(NO_LISTENER_SENTINEL),
+    diagnostics:
+      `resolves(getent): ${text(resolved)}\n` +
+      `caddy :80/:443 listeners:\n${text(listeners)}\n` +
+      `caddy journal (acme/tls):\n${text(journal)}`,
+  };
 }
 
 interface RunResultLike {
@@ -316,25 +343,52 @@ export async function caddySetupNetwork(
       }
     }
     if (stillPending.size > 0) {
-      // The whole point of this wait is to ensure downstream consumers
-      // see ready certs. Treating a timeout as a warning means caddy
-      // reports VERIFIED while https://<host>/ returns a TLS internal
-      // error — exactly the symptom that motivated this wait loop in
-      // the first place. Fail loudly so the deploy doesn't claim
-      // success it can't back up.
+      // A cert didn't land within the budget. Distinguish normal convergence
+      // from a genuine wiring failure (M2 / #328) instead of hard-failing every
+      // timeout: a first deploy on a NEW hostname is routinely a few seconds (or
+      // one stale-record TTL) behind, and marking that deploy `failed` is the
+      // false-fail this softens.
       //
-      // Self-diagnosing: this is an intermittent in-suite flake (one hostname
-      // of several stalls — e.g. auth while www succeeds). Capture caddy's
-      // ACME journal + the name's resolution per pending hostname so the
-      // failure pinpoints DNS-vs-challenge-vs-rate-limit without a repro.
-      const diagnostics = [...stillPending]
-        .map((h) => `--- ${h} ---\n${diagnoseAcme(caddyTarget, h, run)}`)
+      // Probe each pending hostname: does the caddy host resolve it, and is
+      // caddy listening on :80/:443 to answer the HTTP-01 challenge? The probe
+      // also captures the ACME journal so a genuine failure pinpoints
+      // DNS-vs-challenge-vs-rate-limit without a repro.
+      const probed = [...stillPending].map((h) => ({
+        hostname: h,
+        signals: probeAcmeConvergence(caddyTarget, h, run),
+      }));
+      const diagnostics = probed
+        .map((p) => `--- ${p.hostname} ---\n${p.signals.diagnostics}`)
         .join('\n');
-      throw new Error(
-        `ACME timed out after ${Math.floor(acmeTimeoutMs / 1000)}s for: ${[...stillPending].join(', ')}. ` +
-          `Caddy is still retrying in the background — re-run the deploy in a few minutes once certs are obtained, ` +
-          `or check caddy's journal for the ACME failure mode (rate limit, HTTP-01 challenge unreachable, etc.).` +
-          (diagnostics ? `\n=== ACME diagnostics ===\n${diagnostics}` : ''),
+
+      // Genuine wiring failure stays LOUD (D2): if the name doesn't resolve, or
+      // caddy isn't listening to answer the challenge, the cert can NEVER
+      // validate — that's a broken deploy, not convergence. caddy would report
+      // VERIFIED while https://<host>/ returns a TLS internal_error.
+      const wiringFailures = probed.filter((p) => !p.signals.resolves || !p.signals.listening);
+      if (wiringFailures.length > 0) {
+        const names = wiringFailures.map((p) => p.hostname).join(', ');
+        throw new Error(
+          `ACME timed out after ${Math.floor(acmeTimeoutMs / 1000)}s and the public path is NOT wired for: ${names}. ` +
+            `The hostname doesn't resolve on the caddy host, or caddy isn't listening on :80/:443 to answer the ` +
+            `ACME HTTP-01 challenge — the cert can never validate. Fix the wiring (dns_registrar record, firewall ` +
+            `DNAT, caddy service) and redeploy.` +
+            (diagnostics ? `\n=== ACME diagnostics ===\n${diagnostics}` : ''),
+        );
+      }
+
+      // Otherwise every pending hostname is CONVERGING: its public path IS wired
+      // (name resolves, caddy is serving :80/:443) — Caddy just hasn't finished
+      // the ACME exchange in the budget (first issue, a stale record's TTL still
+      // expiring, or LE/Pebble backoff). Do NOT fail the deploy: Caddy keeps
+      // retrying in the background and health_check reports 'degraded' until the
+      // cert lands — distinct from 'unhealthy'. D2's loud-failure contract is
+      // preserved above; this only separates convergence from genuine failure.
+      logger.warn(
+        `Cert still converging after ${Math.floor(acmeTimeoutMs / 1000)}s for: ${[...stillPending].join(', ')}. ` +
+          `The public path is wired (name resolves, caddy is serving :80/:443); Caddy will finish ACME in the ` +
+          `background. Health will report 'degraded' until the cert lands — re-check with ` +
+          `'celilo module health caddy'.`,
       );
     }
   }

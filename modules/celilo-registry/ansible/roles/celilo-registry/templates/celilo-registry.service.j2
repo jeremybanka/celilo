@@ -9,6 +9,9 @@ User=celilo-registry
 Group=celilo-registry
 WorkingDirectory=/opt/celilo-registry
 EnvironmentFile=/etc/celilo-registry.env
+# OIDC introspection creds (issuer, endpoint, client id/secret). Written by the
+# on_install hook AFTER first boot, so tolerate its absence with a leading '-'.
+EnvironmentFile=-/etc/celilo-registry-oidc.env
 ExecStart=/opt/celilo-registry/celilo-registry-server
 Restart=always
 RestartSec=5

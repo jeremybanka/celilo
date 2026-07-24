@@ -40,6 +40,14 @@ export interface ModuleMetadata {
   versions: Array<{ num: string; yanked: boolean; created_at: string }>;
 }
 
+/** A module-owner table entry (ce-1ch). Mirrors the registry-server shape. */
+export interface ModuleOwner {
+  moduleName: string;
+  ownerSub: string;
+  claimedAt: string;
+  sourceGroup: string;
+}
+
 export class RegistryClient {
   readonly baseUrl: string;
 
@@ -158,7 +166,61 @@ export class RegistryClient {
     return resp.json() as Promise<{ ok: boolean; name: string; vers: string }>;
   }
 
+  // ── Module ownership (admin — ce-1ch) ──────────────────────────────────────
+
+  /** List the whole module-owner table. Requires an admin token. */
+  async listOwners(token: string): Promise<ModuleOwner[]> {
+    const resp = await this.authed(`${this.baseUrl}/api/v1/modules/owners`, token);
+    const body = (await resp.json()) as { owners: ModuleOwner[] };
+    return body.owners;
+  }
+
+  /** Show the owner of one module name, or null if unclaimed. Requires an admin token. */
+  async getOwner(name: string, token: string): Promise<ModuleOwner | null> {
+    const url = `${this.baseUrl}/api/v1/modules/owners/${encodeURIComponent(name)}`;
+    const resp = await fetch(url, {
+      headers: { Authorization: token },
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (resp.status === 404) return null;
+    if (!resp.ok) throw new Error(await this.errorDetail(resp));
+    const body = (await resp.json()) as { owner: ModuleOwner };
+    return body.owner;
+  }
+
+  /** Reassign a module name to `ownerSub` (admin overwrite). Requires an admin token. */
+  async setOwner(name: string, ownerSub: string, token: string): Promise<ModuleOwner> {
+    const url = `${this.baseUrl}/api/v1/modules/owners/${encodeURIComponent(name)}`;
+    const resp = await fetch(url, {
+      method: 'POST',
+      headers: { Authorization: token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ownerSub }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!resp.ok) throw new Error(await this.errorDetail(resp));
+    const body = (await resp.json()) as { owner: ModuleOwner };
+    return body.owner;
+  }
+
   // ── Internal ──────────────────────────────────────────────────────────────
+
+  /** GET with an Authorization header, throwing the server's error detail on failure. */
+  private async authed(url: string, token: string): Promise<Response> {
+    const resp = await fetch(url, {
+      headers: { Authorization: token },
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!resp.ok) throw new Error(await this.errorDetail(resp));
+    return resp;
+  }
+
+  /** Extract `errors[0].detail` from a Cargo-protocol error body, or fall back to the status. */
+  private async errorDetail(resp: Response): Promise<string> {
+    const body = (await resp.json().catch(() => ({}))) as {
+      errors?: Array<{ detail: string }>;
+    };
+    return body.errors?.[0]?.detail ?? `HTTP ${resp.status}`;
+  }
 
   private async get(url: string): Promise<Response> {
     // 30s (was 15s): a module .netapp can be tens of MB and the download must

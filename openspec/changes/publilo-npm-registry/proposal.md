@@ -1,7 +1,7 @@
 ## Why
 
 celilo ships five `@celilo/*` packages to the public npm registry and modules as `.netapp`s
-to `celilo.computer`. The operator's framing (design/PUBLILO.md) reframes publishing as a
+to `celilo.computer`. The operator's framing (openspec/changes/publilo-npm-registry/proposal.md) reframes publishing as a
 **flow**, not a one-shot: a publish event is emitted, flows through registries (npm, apt, the
 celilo module registry), and third-party consumers verify they still work in that flow — the
 "build bus." The load-bearing vision piece is a **self-hosted npm registry hosted as a celilo

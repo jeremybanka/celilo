@@ -1,5 +1,5 @@
 ---
-# Forgejo install + systemd unit. Phase 1.1 of v2/CI_PIPELINE.md.
+# Forgejo install + systemd unit. Phase 1.1 of openspec/specs/forgejo-runner/spec.md.
 #
 # Forgejo ships a single static binary per arch; no runtime
 # (Go embeds everything). We download it, drop a system user,
@@ -134,7 +134,7 @@
     force: false   # equivalent to `creates:` for template — write only if missing
   notify: Restart forgejo
 
-# Phase 1.4 of v2/CI_PIPELINE.md. Per-key edits to app.ini for the
+# Phase 1.4 of openspec/specs/forgejo-runner/spec.md. Per-key edits to app.ini for the
 # OIDC settings. ini_file is idempotent + leaves other sections
 # (including the runtime-managed [oauth2_provider_*] block written
 # by `forgejo admin auth add-oauth`) untouched.
@@ -171,7 +171,7 @@
     mode: "0660"
   notify: Restart forgejo
 
-# Phase 1.5 of v2/CI_PIPELINE.md — flip Forgejo's built-in SSH server
+# Phase 1.5 of openspec/specs/forgejo-runner/spec.md — flip Forgejo's built-in SSH server
 # on. firewall.exposeService (called by the setup hook) DNATs the
 # public port to the LXC's port; Forgejo's SSH server listens on
 # that same port inside the LXC.
@@ -289,7 +289,7 @@
   delay: 2
   until: forgejo_smoke is succeeded
 
-# Phase 1.3 of v2/CI_PIPELINE.md — bootstrap admin user.
+# Phase 1.3 of openspec/specs/forgejo-runner/spec.md — bootstrap admin user.
 #
 # Forgejo's first-run web wizard wants to create the admin
 # interactively (and would let any visitor do so, since the box

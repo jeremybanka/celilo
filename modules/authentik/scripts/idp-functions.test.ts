@@ -335,3 +335,76 @@ describe('createAuthentikIdp.create_token', () => {
     ).rejects.toThrow(/user 'ghost' not found/);
   });
 });
+
+describe('createAuthentikIdp.list_tokens', () => {
+  test('returns only api-intent tokens as metadata (no bearer string)', async () => {
+    const { fetch } = createMockFetcher([
+      results('/api/v3/core/users/?username=alice', [{ pk: 12 }], true),
+      results('/api/v3/core/tokens/?user=12', [
+        {
+          identifier: 'celilo-publish-alice',
+          description: 'publish token',
+          expiring: false,
+          expires: null,
+          intent: 'api',
+        },
+        // session token — filtered out
+        { identifier: 'sess-xyz', description: '', expiring: true, intent: 'app_password' },
+      ]),
+    ]);
+    const idp = createAuthentikIdp({ fetchImpl: fetch, apiUrl, token });
+
+    const tokens = await idp.list_tokens({ username: 'alice' });
+
+    expect(tokens).toEqual([
+      {
+        identifier: 'celilo-publish-alice',
+        description: 'publish token',
+        expiring: false,
+        expires: null,
+      },
+    ]);
+  });
+
+  test('throws if the user does not exist', async () => {
+    const { fetch } = createMockFetcher([emptyResults('/api/v3/core/users/?username=ghost', true)]);
+    const idp = createAuthentikIdp({ fetchImpl: fetch, apiUrl, token });
+
+    await expect(idp.list_tokens({ username: 'ghost' })).rejects.toThrow(/user 'ghost' not found/);
+  });
+});
+
+describe('createAuthentikIdp.revoke_token', () => {
+  test('deletes the token by identifier and reports revoked', async () => {
+    const { fetch, calls } = createMockFetcher([
+      { match: '/api/v3/core/tokens/celilo-publish-alice/', body: null },
+    ]);
+    const idp = createAuthentikIdp({ fetchImpl: fetch, apiUrl, token });
+
+    const result = await idp.revoke_token({ identifier: 'celilo-publish-alice' });
+
+    expect(result).toEqual({ revoked: true });
+    const del = calls.find((c) => c.init?.method === 'DELETE')!;
+    expect(del.url).toBe('http://authentik:9000/api/v3/core/tokens/celilo-publish-alice/');
+  });
+
+  test('is an idempotent no-op when the identifier is unknown (404)', async () => {
+    const { fetch } = createMockFetcher([
+      { match: '/api/v3/core/tokens/missing/', status: 404, body: '' },
+    ]);
+    const idp = createAuthentikIdp({ fetchImpl: fetch, apiUrl, token });
+
+    expect(await idp.revoke_token({ identifier: 'missing' })).toEqual({ revoked: false });
+  });
+
+  test('throws on a non-404 API error', async () => {
+    const { fetch } = createMockFetcher([
+      { match: '/api/v3/core/tokens/boom/', status: 500, body: 'kaboom' },
+    ]);
+    const idp = createAuthentikIdp({ fetchImpl: fetch, apiUrl, token });
+
+    await expect(idp.revoke_token({ identifier: 'boom' })).rejects.toThrow(
+      /Failed to revoke token 'boom': 500/,
+    );
+  });
+});

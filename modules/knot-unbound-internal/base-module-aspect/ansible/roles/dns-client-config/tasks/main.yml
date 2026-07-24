@@ -4,7 +4,7 @@
 # Runs on every non-api_only system in zones {dmz, app, secure,
 # internal} when knot-unbound-internal's primary deploy completes.
 # Points the system's resolver at knot/unbound so internal FQDNs
-# resolve via split-horizon DNS (per v2/CELILO_BASE.md).
+# resolve via split-horizon DNS (per openspec/specs/base-module-aspects/spec.md).
 #
 # Variables (injected by celilo's aspect runner):
 #   knot_server_ip  — knot/unbound server IP (resolved from
@@ -13,7 +13,7 @@
 #                     running on. Available but not consumed here
 #                     (D3: aspects can branch on zone if needed).
 
-# Per-zone resolver address (ISS-0156, v2/INTERNAL_DNS_ZONE_VIEWS.md). The
+# Per-zone resolver address (ISS-0156, openspec/specs/internal-dns-zone-views/spec.md). The
 # resolver lives in `dmz`. Protected zones (dmz/app/secure) route to it directly
 # at knot_server_ip (its dmz IP). The `internal` zone can't route into the 10-net,
 # so it must use the firewall's dedicated DNS-ingress DNAT (dns_ingress_ip).

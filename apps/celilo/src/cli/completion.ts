@@ -46,12 +46,14 @@ export async function getCompletions(words: string[], current: number): Promise<
       'package',
       'proxmox',
       'publish',
+      'registry',
       'restore',
       'service',
       'status',
       'storage',
       'subscribers',
       'system',
+      'token',
       'version',
     ];
     return filterSuggestions(commands, args[0] || '');
@@ -68,6 +70,22 @@ export async function getCompletions(words: string[], current: number): Promise<
   if (command === 'capability' && currentIndex === 1) {
     const subcommands = ['list', 'info'];
     return filterSuggestions(subcommands, args[1] || '');
+  }
+
+  // Registry subcommands
+  if (command === 'registry' && currentIndex === 1) {
+    return filterSuggestions(['token', 'owner'], args[1] || '');
+  }
+  if (command === 'registry' && args[1] === 'token' && currentIndex === 2) {
+    return filterSuggestions(['add', 'rm'], args[2] || '');
+  }
+  if (command === 'registry' && args[1] === 'owner' && currentIndex === 2) {
+    return filterSuggestions(['list', 'show', 'set'], args[2] || '');
+  }
+
+  // Token subcommands (contributor identity tokens)
+  if (command === 'token' && currentIndex === 1) {
+    return filterSuggestions(['obtain', 'list', 'revoke'], args[1] || '');
   }
 
   // Capability info - complete with capability names
@@ -161,6 +179,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'run-hook',
       'secret',
       'status',
+      'where',
       'terraform-unlock',
       'types',
       'validate',

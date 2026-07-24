@@ -13,7 +13,7 @@ requires:
     disk: 10
     storage: local-lvm
     # dmz (a PROTECTED zone), not `internal`: source-based split-horizon views
-    # (ISS-0156, v2/INTERNAL_DNS_ZONE_VIEWS.md) require the resolver to see each
+    # (ISS-0156, openspec/specs/internal-dns-zone-views/spec.md) require the resolver to see each
     # querying client's real source IP. fw-main routes between protected zones
     # without NAT, so a dmz-resident resolver sees real protected sources; only
     # `internal` is NAT'd (→ natIp default). `internal` devices reach this
@@ -26,12 +26,12 @@ optional:
       version: 1.0.0
     # Optional so Technitium can stand alone on an internal-only network with
     # no public registrar. When present, its computed `domain_list` drives
-    # multi-zone split-horizon (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D1).
+    # multi-zone split-horizon (openspec/specs/internal-dns-split-horizon/spec.md D1).
     - name: dns_registrar
       version: 4.0.0
     # Optional: used by on_install to DNAT a dedicated DNS-ingress IP (:53) so
     # `internal`-zone devices can reach this dmz-resident resolver (ISS-0156,
-    # v2/INTERNAL_DNS_ZONE_VIEWS.md). Absent → only protected zones reach it.
+    # openspec/specs/internal-dns-zone-views/spec.md). Absent → only protected zones reach it.
     - name: firewall
       version: 1.0.0
 
@@ -100,7 +100,7 @@ variables:
     # Segmented-zone subnets (written to system config by the firewall as
     # network.<zone>.subnet). Split-horizon APP records map these client subnets
     # to caddy's zone-routable IP; everyone else gets the natIp (ISS-0156,
-    # v2/INTERNAL_DNS_ZONE_VIEWS.md). Optional: a zone with no configured subnet
+    # openspec/specs/internal-dns-zone-views/spec.md). Optional: a zone with no configured subnet
     # gets no in-zone entry. Never hardcode a subnet (CLAUDE.md).
     - name: dmz_subnet
       type: string
@@ -234,7 +234,7 @@ hooks:
   health_check:
     script: ./scripts/health-check.ts
     timeout: 15000
-  # Per-system DNS lifecycle hook (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D5).
+  # Per-system DNS lifecycle hook (openspec/specs/internal-dns-split-horizon/spec.md D5).
   # Invoked by the `hook:` subscriptions below, once per host, to (de)register
   # its A record across every zone technitium is authoritative for.
   on_system_event:
@@ -248,7 +248,7 @@ base_module_aspect:
   # technitium is a dns_internal provider, symmetric with knot-unbound-internal.
   # When it deploys, fan out a per-system /etc/resolv.conf update across every
   # non-api_only system in applicable_zones, pointing each at this resolver.
-  # The terraform-set nameserver (v2/LXC_INTERNAL_DNS.md Part 1) covers the
+  # The terraform-set nameserver (openspec/specs/lxc-dns-at-birth/spec.md Part 1) covers the
   # boot/apt-update window; this aspect is the steady-state guarantee and the
   # only DNS config for non-celilo-provisioned (machine-pool) hosts. Both point
   # at the same resolver, so they don't conflict.
@@ -266,8 +266,8 @@ base_module_aspect:
     # firewall fronts the resolver — the role then falls back to dns_server_ip.
     dns_ingress_ip: $self:dns_ingress_ip
 
-# Event-driven internal-DNS auto-registration (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D5,
-# v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md). As the dns_internal provider, technitium
+# Event-driven internal-DNS auto-registration (openspec/specs/internal-dns-split-horizon/spec.md D5,
+# openspec/specs/event-driven-hook-subscriptions/spec.md). As the dns_internal provider, technitium
 # subscribes to every system's lifecycle event and runs its own on_system_event
 # hook to register/deregister the host across all managed zones. `hook:` makes
 # the framework synthesize a fault-isolated `celilo events run-hook` invocation;

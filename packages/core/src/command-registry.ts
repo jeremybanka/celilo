@@ -403,6 +403,100 @@ export const COMMANDS: CommandDef[] = [
     ],
   },
   {
+    name: 'registry',
+    description: 'Administer the module registry (append-safe publish-token management)',
+    subcommands: [
+      {
+        name: 'token',
+        description: 'Manage the celilo-registry publish_tokens list (append-safe)',
+        subcommands: [
+          {
+            name: 'add',
+            description: 'Append a publish token without clobbering existing holders',
+            args: [{ name: 'token', description: 'Publish token to append' }],
+          },
+          {
+            name: 'rm',
+            description: 'Remove one publish token, leaving the rest intact',
+            args: [{ name: 'token', description: 'Publish token to remove' }],
+          },
+        ],
+      },
+      {
+        name: 'owner',
+        description: 'Administer the module-owner table (who may publish which module names)',
+        subcommands: [
+          {
+            name: 'list',
+            description: 'List the whole module-owner table',
+            flags: [
+              { name: 'registry', description: 'Registry URL', takesValue: true },
+            ],
+          },
+          {
+            name: 'show',
+            description: 'Show the owner of one module name',
+            args: [{ name: 'module', description: 'Module name to look up' }],
+            flags: [
+              { name: 'registry', description: 'Registry URL', takesValue: true },
+            ],
+          },
+          {
+            name: 'set',
+            description: 'Reassign a module name to a new owner (admin)',
+            args: [
+              { name: 'module', description: 'Module name to reassign' },
+              { name: 'owner-sub', description: 'New owner subject (idp sub)' },
+            ],
+            flags: [
+              { name: 'registry', description: 'Registry URL', takesValue: true },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    name: 'token',
+    description: 'Manage contributor identity tokens (idp-issued per-user publish tokens)',
+    subcommands: [
+      {
+        name: 'obtain',
+        description: 'Mint (or return) a per-user API token bound to an idp identity',
+        args: [{ name: 'username', description: 'The idp user the token is bound to' }],
+        flags: [
+          { name: 'user', description: 'The idp user the token is bound to', takesValue: true },
+          {
+            name: 'identifier',
+            description: 'Token identifier (default: celilo-publish-<user>)',
+            takesValue: true,
+          },
+          {
+            name: 'description',
+            description: 'Human-readable description shown in the idp',
+            takesValue: true,
+          },
+        ],
+      },
+      {
+        name: 'list',
+        description: "List a user's API tokens (metadata only, never the secret)",
+        args: [{ name: 'username', description: 'The idp user whose tokens to list' }],
+        flags: [
+          { name: 'user', description: 'The idp user whose tokens to list', takesValue: true },
+        ],
+      },
+      {
+        name: 'revoke',
+        description: 'Revoke a token by identifier; the next publish with it is denied',
+        args: [{ name: 'identifier', description: 'Token identifier to revoke' }],
+        flags: [
+          { name: 'identifier', description: 'Token identifier to revoke', takesValue: true },
+        ],
+      },
+    ],
+  },
+  {
     name: 'module',
     description: 'Manage modules (import, generate, configure)',
     subcommands: [
@@ -626,6 +720,18 @@ export const COMMANDS: CommandDef[] = [
         name: 'status',
         description: 'Show detailed module status',
         args: [{ name: 'id', description: 'Module ID', completion: 'module_ids' }],
+      },
+      {
+        name: 'where',
+        description: 'Show which host(s) serve a module (host discovery)',
+        args: [{ name: 'id', description: 'Module ID', completion: 'module_ids' }],
+        flags: [
+          {
+            name: 'json',
+            description: 'Output host discovery as stable JSON',
+            takesValue: false,
+          },
+        ],
       },
       {
         name: 'logs',

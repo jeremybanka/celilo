@@ -43,6 +43,24 @@ export function parseInternalNetwork(ipRouteOutput: string): InternalNetwork | n
   return { subnet: subnetLine.split(/\s+/)[0], gateway };
 }
 
+/**
+ * The `network.internal.*` config overrides to write at install. Discovery
+ * is a first-install fallback, NOT an override: when the subnet is already
+ * set we return nothing so a redeploy preserves the operator's value. This
+ * matters because on a management box that lives off the internal network
+ * `discoverInternalNetwork()` returns the WRONG subnet (issue #300).
+ */
+export function networkOverrides(
+  internal: InternalNetwork | null,
+  internalAlreadySet: boolean,
+): string[] {
+  if (!internal || internalAlreadySet) return [];
+  return [
+    `network.internal.subnet=${internal.subnet}`,
+    `network.internal.gateway=${internal.gateway}`,
+  ];
+}
+
 export interface DnsServers {
   primary: string;
   fallback: string;

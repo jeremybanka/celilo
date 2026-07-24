@@ -12,7 +12,7 @@ requires:
     disk: 5
     storage: local-lvm
     # dmz (a PROTECTED zone), not `internal`: source-based split-horizon views
-    # (ISS-0156, v2/INTERNAL_DNS_ZONE_VIEWS.md) require the resolver to see each
+    # (ISS-0156, openspec/specs/internal-dns-zone-views/spec.md) require the resolver to see each
     # querying client's real source IP. fw-main routes between protected zones
     # (dmz/app/secure) WITHOUT NAT, so a dmz-resident resolver sees real
     # protected-zone sources; only `internal` is NAT'd (→ natIp default). A
@@ -26,13 +26,13 @@ optional:
       version: 1.0.0
     # Optional so this resolver can stand alone on an internal-only network
     # with no public registrar. When present, its computed `domain_list`
-    # drives multi-zone split-horizon (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md
+    # drives multi-zone split-horizon (openspec/specs/internal-dns-split-horizon/spec.md
     # D1) — one authoritative Knot zone per registrar-managed domain.
     - name: dns_registrar
       version: 4.0.0
     # Optional: used by on_install to DNAT a dedicated DNS-ingress IP (:53) so
     # `internal`-zone devices can reach this dmz-resident resolver (ISS-0156,
-    # v2/INTERNAL_DNS_ZONE_VIEWS.md). Absent → only protected zones reach it.
+    # openspec/specs/internal-dns-zone-views/spec.md). Absent → only protected zones reach it.
     - name: firewall
       version: 1.0.0
 
@@ -53,7 +53,7 @@ provides:
         - delete_record
         # Source-based split-horizon: reconcile the full set of caddy-fronted
         # in-zone view overrides into Unbound's view config (ISS-0156,
-        # v2/INTERNAL_DNS_ZONE_VIEWS.md).
+        # openspec/specs/internal-dns-zone-views/spec.md).
         - reconcile_views
       secrets:
         - name: tsig_key
@@ -102,7 +102,7 @@ variables:
     # Segmented-zone subnets (written to system config by the firewall module as
     # network.<zone>.subnet). Source-based split-horizon views match clients by
     # these subnets so in-zone clients get caddy's zone-routable IP instead of the
-    # natIp (ISS-0156, v2/INTERNAL_DNS_ZONE_VIEWS.md). Optional: a zone with no
+    # natIp (ISS-0156, openspec/specs/internal-dns-zone-views/spec.md). Optional: a zone with no
     # configured subnet simply gets no view. Never hardcode a subnet (CLAUDE.md).
     - name: dmz_subnet
       type: string
@@ -216,7 +216,7 @@ hooks:
   health_check:
     script: ./scripts/health-check.ts
     timeout: 15000
-  # Per-system DNS lifecycle hook (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D5).
+  # Per-system DNS lifecycle hook (openspec/specs/internal-dns-split-horizon/spec.md D5).
   # Invoked by the `hook:` subscriptions below, once per host, to (de)register
   # its A record across every zone this resolver is authoritative for.
   on_system_event:
@@ -231,7 +231,7 @@ base_module_aspect:
   # `/etc/resolv.conf` update across every non-`api_only` system in
   # `applicable_zones`. Every system in those zones — including the
   # mgmt box (which lives in `secure`) — gets pointed at this
-  # knot/unbound resolver. v2/CELILO_BASE.md SC6.
+  # knot/unbound resolver. openspec/specs/base-module-aspects/spec.md SC6.
   ansible_role: dns-client-config
   applicable_zones: [dmz, app, secure, internal]
   triggers: [on_install]
@@ -248,8 +248,8 @@ base_module_aspect:
     # firewall fronts the resolver — the role then falls back to knot_server_ip.
     dns_ingress_ip: $self:dns_ingress_ip
 
-# Event-driven internal-DNS auto-registration (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D5,
-# v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md). As a dns_internal provider, this resolver
+# Event-driven internal-DNS auto-registration (openspec/specs/internal-dns-split-horizon/spec.md D5,
+# openspec/specs/event-driven-hook-subscriptions/spec.md). As a dns_internal provider, this resolver
 # subscribes to system lifecycle events and runs its own on_system_event hook to
 # register/deregister the host across all managed zones. `hook:` makes the
 # framework synthesize a fault-isolated `celilo events run-hook` invocation;

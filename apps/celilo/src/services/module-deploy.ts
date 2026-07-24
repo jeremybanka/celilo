@@ -1235,6 +1235,48 @@ async function deployModuleImpl(
             error: installResult.error,
           };
         }
+
+        // Persist on_install string outputs as secrets on this module — same
+        // as the validate_config / container_created paths above. caddy relies
+        // on this to publish its firewall external IP (`public_ip`) so
+        // public_web.register_route can point a new hostname's public A record
+        // at it (M1 / #328).
+        if (Object.keys(installResult.outputs).length > 0) {
+          const { secrets: st } = await import('../db/schema');
+          const { encryptSecret } = await import('../secrets/encryption');
+          const mk = await getOrCreateMasterKey();
+          for (const [key, value] of Object.entries(installResult.outputs)) {
+            if (typeof value !== 'string') continue;
+            const encrypted = encryptSecret(value, mk);
+            const existing = db
+              .select()
+              .from(st)
+              .where(and(eq(st.moduleId, moduleId), eq(st.name, key)))
+              .get();
+            if (existing) {
+              db.update(st)
+                .set({
+                  encryptedValue: encrypted.encryptedValue,
+                  iv: encrypted.iv,
+                  authTag: encrypted.authTag,
+                  updatedAt: new Date(),
+                })
+                .where(eq(st.id, existing.id))
+                .run();
+            } else {
+              db.insert(st)
+                .values({
+                  moduleId,
+                  name: key,
+                  encryptedValue: encrypted.encryptedValue,
+                  iv: encrypted.iv,
+                  authTag: encrypted.authTag,
+                })
+                .run();
+            }
+            log.success(`Stored hook output: ${key}`);
+          }
+        }
       }
 
       // Transition to INSTALLED

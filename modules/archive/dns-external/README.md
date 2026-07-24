@@ -164,7 +164,7 @@ EOF
 
 ## Future Enhancements
 
-See `design/FUTURE_IDEAS.md` for:
+See Forgejo issue celilo#361 (VPS provisioning) for:
 - Automated VPS provisioning with Terraform
 - Multi-cloud provider support (DO, Linode, Vultr, AWS)
 - Automated DNS record management APIs

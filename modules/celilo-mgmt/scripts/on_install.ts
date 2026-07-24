@@ -26,7 +26,12 @@ import { execFileSync } from 'node:child_process';
 import { dirname } from 'node:path';
 import { defineHook } from '@celilo/capabilities';
 import type { CeliloMgmtConfig } from '../celilo/types';
-import { discoverDns, discoverInternalNetwork, ensureFleetKey } from './discovery';
+import {
+  discoverDns,
+  discoverInternalNetwork,
+  ensureFleetKey,
+  networkOverrides,
+} from './discovery';
 import { DISPATCHER_REMEDIATION, waitForDispatcher } from './dispatcher-liveness';
 
 /**
@@ -36,6 +41,21 @@ import { DISPATCHER_REMEDIATION, waitForDispatcher } from './dispatcher-liveness
  */
 function runCelilo(args: string[]): void {
   execFileSync('celilo', args, { stdio: 'inherit' });
+}
+
+/**
+ * True if a system config key already has a value. `system config get`
+ * exits 0 when the key is set and 1 when it isn't (see apps/celilo CLI),
+ * so a thrown error means "unset". Used to avoid clobbering an
+ * operator-set value on redeploy (issue #300).
+ */
+function systemConfigIsSet(key: string): boolean {
+  try {
+    execFileSync('celilo', ['system', 'config', 'get', key], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export default defineHook<CeliloMgmtConfig, [], [], 'on_install'>({
@@ -69,10 +89,17 @@ export default defineHook<CeliloMgmtConfig, [], [], 'on_install'>({
       `dns.fallback=${dns.fallback}`,
       `ssh.public_key=${sshPublicKey}`,
     ];
-    if (internal) {
-      overrides.push(`network.internal.subnet=${internal.subnet}`);
-      overrides.push(`network.internal.gateway=${internal.gateway}`);
-    } else {
+    // Discovery is a first-install fallback, NOT an override: a redeploy
+    // must never clobber an already-set network.internal.subnet (issue #300).
+    const internalAlreadySet = systemConfigIsSet('network.internal.subnet');
+    const internalOverrides = networkOverrides(internal, internalAlreadySet);
+    overrides.push(...internalOverrides);
+    if (internalAlreadySet) {
+      logger.info(
+        'network.internal.subnet is already set — preserving the operator-configured ' +
+          'value and skipping auto-discovery (redeploy idempotency, issue #300).',
+      );
+    } else if (!internal) {
       logger.info(
         'Could not auto-discover the internal network from `ip route`. Set ' +
           'network.internal.subnet manually before deploying internal-zone modules.',

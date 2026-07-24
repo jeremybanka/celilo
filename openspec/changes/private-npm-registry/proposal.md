@@ -14,7 +14,7 @@ DNS, and proxies packuments + tarballs from npmjs on miss. This change scopes th
 remainder**, with **Phase 3.1 (private fleet registry) as the current priority**.
 
 Overlaps with `publilo-cli` (the `celilo publish` CLI that targets this registry) and
-`publilo-npm-registry` (design/PUBLILO.md's broader decentralized-registry vision) — this
+`publilo-npm-registry` (openspec/changes/publilo-npm-registry/proposal.md's broader decentralized-registry vision) — this
 change is the concrete `npm-cache-node` module design and its `npm_registry` capability; the
 publish CLI is the write-side client, and the vision change frames the peer-to-peer flow.
 

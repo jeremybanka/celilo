@@ -169,7 +169,7 @@ done until the relevant inventory reflects it.
 **Tech stack:**
 - Backend: TypeScript + Bun + tRPC + SQLite + Drizzle ORM
 - CLI/TUI: Ink (React 19) terminal UI in `src/cli/tui/` — there is NO web frontend yet.
-  (A React/Vite/Tailwind web UI is planned — see design/TECHNICAL_DESIGN_UI_FRONTEND.md — but not built.)
+  (A React/Vite/Tailwind web UI is planned — see openspec/changes/web-ui-frontend/proposal.md — but not built.)
 - IaC: Terraform (HCL) + Ansible (YAML)
 - Tools: Biome (formatting/linting), `bun test` (testing)
 

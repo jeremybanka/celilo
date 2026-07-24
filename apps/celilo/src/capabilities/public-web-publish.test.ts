@@ -489,3 +489,212 @@ describe('auto-logging — end-to-end through createPublicWeb', () => {
     }
   });
 });
+
+describe('register_route — public DNS wiring (D1/M1 #328)', () => {
+  beforeEach(() => {
+    execSyncSpy = spyOn(childProcess, 'execSync').mockReturnValue(Buffer.from(''));
+  });
+  afterEach(() => {
+    execSyncSpy.mockRestore();
+  });
+
+  function makeRegistrar(): {
+    registrar: {
+      registerHost: (r: { fqdn: string; ip?: string }) => Promise<{ success: boolean }>;
+    };
+    calls: Array<{ fqdn: string; ip?: string }>;
+  } {
+    const calls: Array<{ fqdn: string; ip?: string }> = [];
+    return {
+      calls,
+      registrar: {
+        async registerHost(r) {
+          calls.push(r);
+          return { success: true };
+        },
+      },
+    };
+  }
+
+  test('registers the public A record at externalIp for a NEW hostname', async () => {
+    const { ops } = makeRouteOps();
+    const { registrar, calls } = makeRegistrar();
+    const cap = createPublicWeb({
+      moduleId: 'nexus',
+      logger: noopLogger,
+      config: { target_ip: '10.0.10.20/24' },
+      secrets: {},
+      routeOps: ops,
+      hostnames: ['www.example.com'],
+      caddyModuleId: 'caddy',
+      dnsManagedDomains: ['example.com'],
+      // biome-ignore lint/suspicious/noExplicitAny: minimal registrar stub
+      dnsRegistrar: registrar as any,
+      externalIp: '100.100.0.100',
+    });
+
+    await cap.register_route({
+      type: 'static',
+      path: '/',
+      hostname: 'nexus.example.com',
+    });
+
+    expect(calls).toEqual([{ fqdn: 'nexus.example.com', ip: '100.100.0.100' }]);
+  });
+
+  test('skips the default hostname (caddy already registered it at install)', async () => {
+    const { ops } = makeRouteOps();
+    const { registrar, calls } = makeRegistrar();
+    const cap = createPublicWeb({
+      moduleId: 'root',
+      logger: noopLogger,
+      config: { target_ip: '10.0.10.20/24' },
+      secrets: {},
+      routeOps: ops,
+      hostnames: ['www.example.com'],
+      caddyModuleId: 'caddy',
+      dnsManagedDomains: ['example.com'],
+      // biome-ignore lint/suspicious/noExplicitAny: minimal registrar stub
+      dnsRegistrar: registrar as any,
+      externalIp: '100.100.0.100',
+    });
+
+    await cap.register_route({ type: 'static', path: '/', hostname: 'www.example.com' });
+
+    expect(calls).toHaveLength(0);
+  });
+
+  // D2 / ce-phz — reachability wiring is authoritative and LOUD: a new
+  // hostname that can't be wired FAILS the deploy instead of silently
+  // reporting success (the "served but unreachable" anti-pattern).
+
+  test('fails loudly when externalIp is unknown for a NEW hostname', async () => {
+    const { ops } = makeRouteOps();
+    const { registrar, calls } = makeRegistrar();
+    const cap = createPublicWeb({
+      moduleId: 'nexus',
+      logger: noopLogger,
+      config: { target_ip: '10.0.10.20/24' },
+      secrets: {},
+      routeOps: ops,
+      hostnames: ['www.example.com'],
+      caddyModuleId: 'caddy',
+      dnsManagedDomains: ['example.com'],
+      // biome-ignore lint/suspicious/noExplicitAny: minimal registrar stub
+      dnsRegistrar: registrar as any,
+      // externalIp omitted
+    });
+
+    await expect(
+      cap.register_route({ type: 'static', path: '/', hostname: 'nexus.example.com' }),
+    ).rejects.toThrow('no known external IP');
+    expect(calls).toHaveLength(0);
+  });
+
+  test('fails loudly when no dns_registrar is available for a NEW hostname', async () => {
+    const { ops } = makeRouteOps();
+    const cap = createPublicWeb({
+      moduleId: 'nexus',
+      logger: noopLogger,
+      config: { target_ip: '10.0.10.20/24' },
+      secrets: {},
+      routeOps: ops,
+      hostnames: ['www.example.com'],
+      caddyModuleId: 'caddy',
+      dnsManagedDomains: ['example.com'],
+      // dnsRegistrar + externalIp both omitted
+      externalIp: '100.100.0.100',
+    });
+
+    await expect(
+      cap.register_route({ type: 'static', path: '/', hostname: 'nexus.example.com' }),
+    ).rejects.toThrow('no dns_registrar capability');
+  });
+
+  test('fails loudly when the registrar reports the public registration failed', async () => {
+    const { ops } = makeRouteOps();
+    const registrar = {
+      async registerHost() {
+        return { success: false, error: 'DDNS auth rejected' };
+      },
+    };
+    const cap = createPublicWeb({
+      moduleId: 'nexus',
+      logger: noopLogger,
+      config: { target_ip: '10.0.10.20/24' },
+      secrets: {},
+      routeOps: ops,
+      hostnames: ['www.example.com'],
+      caddyModuleId: 'caddy',
+      dnsManagedDomains: ['example.com'],
+      // biome-ignore lint/suspicious/noExplicitAny: minimal registrar stub
+      dnsRegistrar: registrar as any,
+      externalIp: '100.100.0.100',
+    });
+
+    await expect(
+      cap.register_route({ type: 'static', path: '/', hostname: 'nexus.example.com' }),
+    ).rejects.toThrow('DDNS auth rejected');
+  });
+
+  test('fails loudly when an internal resolver is present but has no target IP', async () => {
+    const { ops } = makeRouteOps();
+    const { registrar } = makeRegistrar();
+    const dnsInternal = {
+      async registerRecord() {},
+      async deleteRecord() {},
+    };
+    const cap = createPublicWeb({
+      moduleId: 'nexus',
+      logger: noopLogger,
+      // No target_ip and no firewallNatIp → internalDnsIp is falsy.
+      config: {},
+      secrets: {},
+      routeOps: ops,
+      hostnames: ['www.example.com'],
+      caddyModuleId: 'caddy',
+      dnsManagedDomains: ['example.com'],
+      // biome-ignore lint/suspicious/noExplicitAny: minimal registrar stub
+      dnsRegistrar: registrar as any,
+      externalIp: '100.100.0.100',
+      // biome-ignore lint/suspicious/noExplicitAny: minimal dns_internal stub
+      dnsInternal: dnsInternal as any,
+    });
+
+    await expect(
+      cap.register_route({ type: 'static', path: '/', hostname: 'nexus.example.com' }),
+    ).rejects.toThrow('no internal DNS target IP');
+  });
+
+  test('wires internal DNS when a resolver is present and reachable', async () => {
+    const { ops } = makeRouteOps();
+    const { registrar } = makeRegistrar();
+    const internalCalls: Array<{ host: string; value: string }> = [];
+    const dnsInternal = {
+      async registerRecord(r: { host: string; value: string }) {
+        internalCalls.push({ host: r.host, value: r.value });
+      },
+      async deleteRecord() {},
+    };
+    const cap = createPublicWeb({
+      moduleId: 'nexus',
+      logger: noopLogger,
+      config: { target_ip: '10.0.10.20/24' },
+      secrets: {},
+      routeOps: ops,
+      hostnames: ['www.example.com'],
+      caddyModuleId: 'caddy',
+      dnsManagedDomains: ['example.com'],
+      // biome-ignore lint/suspicious/noExplicitAny: minimal registrar stub
+      dnsRegistrar: registrar as any,
+      externalIp: '100.100.0.100',
+      firewallNatIp: '192.168.0.253',
+      // biome-ignore lint/suspicious/noExplicitAny: minimal dns_internal stub
+      dnsInternal: dnsInternal as any,
+    });
+
+    await cap.register_route({ type: 'static', path: '/', hostname: 'nexus.example.com' });
+
+    expect(internalCalls).toEqual([{ host: 'nexus.example.com', value: '192.168.0.253' }]);
+  });
+});

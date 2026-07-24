@@ -4,7 +4,7 @@
 # Turns this box into a celilo management server in one apt-install. Zero
 # prompts: celilo-mgmt discovers the internal network + DNS and generates
 # the fleet SSH key itself, and the box deploys to itself over Ansible's
-# local connection (127.0.0.1). See v2/CELILO_BOOTSTRAP_VIRTUAL_PACKAGE.md.
+# local connection (127.0.0.1). See openspec/specs/bootstrap-meta-package/spec.md.
 #
 # IMPORTANT: the deploy is NOT run here. It runs Ansible, whose apt tasks
 # invoke apt-get — and a postinst runs inside the `apt install

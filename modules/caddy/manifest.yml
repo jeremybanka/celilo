@@ -109,7 +109,7 @@ hooks:
 # register_route / unregister_routes (in the public_web capability) emit
 # `public_web.routes_changed`; the dispatcher delivers it here so caddy
 # re-renders its Caddyfile from web_routes — caddy reacts to route changes
-# from ANY consumer without a redeploy. See v2/PUBLIC_WEB_PROVIDER_RECONCILE.md.
+# from ANY consumer without a redeploy. See openspec/specs/public-web-provider-reconcile/spec.md.
 subscriptions:
   - name: reconcile-web-routes
     pattern: public_web.routes_changed

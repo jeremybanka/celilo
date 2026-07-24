@@ -15,7 +15,7 @@ provider "proxmox" {
 }
 
 # Docker-capable CI builder, cloned from the operator's cloud-init template
-# (v2/PROXMOX_VM_TEMPLATE.md). celilo injects `nameserver` + the lifecycle
+# (reference/PROXMOX_VM_TEMPLATE.md). celilo injects `nameserver` + the lifecycle
 # `ignore_changes` for proxmox_vm_qemu at generate time (injectProxmoxDns) —
 # do NOT hand-write them here, same as the LXC templates.
 resource "proxmox_vm_qemu" "forgejo_builder" {
