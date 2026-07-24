@@ -1,6 +1,6 @@
 /**
  * HTTP receiver daemon for the build bus
- * ([[v2/BUILD_BUS.md]] Phase 3).
+ * ([[openspec/changes/build-bus-poll-cd/proposal.md]] Phase 3).
  *
  * Verifies signed webhook envelopes against a per-receiver shared
  * secret, then re-emits the contained PublishEvent onto the local

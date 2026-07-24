@@ -1,5 +1,5 @@
 /**
- * Status-aggregator tests — Phase 6 of [[v2/BUILD_BUS.md]].
+ * Status-aggregator tests — Phase 6 of [[openspec/changes/build-bus-poll-cd/proposal.md]].
  *
  * The aggregator is pure: takes subscribers + delivery records,
  * returns per-subscriber summaries. The formatter is pure too.

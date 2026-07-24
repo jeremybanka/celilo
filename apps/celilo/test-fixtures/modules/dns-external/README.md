@@ -162,6 +162,6 @@ See `design/FUTURE_IDEAS.md` for:
 
 ## References
 
-- [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](../../../design/TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - Section 4
+- [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](../../../openspec/specs/module-lifecycle/spec.md) - Section 4
 - [Reference Implementation](../../../reference_implementation/docs/dns.md)
 - [Knot DNS Documentation](https://www.knot-dns.cz/docs/)

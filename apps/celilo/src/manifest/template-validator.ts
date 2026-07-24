@@ -72,7 +72,7 @@ const AUTO_ALLOCATED_VARIABLES = new Set([
   'vlan', // Auto-derived from zone configuration
   'gateway', // Auto-derived from zone configuration
   'target_node', // Can be auto-derived from system config
-  'lxc_nameserver', // Composed at generate time from dns_internal + dns.primary (v2/LXC_INTERNAL_DNS.md)
+  'lxc_nameserver', // Composed at generate time from dns_internal + dns.primary (openspec/specs/lxc-dns-at-birth/spec.md)
   // Instance sizing (ISS-0150): the instance Terraform reads $self:{cores,memory,
   // disk,storage}, which are injected during resolution from the module_systems
   // table (falling back to requires.system.*) — see variables/context.ts. Like

@@ -9,7 +9,7 @@
  * nothing answers, the operator sees the unanswered query via
  * `celilo events list-pending` and fixes the responder setup.
  *
- * See `infra/design/INTERACTIVE_DEPLOYS_VIA_BUS.md`.
+ * See `infra/openspec/changes/interactive-deploys-via-event-bus/proposal.md`.
  */
 
 import { type Bus, defineEvents, openBus } from '@celilo/event-bus';

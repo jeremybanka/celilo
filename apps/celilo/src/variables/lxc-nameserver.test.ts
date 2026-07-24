@@ -9,7 +9,7 @@ const TEST_DB_PATH = './test-lxc-nameserver.db';
 
 /**
  * Coverage for the generate-time `lxc_nameserver` composition
- * (v2/LXC_INTERNAL_DNS.md): proxmox_lxc templates read `$self:lxc_nameserver`,
+ * (openspec/specs/lxc-dns-at-birth/spec.md): proxmox_lxc templates read `$self:lxc_nameserver`,
  * a space-separated primary/secondary list = internal dns_internal resolver
  * first (CIDR stripped), then the public dns.primary/dns.fallback resolvers;
  * public-only when no dns_internal provider is registered (bootstrap).

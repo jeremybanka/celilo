@@ -3,7 +3,7 @@
  * without a TTY.
  *
  * The canonical input mechanism is the event-bus interview (see
- * v2/HEADLESS_CLI_INTERVIEW.md): commands ask their questions via
+ * openspec/specs/headless-cli-interview/spec.md): commands ask their questions via
  * `askInterview`/`askText`/`askSelect`/`askMultiselect`/`askConfirm` from
  * `services/bus-interview`, which a headless responder (`events respond
  * --values` / `events reply`) can answer. clack is reduced to ONE renderer of
@@ -18,7 +18,7 @@
  * credential that ALSO has a flag/env headless path (design decision D7).
  *
  * If this test fails on a file you added: route its prompts through
- * `askInterview` (the bus) — see v2/HEADLESS_CLI_INTERVIEW.md. Only a secret
+ * `askInterview` (the bus) — see openspec/specs/headless-cli-interview/spec.md. Only a secret
  * password prompt that ALSO has a flag/env fallback may stay; if so, add the
  * file to SECRET_PROMPT_ALLOWLIST with an inline comment naming the secret and
  * its flag/env.
@@ -78,7 +78,7 @@ describe('ISS-0127 recurrence gate — every command is headlessly drivable', ()
       }
 
       const allowReason = SECRET_PROMPT_ALLOWLIST[file];
-      const guidance = `${file} imports a clack/prompt input path. Route prompts through askInterview (bus) — see v2/HEADLESS_CLI_INTERVIEW.md; only secret password prompts with a flag/env fallback may stay, add to SECRET_PROMPT_ALLOWLIST.`;
+      const guidance = `${file} imports a clack/prompt input path. Route prompts through askInterview (bus) — see openspec/specs/headless-cli-interview/spec.md; only secret password prompts with a flag/env fallback may stay, add to SECRET_PROMPT_ALLOWLIST.`;
 
       expect(allowReason, guidance).toBeDefined();
     });

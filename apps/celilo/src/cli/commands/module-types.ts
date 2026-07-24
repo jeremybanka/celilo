@@ -6,7 +6,7 @@
  * manifest.yml. The generated file exposes a `<ModuleName>Config`
  * interface that hook scripts import via `defineHook<ConfigT, ...>`.
  *
- * See `design/TECHNICAL_DESIGN_HOOK_API_V2.md` D2 for the design rationale.
+ * See `openspec/changes/hook-api-v2/proposal.md` D2 for the design rationale.
  *
  * Subcommands:
  *   celilo module types generate <module-dir>  — write types.d.ts

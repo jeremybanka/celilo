@@ -43,4 +43,4 @@ real version; `celilo module check` will run it and **fail on drift** — if you
 bumped the pin but not the manifest, or left changesets unapplied. That check
 replaces today's stale-manifest heuristic with one that's about the real thing.
 
-<!-- ponytail: starter content — source of record: v2/MODULE_VERSIONING.md -->
+<!-- ponytail: starter content — source of record: openspec/changes/module-version-semantics/proposal.md -->

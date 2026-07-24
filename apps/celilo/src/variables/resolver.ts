@@ -75,7 +75,7 @@ export async function resolveVariable(
 
     case 'infra': {
       // Format: $infra:<system-name>.<field> — references a deployed system by
-      // its stable handle (requires.systems[].name). v2/MODULE_SYSTEMS_ADDRESSING.md.
+      // its stable handle (requires.systems[].name). openspec/specs/module-systems-addressing/spec.md.
       const dot = variable.path.indexOf('.');
       if (dot === -1) {
         return {
@@ -208,7 +208,7 @@ export async function resolveVariable(
         };
       }
 
-      // Computed field (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D1):
+      // Computed field (openspec/specs/internal-dns-split-horizon/spec.md D1):
       // evaluate the DSL expression in the PROVIDER's context. Like the
       // lazy $self: block below, we look up the provider module, but here
       // we build a typed lookup over its config/secrets/system data.

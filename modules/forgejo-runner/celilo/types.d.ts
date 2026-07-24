@@ -5,7 +5,7 @@
 /**
  * Configuration shape for the Forgejo Runner module.
  *
- * Self-hosted Forgejo Actions runner (host-mode) for celilo CI. Phase B of v2/FORGEJO_RUNNER.md. Consumes the forgejo server's source_forge capability to obtain a registration token, installs act_runner, and registers a host-mode runner that polls the forge for jobs. Outbound-only (no inbound exposure); lives in the dmz so egress can be allow-listed (Decision 6). v1 ships the `light` profile (unit tests / lint / publish dry-run / .deb build); the Docker-capable `builder` profile (full cele2e) is a deliberate fast-follow. Runner DEREGISTRATION on uninstall is deferred — Forgejo exposes no API/CLI for it (see ISS-0110); for now removing the module destroys the host, which stops the runner (it then shows "offline" in the forge until UI cleanup).
+ * Self-hosted Forgejo Actions runner (host-mode) for celilo CI. Phase B of openspec/specs/forgejo-runner/spec.md. Consumes the forgejo server's source_forge capability to obtain a registration token, installs act_runner, and registers a host-mode runner that polls the forge for jobs. Outbound-only (no inbound exposure); lives in the dmz so egress can be allow-listed (Decision 6). v1 ships the `light` profile (unit tests / lint / publish dry-run / .deb build); the Docker-capable `builder` profile (full cele2e) is a deliberate fast-follow. Runner DEREGISTRATION on uninstall is deferred — Forgejo exposes no API/CLI for it (see ISS-0110); for now removing the module destroys the host, which stops the runner (it then shows "offline" in the forge until UI cleanup).
  *
  * Fields are derived from `variables.owns` and `variables.imports` in the
  * module manifest. Optional fields (marked with `?`) correspond to variables

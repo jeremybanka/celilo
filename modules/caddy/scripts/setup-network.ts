@@ -232,7 +232,7 @@ export async function caddySetupNetwork(
     // each consumer pinning /etc/hosts (the superseded ISS-0095 approach, which
     // also didn't survive a cloud-init VM reboot — ISS-0156), we carry that IP as
     // `zoneRoutableValue` so the resolver materializes source-based split-horizon
-    // views (v2/INTERNAL_DNS_ZONE_VIEWS.md): LAN gets natIp, in-zone gets the dmz
+    // views (openspec/specs/internal-dns-zone-views/spec.md): LAN gets natIp, in-zone gets the dmz
     // IP. Omit it on a flat network where natIp == systemIp (no view needed).
     const zoneRoutableValue = systemIp && natIp !== systemIp ? systemIp : undefined;
     for (const fqdn of hostnames) {

@@ -42,7 +42,7 @@ export function parsePath(pathname: string): { name: string; file?: string } | n
 /**
  * Compute the on-disk tarball path for a package.
  *
- * Layout (per v2/NPM_CACHE_NODE.md Phase 1 spec):
+ * Layout (per openspec/changes/private-npm-registry/proposal.md Phase 1 spec):
  *
  *   <dataDir>/<scope>/<name>/<version>.tgz       — scoped:   <dataDir>/@celilo/cli/0.5.0.tgz
  *   <dataDir>/<unscoped>/<name>/<version>.tgz    — unscoped: <dataDir>/_/lodash/4.17.21.tgz

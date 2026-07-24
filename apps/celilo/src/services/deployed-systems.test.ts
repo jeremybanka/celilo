@@ -17,7 +17,7 @@ const TEST_DB_PATH = './test-deployed-systems.db';
 
 /**
  * Coverage for the one-time `module_systems` upgrade backfill
- * (v2/MODULE_SYSTEMS_ADDRESSING.md): a deployment created before 0007 has its
+ * (openspec/specs/module-systems-addressing/spec.md): a deployment created before 0007 has its
  * host data in module_configs / ip_allocations / module_infrastructure but an
  * empty module_systems, and the refactored hooks resolve to no system. The
  * backfill reconstructs it. Mirrors the real turnip prod state (caddy etc.:

@@ -5,7 +5,7 @@
  *   1. systemd unit running.
  *   2. `GET /-/ping` returns 200 (cache server's own health endpoint).
  *
- * Both run through the read-only `probe` primitive (v2/UNIFIED_MANAGEMENT.md)
+ * Both run through the read-only `probe` primitive (openspec/changes/unified-management-no-ssh/proposal.md)
  * — no hand-built SSH. The HTTP probe curls localhost *on the box* so the
  * check doesn't depend on Caddy or public DNS. Pure function for testability +
  * a thin defineHook adapter at the bottom that injects the real execRunner.

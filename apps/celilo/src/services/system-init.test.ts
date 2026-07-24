@@ -29,7 +29,7 @@ describe('System Init Service', () => {
       // a zone address).
       expect(defaults['network.bridge']).toBe('vmbr0');
       // Network/DNS addressing is no longer defaulted
-      // (v2/NETWORK_CONFIG_TO_FIREWALL.md): internal is discovered at
+      // (openspec/specs/progressive-zone-disclosure/spec.md): internal is discovered at
       // celilo-mgmt install; dmz/app/secure appear only when a firewall
       // module provides them.
       expect(defaults['network.dmz.subnet']).toBeUndefined();
@@ -184,7 +184,7 @@ describe('System Init Service', () => {
     test('keys off the sentinel, not config rows', async () => {
       // Config rows present but no sentinel → NOT initialized. Initialization
       // is tracked by the explicit `system.initialized` marker
-      // (v2/NETWORK_CONFIG_TO_FIREWALL.md), not by any network row.
+      // (openspec/specs/progressive-zone-disclosure/spec.md), not by any network row.
       db.insert(systemConfig).values({ key: 'network.dmz.subnet', value: '10.0.0.0/24' }).run();
       db.insert(systemConfig).values({ key: 'ssh.public_key', value: 'ssh-rsa AAAA...' }).run();
       expect(isSystemInitialized(db)).toBe(false);

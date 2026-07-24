@@ -15,7 +15,7 @@
  *   celilo backup pull --storage <id> --module celilo-mgmt
  *   celilo restore --from <printed-path> --force
  *
- * Part of P5 (v2/CELILO_MGMT_MIGRATION.md), apps/celilo/designs/P5_MIGRATION_E2E.md.
+ * Part of P5 (openspec/specs/management-server-backup/spec.md), apps/celilo/designs/P5_MIGRATION_E2E.md.
  */
 
 import { tmpdir } from 'node:os';

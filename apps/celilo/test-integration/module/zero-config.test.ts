@@ -35,7 +35,7 @@ import { buildResolutionContext } from '../../src/variables/context';
  * into module_systems / ip_allocations). Post MODULE_SYSTEMS_ADDRESSING,
  * IPAM only allocates against a selected proxmox service — a zone-only
  * `requires.system` no longer auto-allocates, since a machine-pool target
- * already owns its IP. v2/MODULE_SYSTEMS_ADDRESSING.md.
+ * already owns its IP. openspec/specs/module-systems-addressing/spec.md.
  */
 function selectProxmoxInfra(
   db: DbClient,

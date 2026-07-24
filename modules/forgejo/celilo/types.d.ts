@@ -5,7 +5,7 @@
 /**
  * Configuration shape for the Forgejo module.
  *
- * Self-hosted Forgejo git forge. Phase 1.1 of v2/CI_PIPELINE.md ships the bare deploy: Forgejo running on port 3000, accessible inside the LAN. Subsequent sub-phases of CI_PIPELINE add public_web (Caddy reverse proxy + DNS), bootstrap admin, Authentik OIDC, and firewall.exposeService for git-over-SSH on port 2222. Once stable, Phase 2 wires a forgejo-actions runner as a sibling module.
+ * Self-hosted Forgejo git forge. Phase 1.1 of openspec/specs/forgejo-runner/spec.md ships the bare deploy: Forgejo running on port 3000, accessible inside the LAN. Subsequent sub-phases of CI_PIPELINE add public_web (Caddy reverse proxy + DNS), bootstrap admin, Authentik OIDC, and firewall.exposeService for git-over-SSH on port 2222. Once stable, Phase 2 wires a forgejo-actions runner as a sibling module.
  *
  * Fields are derived from `variables.owns` and `variables.imports` in the
  * module manifest. Optional fields (marked with `?`) correspond to variables

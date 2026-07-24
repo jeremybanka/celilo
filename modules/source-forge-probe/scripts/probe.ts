@@ -1,6 +1,6 @@
 /**
  * on_install hook for the `source-forge-probe` e2e fixture
- * (v2/FORGEJO_RUNNER.md Phase A + v2/BUILD_BUS.md Phase 3 verification).
+ * (openspec/specs/forgejo-runner/spec.md Phase A + openspec/changes/build-bus-poll-cd/proposal.md Phase 3 verification).
  *
  * Exercises the REAL source_forge capability against the deployed Forgejo —
  * the same code path real consumers use:

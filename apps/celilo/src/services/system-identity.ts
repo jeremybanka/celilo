@@ -16,7 +16,7 @@ export interface SystemIdentity {
 
 /**
  * Get a module's hostname and IP from its recorded deployed systems
- * (v2/MODULE_SYSTEMS_ADDRESSING.md). Returns null for a module with no host
+ * (openspec/specs/module-systems-addressing/spec.md). Returns null for a module with no host
  * (config-only providers like namecheap). Single-system modules have one; this
  * returns the first (Phase C iterates all systems for per-system events).
  */

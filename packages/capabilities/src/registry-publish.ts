@@ -2,7 +2,7 @@
  * @celilo/capabilities - registry_publish capability interface
  *
  * Mints + revokes per-repo, package-scoped publish tokens for celilo-registry
- * (build-bus Phase 3, ISS-0140 / v2/BUILD_BUS.md). The celilo-registry module
+ * (build-bus Phase 3, ISS-0140 / openspec/changes/build-bus-poll-cd/proposal.md). The celilo-registry module
  * provides it; `source_forge.registerRepo` consumes it to obtain the token it
  * sets as a repo's `CELILO_PUBLISH_TOKEN` Actions secret.
  *

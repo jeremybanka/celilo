@@ -34,7 +34,7 @@ describe('System Init Command', () => {
     runCli(ctx.cli, 'system init --accept-defaults');
 
     // Initialization is tracked by an explicit sentinel now, not by a
-    // seeded network row (v2/NETWORK_CONFIG_TO_FIREWALL.md).
+    // seeded network row (openspec/specs/progressive-zone-disclosure/spec.md).
     expect(runCli(ctx.cli, 'system config get system.initialized')).toContain('true');
   });
 

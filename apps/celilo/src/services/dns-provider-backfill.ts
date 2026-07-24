@@ -7,7 +7,7 @@
  * every currently-deployed system in its zones by invoking its OWN
  * `on_system_event` hook once per host. The ongoing case (a system deploying
  * AFTER the provider) is handled by the provider's `system.created.*`
- * subscription. See v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md.
+ * subscription. See openspec/specs/event-driven-hook-subscriptions/spec.md.
  *
  * All DNS mechanics (which zones, register vs delete) live in the module's
  * hook; this file only decides WHICH hosts and invokes the hook. That is the
@@ -74,7 +74,7 @@ export async function backfillProviderDns(
   const failures: string[] = [];
 
   // One register per deployed system across all modules — a module with N
-  // hosts backfills N records (v2/MODULE_SYSTEMS_ADDRESSING.md).
+  // hosts backfills N records (openspec/specs/module-systems-addressing/spec.md).
   for (const mod of deployed) {
     for (const sys of getModuleSystems(mod.id, db)) {
       const result = await runNamedHook(moduleId, 'on_system_event' as HookName, db, logger, {

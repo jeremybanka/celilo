@@ -39,4 +39,4 @@ as such and skipped, because there's nothing to configure there. Aspects are
 idempotent and converge forward: a partial failure is reported plainly and re-run
 on demand, never silently rolled back.
 
-<!-- ponytail: starter content — source of record: v2/CELILO_BASE.md -->
+<!-- ponytail: starter content — source of record: openspec/specs/base-module-aspects/spec.md -->

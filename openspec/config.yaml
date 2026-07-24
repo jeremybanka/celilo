@@ -1,0 +1,62 @@
+schema: spec-driven
+
+context: |
+  Celilo is a home-lab orchestration system: it GENERATES Infrastructure-as-Code
+  (Terraform + Ansible) and deploys "modules" (apps) across a fleet of systems.
+
+  Tech stack: TypeScript + Bun + tRPC + SQLite + Drizzle ORM (backend);
+  Ink/React 19 terminal UI (no web frontend yet); Terraform (HCL) + Ansible (YAML)
+  for IaC; Biome (lint/format); `bun test` (testing). Entry point:
+  apps/celilo/src/cli/index.ts. CLI wrapper: ./celilo <command>.
+
+  Core domain terms (full definitions in GLOSSARY.md — read it):
+  - module: a deployable unit (app) with a manifest.yml; provides/requires capabilities.
+  - capability: typed cross-module data contract (provider module -> consumer module).
+  - system: any host that runs a module deployment — covers BOTH a `machine` (an
+    operator-pre-provisioned box in the machine pool) AND a container_service instance
+    (LXC/VM celilo provisioned). `machine` is the NARROW pool sense; use `system` for
+    the general "any deployment host" sense.
+  - zone: a placement/security zone — internal / dmz / app / secure / external.
+    NOT a DNS zone, NOT a VLAN per se.
+  - `internal` is overloaded THREE ways: (1) the `internal` placement zone
+    (semi-trusted network behind the firewall), (2) split-horizon "internal zone"
+    (a DNS view), (3) loose "behind the firewall". Always name which sense.
+  - Primitives celilo ALREADY provides (assume they exist — grep before proposing to
+    build one): IPAM (IP/VMID allocation), secrets/vault, DNS (internal + registrar),
+    firewall, capabilities (cross-module data), packaging, SQLite event bus.
+
+  Conventions:
+  - Identifiers are kebab-case (module IDs, hostnames, capability names). Users NEVER
+    see UUIDs — CLI uses human-readable names.
+  - Modules NEVER import from the celilo backend — only from `@celilo/capabilities`.
+    Module hooks reach remote systems ONLY via typed primitives, never hand-built ssh.
+  - requires.system in a manifest is the MINIMUM to select/provision a host, NOT the
+    deployed size; actual VM/LXC size is infra state (celilo proxmox ...), not module config.
+  - New interactive decisions are raised as event-bus interview questions, never new
+    direct CLI/stdin prompts (headless-drivable).
+  - Issues live in Forgejo (git.celilo.computer/celilo/celilo), not in-repo.
+
+  Celilo template variable syntax (in .tpl files, resolved at module generate):
+  $self:path, $system:path, $secret:path, $system_secret:path, $capability:name.path;
+  braced form ${self:disk} for concatenation. Colon-based so it coexists with Terraform's
+  ${var.x} dot syntax (celilo ignores the dot form).
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always include a "Non-goals" section
+#     tasks:
+#       - Break tasks into chunks of max 2 hours
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always include a "Non-goals" section
+#     tasks:
+#       - Break tasks into chunks of max 2 hours

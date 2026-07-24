@@ -145,7 +145,7 @@ export const V1_HOOKS: ContractHooks = {
     },
   },
   /**
-   * Per-system DNS lifecycle hook (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D5).
+   * Per-system DNS lifecycle hook (openspec/specs/internal-dns-split-horizon/spec.md D5).
    *
    * A dns_internal provider declares this hook; celilo's internal-dns bridge
    * invokes it once per host when a system.created/destroyed event fires,
@@ -198,7 +198,7 @@ export const V1_HOOKS: ContractHooks = {
    * Build-bus upstream publish hook. The executor passes the
    * PublishEvent fields as env vars (CELILO_EVENT_PAYLOAD,
    * CELILO_EVENT_PACKAGE_NAME, etc.) rather than as named inputs
-   * here — see v2/BUILD_BUS.md Phase 4 + the hook-dispatch executor.
+   * here — see openspec/changes/build-bus-poll-cd/proposal.md Phase 4 + the hook-dispatch executor.
    * No structured outputs; hook reports success via exit code.
    */
   on_upstream_publish: {

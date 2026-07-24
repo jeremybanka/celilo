@@ -1,5 +1,5 @@
 /**
- * celilo-mgmt — on_restore hook (Phase 3 of v2/SYSTEM_BACKUP_TERRAFORM_STATE.md).
+ * celilo-mgmt — on_restore hook (Phase 3 of openspec/specs/management-server-backup/spec.md).
  *
  * Reverses on_backup. Takes the laid-down contents of restore_dir and
  * routes each piece to where it has to land:

@@ -39,4 +39,4 @@ kill a runaway on timeout. One misbehaving module can't stall the fleet's event
 delivery for everyone else. Reactions are powerful without being fragile — a
 module gets to respond to the whole fleet while staying safely contained.
 
-<!-- ponytail: starter content — source of record: v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md -->
+<!-- ponytail: starter content — source of record: openspec/specs/event-driven-hook-subscriptions/spec.md -->

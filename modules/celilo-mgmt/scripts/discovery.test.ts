@@ -4,8 +4,8 @@
  * The headline test feeds parseInternalNetwork a RANDOM RFC1918 /24 and
  * asserts celilo uses exactly that — the product-level guarantee that no
  * specific address range is baked into celilo (per
- * v2/NETWORK_CONFIG_TO_FIREWALL.md; the stronger e2e-level guarantee is
- * v2/E2E_NETWORK_RANDOMIZATION.md).
+ * openspec/specs/progressive-zone-disclosure/spec.md; the stronger e2e-level guarantee is
+ * openspec/changes/e2e-network-randomization/proposal.md).
  */
 
 import { describe, expect, test } from 'bun:test';

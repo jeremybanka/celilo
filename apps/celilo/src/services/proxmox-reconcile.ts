@@ -1,5 +1,5 @@
 /**
- * Proxmox reconciliation (v2/CELILO_BASE.md D5).
+ * Proxmox reconciliation (openspec/specs/base-module-aspects/spec.md D5).
  *
  * When a base-module aspect declares `proxmox_reconcile.tfvars` and
  * its fan-out plan touches Proxmox-provisioned LXCs, the running
@@ -151,6 +151,6 @@ export function executeProxmoxReconcile(plan: ProxmoxReconcilePlan): void {
     );
   }
   log.warn(
-    'To persist these values, re-deploy the owning modules after the underlying celilo state catches up. Tracked as Phase 1c in v2/CELILO_BASE.md.',
+    'To persist these values, re-deploy the owning modules after the underlying celilo state catches up. Tracked as Phase 1c in openspec/specs/base-module-aspects/spec.md.',
   );
 }

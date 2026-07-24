@@ -142,11 +142,12 @@ golden comparison, not in the directly-edited unit tests.
 - Read [CELILO_CORE_MODULES.md](./apps/celilo/CELILO_CORE_MODULES.md) — the
   production modules celilo ships in `modules/` (what each provides/requires, its
   role in the fleet).
-- Review design docs in [design/](./design/) for architecture decisions:
-  - [design/README.md](./design/README.md) - Index of all design documents
-  - [design/TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](./design/TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - Core module system
-  - [design/TECHNICAL_DESIGN_SECURITY_MODEL.md](./design/TECHNICAL_DESIGN_SECURITY_MODEL.md) - Security architecture
-  - [design/TECHNICAL_DESIGN_UI_FRONTEND.md](./design/TECHNICAL_DESIGN_UI_FRONTEND.md) - Frontend architecture
+- Review the specs and change proposals in [openspec/](./openspec/) for architecture decisions:
+  - [openspec/specs/](./openspec/specs/) - Current capability specs (the source of truth)
+  - [openspec/changes/](./openspec/changes/) - In-flight change proposals (future/unshipped work)
+  - [openspec/specs/module-lifecycle/spec.md](./openspec/specs/module-lifecycle/spec.md) - Core module system
+  - [openspec/specs/security-model/spec.md](./openspec/specs/security-model/spec.md) - Security architecture
+  - [openspec/changes/web-ui-frontend/proposal.md](./openspec/changes/web-ui-frontend/proposal.md) - Frontend architecture (planned)
 
 **⚠️ Assume celilo already has the primitive.** celilo already provides the common
 infrastructure primitives — IP/VMID allocation (IPAM), secrets/vault, DNS
@@ -866,7 +867,7 @@ otherwise hand-craft `ssh peba@10.0.120.10 'sudo -u celilo celilo …'`.
 > **Remote API (`celilo --remote`).** celilo-mgr can now be driven directly with
 > `celilo --remote celilo-api@celilo-mgr <command>` — a typed SSH API with
 > per-operation authz (per-key forced command → principal → grants), streamed
-> output, and no root shell / no screen-scraping. See `v2/API_COMMUNICATION.md`;
+> output, and no root shell / no screen-scraping. See `openspec/changes/replace-ssh-cli-api/proposal.md`;
 > grant a principal with `celilo api grant`. Prefer `/celilo-deploy` for guided
 > deploys (it handles placement, DNS, interviews); reach for `--remote` for
 > scripted or one-off commands. Note: deploys with config/secret/ensure/aspect
@@ -1188,8 +1189,8 @@ defects are **issues in the `celilo/celilo` Forgejo project**:
 
 > https://git.celilo.computer/celilo/celilo/issues
 
-(The historical migration is recorded in [v2/ISSUE_DATABASE.md](./v2/ISSUE_DATABASE.md).
-The old `ISS-NNNN` ids no longer exist as files but remain searchable — every
+(The historical migration from the local YAML issue database to Forgejo is recorded
+in git history. The old `ISS-NNNN` ids no longer exist as files but remain searchable — every
 migrated issue's body ends with `> Migrated from ISS-NNNN …`, so an old
 reference like `ISS-0143` resolves via Forgejo issue search.)
 
@@ -1219,8 +1220,9 @@ reference like `ISS-0143` resolves via Forgejo issue search.)
    `in-progress` label if work has already started. Create a missing label first.
 5. **State** — open by default; create as closed (or close after) only when the
    issue is already resolved/wontfix.
-6. **Do NOT** add a per-issue row to [[v2/V2_ROADMAP.md]] — the roadmap tracks
-   whole efforts, not individual tickets.
+6. **Do NOT** create an OpenSpec change for a single bug/ticket — OpenSpec changes
+   ([openspec/changes/](./openspec/changes/)) track whole efforts; individual tickets
+   are Forgejo issues.
 7. Report the new Forgejo issue number + title (and URL) back.
 
 This is a BLOCKING expectation: when the user uses that phrasing, create the
@@ -1505,8 +1507,8 @@ password: {{ db_password }}  # From secrets.yml
 
 ### Related Documents
 
-- [TECHNICAL_DESIGN_ANSIBLE_GENERATION.md](./design/TECHNICAL_DESIGN_ANSIBLE_GENERATION.md) - Ansible generation architecture
-- [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](./design/TECHNICAL_DESIGN_MODULE_LIFECYCLE.md) - Module lifecycle
+- [TECHNICAL_DESIGN_ANSIBLE_GENERATION.md](./openspec/specs/ansible-generation/spec.md) - Ansible generation architecture
+- [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](./openspec/specs/module-lifecycle/spec.md) - Module lifecycle
 - [INTEGRATION_TESTS.md](./apps/celilo/INTEGRATION_TESTS.md) - Testing requirements
 - [MODULE_DEVELOPMENT_GUIDE.md](./design/MODULE_DEVELOPMENT_GUIDE.md) - Module authoring guide
 

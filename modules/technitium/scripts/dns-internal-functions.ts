@@ -21,7 +21,7 @@ interface TechnitiumSecrets {
 
 /**
  * Technitium's Split Horizon DNS app — needed to serve source-based
- * split-horizon answers (ISS-0156, v2/INTERNAL_DNS_ZONE_VIEWS.md). A
+ * split-horizon answers (ISS-0156, openspec/specs/internal-dns-zone-views/spec.md). A
  * caddy-fronted hostname is served by an APP record (type=APP) whose
  * `recordData` maps client-network → answer, instead of a plain A record.
  * The store URL is stable; the app name is what Technitium lists it under.
@@ -46,7 +46,7 @@ export interface CreateTechnitiumDnsInternalDeps {
   defaultZone: string | undefined;
   /**
    * Every zone Technitium is authoritative for (multi-domain split-horizon,
-   * v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D2). When a record request omits
+   * openspec/specs/internal-dns-split-horizon/spec.md D2). When a record request omits
    * `zone`, we longest-suffix-match the host against these. Optional: when
    * absent we fall back to `defaultZone` (single-zone behaviour).
    */
@@ -75,7 +75,7 @@ export interface CreateTechnitiumDnsInternalDeps {
 
 /**
  * Build the Split Horizon app's `recordData` JSON for a caddy-fronted host
- * (ISS-0156, v2/INTERNAL_DNS_ZONE_VIEWS.md). Maps each protected-zone subnet →
+ * (ISS-0156, openspec/specs/internal-dns-zone-views/spec.md). Maps each protected-zone subnet →
  * [caddyIp] (in-zone clients reach caddy at its zone-routable dmz IP); the
  * built-in `private`/`public` networks → [natIp] (LAN + everyone else reach it
  * only through the firewall DNAT); and each firewall zone-gateway as `<gw>/32` →
@@ -445,7 +445,7 @@ export function createTechnitiumDnsInternal(
 export default defineCapabilityFunction<'dns_internal', TechnitiumConfig, TechnitiumSecrets>({
   capability: 'dns_internal',
   handler: ({ config, secrets, systems, logger }) => {
-    // The Technitium server's own host (v2/MODULE_SYSTEMS_ADDRESSING.md) —
+    // The Technitium server's own host (openspec/specs/module-systems-addressing/spec.md) —
     // ipv4_address is already CIDR-stripped.
     const containerIp = systems[0]?.ipv4_address ?? '';
     const baseUrl = `http://${containerIp}:5380`;
@@ -472,7 +472,7 @@ export default defineCapabilityFunction<'dns_internal', TechnitiumConfig, Techni
       defaultZone: config.domain,
       // Wire the full authoritative zone set so a record like
       // `www.celilo.computer` is added to the celilo.computer zone, not the
-      // primary `domain` (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D2).
+      // primary `domain` (openspec/specs/internal-dns-split-horizon/spec.md D2).
       zones: zonesFromConfig(config),
       zoneSubnets,
       gatewayIps,

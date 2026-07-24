@@ -56,7 +56,7 @@ every celilo command AND every deploy-log read (`/var/celilo/*.log`) runs as
 > **`celilo --remote` (the SSH API).** For scripted / one-off commands you can
 > also drive the server with `celilo --remote celilo-api@<host> <command>` — a
 > typed API with per-operation authz and no root shell (grant a principal first
-> with `celilo api grant`; see `v2/API_COMMUNICATION.md`). This skill still uses
+> with `celilo api grant`; see `openspec/changes/replace-ssh-cli-api/proposal.md`). This skill still uses
 > `ssh <alias> 'sudo -u celilo celilo …'` because guided deploys need the
 > interview responder + deploy-log reads that `--remote` doesn't cover yet
 > (config/secret/ensure/aspect interview families). Prefer `--remote` for
@@ -106,7 +106,7 @@ box or auto-run a sudo VPN bring-up — bringing the tunnel up is the operator's
 postinst, not by an npm install. Confirm the truth with **`apt-cache policy celilo`**
 (shows the installed version and the source `https://apt.celilo.computer stable main`).
 
-How it fits together (v2/CELILO_APT_PACKAGE.md):
+How it fits together (openspec/specs/apt-package-install/spec.md):
 - The `celilo` **.deb is a thin wrapper pinned to one `@celilo/cli` version** — at
   install time it `bun install @celilo/cli@<version>` into `/var/celilo` (mise-pinned
   bun). **The .deb version == the `@celilo/cli` version.** npm is the source of
@@ -131,13 +131,13 @@ enough; celilo-mgr won't see it until the .deb ships):
    `sudo apt upgrade celilo` for latest) — the canonical upgrade path.
 
 ⚠️ The exact `build:deb` + manual `apt_publish` invocations weren't fully exercised
-yet — confirm them against `modules/celilo-apt-repo/` + `v2/CELILO_APT_PACKAGE.md`
+yet — confirm them against `modules/celilo-apt-repo/` + `openspec/specs/apt-package-install/spec.md`
 before running, and prefer the build-bus automation once wired. But the SHAPE is
 fixed: **publish npm → build .deb → apt_publish to apt.celilo.computer → apt
 install/upgrade on celilo-mgr.** NEVER try to `bun add` / npm-install celilo onto
 celilo-mgr directly.
 
-Refs: v2/CELILO_APT_PACKAGE.md, modules/celilo-apt-repo/, apps/celilo/designs/OS_PACKAGE_DISTRIBUTION.md.
+Refs: openspec/specs/apt-package-install/spec.md, modules/celilo-apt-repo/, apps/celilo/designs/OS_PACKAGE_DISTRIBUTION.md.
 
 ---
 

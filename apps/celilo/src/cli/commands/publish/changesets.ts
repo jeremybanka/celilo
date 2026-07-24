@@ -1,5 +1,5 @@
 /**
- * @changesets/cli integration — v2/PUBLILO_CLI.md Phase 4.
+ * @changesets/cli integration — openspec/changes/publilo-cli/proposal.md Phase 4.
  *
  * Changesets is the "what versions does this publish produce" piece
  * of the workflow. During dev, the operator runs `bun changeset` to

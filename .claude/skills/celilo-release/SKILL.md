@@ -171,7 +171,7 @@ regression:
 
 - The full chain + every pitfall: memory `project_celilo_release_rollout_chain`.
 - Publishing Protocol + Phase-0 context: `CLAUDE.md`.
-- `.deb` / apt internals: `v2/CELILO_APT_PACKAGE.md`, `modules/celilo-apt-repo/`.
+- `.deb` / apt internals: `openspec/specs/apt-package-install/spec.md`, `modules/celilo-apt-repo/`.
 - Sub-skills: `/ship-alpha` (publish), `/celilo-deploy` (on-server redeploy).
 - Delivery-chain issues: ISS-0100 (apt migrations), ISS-0103 (stale lock),
   ISS-0104 (stale module bundles), ISS-0047 (e2e 413).

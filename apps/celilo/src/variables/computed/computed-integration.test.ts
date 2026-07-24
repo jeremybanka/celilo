@@ -159,7 +159,7 @@ describe('computed capability fields — DB integration', () => {
     if (!result.success) expect(result.error).toMatch(/could not be resolved|Failed to evaluate/);
   });
 
-  // Gap B (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md step 3): buildResolutionContext
+  // Gap B (openspec/specs/internal-dns-split-horizon/spec.md step 3): buildResolutionContext
   // must EAGERLY evaluate computed markers into the capabilities map, so the
   // `variables.imports` path (which reads context.capabilities directly, not via
   // resolveVariable) sees the real array.

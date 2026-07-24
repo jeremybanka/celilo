@@ -300,7 +300,7 @@ Description:
   Modules declare \`subscriptions:\` in their manifests; \`celilo module deploy\`
   emits lifecycle events that subscribers react to.
 
-  See infra/design/SQLITE_EVENT_BUS.md for the full design.
+  See infra/openspec/specs/event-bus/spec.md for the full design.
 
 Examples:
   celilo events run                                      # foreground dispatcher
@@ -339,7 +339,7 @@ Description:
   package name glob). The publisher signs every event with the
   subscriber's secret; the receiver verifies before reacting.
 
-  This is the static-config first cut of v2/BUILD_BUS.md — operators
+  This is the static-config first cut of openspec/changes/build-bus-poll-cd/proposal.md — operators
   manage subscribers explicitly. Auto-discovery via the celilo
   registry switchboard is a follow-on.
 
@@ -1705,7 +1705,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
   }
 
   if (parsed.command === 'restore') {
-    // Phase 4 of v2/SYSTEM_BACKUP_TERRAFORM_STATE.md — top-level
+    // Phase 4 of openspec/specs/management-server-backup/spec.md — top-level
     // fresh-bootstrap restore. Distinct from `celilo backup restore
     // <id>` (which restores from a configured storage destination
     // using an existing backup record); this one takes a local file

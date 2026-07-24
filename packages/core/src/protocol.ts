@@ -3,7 +3,7 @@
  *
  * A versioned, Zod-validated tagged union carried as NDJSON. This is the
  * transport-neutral message layer for driving the CLI over the wire — see
- * `v2/API_COMMUNICATION.md`. Slice 1 covers non-interactive command execution
+ * `openspec/changes/replace-ssh-cli-api/proposal.md`. Slice 1 covers non-interactive command execution
  * + streamed output; `interview` / `answer` / `cancel` arrive in Slice 3.
  *
  * The command crosses the wire as a *structured, validated* `argv` array —

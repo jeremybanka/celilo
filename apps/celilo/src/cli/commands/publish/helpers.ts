@@ -136,7 +136,7 @@ export function readExternalProjectPaths(): string[] {
  * Read `NPM_PUBLISH_TARGET` from .env — the registry URL `celilo publish`
  * points `bun publish --registry` at for @celilo/* packages (a deployed
  * npm-cache-node). Unset → publish to npmjs (current behavior). See
- * v2/NPM_CACHE_NODE.md Phase 3.1 / v2/PUBLILO_CLI.md decision 10.
+ * openspec/changes/private-npm-registry/proposal.md Phase 3.1 / openspec/changes/publilo-cli/proposal.md decision 10.
  */
 export function readNpmPublishTarget(): string | null {
   if (!existsSync(ENV_FILE)) return null;

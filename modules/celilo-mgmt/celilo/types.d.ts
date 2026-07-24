@@ -5,7 +5,7 @@
 /**
  * Configuration shape for the Celilo Management Server module.
  *
- * The celilo management server itself, deployed as a celilo module. Replaces install.sh + 'celilo system init' as the bootstrap path for spinning up (or recovering) a management box. Ships the daemon, runs DB migrations, registers the host machine with itself, and (Phase 6 of v2/MANAGEMENT_AS_NETAPP.md) subscribes to build-bus events for self-update.
+ * The celilo management server itself, deployed as a celilo module. Replaces install.sh + 'celilo system init' as the bootstrap path for spinning up (or recovering) a management box. Ships the daemon, runs DB migrations, registers the host machine with itself, and (Phase 6 of openspec/specs/management-as-module/spec.md) subscribes to build-bus events for self-update.
  *
  * Fields are derived from `variables.owns` and `variables.imports` in the
  * module manifest. Optional fields (marked with `?`) correspond to variables

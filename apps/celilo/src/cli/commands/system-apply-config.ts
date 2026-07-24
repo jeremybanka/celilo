@@ -1,7 +1,7 @@
 /**
  * `celilo system apply-config` — headless write to systemConfig.
  *
- * Phase 2 of v2/MANAGEMENT_AS_NETAPP.md: the celilo-mgmt module's
+ * Phase 2 of openspec/specs/management-as-module/spec.md: the celilo-mgmt module's
  * on_install hook needs a CLI surface it can shell out to that writes
  * the operator-chosen network/DNS/SSH config without the interactive
  * framing of `celilo system init`. This is that command.

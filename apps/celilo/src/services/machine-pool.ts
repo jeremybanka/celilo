@@ -242,17 +242,17 @@ export async function listMachines(filters?: MachineFilters): Promise<Machine[]>
 /**
  * Return every machine in any of the given zones — the discovery
  * query the aspect runner uses to find fan-out targets per
- * v2/CELILO_BASE.md.
+ * openspec/specs/base-module-aspects/spec.md.
  *
  * Filters:
  * - `excludeApiOnly` (default `true`): drops machines marked
  *   `api_only` (the greenwave / ISP-modem case). Aspects use
- *   Ansible, so api_only systems are unreachable. v2/CELILO_BASE.md
+ *   Ansible, so api_only systems are unreachable. openspec/specs/base-module-aspects/spec.md
  *   D8.
  * - `excludeHostnames` (default `[]`): drops named hostnames.
  *   Aspect authors that need to skip the system running their own
  *   primary deploy pass it here; the framework doesn't auto-skip
- *   (v2/CELILO_BASE.md D3).
+ *   (openspec/specs/base-module-aspects/spec.md D3).
  *
  * NOTE on container_service systems: this Phase 1 implementation
  * covers MACHINE-based systems only (the machines table). LXCs/VMs

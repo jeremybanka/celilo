@@ -3,7 +3,7 @@
  * with the backup riding through S3 (MinIO) end-to-end.
  *
  * This is the BLOCKING gate for migration decision D4
- * (v2/CELILO_MGMT_MIGRATION.md). It proves a freshly-installed celilo box can
+ * (openspec/specs/management-server-backup/spec.md). It proves a freshly-installed celilo box can
  * adopt another box's entire management state — modules, config, and the fleet
  * SSH identity — by pulling the backup straight out of the S3 bucket, the same
  * way the real Pi cutover will. Design: apps/celilo/designs/P5_MIGRATION_E2E.md.

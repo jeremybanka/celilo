@@ -1,6 +1,6 @@
 /**
  * `celilo module version [<module-dir>]` — stamp a changeset-kind module's
- * payload version into manifest.yml (ISS-0151 / v2/MODULE_VERSIONING.md).
+ * payload version into manifest.yml (ISS-0151 / openspec/changes/module-version-semantics/proposal.md).
  *
  * Reads `.changeset/*.md` (keyed by the MODULE id — Option A), computes the next
  * `manifest.yml#version`, prepends a CHANGELOG entry, and deletes the consumed

@@ -680,8 +680,6 @@ test('error case', () => { ... });
 
 - [INTEGRATION_TESTS.md](../apps/celilo/INTEGRATION_TESTS.md) - Integration test implementation details
 - [CLAUDE.md](../CLAUDE.md) - Rule 7.4: Run tests before committing
-- [POST_PHASE0_P4_RETROSPECTIVE.md](POST_PHASE0_P4_RETROSPECTIVE.md) - Testing lessons learned
-- [plans/P0PART4_RETROSPECTIVE_IMPLEMENTATION_PLAN.md](../plans/P0PART4_RETROSPECTIVE_IMPLEMENTATION_PLAN.md) - Test stabilization spike
 
 ---
 

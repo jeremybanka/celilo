@@ -1,5 +1,5 @@
 /**
- * Source-based split-horizon views (ISS-0156, v2/INTERNAL_DNS_ZONE_VIEWS.md).
+ * Source-based split-horizon views (ISS-0156, openspec/specs/internal-dns-zone-views/spec.md).
  *
  * The recurrence gate for the reboot-wipes-the-pin class. Instead of each
  * consumer pinning /etc/hosts, the internal resolver — placed in a PROTECTED zone

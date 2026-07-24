@@ -2,7 +2,7 @@
  * registry_publish Capability Functions
  *
  * Mints + revokes per-repo, package-scoped publish tokens against the
- * celilo-registry server (build-bus Phase 3, ISS-0140 / v2/BUILD_BUS.md).
+ * celilo-registry server (build-bus Phase 3, ISS-0140 / openspec/changes/build-bus-poll-cd/proposal.md).
  * `source_forge.registerRepo` consumes this to obtain the token it sets as a
  * repo's CELILO_PUBLISH_TOKEN Actions secret.
  *

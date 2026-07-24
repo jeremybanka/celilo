@@ -1,6 +1,6 @@
 /**
  * Tests for the forgejo on_install hook. Covers Phase 1.2 (public_web)
- * and Phase 1.4 (Authentik OIDC) of v2/CI_PIPELINE.md.
+ * and Phase 1.4 (Authentik OIDC) of openspec/specs/forgejo-runner/spec.md.
  *
  * The OIDC tests stub the run() function to intercept SSH commands
  * targeting the LXC. No live container is needed; we assert on the
@@ -40,7 +40,7 @@ const baseConfig: ForgejoConfig = {
 
 // The container forgejo deployed onto. The framework injects this as
 // ctx.systems; addresses are already CIDR-stripped (the module no longer
-// strips). v2/MODULE_SYSTEMS_ADDRESSING.md.
+// strips). openspec/specs/module-systems-addressing/spec.md.
 const baseSystems: DeployedSystem[] = [
   {
     name: 'main',

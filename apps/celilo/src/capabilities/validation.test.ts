@@ -245,7 +245,7 @@ describe('Capability Access Validation', () => {
       // cross_module_read is a privilege (allow-listed to celilo-mgmt),
       // not a provider-backed capability. validateCapabilityAccess must
       // not demand a providing module for it — otherwise celilo-mgmt
-      // can't be imported (regression: v2/NETWORK_CONFIG_TO_FIREWALL.md).
+      // can't be imported (regression: openspec/specs/progressive-zone-disclosure/spec.md).
       const manifest: ModuleManifest = {
         celilo_contract: '1.0',
         id: 'celilo-mgmt',

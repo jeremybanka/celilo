@@ -23,7 +23,7 @@ export interface DnsRecordRequest {
   zone?: string;
   /**
    * Optional second answer for in-zone clients (source-based split-horizon —
-   * v2/INTERNAL_DNS_ZONE_VIEWS.md). When set on an A record, the provider keeps
+   * openspec/specs/internal-dns-zone-views/spec.md). When set on an A record, the provider keeps
    * `value` (the natIp) as the default/authoritative answer for LAN clients and
    * materializes per-zone *view* overrides answering THIS value to clients
    * inside the segmented zones (dmz/app/secure), which cannot route to the
@@ -37,7 +37,7 @@ export interface DnsRecordRequest {
 
 /**
  * One caddy-fronted hostname's in-zone answer for source-based split-horizon
- * (v2/INTERNAL_DNS_ZONE_VIEWS.md). `ip` is caddy's zone-routable address (its
+ * (openspec/specs/internal-dns-zone-views/spec.md). `ip` is caddy's zone-routable address (its
  * dmz IP) — the answer given to clients inside the segmented zones, who can't
  * route to the natIp the LAN/default record carries.
  */

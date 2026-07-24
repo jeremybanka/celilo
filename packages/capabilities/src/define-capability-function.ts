@@ -69,7 +69,7 @@ export interface CapabilityFactoryContext<
   config: Config;
   secrets: Secrets;
   /**
-   * The provider module's deployed systems (v2/MODULE_SYSTEMS_ADDRESSING.md).
+   * The provider module's deployed systems (openspec/specs/module-systems-addressing/spec.md).
    * Always an array — a capability function that needs its own host's address
    * (e.g. a DNS server's IP) reads `systems[0].ipv4_address` rather than the
    * removed `config.target_ip`.

@@ -92,7 +92,7 @@ export function createDbClient(config?: Partial<DatabaseConfig>) {
   }
 
   // One-time upgrade backfill for the target_ip → module_systems refactor
-  // (v2/MODULE_SYSTEMS_ADDRESSING.md). migrate() above has ensured the
+  // (openspec/specs/module-systems-addressing/spec.md). migrate() above has ensured the
   // module_systems table exists (migration 0007). A deployment created before
   // the refactor has its host data only in module_configs /
   // ip_allocations / module_infrastructure and an EMPTY module_systems, so its

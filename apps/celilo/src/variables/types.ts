@@ -24,7 +24,7 @@ export interface ResolutionContext {
   capabilities: Record<string, Record<string, unknown>>;
   /**
    * The module's deployed systems, keyed by name, for `$infra:<name>.<field>`
-   * resolution at generate time (v2/MODULE_SYSTEMS_ADDRESSING.md). Each value
+   * resolution at generate time (openspec/specs/module-systems-addressing/spec.md). Each value
    * exposes the snake_cased fields a template can reference: `ipv4_address`,
    * `hostname`, `zone`, `vmid`, `cidr`. Optional only so the many test-stub
    * `ResolutionContext` literals need no churn — production (buildResolutionContext)

@@ -1,6 +1,6 @@
 /**
  * Hook-dispatch planning + execution for the build bus
- * ([[v2/BUILD_BUS.md]] Phase 4).
+ * ([[openspec/changes/build-bus-poll-cd/proposal.md]] Phase 4).
  *
  * Pure: planHookDispatch(event, modules) → HookDispatchPlan[].
  * Decides which module hooks match the event without spawning

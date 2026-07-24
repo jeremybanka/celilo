@@ -82,8 +82,8 @@ celilo module deploy <id> / update / health   # deploy + verify on the fleet
   (probe / serviceCtl / applyRenderedConfig / waitFor / …). **Modules never
   hand-build SSH** — read this before writing any hook that reaches a remote host.
 - `./CLI_USAGE.md` — full CLI reference + workflows.
-- `../../v2/BUILD_BUS.md` — how a change reaches the fleet.
+- `../../openspec/changes/build-bus-poll-cd/proposal.md` — how a change reaches the fleet.
 - `../../v2/APP_CI_REFERENCE.md` — wire an app's CI/CD (the copy-me recipe).
-- `../../v2/MODULE_VERSIONING.md` — what `version` means; `version_source`.
+- `../../openspec/changes/module-version-semantics/proposal.md` — what `version` means; `version_source`.
 - `../../schemas/module-manifest.schema.json` — the manifest contract.
 - `https://celilo.computer/docs` — hosted docs (LAN; the repo docs lead).

@@ -398,7 +398,7 @@ function e2eStub(id: string, zone: string): string {
  * \`describe.skip\`'d to keep \`bun test\` green until you wire it up.
  *
  * NOTE: the @celilo/e2e consumer surface is being stabilized
- * (see v2/CELE2E_CONSUMER_FIRST.md). Once you can \`bun add @celilo/e2e\` and
+ * (see openspec/changes/cele2e-consumer-tool/proposal.md). Once you can \`bun add @celilo/e2e\` and
  * \`cele2e run\` from your repo, uncomment the harness import, remove \`.skip\`,
  * and fill in the deploy + assertions.
  */

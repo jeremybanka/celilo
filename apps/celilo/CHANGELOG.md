@@ -10,7 +10,7 @@
 
 ### Minor Changes
 
-- 485380e: Module versioning engine (ISS-0151 / v2/MODULE_VERSIONING.md): `manifest.yml#version` becomes the sourced payload version, with `+N` as the recipe revision and the capability contract staying in `provides`.
+- 485380e: Module versioning engine (ISS-0151 / openspec/changes/module-version-semantics/proposal.md): `manifest.yml#version` becomes the sourced payload version, with `+N` as the recipe revision and the capability contract staying in `provides`.
 
   - New optional manifest field `version_source: { kind: pin | changeset | recipe }` (default behaviour unchanged when absent).
   - New `celilo module version` — stamps a changeset-kind module's version into `manifest.yml` from module-id-keyed `.changeset/*.md`, writes a CHANGELOG, consumes the changesets.

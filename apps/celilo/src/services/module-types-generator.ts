@@ -11,7 +11,7 @@
  * output files; this module is responsible for the translation only, so
  * unit tests can exercise every branch without touching the filesystem.
  *
- * See `design/TECHNICAL_DESIGN_HOOK_API_V2.md` D2 for the design rationale.
+ * See `openspec/changes/hook-api-v2/proposal.md` D2 for the design rationale.
  */
 
 import type { ModuleManifest, VariableDeclare, VariableImport } from '../manifest/schema';

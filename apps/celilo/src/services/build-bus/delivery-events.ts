@@ -1,7 +1,7 @@
 /**
  * Local-bus event emitters for build-bus delivery outcomes.
  *
- * Phase 6 of [[v2/BUILD_BUS.md]] wants `celilo subscribers status`
+ * Phase 6 of [[openspec/changes/build-bus-poll-cd/proposal.md]] wants `celilo subscribers status`
  * to show last-delivery state + recent failures per subscriber. The
  * data source for that view is the local SQLite event bus — every
  * publisher-side fan-out call emits one `webhook.delivered` or

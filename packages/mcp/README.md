@@ -3,7 +3,7 @@
 Operator-facing **Model Context Protocol** server that drives a remote celilo
 server (celilo-mgr) over celilo's typed SSH Remote API, so an MCP client (e.g.
 Claude Code) can operate the fleet with structured tools instead of screen
-scraping. Design: [`v2/CELILO_MCP_SERVICE.md`](../../v2/CELILO_MCP_SERVICE.md).
+scraping. Design: [`openspec/changes/celilo-mcp-service/proposal.md`](../../openspec/changes/celilo-mcp-service/proposal.md).
 
 > Not to be confused with `@celilo/mcp-server` — a separate dev/ops MCP server
 > for orchestrating cele2e e2e runs.

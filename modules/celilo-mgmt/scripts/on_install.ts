@@ -3,7 +3,7 @@
  *
  * Runs after the Ansible role has installed bun + @celilo/cli + docker +
  * terraform on the management box. Remaining work, per
- * v2/NETWORK_CONFIG_TO_FIREWALL.md (progressive zone disclosure):
+ * openspec/specs/progressive-zone-disclosure/spec.md (progressive zone disclosure):
  *
  *   1. DISCOVER the `internal` network (subnet + gateway) from the box's
  *      primary interface, and DNS resolvers from the host's resolver
@@ -45,7 +45,7 @@ export default defineHook<CeliloMgmtConfig, [], [], 'on_install'>({
   handler: async ({ config, systems, logger }) => {
     logger.info('Initializing celilo management state');
 
-    // The management box's own deployed system (v2/MODULE_SYSTEMS_ADDRESSING.md).
+    // The management box's own deployed system (openspec/specs/module-systems-addressing/spec.md).
     // celilo-mgmt deploys exactly one host — itself — so there is exactly one.
     const self = systems[0];
     if (!self) {

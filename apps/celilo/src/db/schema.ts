@@ -318,7 +318,7 @@ export const machines = sqliteTable('machines', {
    * Appliance machines (e.g., greenwave = ISP modem) where celilo
    * has no shell-level access — only API calls. Base-module aspects
    * cannot Ansible to these systems, so the aspect runner skips
-   * them. See v2/CELILO_BASE.md D8.
+   * them. See openspec/specs/base-module-aspects/spec.md D8.
    */
   apiOnly: integer('api_only', { mode: 'boolean' }).notNull().default(false),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
@@ -345,7 +345,7 @@ export const moduleInfrastructure = sqliteTable('module_infrastructure', {
    * driver registers an entry that has no SSH surface (rare today,
    * but exists for future API-only providers). Aspect runner reads
    * this to decide whether the system is reachable via Ansible.
-   * See v2/CELILO_BASE.md D8.
+   * See openspec/specs/base-module-aspects/spec.md D8.
    */
   apiOnly: integer('api_only', { mode: 'boolean' }).notNull().default(false),
   createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
@@ -358,7 +358,7 @@ export const moduleInfrastructure = sqliteTable('module_infrastructure', {
  * deployment-STATE counterpart to module_configs (declared inputs): it records,
  * per deployed system, the hostname + IPv4 + zone + where it lives. Replaces the
  * old scalar `target_ip`/`vmid` rows in module_configs, which baked in the
- * one-module-one-host assumption. See v2/MODULE_SYSTEMS_ADDRESSING.md.
+ * one-module-one-host assumption. See openspec/specs/module-systems-addressing/spec.md.
  *
  *   - 0 rows: API-only modules (e.g. namecheap — no host).
  *   - 1 row:  the common case (technitium, homebridge, …).
@@ -368,7 +368,7 @@ export const moduleInfrastructure = sqliteTable('module_infrastructure', {
  * the manifest's `requires.systems[].name` — what templates reference via
  * `$infra:<name>.…`. `hostname` is the runtime DNS hostname (often == name, but
  * user/well-known-assignable), used by DNS and events. See
- * v2/MODULE_SYSTEMS_ADDRESSING.md.
+ * openspec/specs/module-systems-addressing/spec.md.
  */
 export const moduleSystems = sqliteTable(
   'module_systems',
@@ -445,7 +445,7 @@ export const webRoutes = sqliteTable(
 
 /**
  * Port-forward registry — the desired-state store for the `firewall` capability
- * (v2/UNIFIED_MANAGEMENT.md). One row per exposed forward. `exposeService`
+ * (openspec/changes/unified-management-no-ssh/proposal.md). One row per exposed forward. `exposeService`
  * upserts, `unexposeService` deletes, and the firewall provider's converge
  * renders the COMPLETE ruleset for a firewall from these rows and applies it
  * atomically via `iptables-restore` — replacing the old per-rule `iptables -A`
@@ -552,7 +552,7 @@ export const dnsInternalRecords = sqliteTable(
     /**
      * In-zone split-horizon answer (caddy's zone-routable IP), when this is a
      * caddy-fronted hostname that needs source-based views (ISS-0156,
-     * v2/INTERNAL_DNS_ZONE_VIEWS.md). NULL for records with no zone override
+     * openspec/specs/internal-dns-zone-views/spec.md). NULL for records with no zone override
      * (per-system identity, plain A records). This column is the durable
      * desired-state the resolver's view config is reconciled from.
      */
@@ -664,7 +664,7 @@ export const moduleOperations = sqliteTable('module_operations', {
  * per module version. Cascade delete on module removal so stale
  * approvals don't linger.
  *
- * See v2/CELILO_BASE.md D2 + D7.
+ * See openspec/specs/base-module-aspects/spec.md D2 + D7.
  */
 export const aspectApprovals = sqliteTable(
   'aspect_approvals',
@@ -698,7 +698,7 @@ export const aspectApprovals = sqliteTable(
 );
 
 /**
- * Remote API principals (see v2/API_COMMUNICATION.md).
+ * Remote API principals (see openspec/changes/replace-ssh-cli-api/proposal.md).
  *
  * Each row is one API identity: a name, one SSH public key, and the set of
  * operations it may run. celilo renders these into the API account's

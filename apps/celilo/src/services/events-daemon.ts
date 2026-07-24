@@ -171,7 +171,7 @@ export function renderSystemdUnit(input: UnitInputs): string {
       : `journalctl --user -u ${SYSTEMD_UNIT_NAME}`;
   return `[Unit]
 Description=Celilo SQLite Event Bus Dispatcher
-Documentation=https://github.com/psbanka/infra/blob/main/design/SQLITE_EVENT_BUS.md
+Documentation=https://github.com/psbanka/infra/blob/main/openspec/specs/event-bus/spec.md
 After=network.target
 
 [Service]

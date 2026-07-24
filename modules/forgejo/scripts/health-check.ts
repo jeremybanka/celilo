@@ -41,7 +41,7 @@ export async function forgejoHealthCheck(deps: ForgejoHealthDeps): Promise<Healt
   const checks: HealthCheckItem[] = [];
 
   // The forgejo container's own IPv4 (already CIDR-stripped) from the
-  // deployed-systems model. v2/MODULE_SYSTEMS_ADDRESSING.md.
+  // deployed-systems model. openspec/specs/module-systems-addressing/spec.md.
   const system = systems[0];
   if (!system) {
     return {

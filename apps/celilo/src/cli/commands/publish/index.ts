@@ -1,6 +1,6 @@
 /**
  * `celilo publish` entry point — thin orchestration over the
- * planner/executor split (v2/PUBLILO_CLI.md Phase 2).
+ * planner/executor split (openspec/changes/publilo-cli/proposal.md Phase 2).
  *
  *   parse args  →  preflight  →  build plan  →  display  →  confirm  →  execute
  *
@@ -294,7 +294,7 @@ export async function main(argv: string[]): Promise<void> {
     printPreflightReport(preflight);
   }
 
-  // Changesets — Phase 4 of v2/PUBLILO_CLI.md. Only applies in normal
+  // Changesets — Phase 4 of openspec/changes/publilo-cli/proposal.md. Only applies in normal
   // mode: alpha publishes are throwaway prereleases (applying changesets
   // would burn them on alpha publishes), and promote graduates an
   // existing alpha rather than producing a new version. The

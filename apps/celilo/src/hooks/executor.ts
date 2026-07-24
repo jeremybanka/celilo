@@ -263,7 +263,7 @@ export interface InvokeHookOptions {
   capabilities?: Record<string, unknown>;
   /**
    * The module's 0..N deployed systems, injected as `ctx.systems`
-   * (v2/MODULE_SYSTEMS_ADDRESSING.md). Callers load these from the DB via
+   * (openspec/specs/module-systems-addressing/spec.md). Callers load these from the DB via
    * `getModuleSystems` — the executor stays decoupled from the database, the
    * same way `capabilities` is loaded by the caller. Defaults to `[]`.
    */

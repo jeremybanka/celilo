@@ -1,5 +1,5 @@
 /**
- * Alpha-helper tests — v2/PUBLILO_CLI.md Phase 3 payoff.
+ * Alpha-helper tests — openspec/changes/publilo-cli/proposal.md Phase 3 payoff.
  *
  * The pure functions in alpha.ts (parsePackageSpec, stripAlphaSuffix,
  * isAlphaVersion, pickNextAlphaN, decideAlphaSkip) need no I/O to

@@ -41,7 +41,7 @@ export async function aptRepoSetup(deps: AptRepoSetupDeps): Promise<void> {
   const { config, systems, logger, capabilities } = deps;
 
   // The apt-repo's own container — its CIDR-stripped IPv4 is Caddy's
-  // reverse-proxy targetHost (v2/MODULE_SYSTEMS_ADDRESSING.md).
+  // reverse-proxy targetHost (openspec/specs/module-systems-addressing/spec.md).
   const self = systems[0];
   if (!self) {
     throw new Error('celilo-apt-repo on_install: no deployed system recorded for the container');

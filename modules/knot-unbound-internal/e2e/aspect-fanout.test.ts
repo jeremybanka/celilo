@@ -1,7 +1,7 @@
 /**
  * E2E test: base-module aspect fan-out via knot-unbound-internal.
  *
- * This is the Phase 1 validation milestone for v2/CELILO_BASE.md
+ * This is the Phase 1 validation milestone for openspec/specs/base-module-aspects/spec.md
  * — the focused proof-of-concept that all of SC1–SC6 ship a
  * working end-to-end mechanism. No caddy, no authentik, no
  * forgejo. Pure fan-out.
@@ -134,7 +134,7 @@ describe('base-module aspect fan-out (knot-unbound-internal)', () => {
   test(`stage 1b: dns.primary repointed at knot (${DNS_IP})`, async () => {
     requireStage('deploy');
     // knot's on_install performs the dns_internal handoff: it sets the
-    // system dns.primary to its own IP (v2/NETWORK_CONFIG_TO_FIREWALL.md D7),
+    // system dns.primary to its own IP (openspec/specs/progressive-zone-disclosure/spec.md D7),
     // demoting the previously-discovered upstream to dns.fallback.
     const primary = await net.celilo('system config get dns.primary');
     expect(primary.stdout).toContain(DNS_IP);

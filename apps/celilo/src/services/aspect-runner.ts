@@ -2,7 +2,7 @@
  * Aspect runner — executes a module's base-module aspect across
  * the fleet.
  *
- * Per v2/CELILO_BASE.md Phase 1: when a module with an approved
+ * Per openspec/specs/base-module-aspects/spec.md Phase 1: when a module with an approved
  * `base_module_aspect` triggers a fan-out event, the runner walks
  * every non-`api_only` system in the aspect's `applicable_zones`,
  * materializes an Ansible inventory + playbook in a scratch
@@ -97,7 +97,7 @@ export interface AspectRunOptions {
   /**
    * Hostnames to exclude from fan-out, on top of `api_only`. The
    * primary deploy's own host(s) typically don't need the aspect
-   * (per v2/CELILO_BASE.md D3 — aspect authors handle this when
+   * (per openspec/specs/base-module-aspects/spec.md D3 — aspect authors handle this when
    * they want it, the framework doesn't force a skip).
    */
   excludeHostnames?: string[];
@@ -301,7 +301,7 @@ export async function materializeAspectAnsible(args: {
 /**
  * Execution-phase function: orchestrates plan + materialize + run.
  *
- * Failure semantics (v2/CELILO_BASE.md D4): aspects are idempotent
+ * Failure semantics (openspec/specs/base-module-aspects/spec.md D4): aspects are idempotent
  * and forward-progress only. A failed fan-out is reported and the
  * partial state (some systems updated, others not) is preserved —
  * no rollback. The caller (deploy planner, in SC4) decides how to

@@ -57,7 +57,7 @@ Examples:
  */
 /**
  * Run the base-module-aspect approval flow after a module's primary
- * import succeeds. Per v2/CELILO_BASE.md D2:
+ * import succeeds. Per openspec/specs/base-module-aspects/spec.md D2:
  *
  *   - Modules without a `base_module_aspect` block: no-op.
  *   - Re-imports of a version that's already been approved with the

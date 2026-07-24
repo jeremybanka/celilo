@@ -1,7 +1,7 @@
 /**
  * Materialization helpers for the `cross_module_read` privilege.
  *
- * Phase 2 of v2/SYSTEM_BACKUP_TERRAFORM_STATE.md. When an allow-listed
+ * Phase 2 of openspec/specs/management-server-backup/spec.md. When an allow-listed
  * module (today: only celilo-mgmt) declares `cross_module_read` in its
  * `requires.capabilities`, its on_backup hook receives a
  * `cross_module_root` input pointing at a directory mirroring OTHER

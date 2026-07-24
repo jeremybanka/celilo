@@ -4,7 +4,7 @@
  * On deploy this internal resolver becomes the fleet's primary DNS:
  *   1. Repoint the system `dns.primary` at this server (the previously
  *      discovered upstream becomes `dns.fallback`) — the dns_internal
- *      handoff, v2/NETWORK_CONFIG_TO_FIREWALL.md D7. (The base-module
+ *      handoff, openspec/specs/progressive-zone-disclosure/spec.md D7. (The base-module
  *      aspect separately rewrites each fleet system's /etc/resolv.conf;
  *      this updates the system-config source of truth.)
  *   2. If a dhcp_server capability is available, configure it to hand
