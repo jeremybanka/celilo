@@ -174,7 +174,7 @@ When caddy is deployed:
 ### Phase 5: Update Design Docs and Tests
 
 - Update `openspec/specs/module-lifecycle/spec.md` if it references dns-external flow
-- Update `design/MODULE_DEVELOPMENT_GUIDE.md` if it uses dns-external as example
+- Update `reference/MODULE_DEVELOPMENT_GUIDE.md` if it uses dns-external as example
 - Archive or remove `openspec/specs/capability-secret-access/spec.md` sections about TSIG secrets
 
 ## Testing Strategy

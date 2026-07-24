@@ -23,4 +23,4 @@
 ## 4. Finish
 
 - [ ] 4.1 `bun run build` the site succeeds; pages render with working nav
-- [ ] 4.2 Remove the eight source markdown files from `design/`/`v2/`
+- [ ] 4.2 Remove the eight source markdown files from `reference/`

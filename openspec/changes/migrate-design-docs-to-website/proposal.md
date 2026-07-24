@@ -23,7 +23,7 @@ these belong there as published pages.
 - On migration, lightly edit each page for a reader audience: drop internal status
   headers / "related files" lists, fix stale references, apply celilo terminology rules
   (zone-role language, name which sense of `internal`).
-- Remove the eight source markdown files from `design/`/`v2/` once published (recoverable
+- Remove the eight source markdown files from `reference/` once published (recoverable
   from git history).
 
 ## Capabilities
@@ -42,5 +42,5 @@ these belong there as published pages.
 - `modules/celilo-website/site/src/content/` — new `docs` collection + schema.
 - `modules/celilo-website/site/src/pages/docs/` — index + `[...slug]` route (a
   `docs.astro` and `docs/network.astro` already exist; reconcile with the collection).
-- Eight source docs removed from `design/`/`v2/`.
+- Eight source docs removed from `reference/`.
 - No celilo backend/module runtime change; docs-only.

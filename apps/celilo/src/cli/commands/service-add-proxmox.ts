@@ -146,7 +146,7 @@ export async function handleServiceAddProxmox(
 
       // VM template for `requires.system.type: vm` modules.
       // Auto-detect existing templates on the node; offer to build if none found.
-      // See v2/PROXMOX_VM_TEMPLATE.md.
+      // See reference/PROXMOX_VM_TEMPLATE.md.
       let vmTemplate: string | undefined;
       const existingTemplates = await detectExistingVmTemplates(credentials, targetNode);
       if (existingTemplates.length > 0) {

@@ -49,7 +49,7 @@ API; the two touch "SSH" but at unrelated boundaries.
   strings, or an uncommented `runAppCommand*` escape hatch.
 - Ship `apps/celilo/MODULE_PRIMITIVES.md` (added to `package.json#files[]`, referenced from
   `AGENTS.md`) as the module-author source of truth; correct the SSH-teaching examples in
-  `design/MODULE_DEVELOPMENT_GUIDE.md`. A primitive isn't done until the guide documents it.
+  `reference/MODULE_DEVELOPMENT_GUIDE.md`. A primitive isn't done until the guide documents it.
 - De-duplicate the twice-declared, drifting `HookContext` (`packages/capabilities/src/
   types.ts` vs `apps/celilo/src/hooks/types.ts`) where new `ctx.*` primitives land.
 
@@ -76,6 +76,6 @@ API; the two touch "SSH" but at unrelated boundaries.
   reload, backup/restore streaming, OIDC/token mint (via `runAppCommandWithSecret`).
 - Biome config + the `.netapp` packer static scan (the recurrence gate).
 - `apps/celilo/MODULE_PRIMITIVES.md` (new) + `package.json#files[]` + `AGENTS.md`;
-  corrections to `design/MODULE_DEVELOPMENT_GUIDE.md`.
+  corrections to `reference/MODULE_DEVELOPMENT_GUIDE.md`.
 - `LOCAL` orchestrator-only work, deploy-time `$capability:` data, and existing HTTP-API
   `RUNTIME_CAP` providers stay as-is.

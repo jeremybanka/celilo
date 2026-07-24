@@ -1,4 +1,4 @@
-// Roadmap cards — built from GAS_TOWN_MAYOR.md + openspec/changes/
+// Roadmap cards — built from openspec/changes/
 // Groups: COMPLETED (v2 completion), NOW (active fronts), UPCOMING (what's next)
 
 export interface RoadmapCard {

@@ -71,4 +71,4 @@ hook-api-v2 owns the TypeScript authoring API layered on top of them.
 - System config: `apps/celilo/schemas/system_config.json`, `system-init.ts`,
   `module-fixtures.ts`, `generate-zsh-completion.ts`, `well-known.ts`; namecheap /
   authentik / caddy manifests.
-- `design/MODULE_DEVELOPMENT_GUIDE.md`.
+- `reference/MODULE_DEVELOPMENT_GUIDE.md`.

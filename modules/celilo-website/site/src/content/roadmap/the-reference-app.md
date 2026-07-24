@@ -35,4 +35,4 @@ Auto-upgrade is opt-in: a module sets `auto_upgrade: true` for the poll to pick
 it up. A module can also floor its posture with an `upgrade_policy`, and any
 single release can override posture per-publish through release metadata.
 
-<!-- ponytail: starter content — source of record: v2/APP_CI_REFERENCE.md -->
+<!-- ponytail: starter content — source of record: reference/APP_CI_REFERENCE.md -->

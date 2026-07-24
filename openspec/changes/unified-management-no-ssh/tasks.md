@@ -27,7 +27,7 @@
 
 - [ ] 4.1 Write `apps/celilo/MODULE_PRIMITIVES.md` (rule, two-kinds split, every primitive with idempotency + failure semantics, decision table, anti-patterns)
 - [ ] 4.2 Add it to `apps/celilo/package.json#files[]` and reference from `AGENTS.md`
-- [ ] 4.3 Correct `design/MODULE_DEVELOPMENT_GUIDE.md` SSH-teaching examples (health-check quick start → `probe`; "where hooks run" paragraph; Hooks/Health-Checks callouts)
+- [ ] 4.3 Correct `reference/MODULE_DEVELOPMENT_GUIDE.md` SSH-teaching examples (health-check quick start → `probe`; "where hooks run" paragraph; Hooks/Health-Checks callouts)
 - [ ] 4.4 Keep the guide in lockstep — a primitive isn't done until it's documented
 
 ## 5. Verify

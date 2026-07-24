@@ -197,7 +197,7 @@ This is intentionally manual -- modules do not modify system configuration. The 
 - `modules/technitium/README.md`
 
 **Modified:**
-- `design/MODULE_DEVELOPMENT_GUIDE.md` - Update well-known capability zone
+- `reference/MODULE_DEVELOPMENT_GUIDE.md` - Update well-known capability zone
 
 **Reference:**
 - `modules/caddy/manifest.yml` - Full infrastructure module pattern

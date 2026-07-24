@@ -1114,7 +1114,7 @@ resource "proxmox_lxc" "app" {
 3. **Document location**:
    - Feature designs: `apps/celilo/designs/FEATURE_NAME.md`
    - High-level architecture: `design/TECHNICAL_DESIGN_*.md` (root-level)
-   - Module guides: `design/MODULE_DEVELOPMENT_GUIDE.md`
+   - Module guides: `reference/MODULE_DEVELOPMENT_GUIDE.md`
 
 **Template structure:**
 ```markdown
@@ -1510,7 +1510,7 @@ password: {{ db_password }}  # From secrets.yml
 - [TECHNICAL_DESIGN_ANSIBLE_GENERATION.md](./openspec/specs/ansible-generation/spec.md) - Ansible generation architecture
 - [TECHNICAL_DESIGN_MODULE_LIFECYCLE.md](./openspec/specs/module-lifecycle/spec.md) - Module lifecycle
 - [INTEGRATION_TESTS.md](./apps/celilo/INTEGRATION_TESTS.md) - Testing requirements
-- [MODULE_DEVELOPMENT_GUIDE.md](./design/MODULE_DEVELOPMENT_GUIDE.md) - Module authoring guide
+- [MODULE_DEVELOPMENT_GUIDE.md](./reference/MODULE_DEVELOPMENT_GUIDE.md) - Module authoring guide
 
 ---
 
