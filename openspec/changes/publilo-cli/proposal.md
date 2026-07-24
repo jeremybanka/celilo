@@ -12,7 +12,7 @@ Nothing here is shipped: `scripts/publish.ts` still works, but its graduation in
 `celilo publish` is unbuilt. This change graduates it into a first-class, tab-completed,
 testable `@celilo/cli` subcommand with a planning/execution split.
 
-Overlaps with `private-npm-registry` and `publilo-npm-registry` (all three are "publishing"):
+Overlaps with `private-npm-registry` and `private-npm-registry` (all three are "publishing"):
 those two are the **registry the CLI targets** (the self-hosted `npm-cache-node` module and
 its decentralized-flow vision); this change is the **client CLI** that computes and executes
 the publish, registry-target-aware so it can publish to a cache node as well as / instead of

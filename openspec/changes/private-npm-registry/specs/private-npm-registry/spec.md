@@ -80,3 +80,32 @@ publishes sharing one set id forward as a single all-or-none unit.
   push fails partway
 - **THEN** the cache node SHALL stop and surface a clear error rather than leaving a
   half-forwarded set
+
+### Requirement: Peer-to-peer trust chaining
+
+The node SHALL support chaining to a peer cache node via an `upstream` list ahead of npmjs, and
+SHALL re-validate `sha512` integrity at every hop so a compromised intermediate cannot swap
+bytes undetected. Trust SHALL carry one hop only — a downstream peer SHALL NOT inherit the
+operator's upstream credentials.
+
+#### Scenario: Integrity re-validated through the chain
+
+- **WHEN** a package is pulled through a peer node before npmjs
+- **THEN** each hop SHALL re-validate the `sha512` integrity hash and reject a mismatch
+
+#### Scenario: Trust does not transit
+
+- **WHEN** a peer trusts this operator's node and pulls through it
+- **THEN** the peer SHALL NOT receive this operator's upstream tokens
+
+### Requirement: Publish events flow on the build bus
+
+The node SHALL emit publish events (`publish.npm.*`) onto the celilo event bus when it accepts
+a publish, and downstream consumer modules SHALL be able to subscribe, verify against the new
+version, and file a verification signal that can inform promote/forward timing.
+
+#### Scenario: Downstream consumer verifies a new publish
+
+- **WHEN** the node accepts a publish and emits a `publish.npm.*` event
+- **THEN** a subscribed consumer module SHALL be able to install the new version, run its
+  checks, and file a `verify.passed` / `verify.failed` signal

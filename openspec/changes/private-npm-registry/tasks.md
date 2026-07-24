@@ -1,7 +1,9 @@
 ## Status
 
-**~29% done (5/17 implementation tasks).** Archive candidate: **NO**.
-Evidence: `modules/npm-cache-node/server/src/index.ts:88` (PUT publish) + `:170-182` (serve-local-over-upstream); `modules/npm-cache-node/server/src/auth.ts` (SHA-256 tokens); `apps/celilo/src/cli/commands/publish/workspace.ts:337` (registry target). Only Phase 3.1 (the private fleet registry) is built; Phase 4 capability, security scan, forwarding, and peer chaining are all unstarted (setup.ts:24-33 explicitly defers Phase 4).
+**~29% done (6/21 implementation tasks).** Archive candidate: **NO**.
+(**Merged:** the former `publilo-npm-registry` change is folded in here — its peer-to-peer
+trust and publish-event-flow tasks are Sections 5–6.)
+Evidence: `modules/npm-cache-node/server/src/index.ts:88` (PUT publish) + `:170-182` (serve-local-over-upstream); `modules/npm-cache-node/server/src/auth.ts` (SHA-256 tokens); `apps/celilo/src/cli/commands/publish/workspace.ts:337` (registry target). Only Phase 3.1 (the private fleet registry) is built; Phase 4 capability, security scan, forwarding, peer chaining, and the publish-event build-bus flow are all unstarted (setup.ts:24-33 explicitly defers Phase 4).
 
 ## 1. Private fleet registry (Phase 3.1 — prioritized)
 
@@ -31,12 +33,18 @@ Evidence: `modules/npm-cache-node/server/src/index.ts:88` (PUT publish) + `:170-
 - [ ] 4.2 Store per-`<pkg>@<version>` forwarding state (local-only vs also-on-npmjs) — NOT-DONE
 - [ ] 4.3 Honour `npm-publish-set-id` for all-or-none workspace-bundle atomicity — NOT-DONE
 
-## 5. Peer chaining + signals (Phases 5–6)
+## 5. Peer-to-peer trust chaining (Phase 5)
 
-- [ ] 5.1 Add `upstream: <list>` peer chaining; preserve integrity hashes through the chain — NOT-DONE: only a "Phase 5 will…" comment (`server/src/upstream.ts:10`); no peer chain
-- [ ] 5.2 Add `PATCH /signal/<pkg>@<version>` for downstream verify signals — NOT-DONE: `index.ts` handles only GET/PUT
+- [ ] 5.1 Add `upstream: <list>` peer chaining; re-validate `sha512` integrity at every hop — NOT-DONE: only a "Phase 5 will…" comment (`server/src/upstream.ts:10`); no peer chain. (Single-hop store integrity IS validated — `storage.ts:125-128`.)
+- [ ] 5.2 Carry trust one hop only — a downstream peer never inherits the operator's upstream tokens — NOT-DONE (no peer chain)
 
-## 6. Verify
+## 6. Publish-event build-bus flow (Phase 6)
+
+- [ ] 6.1 Emit `publish.npm.*` events on the celilo bus when the node accepts a publish — NOT-DONE: `handlePublish` (`server/src/index.ts:192-238`) emits no bus event (the build-bus already models npm registry events — `packages/event-bus/src/build-bus/types.ts:64` — the node just doesn't emit onto it)
+- [ ] 6.2 Add `PATCH /signal/<pkg>@<version>` for downstream verify signals — NOT-DONE: `index.ts` handles only GET/PUT
+- [ ] 6.3 Let downstream consumer modules subscribe, verify the new version, and feed verification signals into promote/forward timing — NOT-DONE (no consumer verify path in the node)
+
+## 7. Verify
 
 - [ ] 6.1 `bun test && bun run test:integration` — (manual/runtime — not verified here; unit tests exist under `modules/npm-cache-node/server/src/*.test.ts`)
 - [ ] 6.2 cele2e stages: private publish + serve-local, capability registered, quarantine loud-fail, forwarding atomicity — (manual/runtime; only serve-local is implemented — `modules/npm-cache-node/e2e/npm-cache-deploy.test.ts`)

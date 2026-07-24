@@ -15,7 +15,10 @@ Key facts:
 
 ## 1. Proxmox config migration out of system_config
 
-- [ ] 1.1 Add `celilo migrate-proxmox-config` — not found (no such command/handler). Likely obsolete: there are no `system_config.proxmox.*` fields left to migrate from (see 1.4).
+<!-- Dropped as obsolete: `celilo migrate-proxmox-config` — there are no `system_config.proxmox.*`
+     fields left to migrate from (they were removed; Proxmox lives in `container_services`), so
+     the migration command has nothing to do. -->
+
 - [x] 1.2 Remove Proxmox prompts from `system init`; guide to `service add proxmox` — done: `system init` only points users to `celilo service add proxmox` (`apps/celilo/src/cli/commands/system-init.ts:123,278`), no Proxmox prompts.
 - [x] 1.3 During selection, read from `container_services` — DONE (superseded): all Proxmox config/creds flow from `container_services` per service (`apps/celilo/src/services/terraform-env.ts:56`, `apps/celilo/src/services/infrastructure-selector.ts:145`). No deprecation warning exists because there is no legacy `system_config.proxmox.*` read path left to warn about.
 - [x] 1.4 Retire the `system_config.proxmox.*` fields — DONE (superseded): no `proxmox` keys in `system-config.ts`; Proxmox lives in `container_services`. (Phase 0 project, no data to migrate.)

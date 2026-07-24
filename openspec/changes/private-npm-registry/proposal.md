@@ -13,10 +13,18 @@ exists, registers `npm.<fqdn>` (external) and `npm-internal.<fqdn>` (internal) s
 DNS, and proxies packuments + tarballs from npmjs on miss. This change scopes the **unshipped
 remainder**, with **Phase 3.1 (private fleet registry) as the current priority**.
 
-Overlaps with `publilo-cli` (the `celilo publish` CLI that targets this registry) and
-`publilo-npm-registry` (openspec/changes/publilo-npm-registry/proposal.md's broader decentralized-registry vision) — this
-change is the concrete `npm-cache-node` module design and its `npm_registry` capability; the
-publish CLI is the write-side client, and the vision change frames the peer-to-peer flow.
+**The vision (folded in from the former `publilo-npm-registry` change):** publishing is a
+**flow**, not a one-shot — a publish event is emitted, flows through registries (npm, apt, the
+celilo module registry), and downstream consumers verify they still work in that flow (the
+"build bus"). The load-bearing piece is this self-hosted registry becoming the operator's
+**primary** publish target, with npmjs relegated to a policy-forwarded upstream (never a direct
+developer-machine target). As operators come to trust each other's scanners, nodes chain
+**peer-to-peer** into a decentralized npm where every hop re-validates `sha512` integrity and
+trust carries **one hop only** (a peer never inherits the operator's upstream tokens).
+
+Overlaps with `publilo-cli` — the `celilo publish` CLI that starts the flow (the write-side
+client); this change is the concrete `npm-cache-node` module + `npm_registry` capability + the
+peer-trust/build-bus flow that the CLI publishes into.
 
 ## What Changes
 
@@ -36,8 +44,13 @@ publish CLI is the write-side client, and the vision change frames the peer-to-p
 - **Upstream-forwarding gateway (Phase 3.2):** apply per-package forwarding policy (immediate
   / debounce / hold-alpha / hold-for-validation / quarantine) and honour `npm-publish-set-id`
   for all-or-none workspace-bundle atomicity.
-- **Peer chaining (Phase 5)** and the **`PATCH /signal/<pkg>@<version>` validation endpoint
-  (Phase 6)**.
+- **Peer-to-peer trust chaining (Phase 5):** `upstream: <list>` may point at a peer cache node
+  before npmjs; every hop re-validates `sha512` integrity; trust carries one hop only (a peer
+  never inherits the operator's upstream tokens).
+- **Publish-event build-bus flow (Phase 6):** the node emits `publish.npm.*` events on the
+  celilo bus when it accepts a publish; downstream consumer modules subscribe, verify against
+  the new version, and file a verification signal (`PATCH /signal/<pkg>@<version>`) that can
+  inform promote/forward timing.
 
 ## Capabilities
 
