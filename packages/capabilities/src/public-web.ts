@@ -379,10 +379,13 @@ export interface CaddyfileConfig {
  * raw FQDN don't 404.
  */
 export function generateCaddyfile(routes: WebRoute[], config: CaddyfileConfig): string {
-  if (config.hostnames.length === 0) {
-    throw new Error('Caddyfile generation requires at least one hostname');
-  }
-  const defaultHostname = config.hostnames[0];
+  // Zero hostnames is a legitimate state, not an error: it's what you get
+  // after the last consumer is removed from a caddy with no extra_hostnames.
+  // We render the global options block with no site blocks — caddy validates
+  // and reloads that fine and simply serves nothing. Throwing here instead
+  // left the PREVIOUS Caddyfile live, so an operator who removed their last
+  // site would still be serving it.
+  const defaultHostname = config.hostnames[0] ?? '';
 
   const routesByHostname = new Map<string, WebRoute[]>();
   for (const hostname of config.hostnames) {

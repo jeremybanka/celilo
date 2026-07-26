@@ -117,10 +117,22 @@ describe('generateCaddyfile', () => {
     expect(out).not.toContain('bind 127.0.0.1');
   });
 
-  test('throws on empty hostnames list', () => {
-    expect(() =>
-      generateCaddyfile([], { hostnames: [], email: 'a@b.c' }),
-    ).toThrow(/at least one hostname/);
+  test('renders a global-options-only file when there are no hostnames', () => {
+    // The post-last-route state. Must not throw — throwing left the previous
+    // Caddyfile live, so a removed site kept serving.
+    const out = generateCaddyfile([], { hostnames: [], email: 'a@b.c' });
+    expect(out).toContain('email a@b.c');
+    expect(out).not.toContain('{\n\n'); // no site blocks
+    expect(out.trim()).toBe('{\n    email a@b.c\n}');
+  });
+
+  test('drops routes that have nowhere to be served', () => {
+    // A route whose hostname isn't in the served set can't be rendered.
+    // Silently dropping it is correct here: reconcile derives the served set
+    // FROM the routes, so an empty set means there is nothing to serve.
+    const orphan = makeRoute({ path: '/foo', hostname: '', slug: 'foo', type: 'static' });
+    const out = generateCaddyfile([orphan], { hostnames: [], email: 'a@b.c' });
+    expect(out).not.toContain('/srv/www/foo');
   });
 
   test('static-site root path uses handle (not handle_path)', () => {

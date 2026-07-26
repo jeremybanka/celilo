@@ -1,0 +1,7 @@
+{
+  "name": "hello-foo-hooks",
+  "private": true,
+  "dependencies": {
+    "@celilo/capabilities": "^0.6.0"
+  }
+}

@@ -1,0 +1,53 @@
+# yaml-language-server: $schema=../../schemas/module-manifest.schema.json
+#
+# TEST FIXTURE — not a production module.
+#
+# The smallest possible public_web consumer: one hand-written HTML file
+# published at a configurable (domain, path). It exists so e2e can put
+# several independent routes on one caddy and watch them interact —
+# celilo-website is the only other static-site module, and one site can't
+# answer "does removing / break /foo?".
+#
+# Deliberately has no build step, no terraform, no ansible: it is hostless
+# like celilo-website, so a deploy is exactly one hook call.
+celilo_contract: "1.0"
+id: hello-foo
+name: Hello Foo
+version: 0.1.0
+description: >-
+  Throwaway single-page site used by the caddy route-lifecycle e2e tests.
+  Publishes one static HTML file at a configurable domain and path via the
+  public_web capability. Not a production module.
+
+requires:
+  capabilities:
+    - name: public_web
+      version: 3.0.0
+    - name: dns_registrar
+      version: 4.0.0
+
+variables:
+  owns:
+    - name: domain
+      type: string
+      required: false
+      default: "celilo.computer"
+      source: user
+      description: "Domain this site serves on (must be managed by dns_registrar)"
+
+    - name: path
+      type: string
+      required: false
+      default: "/foo"
+      source: user
+      description: "URL path this site mounts at (no trailing slash)"
+
+  imports: []
+
+secrets:
+  declares: []
+
+hooks:
+  on_install:
+    script: ./scripts/publish.ts
+    timeout: 120000

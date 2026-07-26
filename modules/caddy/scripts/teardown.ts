@@ -76,17 +76,25 @@ export async function caddyTeardown(deps: CaddyTeardownDeps): Promise<void> {
       logger.warn(`Failed to stop caddy service (continuing): ${stop.stderr || stop.stdout}`);
     }
 
-    // escape-hatch: remove caddy's runtime Caddyfile + cert store on teardown;
-    // no capability owns app state-file cleanup, and it's neither desired-state
-    // nor a service action. Best-effort.
+    // escape-hatch: remove caddy's runtime Caddyfile, cert store and web roots
+    // on teardown; no capability owns app state-file cleanup, and it's neither
+    // desired-state nor a service action. Best-effort.
+    //
+    // /srv/www is included so a MACHINE deploy tears down to the same state a
+    // CONTAINER deploy does — there, terraform destroy takes the LXC and the web
+    // roots with it. Leaving them behind on machines made the two paths diverge:
+    // a machine redeploy silently reused stale assets while a container redeploy
+    // served 404s from directories that no longer existed. Either way the
+    // consumers' route rows survive (they belong to the consumers), and the
+    // provider-redeploy republish fan-out refills the roots.
     const clean = runAppCommand(
       system,
-      'rm -rf /etc/caddy/Caddyfile /var/lib/caddy/.local/share/caddy/certificates 2>/dev/null; true',
+      'rm -rf /etc/caddy/Caddyfile /var/lib/caddy/.local/share/caddy/certificates /srv/www 2>/dev/null; true',
       run,
       { timeoutMs: 15_000 },
     );
     if (clean.ok) {
-      logger.info(`Cleared Caddyfile + certificate store on ${systemIp}`);
+      logger.info(`Cleared Caddyfile, certificate store and web roots on ${systemIp}`);
     } else {
       logger.warn(`Failed to clean caddy state (continuing): ${clean.stderr || clean.stdout}`);
     }

@@ -100,6 +100,9 @@ describe('caddyTeardown', () => {
     ).toBe(true);
     expect(cmds.some((c) => c.includes('systemctl disable caddy'))).toBe(true);
     expect(cmds.some((c) => c.includes('rm -rf /etc/caddy/Caddyfile'))).toBe(true);
+    // Web roots go too, so a machine teardown lands where a container teardown
+    // does (terraform destroy takes /srv/www with the LXC).
+    expect(cmds.some((c) => c.includes('/srv/www'))).toBe(true);
   });
 
   test('skips DNAT cleanup when firewall capability is missing (logs warning, does not throw)', async () => {
