@@ -208,16 +208,29 @@ jobs:
           VERSION=$(node -p "require('./apps/celilo/package.json').version")
           CELILO_VERSION="${VERSION}" CELILO_EPOCH=1 \
             mise exec -- bash packaging/celilo/scripts/build-deb.sh arm64
+          # build-deb.sh writes to <repo-root>/dist/ and names the file with the
+          # FULL deb version, epoch included (CELILO_EPOCH=1 -> "1:0.12.0").
+          # Export the real path rather than letting the next step re-derive it
+          # and guess wrong — it previously looked in packaging/celilo/dist/ for
+          # an epoch-less filename, so it could never have found the artifact.
           echo "DEB_VERSION=${VERSION}" >> "$GITHUB_ENV"
+          echo "DEB_FILE=dist/celilo_1:${VERSION}_arm64.deb" >> "$GITHUB_ENV"
 
       # Push the .deb to apt.celilo.computer via the apt_publish capability.
       - name: Publish .deb to apt repo
         if: steps.changesets.outputs.should_publish == 'true'
+        # bash, not sh: SAFE_NAME uses ${var//x/y}, which dash doesn't support.
+        # Under the default shell this died with "Bad substitution" on the first
+        # run that ever reached it (release run 966).
+        shell: bash
         env:
           APT_UPLOAD_TOKEN: ${{ secrets.APT_UPLOAD_TOKEN }}
         run: |
           set -eu
-          DEB_FILE="packaging/celilo/dist/celilo_${DEB_VERSION}_arm64.deb"
+          test -n "${APT_UPLOAD_TOKEN}" || { echo "::error::APT_UPLOAD_TOKEN is empty"; exit 1; }
+          test -f "${DEB_FILE}" || {
+            echo "::error::deb not found at ${DEB_FILE}"; ls -la dist/ 2>/dev/null || true; exit 1;
+          }
           # Filename header must not contain epoch (`:`) or tilde (`~`) — reprepro
           # reads the real version from the deb control block.
           SAFE_NAME="celilo_${DEB_VERSION//-alpha./.alpha.}_arm64.deb"
