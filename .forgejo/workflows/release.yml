@@ -111,8 +111,27 @@ jobs:
         env:
           NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           CELILO_PUBLISH_TOKEN: ${{ secrets.CELILO_PUBLISH_TOKEN }}
-          NPM_CONFIG_//registry.npmjs.org/:_authToken: ${{ secrets.NPM_TOKEN }}
         run: |
+          set -eu
+          # npm takes registry credentials from .npmrc, NOT from NPM_CONFIG_* env
+          # vars. npm lowercases and de-underscores those names (NPM_CONFIG_FOO_BAR
+          # -> foo-bar), so a registry-scoped key like
+          # `//registry.npmjs.org/:_authToken` cannot be expressed as an env var at
+          # all — the old `NPM_CONFIG_//registry.npmjs.org/:_authToken:` line was
+          # silently a no-op. npm saw no credential and every package failed
+          # ENEEDAUTH ("You need to authorize this machine using npm adduser"),
+          # which is why this step had never once succeeded (release run 930).
+          #
+          # This container is a fresh node:20-bookworm per run: no ~/.npmrc, no
+          # login state, nothing cached. The file written here is the ONLY
+          # credential the publish will ever see. Both publishers need it —
+          # `changeset publish` shells out to `npm publish`, and `bun run publish`
+          # runs its own workspace-publish phase before the module registry.
+          test -n "${NPM_TOKEN}" || { echo "::error::NPM_TOKEN secret is empty — refusing to publish"; exit 1; }
+          umask 077
+          printf '//registry.npmjs.org/:_authToken=%s\n' "${NPM_TOKEN}" > "${HOME}/.npmrc"
+          trap 'rm -f "${HOME}/.npmrc"' EXIT
+
           git config user.email "ci@celilo.computer"
           git config user.name "Celilo CI"
           bunx changeset publish
