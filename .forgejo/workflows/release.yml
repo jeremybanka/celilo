@@ -70,22 +70,39 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      # Detect whether we're in "publish mode" or "version PR mode".
-      # - Pending .changeset/*.md files → changeset files remain → create/update
-      #   the "Version Packages" PR (human reviews, then merges).
-      # - No .changeset/*.md files → version PR was just merged, packages bumped
-      #   → publish to npm + module registry.
+      # Detect whether we're in "publish mode" or "version PR mode", by asking
+      # what would actually be RELEASED — not by counting files on disk.
+      # - Some package would be released → create/update the "Version Packages"
+      #   PR (human reviews, then merges).
+      # - Nothing to release → the version PR was merged (or only empty
+      #   changesets remain) → publish to npm + module registry.
+      #
+      # Why not `find .changeset -name '*.md'`: changeset-check requires EVERY
+      # PR to carry a changeset, so CI-only and docs-only PRs ship an empty one
+      # (`bunx changeset --empty`) that deliberately releases nothing. Counting
+      # files treated those as pending work and flipped the pipeline into
+      # version mode, generating a "Version Packages" PR whose entire diff was
+      # deleting the empty changesets — bumping no versions, yet still needing a
+      # human merge before any publish could happen. That cost two extra
+      # round-trips while fixing this very workflow (#370/#371 → #372), and it
+      # would recur on every CI-only PR.
+      #
+      # `changeset status` resolves each changeset to the packages it would
+      # release; an empty changeset contributes none, so only real version work
+      # opens a version PR. Empty changesets left on disk are harmless — the
+      # next real `changeset version` consumes them along with the rest.
       - name: Detect release state
         id: changesets
         run: |
-          # Count changeset files (exclude README.md which is always present).
-          COUNT=$(find .changeset -name '*.md' ! -name 'README.md' | wc -l | tr -d ' ')
+          set -eu
+          bunx changeset status --output=/tmp/changeset-status.json
+          COUNT=$(node -p "require('/tmp/changeset-status.json').releases.length")
           if [ "${COUNT}" -gt 0 ]; then
-            echo "pending changeset files (${COUNT}): skipping publish, will open version PR"
+            echo "pending releases (${COUNT}): skipping publish, will open version PR"
             echo "should_publish=false" >> "$GITHUB_OUTPUT"
             echo "should_version=true" >> "$GITHUB_OUTPUT"
           else
-            echo "no pending changesets — version PR merged, ready to publish"
+            echo "nothing to version — ready to publish"
             echo "should_publish=true" >> "$GITHUB_OUTPUT"
             echo "should_version=false" >> "$GITHUB_OUTPUT"
           fi
