@@ -1,5 +1,89 @@
 # @celilo/cli
 
+## 0.12.0
+
+### Minor Changes
+
+- 4c4ace4: Modules never hand-build SSH: remote-ops primitives + firewall converge & default-DROP
+
+  `@celilo/capabilities` (minor — additive): the remote-ops primitive set is the
+  sanctioned way module hooks touch machines (probe / serviceCtl / runAppCommand /
+  runAppCommandWithSecret / streamBackup / streamRestore / applyRenderedConfig /
+  tailLog / grepLog / waitFor), plus the port-forward registry types. New exports,
+  no breaking changes.
+
+  `@celilo/cli` (minor): the iptables firewall is rebuilt onto a converge model —
+  a shared-core `port_forwards` registry (new table + migration) rendered to a
+  complete ruleset and applied atomically, with a grown-up default-DROP FORWARD
+  posture. Plus the recurrence gate that fails if hand-built SSH returns to a
+  module script.
+
+  Bump levels are a proposal for release review.
+
+- 1ae196c: fix(public_web): keep caddy's config honest across consumer remove + provider redeploy
+
+  Removing a module that owned web routes deleted its `web_routes` rows through the
+  FK cascade on `modules.id` and emitted no `public_web.routes_changed`, so the
+  provider never reconciled: the rendered Caddyfile kept a site block for a module
+  that no longer existed and `/srv/www/<slug>` was orphaned. Only 4 of 20 modules
+  define an `on_uninstall` that calls `unregister_routes`, so every other consumer
+  (celilo-website, celilo-registry, celilo-apt-repo, celilo-mgmt) hit this.
+
+  Removal now runs a framework-owned cleanup step for every module —
+  delete rows, reclaim the static asset roots, emit the reconcile — so it can't be
+  forgotten by the next consumer. Modules with their own teardown still win; the
+  step no-ops when they've already cleared the rows.
+
+  The mirror-image bug: removing and redeploying the provider destroyed `/srv/www`
+  while the consumers' route rows survived, so the rebuilt caddy rendered
+  `root * /srv/www/<slug>` for directories that were gone and every site 404'd until
+  an operator redeployed each consumer by hand. A provider deploy now re-runs
+  `on_install` for every static-route consumer.
+
+  Also: `generateCaddyfile` / `reconcileCaddyfile` no longer throw on an empty
+  hostname set. Removing the last route is a legitimate state; throwing left the
+  STALE Caddyfile live, so the "removed" site kept serving.
+
+  New e2e coverage in `modules/caddy/e2e/` drives all of it against three
+  independent routes, backed by two new test-only site modules (`hello-foo`,
+  `hello-bar`).
+
+  The companion harness DNS-portability fix ships in `@celilo/e2e`, which is on
+  the changesets `ignore` list and so is versioned by hand — its bump is a
+  separate commit, not this changeset. (The simulator's resolver and Squid
+  hardcoded 8.8.8.8/1.1.1.1 for the "everything else → real internet" escape
+  hatch, which made the whole suite unrunnable on any network that blocks direct
+  UDP/53 to public resolvers; both now forward to Docker's per-container resolver
+  at 127.0.0.11, which relays to the host.)
+
+### Patch Changes
+
+- d35ca3d: fix(release): derive the @celilo/\* package graph instead of hand-listing it
+
+  Replaces the hand-maintained package lists (which drifted apart and turned
+  npm-consumer-smoke red for days when @celilo/core was forgotten) with a single
+  derived source of truth, scripts/workspace-graph.ts. See
+  apps/celilo/designs/WORKSPACE_PACKAGE_GRAPH.md.
+
+  - @celilo/e2e: the e2e packer and build.ts now derive the install closure from
+    the live workspace, so a new @celilo/\* package or dep edge can't be silently
+    omitted from the npm simulator (@celilo/core is now staged for consumers). The
+    pin-rewriter throws on an unknown workspace: dep instead of skipping it.
+  - @celilo/cli: the publish driver derives its publishable set (all non-private
+    @celilo/\* packages) rather than a 5-entry hardcoded list, so @celilo/core,
+    @celilo/mcp, and @celilo/visualizer are no longer invisible to it.
+
+  Also: a ci.yml sync gate that fails the instant the closure literal drifts from
+  the derivation, a workflow-trigger-path staleness lint, and changeset-named-package
+  validation. `@celilo/e2e` stays ignore-listed in `.changeset/config.json`
+  (released manually via the `chore(e2e): release 0.9.x` flow — too large for npm,
+  ISS-0047), so its packer changes above ship with the next manual e2e release, not
+  a changeset version bump.
+
+- Updated dependencies [4c4ace4]
+- Updated dependencies [1ae196c]
+  - @celilo/capabilities@0.7.0
+
 ## 0.8.1
 
 ### Patch Changes
