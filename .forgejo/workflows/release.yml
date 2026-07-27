@@ -186,10 +186,28 @@ jobs:
       # ISS-0119 tracks multi-arch; single-arch ships first.
       - name: Build .deb (arm64)
         if: steps.changesets.outputs.should_publish == 'true'
+        env:
+          MISE_YES: "1"
         run: |
           set -eu
+          # build-deb.sh shells out to `nfpm`, which is pinned in .mise.toml
+          # (2.46.3) alongside bun. The host-mode runners (native /
+          # celilo-builder) have mise preinstalled, but THIS job is the only one
+          # that runs inside a container — a plain node:20-bookworm with no mise
+          # and no nfpm. Release run 961 died here with "nfpm: command not
+          # found", after npm and all 21 modules had already published.
+          #
+          # Bootstrap mise and let it resolve the pinned version rather than
+          # hardcoding an nfpm version here, which would silently drift from
+          # .mise.toml — the same class of duplicate-pin bug the toolchain file
+          # exists to prevent.
+          curl -fsSL https://mise.run | sh
+          export PATH="${HOME}/.local/bin:${PATH}"
+          mise trust
+          mise install nfpm
           VERSION=$(node -p "require('./apps/celilo/package.json').version")
-          CELILO_VERSION="${VERSION}" CELILO_EPOCH=1 bash packaging/celilo/scripts/build-deb.sh arm64
+          CELILO_VERSION="${VERSION}" CELILO_EPOCH=1 \
+            mise exec -- bash packaging/celilo/scripts/build-deb.sh arm64
           echo "DEB_VERSION=${VERSION}" >> "$GITHUB_ENV"
 
       # Push the .deb to apt.celilo.computer via the apt_publish capability.
