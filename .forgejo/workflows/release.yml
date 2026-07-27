@@ -11,6 +11,16 @@
 # Every build step runs in a fresh Docker container (hermetic). Secrets are
 # org-level and never touch the light runner.
 #
+# AUTH: every git/API write uses `secrets.RELEASE_PAT`, NOT `github.token`.
+# Actions suppresses push/pull_request events for token-authored writes (loop
+# prevention), so a `github.token` push of changeset-release/main raised NO
+# events at all: the Version Packages PR arrived with zero checks, every
+# required status context was missing, and branch protection blocked the merge
+# permanently (the merge API returns 405). A real PAT makes those pushes raise
+# normal events, so the version PR's checks — including npm-consumer-smoke,
+# whose path filter DOES match the package.json bumps — run on their own merits
+# and the PR merges without hand-holding. Seen on release run 949 / PR #369.
+#
 # TRIGGER: manual (workflow_dispatch) only, for now. The push-to-main trigger is
 # intentionally disabled: bring-up published @celilo/cli 0.5.0 (and the alphas)
 # MANUALLY, bypassing changesets, so an auto-run would see no changesets and
@@ -41,7 +51,7 @@ jobs:
     steps:
       - name: Checkout
         env:
-          TOKEN: ${{ github.token }}
+          TOKEN: ${{ secrets.RELEASE_PAT }}
         run: |
           set -eu
           host="${GITHUB_SERVER_URL#http*://}"
@@ -86,7 +96,7 @@ jobs:
       - name: Create or update Version Packages PR
         if: steps.changesets.outputs.should_version == 'true'
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ secrets.RELEASE_PAT }}
         run: |
           git config user.email "ci@celilo.computer"
           git config user.name "Celilo CI"
@@ -171,7 +181,7 @@ jobs:
       - name: Create Forgejo release
         if: steps.changesets.outputs.should_publish == 'true'
         env:
-          FORGEJO_TOKEN: ${{ github.token }}
+          FORGEJO_TOKEN: ${{ secrets.RELEASE_PAT }}
         run: |
           set -eu
           VERSION=$(node -p "require('./apps/celilo/package.json').version")
