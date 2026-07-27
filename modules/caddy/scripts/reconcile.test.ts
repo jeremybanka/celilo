@@ -94,19 +94,26 @@ describe('reconcileCaddyfile (ISS-0032)', () => {
     ).toThrow(/Caddyfile converge failed/);
   });
 
-  test('throws when there are no served hostnames at all', () => {
+  test('converges a route-less config when there are no served hostnames', () => {
+    // Removing the last consumer must not fail the reconcile — failing left
+    // the stale Caddyfile live, so the "removed" site kept serving.
     const runner = createMockRunner([
       { match: /^ssh /, result: { ok: true, stdout: '', stderr: '' } },
     ]);
-    expect(() =>
-      reconcileCaddyfile({
-        routes: [],
-        extraHostnames: [],
-        email: 'admin@example.com',
-        caddyIp: '10.0.10.10',
-        run: runner.run,
-        logger,
-      }),
-    ).toThrow(/no served hostnames/);
+    const served = reconcileCaddyfile({
+      routes: [],
+      extraHostnames: [],
+      email: 'admin@example.com',
+      caddyIp: '10.0.10.10',
+      run: runner.run,
+      logger,
+    });
+
+    expect(served).toEqual([]);
+    expect(runner.calls).toHaveLength(1);
+    const caddyfile = runner.calls[0].input ?? '';
+    expect(caddyfile).toContain('email admin@example.com');
+    expect(caddyfile).not.toContain('reverse_proxy');
+    expect(caddyfile).not.toContain('/srv/www/');
   });
 });

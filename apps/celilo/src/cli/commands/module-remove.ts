@@ -24,6 +24,7 @@ import {
 } from '../../services/celilo-events';
 import { getContainerService, getServiceCredentials } from '../../services/container-service';
 import { completeOperation, failOperation, startOperation } from '../../services/module-operations';
+import { cleanupWebRoutesForModule } from '../../services/web-route-cleanup';
 import { getArg, hasFlag, validateRequiredArgs } from '../parser';
 import { log } from '../prompts';
 import type { CommandResult } from '../types';
@@ -202,6 +203,30 @@ async function performModuleRemove(
         }
       }
     }
+  }
+
+  // Reclaim public_web routes BEFORE terraform destroy, so the provider host
+  // is still reachable for the /srv/www cleanup. Runs after on_uninstall so a
+  // module that tears its own routes down still wins (this then no-ops).
+  //
+  // Without this, removal deleted the rows via the FK cascade on `modules.id`
+  // and emitted nothing, so the provider kept serving a route for a module that
+  // no longer existed. See services/web-route-cleanup.ts.
+  try {
+    const routeCleanup = await cleanupWebRoutesForModule({ moduleId, db });
+    if (routeCleanup.routesRemoved > 0) {
+      const reclaimed =
+        routeCleanup.assetDirsRemoved.length > 0
+          ? ` and reclaimed ${routeCleanup.assetDirsRemoved.join(', ')}`
+          : '';
+      log.info(`Removed ${routeCleanup.routesRemoved} web route(s) for ${moduleId}${reclaimed}`);
+    }
+    for (const warning of routeCleanup.warnings) {
+      log.warn(warning);
+    }
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    log.warn(`Web route cleanup failed (continuing): ${msg}`);
   }
 
   // Check if module has infrastructure that needs to be destroyed

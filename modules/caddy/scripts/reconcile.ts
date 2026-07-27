@@ -70,9 +70,12 @@ export function reconcileCaddyfile(deps: ReconcileDeps): string[] {
 
   const hostnames = servedHostnames(routes, extraHostnames);
   if (hostnames.length === 0) {
-    throw new Error(
-      'Caddy has no served hostnames — register a route via public_web, or set extra_hostnames.',
-    );
+    // Not an error — this is the state after the last consumer is removed
+    // from a caddy with no extra_hostnames. We converge a route-less config
+    // so caddy stops serving the sites that are gone. Throwing here left the
+    // stale Caddyfile live, which is the worst outcome: the operator thinks
+    // the site is removed and it is still up.
+    logger.warn('Caddy has no served hostnames — converging a route-less config');
   }
 
   const caddyfile = generateCaddyfile(routes, {

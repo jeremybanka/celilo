@@ -39,6 +39,7 @@ import { E2E_CONFLICT_MESSAGE, runningE2eContainers } from './e2e-guard';
 import { resolveInfrastructureVariables } from './infrastructure-variable-resolver';
 import { findMachineForModule } from './machine-pool';
 import { checkProxmoxReachable, formatProxmoxUnreachableError } from './proxmox-preflight';
+import { republishStaticWebConsumers } from './public-web-republish';
 import { deleteTemporarySshKey, writeTemporarySshKey } from './ssh-key-manager';
 import { buildTerraformEnvForService } from './terraform-env';
 
@@ -789,6 +790,27 @@ async function deployModuleImpl(
         log.success(`Base-module aspect fan-out for '${moduleId}' completed`);
       }
 
+      // A public_web provider deploy rebuilds its host and takes /srv/www with
+      // it, while consumers' route rows survive — so the fresh provider would
+      // render site blocks pointing at directories that no longer exist. Re-run
+      // each static consumer's on_install to refill them. Idempotent; failures
+      // are logged, never fatal to the provider's own deploy.
+      const republish = await republishStaticWebConsumers({
+        providerModuleId: moduleId,
+        manifest,
+        db,
+      });
+      if (republish.republished.length > 0) {
+        log.success(
+          `Re-published ${republish.republished.length} static site(s) to '${moduleId}': ${republish.republished.join(', ')}`,
+        );
+      }
+      for (const failure of republish.failures) {
+        log.warn(
+          `Failed to re-publish '${failure.moduleId}' to '${moduleId}': ${failure.error}. Run \`celilo module deploy ${failure.moduleId}\` to restore its content.`,
+        );
+      }
+
       // Mirror the infrastructure-path success message at the end of
       // a successful deploy. Without this, config-only deploys end
       // abruptly with whatever the last hook line was — operator sees
@@ -1380,6 +1402,27 @@ async function deployModuleImpl(
         );
       } else if (aspectOutcome.ran) {
         log.success(`Base-module aspect fan-out for '${moduleId}' completed`);
+      }
+
+      // A public_web provider deploy rebuilds its host and takes /srv/www with
+      // it, while consumers' route rows survive — so the fresh provider would
+      // render site blocks pointing at directories that no longer exist. Re-run
+      // each static consumer's on_install to refill them. Idempotent; failures
+      // are logged, never fatal to the provider's own deploy.
+      const republish = await republishStaticWebConsumers({
+        providerModuleId: moduleId,
+        manifest,
+        db,
+      });
+      if (republish.republished.length > 0) {
+        log.success(
+          `Re-published ${republish.republished.length} static site(s) to '${moduleId}': ${republish.republished.join(', ')}`,
+        );
+      }
+      for (const failure of republish.failures) {
+        log.warn(
+          `Failed to re-publish '${failure.moduleId}' to '${moduleId}': ${failure.error}. Run \`celilo module deploy ${failure.moduleId}\` to restore its content.`,
+        );
       }
 
       log.success(`Module '${moduleId}' deployed successfully`);
