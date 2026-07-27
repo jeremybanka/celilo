@@ -1,7 +1,6 @@
 ---
 '@celilo/cli': minor
 '@celilo/capabilities': minor
-'@celilo/e2e': patch
 ---
 
 fix(public_web): keep caddy's config honest across consumer remove + provider redeploy
@@ -32,8 +31,10 @@ New e2e coverage in `modules/caddy/e2e/` drives all of it against three
 independent routes, backed by two new test-only site modules (`hello-foo`,
 `hello-bar`).
 
-The `@celilo/e2e` patch covers the harness DNS-portability fix: the simulator's
-resolver and Squid hardcoded 8.8.8.8/1.1.1.1 for the "everything else → real
-internet" escape hatch, which made the whole suite unrunnable on any network
-that blocks direct UDP/53 to public resolvers. Both now forward to Docker's
-per-container resolver (127.0.0.11), which relays to the host.
+The companion harness DNS-portability fix ships in `@celilo/e2e`, which is on
+the changesets `ignore` list and so is versioned by hand — its bump is a
+separate commit, not this changeset. (The simulator's resolver and Squid
+hardcoded 8.8.8.8/1.1.1.1 for the "everything else → real internet" escape
+hatch, which made the whole suite unrunnable on any network that blocks direct
+UDP/53 to public resolvers; both now forward to Docker's per-container resolver
+at 127.0.0.11, which relays to the host.)
