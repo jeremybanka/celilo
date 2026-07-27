@@ -87,16 +87,33 @@ jobs:
       # round-trips while fixing this very workflow (#370/#371 → #372), and it
       # would recur on every CI-only PR.
       #
-      # `changeset status` resolves each changeset to the packages it would
-      # release; an empty changeset contributes none, so only real version work
-      # opens a version PR. Empty changesets left on disk are harmless — the
-      # next real `changeset version` consumes them along with the rest.
+      # A changeset names its packages in its YAML frontmatter; an empty one has
+      # an empty frontmatter block. Counting non-empty frontmatter answers "is
+      # there real version work?" exactly, and empty changesets left on disk are
+      # harmless — the next real `changeset version` consumes them with the rest.
+      #
+      # Why not `bunx changeset status`: it diffs against the `main` branch, and
+      # this job's checkout is `git init` + `git fetch --depth 1 origin <SHA>` +
+      # `git checkout <SHA>` — a detached HEAD with no `main` ref. `status` dies
+      # with "Failed to find where HEAD diverged from main" (release run 950).
+      # Parsing frontmatter needs no git ref, no network, and no branch history,
+      # so it can't regress that way.
       - name: Detect release state
         id: changesets
         run: |
           set -eu
-          bunx changeset status --output=/tmp/changeset-status.json
-          COUNT=$(node -p "require('/tmp/changeset-status.json').releases.length")
+          COUNT=$(node -e "
+            const fs = require('fs');
+            const files = fs.readdirSync('.changeset')
+              .filter((f) => f.endsWith('.md') && f !== 'README.md');
+            let n = 0;
+            for (const f of files) {
+              const m = fs.readFileSync('.changeset/' + f, 'utf8')
+                .match(/^---\r?\n([\s\S]*?)\r?\n---/);
+              if (m && m[1].trim()) n++;
+            }
+            console.log(n);
+          ")
           if [ "${COUNT}" -gt 0 ]; then
             echo "pending releases (${COUNT}): skipping publish, will open version PR"
             echo "should_publish=false" >> "$GITHUB_OUTPUT"
