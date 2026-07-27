@@ -254,8 +254,26 @@ jobs:
           # Extract the top CHANGELOG entry for the release body.
           BODY=$(awk '/^## / { if (found) exit; found=1; next } found { print }' \
             apps/celilo/CHANGELOG.md | head -40)
+          # Build the payload with node, not jq: this container is
+          # node:20-bookworm and has no jq — the step died with "jq: not found"
+          # and then curl 422, because the -d body was malformed rather than
+          # anything being wrong with the request (release run 971). Assembling
+          # the whole object in node also means the CHANGELOG text never passes
+          # through shell quoting.
+          PAYLOAD=$(printf '%s' "${BODY}" | node -e '
+            let s = "";
+            process.stdin.on("data", (d) => { s += d; });
+            process.stdin.on("end", () => {
+              process.stdout.write(JSON.stringify({
+                tag_name: process.argv[1],
+                name: process.argv[1],
+                body: s,
+                draft: false,
+              }));
+            });
+          ' "${TAG}")
           curl -fsSL \
             -X POST "${GITHUB_SERVER_URL}/api/v1/repos/${GITHUB_REPOSITORY}/releases" \
             -H "Authorization: token ${FORGEJO_TOKEN}" \
             -H "Content-Type: application/json" \
-            -d "{\"tag_name\": \"${TAG}\", \"name\": \"${TAG}\", \"body\": $(echo "${BODY}" | jq -Rs .), \"draft\": false}"
+            -d "${PAYLOAD}"
