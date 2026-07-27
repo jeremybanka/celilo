@@ -1,6 +1,6 @@
 /**
  * `celilo module upgrade [name]` — the build-bus CD verb (ISS-0138) + the
- * registry-poll it drives (ISS-0139). v2/BUILD_BUS.md.
+ * registry-poll it drives (ISS-0139). openspec/changes/build-bus-poll-cd/proposal.md.
  *
  *   module upgrade <name>   one module: registry-latest → update → [backup,
  *                           posture-gated] → deploy → verify.

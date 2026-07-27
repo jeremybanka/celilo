@@ -3,7 +3,7 @@
 The celilo management server itself, deployed as a celilo module.
 
 This is the Phase 1 skeleton from
-[`v2/MANAGEMENT_AS_NETAPP.md`](../../v2/MANAGEMENT_AS_NETAPP.md) — it
+[`openspec/specs/management-as-module/spec.md`](../../openspec/specs/management-as-module/spec.md) — it
 replaces (eventually) `install.sh` and the hand-rolled
 `celilo system init` interview with the same module pipeline every
 other celilo module uses. Subsequent phases add backup/restore hooks,
@@ -26,7 +26,7 @@ DNS is discovered (read, not overwritten) and the fleet key is celilo's
 own client key. See below.
 
 Then the `on_install` hook (per
-[`v2/NETWORK_CONFIG_TO_FIREWALL.md`](../../v2/NETWORK_CONFIG_TO_FIREWALL.md)):
+[`openspec/specs/progressive-zone-disclosure/spec.md`](../../openspec/specs/progressive-zone-disclosure/spec.md)):
 
 1. **Discovers** the `internal` network (subnet + gateway from the box's
    primary interface) and the host's DNS resolvers, and writes them to
@@ -100,10 +100,10 @@ scripts/package.json                      # workspace dep on @celilo/capabilitie
 
 ## Related
 
-- [`v2/MANAGEMENT_AS_NETAPP.md`](../../v2/MANAGEMENT_AS_NETAPP.md) — spec
+- [`openspec/specs/management-as-module/spec.md`](../../openspec/specs/management-as-module/spec.md) — spec
   this module implements.
-- [`v2/BUILD_BUS.md`](../../v2/BUILD_BUS.md) — celilo-mgmt's
+- [`openspec/changes/build-bus-poll-cd/proposal.md`](../../openspec/changes/build-bus-poll-cd/proposal.md) — celilo-mgmt's
   `on_upstream_publish` hook (Phase 6 of the spec, not yet shipped)
   closes the self-update loop.
-- [`v2/CI_PIPELINE.md`](../../v2/CI_PIPELINE.md) — celilo-mgmt is the
+- [`openspec/specs/forgejo-runner/spec.md`](../../openspec/specs/forgejo-runner/spec.md) — celilo-mgmt is the
   obvious host for the forgejo instance once that lands.

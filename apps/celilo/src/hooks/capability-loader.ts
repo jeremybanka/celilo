@@ -332,6 +332,17 @@ export async function loadCapabilityFunctions(
       debugLog(`public_web: using firewall natIp ${firewallNatIp} for internal DNS`);
     }
 
+    // Caddy's external (WAN) IP for the D1 public A record (M1 / #328). Caddy
+    // learns it from its own firewall.exposeService at install and persists it
+    // as the `public_ip` hook output (stored as a caddy secret). register_route
+    // points a new hostname's PUBLIC record here, so it's reachable from one
+    // deploy — no per-hostname DNAT (shared :443 ingress).
+    const caddyExternalIp =
+      typeof providerSecrets.public_ip === 'string' ? providerSecrets.public_ip : undefined;
+    if (caddyExternalIp) {
+      debugLog(`public_web: using caddy externalIp ${caddyExternalIp} for public DNS`);
+    }
+
     // Caddy's configured hostnames — public_web rejects routes for any
     // hostname not in this list, throwing a structured error that runs
     // caddy's `managed_hostname` ensure interview. Empty list means
@@ -443,6 +454,8 @@ export async function loadCapabilityFunctions(
         routeOps,
         dnsInternal: result.dns_internal as DnsInternalCapability | undefined,
         firewallNatIp,
+        dnsRegistrar: result.dns_registrar as DnsRegistrarCapability | undefined,
+        externalIp: caddyExternalIp,
         hostnames: caddyHostnames,
         caddyModuleId: provider.moduleId,
         dnsManagedDomains,
@@ -692,7 +705,7 @@ async function buildFirewallChain(
 ): Promise<unknown> {
   // The shared-core port-forward registry, injected into every firewall provider
   // in the chain so exposeService/converge reconcile against the one canonical
-  // store (v2/UNIFIED_MANAGEMENT.md).
+  // store (openspec/changes/unified-management-no-ssh/proposal.md).
   const store = buildPortForwardStore(db);
   // Zone matrix for the default-DROP posture — same set for every layer in the chain.
   const zones = loadFirewallZones(db);

@@ -36,4 +36,4 @@ set. A half-forwarded release is worse than none — consumers resolve some
 packages from npmjs and others from the cache, and lockfiles diverge. Atomic
 forwarding closes that gap.
 
-<!-- ponytail: starter content — source of record: v2/NPM_CACHE_NODE.md -->
+<!-- ponytail: starter content — source of record: openspec/changes/private-npm-registry/proposal.md -->

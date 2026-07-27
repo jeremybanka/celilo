@@ -161,4 +161,4 @@ directly — prefer the specific primitive. `opts` is `{ input?, timeoutMs? }`.
   rolls back; a broken config never goes live.
 
 See also: `CELILO_SUBSYSTEMS.md` (the primitive impls + the firewall converge),
-`v2/UNIFIED_MANAGEMENT.md` (the design), `design/MODULE_DEVELOPMENT_GUIDE.md`.
+`openspec/changes/unified-management-no-ssh/proposal.md` (the design), `reference/MODULE_DEVELOPMENT_GUIDE.md`.

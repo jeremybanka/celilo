@@ -1,5 +1,5 @@
 /**
- * Phase 5 of v2/MANAGEMENT_AS_NETAPP.md — confirm `celilo system init`
+ * Phase 5 of openspec/specs/management-as-module/spec.md — confirm `celilo system init`
  * surfaces a deprecation banner pointing at the new paths
  * (bootstrap.sh + `system apply-config`), and that
  * CELILO_SUPPRESS_DEPRECATION=1 silences it.

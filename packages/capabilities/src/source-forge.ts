@@ -7,7 +7,7 @@
  * capability factory in `modules/forgejo/scripts/source-forge-functions.ts`,
  * registered in `apps/celilo/src/hooks/capability-loader.ts`.
  *
- * v2/FORGEJO_RUNNER.md Decision 2. The forgejo-actions runner module's
+ * openspec/specs/forgejo-runner/spec.md Decision 2. The forgejo-actions runner module's
  * `on_install` hook calls `issue_runner_token` to obtain a registration
  * token. Runner DEREGISTRATION on teardown is intentionally NOT here: Forgejo
  * exposes no REST/CLI path to delete a runner (only the web UI), so it belongs
@@ -22,7 +22,7 @@ export interface IssueRunnerTokenRequest {
   /**
    * Registration scope. `org` (default) issues a token valid for every repo
    * in `owner`'s organization; `repo` scopes it to a single repository
-   * (tighter privilege). Decided default per v2/FORGEJO_RUNNER.md: `org`,
+   * (tighter privilege). Decided default per openspec/specs/forgejo-runner/spec.md: `org`,
    * so one pool serves every repo in the org (infra, lunacycle, …).
    */
   scope?: SourceForgeScope;
@@ -43,7 +43,7 @@ export interface IssueRunnerTokenResult {
 
 /**
  * Register an app's repo with the forge so its CI can publish to celilo-registry
- * (build-bus Phase 3, ISS-0140 / v2/BUILD_BUS.md). The app declares the static
+ * (build-bus Phase 3, ISS-0140 / openspec/changes/build-bus-poll-cd/proposal.md). The app declares the static
  * facts in its manifest `source_forge:` block; a deploy hook reads them and makes
  * this call. celilo does NOT commit anything to the repo — the app owns its own
  * `.forgejo/workflows`; `registerRepo` only sets the secret + repo settings.

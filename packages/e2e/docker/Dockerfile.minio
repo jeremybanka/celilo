@@ -4,7 +4,7 @@
 # s3.ts) talks plain S3 with forcePathStyle + a custom endpoint, so it drives
 # MinIO unchanged. This sim is the destination for `celilo backup --storage`
 # (push) and the source for `celilo backup pull` (download) in the migration
-# restore e2e (P5, v2/CELILO_MGMT_MIGRATION.md).
+# restore e2e (P5, openspec/specs/management-server-backup/spec.md).
 #
 # Placement: internet-external (100.64.0.0/24) like the other public services —
 # the management box reaches it OUTBOUND over its internet egress, exactly the

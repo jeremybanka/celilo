@@ -1,5 +1,5 @@
 /**
- * Remote API access control (see v2/API_COMMUNICATION.md, Slice 2a).
+ * Remote API access control (see openspec/changes/replace-ssh-cli-api/proposal.md, Slice 2a).
  *
  * Stores API principals (name + SSH public key + grants), answers authz
  * queries (deny-by-default), and renders the API account's `authorized_keys`

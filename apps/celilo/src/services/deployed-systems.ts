@@ -15,7 +15,7 @@ import type { InfraSystemFields } from '../variables/types';
 
 /**
  * The deployment-STATE layer: a module's 0..N deployed systems
- * (v2/MODULE_SYSTEMS_ADDRESSING.md). Replaces the scalar `target_ip`/`vmid`
+ * (openspec/specs/module-systems-addressing/spec.md). Replaces the scalar `target_ip`/`vmid`
  * rows that used to live in module_configs and the single-result
  * `getModuleHostAndIp`. There is deliberately no "get THE system" helper —
  * callers work with the array so the 0/1/N reality stays visible.
@@ -216,7 +216,7 @@ function asZone(value: string | undefined): NetworkZone | null {
  * `requires.system`, normalized to name `main`, or one `requires.systems`
  * entry), so this records that single host from `hostname` config + the
  * resolved IP. Returns the systems it recorded ([] for an API-only module with
- * no host — e.g. namecheap). See v2/MODULE_SYSTEMS_ADDRESSING.md.
+ * no host — e.g. namecheap). See openspec/specs/module-systems-addressing/spec.md.
  */
 export async function recordDeployedSystemForModule(
   moduleId: string,
@@ -282,7 +282,7 @@ export async function recordDeployedSystemForModule(
 
 /**
  * One-time upgrade backfill: populate `module_systems` for deployments that
- * predate `0007_module_systems` (v2/MODULE_SYSTEMS_ADDRESSING.md). A DB created
+ * predate `0007_module_systems` (openspec/specs/module-systems-addressing/spec.md). A DB created
  * before the target_ip → systems refactor has its host data in
  * `module_configs.target_ip` / `vmid` / `zone` + `ip_allocations` +
  * `module_infrastructure`, but an empty `module_systems` — so `$infra:` and
@@ -374,7 +374,7 @@ function prefixOf(subnetCidr: string | undefined): number {
  * Build the `$infra:<name>.<field>` lookup for a module — one entry per deployed
  * system, keyed by its `name`. `cidr` is derived from `ipv4_address` + the
  * zone's prefix (from `network.<zone>.subnet` in system config). Consumed by the
- * variable resolver at generate time. v2/MODULE_SYSTEMS_ADDRESSING.md.
+ * variable resolver at generate time. openspec/specs/module-systems-addressing/spec.md.
  */
 export function buildInfraSystemsMap(
   moduleId: string,

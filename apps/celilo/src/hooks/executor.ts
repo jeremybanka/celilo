@@ -202,7 +202,7 @@ async function runScript(
 
   if (!isCompiledHook(module.default)) {
     throw new Error(
-      `Hook script ${scriptPath} does not use defineHook(). As of HOOK_API_V2 Phase 8, all hook scripts must wrap their handler with defineHook from @celilo/capabilities so the executor can verify the brand and apply pre-flight checks. See design/MODULE_DEVELOPMENT_GUIDE.md "Hooks" section for the migration pattern.`,
+      `Hook script ${scriptPath} does not use defineHook(). As of HOOK_API_V2 Phase 8, all hook scripts must wrap their handler with defineHook from @celilo/capabilities so the executor can verify the brand and apply pre-flight checks. See reference/MODULE_DEVELOPMENT_GUIDE.md "Hooks" section for the migration pattern.`,
     );
   }
 
@@ -263,7 +263,7 @@ export interface InvokeHookOptions {
   capabilities?: Record<string, unknown>;
   /**
    * The module's 0..N deployed systems, injected as `ctx.systems`
-   * (v2/MODULE_SYSTEMS_ADDRESSING.md). Callers load these from the DB via
+   * (openspec/specs/module-systems-addressing/spec.md). Callers load these from the DB via
    * `getModuleSystems` — the executor stays decoupled from the database, the
    * same way `capabilities` is loaded by the caller. Defaults to `[]`.
    */

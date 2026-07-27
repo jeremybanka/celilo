@@ -43,4 +43,4 @@ If the sequence is clean, the steps run exactly as they do today. If it isn't,
 the check aborts before `docker compose up` — no containers started, the full
 list of problems in hand, at edit-time speed.
 
-<!-- ponytail: starter content — source of record: v2/E2E_STATIC_CHECK.md -->
+<!-- ponytail: starter content — source of record: openspec/changes/e2e-static-check/proposal.md -->

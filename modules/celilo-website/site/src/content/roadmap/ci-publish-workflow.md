@@ -34,4 +34,4 @@ the emitter; downstream consumers — other repos, the beta-promotion flow —
 react asynchronously wherever they run. Publishing stops being a dead end and
 becomes the start of a chain.
 
-<!-- ponytail: starter content — source of record: v2/CI_PIPELINE.md -->
+<!-- ponytail: starter content — source of record: openspec/specs/forgejo-runner/spec.md -->

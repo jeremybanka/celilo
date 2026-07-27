@@ -25,7 +25,7 @@ const DOMAIN = 'iamtheinternet.org';
 // Second registrar-managed domain. knot imports the dns_registrar computed
 // `domain_list` (= keys of ddns_passwords) and must create an authoritative
 // zone for this too — the multi-domain split-horizon path
-// (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md step 3). Not knot's configured
+// (openspec/specs/internal-dns-split-horizon/spec.md step 3). Not knot's configured
 // `domain`; no other assertion resolves a name under it, so making knot
 // authoritative for it can't collide with the upstream-forwarding checks
 // (which use ns1.park-your-domain.com, deliberately left un-managed).

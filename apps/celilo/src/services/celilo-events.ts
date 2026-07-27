@@ -64,7 +64,7 @@ export interface UninstallFailedPayload {
  * module) has come up / been torn down. Carries the system's identity so a
  * subscriber (e.g. a dns_internal provider) can register/deregister internal
  * DNS records without re-querying the deploying module's config.
- * v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D5.
+ * openspec/specs/internal-dns-split-horizon/spec.md D5.
  */
 export interface SystemCreatedPayload {
   /** The module whose deploy produced this system (lets handlers resolve zones, etc.). */

@@ -57,4 +57,4 @@ values. For each, write at least one e2e or integration test that uses
 **N ≥ 2** with meaningfully different values. Add a row to the table
 above (or document why you've deferred it).
 
-See `design/MODULE_DEVELOPMENT_GUIDE.md` for the full new-module checklist.
+See `reference/MODULE_DEVELOPMENT_GUIDE.md` for the full new-module checklist.

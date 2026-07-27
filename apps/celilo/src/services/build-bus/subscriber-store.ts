@@ -1,6 +1,6 @@
 /**
  * Static-config subscriber store for the build bus
- * ([[v2/BUILD_BUS.md]] Phase 2-lite).
+ * ([[openspec/changes/build-bus-poll-cd/proposal.md]] Phase 2-lite).
  *
  * The first cut of cross-machine event distribution skips the
  * registry-server switchboard described in §6 of the spec — instead

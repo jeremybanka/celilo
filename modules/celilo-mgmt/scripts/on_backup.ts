@@ -1,5 +1,5 @@
 /**
- * celilo-mgmt — on_backup hook (Phase 3 of v2/SYSTEM_BACKUP_TERRAFORM_STATE.md).
+ * celilo-mgmt — on_backup hook (Phase 3 of openspec/specs/management-server-backup/spec.md).
  *
  * celilo-mgmt's backup IS the system backup: this hook gathers everything
  * required to reconstitute a working management server on a fresh box.

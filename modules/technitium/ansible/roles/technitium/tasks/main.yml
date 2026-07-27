@@ -152,7 +152,7 @@
     return_content: true
     status_code: [200]
 
-# Multi-domain split-horizon (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D1):
+# Multi-domain split-horizon (openspec/specs/internal-dns-split-horizon/spec.md D1):
 # create one Primary zone per managed domain. The zone set is the union of
 # the operator-set `domain` (primary internal zone / self-record anchor) and
 # `managed_domains` — sourced from the dns_registrar provider's computed

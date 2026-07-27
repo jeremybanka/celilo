@@ -177,7 +177,7 @@ describe('Well-Known Capabilities Registry', () => {
 
     test('the internal DNS resolver lives in the dmz (ISS-0156)', () => {
       // Moved out of `internal`: the resolver must see protected-zone query
-      // sources for source-based split-horizon views (v2/INTERNAL_DNS_ZONE_VIEWS.md).
+      // sources for source-based split-horizon views (openspec/specs/internal-dns-zone-views/spec.md).
       expect(WELL_KNOWN_CAPABILITIES.dns_internal.required_zone).toBe('dmz');
     });
   });

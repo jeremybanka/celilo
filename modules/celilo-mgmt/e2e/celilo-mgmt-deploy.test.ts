@@ -4,8 +4,8 @@ import type { NetworkHandle } from '@celilo/e2e/types';
 
 /**
  * celilo-mgmt self-deploy — the real bootstrap path + progressive
- * disclosure, end-to-end (v2/NETWORK_CONFIG_TO_FIREWALL.md,
- * v2/CELILO_BOOTSTRAP_VIRTUAL_PACKAGE.md).
+ * disclosure, end-to-end (openspec/specs/progressive-zone-disclosure/spec.md,
+ * openspec/specs/bootstrap-meta-package/spec.md).
  *
  * A management box deploys celilo-mgmt to ITSELF over Ansible's LOCAL
  * connection — `machine add 127.0.0.1 --local` (no SSH, no key), inventory

@@ -1,6 +1,6 @@
 /**
  * Pure renderer for Unbound's source-based split-horizon view config
- * (v2/INTERNAL_DNS_ZONE_VIEWS.md, ISS-0156).
+ * (openspec/specs/internal-dns-zone-views/spec.md, ISS-0156).
  *
  * The internal resolver answers ONE IP to everyone today; caddy-fronted
  * hostnames are registered at the firewall natIp (right for LAN devices, which
@@ -83,7 +83,7 @@ export function buildUnboundViewsConfig(
 
   const lines: string[] = [
     '# Managed by celilo — source-based split-horizon views',
-    '# (v2/INTERNAL_DNS_ZONE_VIEWS.md, ISS-0156). DO NOT EDIT BY HAND:',
+    '# (openspec/specs/internal-dns-zone-views/spec.md, ISS-0156). DO NOT EDIT BY HAND:',
     '# the next reconcile (deploy or registration) overwrites this file.',
   ];
 

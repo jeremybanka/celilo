@@ -38,4 +38,4 @@ through a dedicated firewall entry and get the `natIp` they need. The whole
 split-horizon collapses to one clean question — did this query cross the
 firewall's translation boundary or not — and the answer follows.
 
-<!-- ponytail: starter content — source of record: v2/INTERNAL_DNS_ZONE_VIEWS.md -->
+<!-- ponytail: starter content — source of record: openspec/specs/internal-dns-zone-views/spec.md -->

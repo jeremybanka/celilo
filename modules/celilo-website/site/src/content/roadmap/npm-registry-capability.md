@@ -35,4 +35,4 @@ no manual edit to the cache node's config. The runner declaring
 `requires: npm_registry, scope: "@celilo"` is enough to teach the cache to
 accept `@celilo` publishes the first time it deploys.
 
-<!-- ponytail: starter content — source of record: v2/NPM_CACHE_NODE.md -->
+<!-- ponytail: starter content — source of record: openspec/changes/private-npm-registry/proposal.md -->

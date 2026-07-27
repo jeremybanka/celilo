@@ -1,7 +1,7 @@
 /**
  * Module import — base-module-aspect approval flow.
  *
- * Covers v2/CELILO_BASE.md D2's import-time consent semantics:
+ * Covers openspec/specs/base-module-aspects/spec.md D2's import-time consent semantics:
  *
  *   - Modules without a base_module_aspect block: import is unchanged.
  *   - Modules with the block: `--accept-aspects` flag records an

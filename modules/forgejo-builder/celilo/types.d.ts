@@ -20,7 +20,7 @@ export type ForgejoBuilderConfig = {
   // Module-owned variables (from variables.owns)
   /** Proxmox node for VM deployment (auto-derived from container service) */
   target_node?: string;
-  /** Cloud-init VM template to clone (auto-derived from the container service's vm_template). Built once per node — see v2/PROXMOX_VM_TEMPLATE.md. Required: deploying against a service with no VM template configured fails loudly. */
+  /** Cloud-init VM template to clone (auto-derived from the container service's vm_template). Built once per node — see reference/PROXMOX_VM_TEMPLATE.md. Required: deploying against a service with no VM template configured fails loudly. */
   vm_template: string;
   /** VM hostname */
   hostname: string;

@@ -3,7 +3,7 @@
  *
  * Pure parsers (parseInternalNetwork, parseNameservers, chooseDns) are
  * separated from the IO wrappers so they can be unit-tested without a
- * host — see discovery.test.ts. Per v2/NETWORK_CONFIG_TO_FIREWALL.md,
+ * host — see discovery.test.ts. Per openspec/specs/progressive-zone-disclosure/spec.md,
  * celilo-mgmt discovers the `internal` network + DNS at install rather
  * than relying on hard-coded defaults.
  */
@@ -41,6 +41,24 @@ export function parseInternalNetwork(ipRouteOutput: string): InternalNetwork | n
   );
   if (!subnetLine) return null;
   return { subnet: subnetLine.split(/\s+/)[0], gateway };
+}
+
+/**
+ * The `network.internal.*` config overrides to write at install. Discovery
+ * is a first-install fallback, NOT an override: when the subnet is already
+ * set we return nothing so a redeploy preserves the operator's value. This
+ * matters because on a management box that lives off the internal network
+ * `discoverInternalNetwork()` returns the WRONG subnet (issue #300).
+ */
+export function networkOverrides(
+  internal: InternalNetwork | null,
+  internalAlreadySet: boolean,
+): string[] {
+  if (!internal || internalAlreadySet) return [];
+  return [
+    `network.internal.subnet=${internal.subnet}`,
+    `network.internal.gateway=${internal.gateway}`,
+  ];
 }
 
 export interface DnsServers {

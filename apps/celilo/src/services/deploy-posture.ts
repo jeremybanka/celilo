@@ -1,6 +1,6 @@
 /**
  * Deploy posture — fast vs. safe — for `celilo module upgrade` (ISS-0138,
- * v2/BUILD_BUS.md).
+ * openspec/changes/build-bus-poll-cd/proposal.md).
  *
  * CD is CI-driven, so no operator is present to pass `--no-backup`. The posture
  * (fast = skip backup + extended verify; safe = backup + full verify) is

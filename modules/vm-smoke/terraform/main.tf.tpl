@@ -15,7 +15,7 @@ provider "proxmox" {
 }
 
 # Minimal qemu VM cloned from the operator's cloud-init template
-# (v2/PROXMOX_VM_TEMPLATE.md). Mirrors forgejo-builder's proxmox_vm_qemu shape
+# (reference/PROXMOX_VM_TEMPLATE.md). Mirrors forgejo-builder's proxmox_vm_qemu shape
 # exactly — celilo injects `nameserver` + the lifecycle `ignore_changes` for
 # proxmox_vm_qemu at generate time (injectProxmoxDns); do NOT hand-write them
 # here, same as the LXC templates. This is the throwaway that proves the generic
@@ -40,17 +40,26 @@ resource "proxmox_vm_qemu" "vm_smoke" {
     cores = $self:cores
   }
 
+  # The telmate 3.x provider tracks `disk` blocks as an ORDERED LIST and diffs
+  # config<->state by POSITION, and reads them back from Proxmox in slot order
+  # (ide2 before scsi0). Declare the cloudinit/ide2 disk FIRST so index-matching
+  # lines up with state — otherwise every plan proposes a phantom ide2<->scsi0
+  # slot/type swap, which needs the guest stopped and fails 'VM already running'
+  # on a live redeploy (ce-4ww / ce-8gu). `cache`/`format` mirror what Proxmox
+  # assigned the data disk at clone time so the plan is a clean no-op.
+  disk {
+    slot    = "ide2"
+    type    = "cloudinit"
+    storage = "$self:storage"
+  }
+
   disk {
     slot    = "scsi0"
     type    = "disk"
     storage = "$self:storage"
     size    = "${self:requires.system.disk}G"
-  }
-
-  disk {
-    slot    = "ide2"
-    type    = "cloudinit"
-    storage = "$self:storage"
+    cache   = "unsafe"
+    format  = "raw"
   }
 
   network {

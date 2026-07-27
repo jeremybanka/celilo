@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * Thin shim preserving `bun run publish` muscle memory after the
- * publish flow migrated to `celilo publish` per v2/PUBLILO_CLI.md
+ * publish flow migrated to `celilo publish` per openspec/changes/publilo-cli/proposal.md
  * Phase 1. The full implementation lives in
  * `apps/celilo/src/cli/commands/publish/index.ts`; this file just
  * forwards process.argv there.

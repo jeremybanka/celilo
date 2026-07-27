@@ -2,7 +2,7 @@
  * iptables — on_install hook.
  *
  * Runs after the firewall rules are applied to the target. Its job here
- * (per v2/NETWORK_CONFIG_TO_FIREWALL.md) is to PROVIDE the network zones
+ * (per openspec/specs/progressive-zone-disclosure/spec.md) is to PROVIDE the network zones
  * this firewall segments off the internal LAN: for each entry in
  * `provided_networks` it writes network.<zone>.subnet/gateway/vlan into
  * system config, so celilo can place modules in those zones and infer

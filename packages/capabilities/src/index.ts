@@ -29,7 +29,7 @@ export {
 } from './utils';
 export { wrapWithLogging } from './logging';
 
-// Remote-ops primitives — the SSH seam (v2/UNIFIED_MANAGEMENT.md). Module
+// Remote-ops primitives — the SSH seam (openspec/changes/unified-management-no-ssh/proposal.md). Module
 // hooks reach a remote box through these, never a hand-built ssh string.
 export {
   remoteExec,
@@ -110,6 +110,10 @@ export type {
   CreateUserResult,
   CreateTokenRequest,
   CreateTokenResult,
+  ListTokensRequest,
+  TokenInfo,
+  RevokeTokenRequest,
+  RevokeTokenResult,
 } from './idp';
 export type {
   SourceForgeCapability,

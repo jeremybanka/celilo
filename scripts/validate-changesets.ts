@@ -22,6 +22,11 @@ const REPO_ROOT = join(import.meta.dir, '..');
 const CHANGESET_DIR = join(REPO_ROOT, '.changeset');
 const VALID_BUMPS = new Set(['patch', 'minor', 'major']);
 
+// @celilo/e2e is published MANUALLY (too large for npm — ISS-0047), so it must
+// stay in the changeset `ignore` list. An empty ignore list would silently
+// version+publish it on the first release run (ce-i97 / ISS-0146 drift).
+const MUST_IGNORE = ['@celilo/e2e'];
+
 /**
  * PURE: extract the package names a changeset's frontmatter bumps. Returns []
  * for an empty changeset. Only the frontmatter block (between the first two
@@ -48,6 +53,25 @@ export function invalidChangesetPackages(named: string[], publishable: Set<strin
   return named.filter((n) => !publishable.has(n));
 }
 
+/**
+ * PURE: the changeset `ignore` list from parsed config.json (packages that
+ * `changeset version` must never bump). Returns [] if the key is absent.
+ */
+export function changesetIgnoreList(config: unknown): string[] {
+  if (typeof config !== 'object' || config === null) return [];
+  const ignore = (config as { ignore?: unknown }).ignore;
+  return Array.isArray(ignore) ? ignore.filter((x): x is string => typeof x === 'string') : [];
+}
+
+/**
+ * PURE: which of `required` are missing from the ignore list. Non-empty means
+ * the config drifted from the manual-release convention (ce-i97).
+ */
+export function missingIgnoredPackages(ignore: string[], required: string[]): string[] {
+  const have = new Set(ignore);
+  return required.filter((n) => !have.has(n));
+}
+
 function listChangesetFiles(): string[] {
   if (!existsSync(CHANGESET_DIR)) return [];
   return readdirSync(CHANGESET_DIR)
@@ -63,6 +87,21 @@ function main(): void {
   );
 
   let ok = true;
+
+  // Recurrence gate: e2e must stay ignore-listed (ce-i97). An empty ignore list
+  // would mis-publish it on the first release run.
+  const configPath = join(CHANGESET_DIR, 'config.json');
+  const ignore = changesetIgnoreList(JSON.parse(readFileSync(configPath, 'utf-8')));
+  const missing = missingIgnoredPackages(ignore, MUST_IGNORE);
+  if (missing.length > 0) {
+    ok = false;
+    console.error(
+      `✗ .changeset/config.json ignore list is missing: ${missing.join(', ')}\n` +
+        `  These packages are released manually and MUST stay ignore-listed, or the ` +
+        `first release run will version+publish them (ce-i97).`,
+    );
+  }
+
   for (const file of listChangesetFiles()) {
     const named = parseChangesetPackages(readFileSync(file, 'utf-8'));
     const invalid = invalidChangesetPackages(named, names);

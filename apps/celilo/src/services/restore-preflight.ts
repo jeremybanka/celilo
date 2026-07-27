@@ -13,7 +13,7 @@
  * Either signal is sufficient. Both are checked so a half-deployed
  * target (DB cleared but disk artifacts left over) still gets caught.
  *
- * Phase 4 of v2/SYSTEM_BACKUP_TERRAFORM_STATE.md (Design Decision 9).
+ * Phase 4 of openspec/specs/management-server-backup/spec.md (Design Decision 9).
  */
 
 import { existsSync, readdirSync, statSync } from 'node:fs';

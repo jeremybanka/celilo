@@ -1,5 +1,4 @@
 ---
-"@celilo/e2e": patch
 "@celilo/cli": patch
 ---
 
@@ -19,6 +18,8 @@ apps/celilo/designs/WORKSPACE_PACKAGE_GRAPH.md.
   @celilo/mcp, and @celilo/visualizer are no longer invisible to it.
 
 Also: a ci.yml sync gate that fails the instant the closure literal drifts from
-the derivation, a workflow-trigger-path staleness lint, changeset-named-package
-validation, and removing the obsolete @celilo/e2e changeset ignore (ISS-0047's
-413 is long resolved; e2e publishes fine now).
+the derivation, a workflow-trigger-path staleness lint, and changeset-named-package
+validation. `@celilo/e2e` stays ignore-listed in `.changeset/config.json`
+(released manually via the `chore(e2e): release 0.9.x` flow — too large for npm,
+ISS-0047), so its packer changes above ship with the next manual e2e release, not
+a changeset version bump.

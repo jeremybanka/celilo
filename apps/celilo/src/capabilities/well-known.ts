@@ -76,7 +76,7 @@ export const WELL_KNOWN_CAPABILITIES: Record<string, WellKnownCapability> = {
    * dns_internal - Internal DNS resolver
    * Example: Technitium / knot-unbound for split-horizon DNS
    * Security: a PROTECTED zone (dmz), NOT `internal` (ISS-0156,
-   * v2/INTERNAL_DNS_ZONE_VIEWS.md). The resolver must see each querying client's
+   * openspec/specs/internal-dns-zone-views/spec.md). The resolver must see each querying client's
    * real source IP to serve source-based split-horizon views; fw-main NATs
    * protected↔`internal`, so an `internal`-placed resolver sees every protected
    * query as fw-main's address and can't tell the zones apart. Placed in `dmz`
@@ -105,7 +105,7 @@ export const WELL_KNOWN_CAPABILITIES: Record<string, WellKnownCapability> = {
    * Security: MUST be in secure zone (handles authentication)
    *
    * Note: `oidc.issuer_url` is no longer derived here. Per the firm rule in
-   * design/TECHNICAL_DESIGN_MANIFEST_V2.md D9, well-known capability data
+   * openspec/changes/manifest-v2/proposal.md D9, well-known capability data
    * templates must not cross-reference other capabilities. The IDP-providing
    * module declares an explicit user-set `domain` field in its own manifest,
    * derives `auth_url` from `$self:domain`, and exposes it through

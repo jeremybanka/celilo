@@ -1,7 +1,7 @@
 /**
  * forgejo — on_install hook.
  *
- * Phase 1.4 of v2/CI_PIPELINE.md: wire Authentik OIDC.
+ * Phase 1.4 of openspec/specs/forgejo-runner/spec.md: wire Authentik OIDC.
  *
  *   1.2 (handled in this file) — public_web.registerReverseProxy
  *   1.4 (this phase)           — idp.create_oidc_client + `forgejo
@@ -123,7 +123,7 @@ export async function forgejoSetup(deps: ForgejoSetupDeps): Promise<void> {
   const run = deps.run ?? execRunner;
 
   // The forgejo container's own IPv4, from the deployed-systems model
-  // (already CIDR-stripped). v2/MODULE_SYSTEMS_ADDRESSING.md.
+  // (already CIDR-stripped). openspec/specs/module-systems-addressing/spec.md.
   const self = deps.systems[0];
   if (!self) {
     throw new Error('No deployed system found for forgejo — check deploy');
@@ -239,7 +239,7 @@ export async function forgejoSetup(deps: ForgejoSetupDeps): Promise<void> {
   }
 
   const sshHost = gitSshHostname(fqdn);
-  logger.info('Phase 1.5 of v2/CI_PIPELINE.md complete. Forgejo is ready:');
+  logger.info('Phase 1.5 of openspec/specs/forgejo-runner/spec.md complete. Forgejo is ready:');
   logger.info(`  • Web UI: https://${fqdn}/  (HTTPS via Caddy)`);
   logger.info(`  • Git over HTTPS: https://${fqdn}/<org>/<repo>.git`);
   logger.info(
@@ -592,7 +592,7 @@ export default defineHook<
   handler: async ({ config, systems, logger, capabilities, secrets }) => {
     // LOCAL (not remote): writes the minted token into celilo's own secret store
     // by shelling the celilo CLI on the orchestrator. This is the LOCAL category
-    // from v2/UNIFIED_MANAGEMENT.md and should become a framework-injected
+    // from openspec/changes/unified-management-no-ssh/proposal.md and should become a framework-injected
     // `setSecret` rather than a CLI shell-out — tracked as follow-up.
     const { execSync } = await import('node:child_process');
     const setSecret = async (name: string, value: string): Promise<void> => {

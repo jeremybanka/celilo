@@ -11,6 +11,13 @@ requires:
       version: 3.0.0
     - name: dns_registrar
       version: 4.0.0
+    # SECURE_MODULE_PUBLISH.md §5[D-A] / §7 step 2: the registry verifies
+    # publish tokens via RFC 7662 introspection against the idp. Declaring
+    # idp here makes `module deploy` fail clearly if no idp provider (e.g.
+    # authentik) is present. The on_install hook provisions a confidential
+    # introspection OIDC client (scripts/setup.ts).
+    - name: idp
+      version: 1.2.0
   system:
     cpu: 1
     memory: 512
@@ -19,7 +26,7 @@ requires:
     zone: app
 
 provides:
-  # Build-bus Phase 3 (ISS-0140 / v2/BUILD_BUS.md): the registry mints + revokes
+  # Build-bus Phase 3 (ISS-0140 / openspec/changes/build-bus-poll-cd/proposal.md): the registry mints + revokes
   # per-repo, package-scoped publish tokens. `source_forge.registerRepo` consumes
   # this to obtain the token it sets as a repo's CELILO_PUBLISH_TOKEN Actions
   # secret — so each app's CI can publish only its own module, never another.
@@ -68,6 +75,18 @@ variables:
       source: user
       description: "URL path prefix for the registry (e.g. /registry)"
 
+    # SECURE_MODULE_PUBLISH.md §5[D-A]: the OIDC issuer URL, needed by the
+    # on_install hook to derive the introspection endpoint + issuer for the
+    # registry-server. Threaded from the idp capability's data block at deploy
+    # time. Capability data is the root of the resolved object — no ".data"
+    # prefix in the path (`$capability:idp.auth_url`, not `.data.auth_url`).
+    - name: idp_auth_url
+      type: string
+      required: false
+      source: capability
+      description: OIDC issuer URL (derived from idp capability data — typically https://auth.<lab-domain>)
+      derive_from: $capability:idp.auth_url
+
   imports: []
 
 secrets:
@@ -76,6 +95,24 @@ secrets:
       type: string
       required: true
       description: "Newline-separated list of raw publish tokens. Generate with: openssl rand -base64 32"
+      sensitive: true
+
+    # SECURE_MODULE_PUBLISH.md §7 step 2: the confidential introspection OIDC
+    # client's credentials. NOT operator-generated (no generate block) — the
+    # on_install hook provisions the client via idp.create_oidc_client and
+    # stores the returned id/secret here. Kept for rotation + diagnostics
+    # (`celilo module secret get celilo-registry oidc_client_id`); the running
+    # server reads them from the hook-converged /etc/celilo-registry-oidc.env.
+    - name: oidc_client_id
+      type: string
+      required: false
+      description: "OIDC client_id for the registry's introspection client (provisioned on install)."
+      sensitive: true
+
+    - name: oidc_client_secret
+      type: string
+      required: false
+      description: "OIDC client_secret for the registry's introspection client (provisioned on install)."
       sensitive: true
 
 build:

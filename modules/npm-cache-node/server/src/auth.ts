@@ -1,5 +1,5 @@
 /**
- * Publish-token auth for the write path (v2/NPM_CACHE_NODE.md Phase 3.1,
+ * Publish-token auth for the write path (openspec/changes/private-npm-registry/proposal.md Phase 3.1,
  * decision 7). Same SHA-256 token model as packages/registry-server/src/auth.ts,
  * minus the per-package scoping — the cache node accepts a static, operator-set
  * set of tokens; on-demand minting/revocation is the npm_registry capability

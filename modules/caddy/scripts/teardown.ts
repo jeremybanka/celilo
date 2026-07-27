@@ -36,7 +36,7 @@ export interface CaddyTeardownDeps {
 export async function caddyTeardown(deps: CaddyTeardownDeps): Promise<void> {
   const { systems, logger, capabilities, run = execRunner } = deps;
 
-  // Caddy's own host (already CIDR-stripped). v2/MODULE_SYSTEMS_ADDRESSING.md.
+  // Caddy's own host (already CIDR-stripped). openspec/specs/module-systems-addressing/spec.md.
   const system = systems[0];
   const systemIp = system?.ipv4_address ?? '';
 

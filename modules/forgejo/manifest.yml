@@ -4,7 +4,7 @@ id: forgejo
 name: Forgejo
 version: 0.3.2
 description: >-
-  Self-hosted Forgejo git forge. Phase 1.1 of v2/CI_PIPELINE.md ships
+  Self-hosted Forgejo git forge. Phase 1.1 of openspec/specs/forgejo-runner/spec.md ships
   the bare deploy: Forgejo running on port 3000, accessible inside
   the LAN. Subsequent sub-phases of CI_PIPELINE add public_web
   (Caddy reverse proxy + DNS), bootstrap admin, Authentik OIDC, and
@@ -41,7 +41,7 @@ requires:
     zone: app
 
 provides:
-  # v2/FORGEJO_RUNNER.md Decision 2: forgejo provides `source_forge` so the
+  # openspec/specs/forgejo-runner/spec.md Decision 2: forgejo provides `source_forge` so the
   # forgejo-actions runner module can mint a registration token (and
   # deregister on teardown) through celilo's capability system rather than a
   # hand-copied UI token. The functions authenticate to the Forgejo API as
@@ -145,7 +145,7 @@ variables:
       source: user
       default: 2222
 
-    # Phase 1.4 of v2/CI_PIPELINE.md. The Authentik IDP's issuer URL
+    # Phase 1.4 of openspec/specs/forgejo-runner/spec.md. The Authentik IDP's issuer URL
     # is required to construct Forgejo's --auto-discover-url for the
     # OIDC auth source. derive_from threads it from the idp
     # capability's data block; populated automatically at deploy time.
@@ -193,7 +193,7 @@ secrets:
         length: 64
         encoding: hex
 
-    # Phase 1.3 of v2/CI_PIPELINE.md. Auto-generated rather than
+    # Phase 1.3 of openspec/specs/forgejo-runner/spec.md. Auto-generated rather than
     # operator-supplied: after Phase 1.4 wires Authentik OIDC, normal
     # logins flow through SSO and this password becomes a break-glass
     # account. Operator fetches it (rarely) via:

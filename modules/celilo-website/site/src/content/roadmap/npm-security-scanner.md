@@ -35,4 +35,4 @@ compromise reached your lab, so you can go see what depended on it. A
 higher-trust future adds an optional LLM pass to flag typosquats and suspicious
 version diffs before any advisory names them.
 
-<!-- ponytail: starter content — source of record: v2/NPM_CACHE_NODE.md -->
+<!-- ponytail: starter content — source of record: openspec/changes/private-npm-registry/proposal.md -->

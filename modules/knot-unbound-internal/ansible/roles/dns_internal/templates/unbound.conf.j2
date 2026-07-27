@@ -9,7 +9,7 @@ server:
   hide-version: yes
   do-not-query-localhost: no
 {# One local-zone per authoritative zone (multi-domain split-horizon,
-   v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md). `nodefault` clears Unbound's
+   openspec/specs/internal-dns-split-horizon/spec.md). `nodefault` clears Unbound's
    built-in handling so the matching stub-zone below routes the query to Knot
    instead of upstream. knot_zones = ([domain] + managed_domains) | unique;
    falls back to the single `domain` when no registrar is present. #}
@@ -32,7 +32,7 @@ forward-zone:
   forward-addr: {{ upstream_dns }}
 
 # Source-based split-horizon view overrides (ISS-0156,
-# v2/INTERNAL_DNS_ZONE_VIEWS.md). This include is owned by celilo's reconciler
+# openspec/specs/internal-dns-zone-views/spec.md). This include is owned by celilo's reconciler
 # (the dns_internal `reconcile_views` function), NOT by this template — so the
 # in-zone overrides it writes survive a resolver redeploy. The role seeds a
 # header-only baseline (below) so unbound starts before the first reconcile.

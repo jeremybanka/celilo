@@ -28,4 +28,6 @@ export type CeliloRegistryConfig = {
   domain: string;
   /** URL path prefix for the registry (e.g. /registry) */
   path_prefix: string;
+  /** OIDC issuer URL (derived from idp capability data — typically https://auth.<lab-domain>) */
+  idp_auth_url?: string;
 };

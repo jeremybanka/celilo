@@ -45,7 +45,7 @@ export async function handleSystemInit(
   const cliOverrides = parseOverrides(args);
   const db = getDb();
 
-  // Phase 5 of v2/MANAGEMENT_AS_NETAPP.md — surface that this command
+  // Phase 5 of openspec/specs/management-as-module/spec.md — surface that this command
   // is on its way out so operators have time to migrate to the new
   // paths. Keeps working unchanged; the banner just points at the
   // replacements. CELILO_SUPPRESS_DEPRECATION=1 silences for callers
@@ -172,7 +172,7 @@ async function initInteractive(cliOverrides: Record<string, string> = {}): Promi
 
     // Network and DNS addressing are intentionally NOT prompted here.
     // Network topology is no longer owned by `system init`
-    // (v2/NETWORK_CONFIG_TO_FIREWALL.md): the `internal` zone and DNS are
+    // (openspec/specs/progressive-zone-disclosure/spec.md): the `internal` zone and DNS are
     // discovered when celilo-mgmt is deployed, and `dmz`/`app`/`secure`
     // come from a firewall module. The only thing left to capture
     // interactively is the SSH key celilo uses to reach managed machines.

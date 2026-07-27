@@ -4,12 +4,17 @@
  * The headline test feeds parseInternalNetwork a RANDOM RFC1918 /24 and
  * asserts celilo uses exactly that — the product-level guarantee that no
  * specific address range is baked into celilo (per
- * v2/NETWORK_CONFIG_TO_FIREWALL.md; the stronger e2e-level guarantee is
- * v2/E2E_NETWORK_RANDOMIZATION.md).
+ * openspec/specs/progressive-zone-disclosure/spec.md; the stronger e2e-level guarantee is
+ * openspec/changes/e2e-network-randomization/proposal.md).
  */
 
 import { describe, expect, test } from 'bun:test';
-import { chooseDns, parseInternalNetwork, parseNameservers } from './discovery';
+import {
+  chooseDns,
+  networkOverrides,
+  parseInternalNetwork,
+  parseNameservers,
+} from './discovery';
 
 /** Build an `ip route` output for a given /24 base, gateway, and host IP. */
 function ipRouteFor(base: string, gateway: string, hostIp: string, dev = 'eth0'): string {
@@ -108,5 +113,26 @@ describe('chooseDns', () => {
 
   test('falls back to 1.1.1.1 for the second when only one upstream', () => {
     expect(chooseDns(['9.9.9.9'])).toEqual({ primary: '9.9.9.9', fallback: '1.1.1.1' });
+  });
+});
+
+describe('networkOverrides (issue #300 redeploy idempotency)', () => {
+  const internal = { subnet: '192.168.1.0/24', gateway: '192.168.1.1' };
+
+  test('writes discovered subnet+gateway on first install (unset)', () => {
+    expect(networkOverrides(internal, false)).toEqual([
+      'network.internal.subnet=192.168.1.0/24',
+      'network.internal.gateway=192.168.1.1',
+    ]);
+  });
+
+  test('preserves an already-set subnet on redeploy (no override)', () => {
+    // The regression: a redeploy on a box off the internal network
+    // discovers the WRONG subnet — it must not clobber the operator's value.
+    expect(networkOverrides(internal, true)).toEqual([]);
+  });
+
+  test('writes nothing when discovery failed and nothing is set', () => {
+    expect(networkOverrides(null, false)).toEqual([]);
   });
 });

@@ -4,8 +4,8 @@
  *
  *   curl ...gpg | apt-key ; apt install celilo-bootstrap
  *
- * This is the production deploy path for celilo-mgr (v2/CELILO_APT_PACKAGE.md,
- * v2/CELILO_BOOTSTRAP_VIRTUAL_PACKAGE.md). It validates the bits the
+ * This is the production deploy path for celilo-mgr (openspec/specs/apt-package-install/spec.md,
+ * openspec/specs/bootstrap-meta-package/spec.md). It validates the bits the
  * celilo-mgmt self-deploy test (modules/celilo-mgmt/e2e) can't reach,
  * because that test runs celilo as root:
  *

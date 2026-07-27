@@ -336,7 +336,7 @@ async function deployModuleImpl(
   // events and prompts via clack. Other responder shapes (Claude
   // subagent, `celilo events respond` from another shell, autoresponder
   // daemon) compete on the bus; first reply wins. See
-  // infra/design/INTERACTIVE_DEPLOYS_VIA_BUS.md.
+  // infra/openspec/changes/interactive-deploys-via-event-bus/proposal.md.
   const terminalResponder = process.stdin.isTTY
     ? (await import('./terminal-responder')).startTerminalResponder()
     : null;
@@ -773,7 +773,7 @@ async function deployModuleImpl(
 
       // Fan out the module's base-module aspect (if any) per the
       // on_install trigger. Failures here don't fail the primary
-      // deploy — D4 in v2/CELILO_BASE.md: aspects are idempotent
+      // deploy — D4 in openspec/specs/base-module-aspects/spec.md: aspects are idempotent
       // and forward-progress; a partial fleet update is expected to
       // converge on the next fan-out. We log the result instead.
       const aspectOutcome = await maybeRunAspectForTrigger({
@@ -906,7 +906,7 @@ async function deployModuleImpl(
     // Record the module's deployed system(s) now that the IP is known for every
     // provider type (machine / proxmox IPAM / DO outputs). This populates
     // ctx.systems for on_install and is the source of truth for system.created
-    // and DNS (v2/MODULE_SYSTEMS_ADDRESSING.md). API-only modules record none.
+    // and DNS (openspec/specs/module-systems-addressing/spec.md). API-only modules record none.
     {
       const { recordDeployedSystemForModule } = await import('./deployed-systems');
       const recorded = await recordDeployedSystemForModule(
@@ -1192,7 +1192,7 @@ async function deployModuleImpl(
 
         // Inject the machine's IP as ip.primary for hooks that still read it
         // (firewall NAT target, etc.). The host's address for hooks now comes
-        // from ctx.systems (v2/MODULE_SYSTEMS_ADDRESSING.md), recorded into
+        // from ctx.systems (openspec/specs/module-systems-addressing/spec.md), recorded into
         // module_systems during generate — no target_ip is written here.
         if (machineId) {
           const { getMachine } = await import('./machine-pool');
@@ -1257,6 +1257,48 @@ async function deployModuleImpl(
             error: installResult.error,
           };
         }
+
+        // Persist on_install string outputs as secrets on this module — same
+        // as the validate_config / container_created paths above. caddy relies
+        // on this to publish its firewall external IP (`public_ip`) so
+        // public_web.register_route can point a new hostname's public A record
+        // at it (M1 / #328).
+        if (Object.keys(installResult.outputs).length > 0) {
+          const { secrets: st } = await import('../db/schema');
+          const { encryptSecret } = await import('../secrets/encryption');
+          const mk = await getOrCreateMasterKey();
+          for (const [key, value] of Object.entries(installResult.outputs)) {
+            if (typeof value !== 'string') continue;
+            const encrypted = encryptSecret(value, mk);
+            const existing = db
+              .select()
+              .from(st)
+              .where(and(eq(st.moduleId, moduleId), eq(st.name, key)))
+              .get();
+            if (existing) {
+              db.update(st)
+                .set({
+                  encryptedValue: encrypted.encryptedValue,
+                  iv: encrypted.iv,
+                  authTag: encrypted.authTag,
+                  updatedAt: new Date(),
+                })
+                .where(eq(st.id, existing.id))
+                .run();
+            } else {
+              db.insert(st)
+                .values({
+                  moduleId,
+                  name: key,
+                  encryptedValue: encrypted.encryptedValue,
+                  iv: encrypted.iv,
+                  authTag: encrypted.authTag,
+                })
+                .run();
+            }
+            log.success(`Stored hook output: ${key}`);
+          }
+        }
       }
 
       // Transition to INSTALLED
@@ -1296,7 +1338,7 @@ async function deployModuleImpl(
       // host — the event path below only covers systems that deploy AFTER the
       // provider (deliveries bind at emit time). Non-providers skip this
       // entirely; their registration rides the system.created event below.
-      // v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md.
+      // openspec/specs/event-driven-hook-subscriptions/spec.md.
       const { isDnsInternalProvider, backfillProviderDns, backfillWebRouteDns } = await import(
         './dns-provider-backfill'
       );
@@ -1326,8 +1368,8 @@ async function deployModuleImpl(
 
       // Announce each deployed system on the bus (D5/D6) — one
       // system.created.<module> per host, so a dns_internal provider's
-      // subscription registers every one (v2/MODULE_SYSTEMS_ADDRESSING.md,
-      // v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md, v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md).
+      // subscription registers every one (openspec/specs/module-systems-addressing/spec.md,
+      // openspec/specs/internal-dns-split-horizon/spec.md, openspec/specs/event-driven-hook-subscriptions/spec.md).
       try {
         const { emitSystemCreated } = await import('./celilo-events');
         for (const sys of getModuleSystems(moduleId, db)) {
@@ -1345,7 +1387,7 @@ async function deployModuleImpl(
 
       // Fan out the module's base-module aspect (if any) per the
       // on_install trigger. Failures here don't fail the primary
-      // deploy — D4 in v2/CELILO_BASE.md: aspects are idempotent
+      // deploy — D4 in openspec/specs/base-module-aspects/spec.md: aspects are idempotent
       // and forward-progress; a partial fleet update is expected to
       // converge on the next fan-out. We log the result instead.
       const aspectOutcome = await maybeRunAspectForTrigger({

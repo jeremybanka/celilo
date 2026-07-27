@@ -1,7 +1,7 @@
 /**
  * Workspace publish — Phase 1 of `celilo publish`.
  *
- * Planner/executor split per v2/PUBLILO_CLI.md Phase 2:
+ * Planner/executor split per openspec/changes/publilo-cli/proposal.md Phase 2:
  *
  *   planWorkspace(opts)  →  WorkspaceItem[]   // pure, no mutations
  *   executeWorkspace(plan, ...)               // mutates package.json,
@@ -325,7 +325,7 @@ export async function verifyPublishedDeps(
  * registry target is configured (a deployed npm-cache-node) AND the
  * package is @celilo/*-scoped, point bun at it via --registry; otherwise
  * publish to the default registry (npmjs — current behavior).
- * v2/NPM_CACHE_NODE.md Phase 3.1 / v2/PUBLILO_CLI.md decision 10.
+ * openspec/changes/private-npm-registry/proposal.md Phase 3.1 / openspec/changes/publilo-cli/proposal.md decision 10.
  */
 export function buildPublishArgs(
   item: Pick<WorkspaceItem, 'name' | 'tag'>,

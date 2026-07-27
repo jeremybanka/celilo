@@ -1,5 +1,5 @@
 /**
- * knot-unbound-internal on_system_event hook (v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md D5).
+ * knot-unbound-internal on_system_event hook (openspec/specs/internal-dns-split-horizon/spec.md D5).
  *
  * celilo's event bridge invokes this hook once per host when a
  * `system.created` / `system.destroyed` event needs handling and this resolver

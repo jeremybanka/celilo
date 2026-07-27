@@ -19,7 +19,7 @@ provides:
         # Consumers (e.g. a dns_internal provider building split-horizon
         # zones) read $capability:dns_registrar.domain_list. Surfacing the
         # KEYS is safe; the values (passwords) are never exposed. See
-        # v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md (D1).
+        # openspec/specs/internal-dns-split-horizon/spec.md (D1).
         - name: domain_list
           type: computed
           value: "keys(secret.ddns_passwords)"

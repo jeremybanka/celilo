@@ -1,5 +1,5 @@
 /**
- * Workspace planner tests — v2/PUBLILO_CLI.md Phase 2 payoff.
+ * Workspace planner tests — openspec/changes/publilo-cli/proposal.md Phase 2 payoff.
  *
  * The planner moved out of the monolithic runPublishPhase precisely so
  * these tests would be possible: no npm subprocesses, no bun publish

@@ -77,6 +77,7 @@ import { handleModuleUpdate } from './commands/module-update';
 import { handleModuleUpgrade } from './commands/module-upgrade';
 import { moduleVerify } from './commands/module-verify';
 import { handleModuleVersion } from './commands/module-version';
+import { handleModuleWhere } from './commands/module-where';
 import { handlePackage } from './commands/package';
 import { handleProxmoxInstanceList } from './commands/proxmox-instance-list';
 import { handleProxmoxInstanceResize } from './commands/proxmox-instance-resize';
@@ -192,6 +193,8 @@ Commands:
   ipam                     Manage IP address and VMID allocations and reservations
   proxmox                  Proxmox cluster introspection (proxmox node list)
   publish                  Publish workspace packages to npm and modules to celilo.computer
+  registry                 Administer the module registry (append-safe publish-token management)
+  token                    Manage contributor identity tokens (idp-issued per-user publish tokens)
   subscribers              Manage build-bus subscribers (cross-machine publish-event delivery)
   api                      Manage remote-API access (principals, grants, authorized_keys)
   completion               Generate shell completion scripts (bash/zsh)
@@ -300,7 +303,7 @@ Description:
   Modules declare \`subscriptions:\` in their manifests; \`celilo module deploy\`
   emits lifecycle events that subscribers react to.
 
-  See infra/design/SQLITE_EVENT_BUS.md for the full design.
+  See infra/openspec/specs/event-bus/spec.md for the full design.
 
 Examples:
   celilo events run                                      # foreground dispatcher
@@ -339,7 +342,7 @@ Description:
   package name glob). The publisher signs every event with the
   subscriber's secret; the receiver verifies before reacting.
 
-  This is the static-config first cut of v2/BUILD_BUS.md — operators
+  This is the static-config first cut of openspec/changes/build-bus-poll-cd/proposal.md — operators
   manage subscribers explicitly. Auto-discovery via the celilo
   registry switchboard is a follow-on.
 
@@ -430,6 +433,79 @@ Examples:
   celilo dns registrations --provider namecheap
 `;
   return { success: true, message: helpText };
+}
+
+function displayRegistryHelp(): CommandResult {
+  const helpText = `
+Celilo - Module Registry Administration
+
+Usage:
+  celilo registry <subcommand> [args...]
+
+Subcommands:
+  token add <token>            Append a publish token (append-safe; never clobbers others)
+  token rm <token>             Remove one publish token, leaving the rest intact
+  owner list                   List the module-owner table (who may publish what)
+  owner show <module>          Show the owner of one module name
+  owner set <module> <sub>     Reassign a module name to a new owner (admin)
+
+Description:
+  The celilo-registry module's publish_tokens secret is a newline-separated list
+  of bootstrap/admin publish tokens. Editing it with 'module secret set' OVERWRITES
+  the whole list, clobbering every other holder. These commands read-modify-write
+  the list instead.
+
+  The module-owner table (owner *) gates which module NAMES a verified publisher
+  may publish: the first verified publisher of an unclaimed name owns it
+  (first-publish-claims); thereafter only that owner or an admin may publish it.
+  'owner set' is the admin reassignment. These read the admin token from the local
+  publish_tokens list; pass --registry to target a non-default registry.
+
+  Run on the host where celilo-registry is deployed (where the master key lives).
+
+Examples:
+  celilo registry token add ci-token-abc123
+  celilo registry owner list
+  celilo registry owner show homebridge
+  celilo registry owner set homebridge alice
+`;
+
+  return { success: true, message: helpText.trim() };
+}
+
+function displayTokenHelp(): CommandResult {
+  const helpText = `
+Celilo - Contributor Identity Tokens (idp-issued, per-user)
+
+Usage:
+  celilo token <subcommand> [args...]
+
+Subcommands:
+  obtain --user <username>    Mint (or return) a per-user API token for publishing
+  list   --user <username>    List a user's API tokens (metadata only, no secret)
+  revoke <identifier>         Revoke a token by identifier; next publish denied
+
+Options:
+  --user <username>           The idp user the token is bound to
+  --identifier <id>           Token identifier (default: celilo-publish-<user>)
+  --description <text>        Human-readable description (obtain only)
+
+Description:
+  Issues per-user API tokens from the idp (authentik) so a module contributor
+  authenticates publishes AS THEMSELVES — no admin/shared token on their machine.
+  The token is consumed by 'celilo author init'. Shown once at mint; the idp
+  stores it hashed and celilo persists nothing.
+
+  Distinct from 'celilo registry token add/rm', which manages the raw bootstrap
+  publish_tokens list. Run on the host where the idp is deployed (celilo-mgr).
+
+Examples:
+  celilo token obtain --user alice
+  celilo token list --user alice
+  celilo token revoke celilo-publish-alice
+`;
+
+  return { success: true, message: helpText.trim() };
 }
 
 function displayCapabilityHelp(): CommandResult {
@@ -1205,6 +1281,71 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     };
   }
 
+  if (parsed.command === 'registry') {
+    if (parsed.flags.help || parsed.flags.h || !parsed.subcommand) {
+      return displayRegistryHelp();
+    }
+
+    const registryFlagError = checkFlags('registry', parsed.subcommand, parsed.flags, parsed.args);
+    if (registryFlagError) return registryFlagError;
+
+    if (parsed.subcommand === 'token') {
+      const action = parsed.args[0];
+      const tokenArgs = parsed.args.slice(1);
+      const { handleRegistryTokenAdd, handleRegistryTokenRm } = await import(
+        './commands/registry-token'
+      );
+      if (action === 'add') return handleRegistryTokenAdd(tokenArgs);
+      if (action === 'rm') return handleRegistryTokenRm(tokenArgs);
+      return {
+        success: false,
+        error:
+          'Token action required (add or rm)\n\nUsage:\n  celilo registry token add <token>\n  celilo registry token rm <token>',
+      };
+    }
+
+    if (parsed.subcommand === 'owner') {
+      const action = parsed.args[0];
+      const ownerArgs = parsed.args.slice(1);
+      const { handleRegistryOwnerList, handleRegistryOwnerShow, handleRegistryOwnerSet } =
+        await import('./commands/registry-owner');
+      if (action === 'list') return handleRegistryOwnerList(parsed.flags);
+      if (action === 'show') return handleRegistryOwnerShow(ownerArgs, parsed.flags);
+      if (action === 'set') return handleRegistryOwnerSet(ownerArgs, parsed.flags);
+      return {
+        success: false,
+        error:
+          'Owner action required (list, show, or set)\n\nUsage:\n  celilo registry owner list\n  celilo registry owner show <module>\n  celilo registry owner set <module> <owner-sub>',
+      };
+    }
+
+    return {
+      success: false,
+      error: `Unknown registry subcommand: ${parsed.subcommand}\n\nRun "celilo registry --help" for usage`,
+    };
+  }
+
+  if (parsed.command === 'token') {
+    if (parsed.flags.help || parsed.flags.h || !parsed.subcommand) {
+      return displayTokenHelp();
+    }
+
+    const tokenFlagError = checkFlags('token', parsed.subcommand, parsed.flags, parsed.args);
+    if (tokenFlagError) return tokenFlagError;
+
+    const { handleTokenObtain, handleTokenList, handleTokenRevoke } = await import(
+      './commands/token'
+    );
+    if (parsed.subcommand === 'obtain') return handleTokenObtain(parsed.args, parsed.flags);
+    if (parsed.subcommand === 'list') return handleTokenList(parsed.args, parsed.flags);
+    if (parsed.subcommand === 'revoke') return handleTokenRevoke(parsed.args, parsed.flags);
+
+    return {
+      success: false,
+      error: `Unknown token subcommand: ${parsed.subcommand}\n\nRun "celilo token --help" for usage`,
+    };
+  }
+
   if (parsed.command === 'publish') {
     if (parsed.flags.help || parsed.flags.h) {
       return displayPublishHelp();
@@ -1314,6 +1455,8 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return handleModuleList(parsed.flags);
       case 'status':
         return handleModuleStatus(parsed.args);
+      case 'where':
+        return handleModuleWhere(parsed.args, parsed.flags);
       case 'logs':
         return handleModuleLogs(parsed.args, parsed.flags);
       case 'health':
@@ -1705,7 +1848,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
   }
 
   if (parsed.command === 'restore') {
-    // Phase 4 of v2/SYSTEM_BACKUP_TERRAFORM_STATE.md — top-level
+    // Phase 4 of openspec/specs/management-server-backup/spec.md — top-level
     // fresh-bootstrap restore. Distinct from `celilo backup restore
     // <id>` (which restores from a configured storage destination
     // using an existing backup record); this one takes a local file

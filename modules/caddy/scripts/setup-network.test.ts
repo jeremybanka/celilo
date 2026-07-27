@@ -308,21 +308,20 @@ describe('caddySetupNetwork', () => {
     expect(warns.length).toBeGreaterThanOrEqual(2);
   });
 
-  test('throws when ACME polling times out without acquiring all certs', async () => {
-    // The wait loop's purpose is to guarantee downstream consumers see
-    // ready certs. Reporting a warning and continuing was a silent
-    // failure: caddy would land in VERIFIED while https://<host>/
-    // returned a TLS internal_error. Timeout must throw.
+  test('throws loudly on ACME timeout when the public path is NOT wired (genuine failure)', async () => {
+    // A cert that times out AND can't validate — the name doesn't resolve on the
+    // caddy host — is a genuine wiring failure (D2): caddy would land in VERIFIED
+    // while https://<host>/ returned a TLS internal_error. Must stay loud.
     const firewall = makeFirewall({ externalIp: '203.0.113.7', natIp: '10.0.0.1' });
-    // Cert present ONLY for www (its cert-check `ls` returns a path); every other
-    // hostname's cert-check returns empty → stays pending → times out. Diagnose +
-    // the Caddyfile converge (the catch-all) succeed.
+    // Cert present ONLY for www; iamtheinternet.org's cert-check returns empty →
+    // pending → timeout. `getent` fails → hostname doesn't resolve → NOT wired.
     const runner = createMockRunner([
       {
         match: 'www.iamtheinternet.org/www.iamtheinternet.org.crt',
         result: { ok: true, stdout: '/var/lib/caddy/.../www.crt', stderr: '' },
       },
       { match: '.crt', result: { ok: true, stdout: '', stderr: '' } },
+      { match: 'getent', result: { ok: false, stdout: '', stderr: 'not found' } },
       { match: /^ssh /, result: { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '' } },
     ]);
 
@@ -336,7 +335,49 @@ describe('caddySetupNetwork', () => {
         pollIntervalMs: 0,
         acmeTimeoutMs: 1, // sub-millisecond budget — first poll then timeout
       }),
-    ).rejects.toThrow(/ACME timed out .* iamtheinternet\.org/);
+    ).rejects.toThrow(/public path is NOT wired for: .*iamtheinternet\.org/);
+  });
+
+  test('does NOT fail on ACME timeout while certs are still converging (M2)', async () => {
+    // First deploy on a new hostname: the public path IS wired (name resolves,
+    // caddy is serving :80/:443) but the cert hasn't landed within the budget.
+    // This must NOT fail the deploy — it's normal convergence, distinct from
+    // 'unhealthy'. Caddy finishes ACME in the background.
+    const firewall = makeFirewall({ externalIp: '203.0.113.7', natIp: '10.0.0.1' });
+    const runner = createMockRunner([
+      {
+        match: 'www.iamtheinternet.org/www.iamtheinternet.org.crt',
+        result: { ok: true, stdout: '/var/lib/caddy/.../www.crt', stderr: '' },
+      },
+      { match: '.crt', result: { ok: true, stdout: '', stderr: '' } },
+      // getent resolves; ss shows a :443 listener → public path is wired.
+      { match: 'getent', result: { ok: true, stdout: 'iamtheinternet.org 203.0.113.7', stderr: '' } },
+      {
+        match: 'ss -tlnp',
+        result: { ok: true, stdout: 'LISTEN 0 4096 *:443 *:*', stderr: '' },
+      },
+      { match: 'journalctl', result: { ok: true, stdout: 'obtaining certificate', stderr: '' } },
+      { match: /^ssh /, result: { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '' } },
+    ]);
+
+    const result = await caddySetupNetwork({
+      config: baseConfig,
+      systems: baseSystems,
+      logger,
+      capabilities: { firewall },
+      run: runner.run,
+      pollIntervalMs: 0,
+      acmeTimeoutMs: 1,
+    });
+
+    if (typeof result !== 'object' || result === null) {
+      throw new Error('expected caddySetupNetwork to return an output object');
+    }
+    expect(result.public_ip).toBe('203.0.113.7');
+    const convergingWarn = logger.messages.find(
+      (m) => m.level === 'warn' && m.message.includes('still converging'),
+    );
+    expect(convergingWarn).toBeDefined();
   });
 
   test('re-throws MissingProviderInputError unchanged for the framework to catch', async () => {

@@ -148,8 +148,8 @@ The `celilo` script references `celilo/backend/src/cli/index.ts`. After move, it
 
 ### Design docs
 
-- `design/TECHNICAL_DESIGN_MODULE_LIFECYCLE.md` — update file structure examples
-- `design/MODULE_DEVELOPMENT_GUIDE.md` — update import examples
+- `openspec/specs/module-lifecycle/spec.md` — update file structure examples
+- `reference/MODULE_DEVELOPMENT_GUIDE.md` — update import examples
 
 ## Implementation Plan
 

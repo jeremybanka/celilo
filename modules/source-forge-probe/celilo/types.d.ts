@@ -5,7 +5,7 @@
 /**
  * Configuration shape for the source_forge Probe module.
  *
- * E2E probe for v2/FORGEJO_RUNNER.md Phase A. Its on_install hook calls the source_forge capability (issue_runner_token + revoke_runner) against the deployed Forgejo and writes the issued token to a marker file the e2e reads — verifying the capability's real Forgejo API contract before the forgejo-runner module (Phase B) is built on top of it. Hostless: runs only a hook on the management host (like namecheap), no infrastructure of its own.
+ * E2E probe for openspec/specs/forgejo-runner/spec.md Phase A. Its on_install hook calls the source_forge capability (issue_runner_token + revoke_runner) against the deployed Forgejo and writes the issued token to a marker file the e2e reads — verifying the capability's real Forgejo API contract before the forgejo-runner module (Phase B) is built on top of it. Hostless: runs only a hook on the management host (like namecheap), no infrastructure of its own.
  *
  * Fields are derived from `variables.owns` and `variables.imports` in the
  * module manifest. Optional fields (marked with `?`) correspond to variables

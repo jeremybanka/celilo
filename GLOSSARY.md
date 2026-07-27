@@ -207,12 +207,12 @@ infrastructure hosted off-network. See Terms of Art for the three meanings of
 : Atomic state management library used for shared client-side state (sidebar, theme, filters).
 
 **tRPC**
-: Type-safe RPC framework. **Planned in early design docs but never implemented** — there is no tRPC layer in the codebase. Operator-facing remote access is the **SSH-based remote API** (`celilo --remote` / `api-serve`; see `v2/API_COMMUNICATION.md`). Internal type-safety uses shared TypeScript types + Zod validation at boundaries.
+: Type-safe RPC framework. **Planned in early design docs but never implemented** — there is no tRPC layer in the codebase. Operator-facing remote access is the **SSH-based remote API** (`celilo --remote` / `api-serve`; see `openspec/changes/replace-ssh-cli-api/proposal.md`). Internal type-safety uses shared TypeScript types + Zod validation at boundaries.
 
 ## Operations
 
 **Remote API** (`celilo --remote`)
-: Drive celilo on the management server from a client over SSH, instead of screen-scraping `ssh <host> celilo …`. A typed, streamed NDJSON protocol with per-operation authz and mid-run interviews. Client: `celilo --remote <ssh-dest> <command>` (or `CELILO_REMOTE`). Full design: `v2/API_COMMUNICATION.md`.
+: Drive celilo on the management server from a client over SSH, instead of screen-scraping `ssh <host> celilo …`. A typed, streamed NDJSON protocol with per-operation authz and mid-run interviews. Client: `celilo --remote <ssh-dest> <command>` (or `CELILO_REMOTE`). Full design: `openspec/changes/replace-ssh-cli-api/proposal.md`.
 
 **`api-serve`**
 : The server side of the remote API — `celilo api-serve --principal=<id>`, run by sshd as the **forced command** for an enrolled key. Authorizes each command against the principal's grants (deny-by-default), runs it, streams the result back. Not an operator-typed command; it's the SSH entry point.

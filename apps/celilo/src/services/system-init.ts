@@ -199,7 +199,7 @@ export function initializeSystem(
   }
 
   // Explicit init marker. Network/DNS addressing is no longer seeded with
-  // defaults (v2/NETWORK_CONFIG_TO_FIREWALL.md), so we can't key
+  // defaults (openspec/specs/progressive-zone-disclosure/spec.md), so we can't key
   // "is this system initialized?" off a network row anymore. Write a
   // dedicated sentinel instead. additionalProperties:true in the schema
   // permits this non-schema key.
@@ -238,7 +238,7 @@ export function loadExistingConfiguration(db: DbClient): Record<string, string> 
  * Keys off the explicit `system.initialized` sentinel written by
  * initializeSystem(). Earlier this checked for a seeded network zone
  * subnet, but network/DNS addressing is no longer defaulted
- * (v2/NETWORK_CONFIG_TO_FIREWALL.md), so a fresh init leaves those
+ * (openspec/specs/progressive-zone-disclosure/spec.md), so a fresh init leaves those
  * rows absent.
  *
  * @param db - Database instance

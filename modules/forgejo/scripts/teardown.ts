@@ -1,7 +1,7 @@
 /**
  * forgejo — on_uninstall hook.
  *
- * Phase 1.5 of v2/CI_PIPELINE.md: unwind the firewall DNAT rule for
+ * Phase 1.5 of openspec/specs/forgejo-runner/spec.md: unwind the firewall DNAT rule for
  * git-over-SSH alongside the Phase 1.2 Caddy route. Order of
  * operations is the inverse of setup's install:
  *
@@ -49,7 +49,7 @@ export async function forgejoTeardown(deps: ForgejoTeardownDeps): Promise<void> 
   const { config, systems, logger, capabilities } = deps;
   // The forgejo container's own IPv4 (already CIDR-stripped) from the
   // deployed-systems model. Empty when the module never deployed a host —
-  // teardown then just skips the IP-keyed cleanup. v2/MODULE_SYSTEMS_ADDRESSING.md.
+  // teardown then just skips the IP-keyed cleanup. openspec/specs/module-systems-addressing/spec.md.
   const containerIp = systems[0]?.ipv4_address ?? '';
 
   // 1. Close the SSH port forward. (Phase 1.5)

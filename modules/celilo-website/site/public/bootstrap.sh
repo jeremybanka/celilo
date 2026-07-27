@@ -35,7 +35,7 @@
 # management server" path — it primes the box for the celilo-mgmt
 # module's deploy to take over from there.
 #
-# v2/MANAGEMENT_AS_NETAPP.md Phase 3.
+# openspec/specs/management-as-module/spec.md Phase 3.
 
 set -euo pipefail
 
@@ -111,7 +111,7 @@ if [ "$(uname -s)" = "Linux" ]; then
     warn "Detected a non-Debian/Ubuntu Linux. The CLI will install, but"
     warn "  'celilo module deploy celilo-mgmt' currently only ships Ansible"
     warn "  tasks for apt-based distros and macOS. Track support for your"
-    warn "  distro in v2/MANAGEMENT_AS_NETAPP.md (open question on OS coverage)."
+    warn "  distro in openspec/specs/management-as-module/spec.md (open question on OS coverage)."
   fi
 fi
 

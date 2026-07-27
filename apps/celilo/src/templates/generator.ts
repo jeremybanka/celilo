@@ -158,7 +158,7 @@ export function getOutputFilename(templateFilename: string): string {
  *     a no-op and a real change an in-place UPDATE — never the destructive
  *     REPLACE the terraform-safety guard (create-only, see terraform-safety.ts)
  *     rejects. terraform = birth DNS, the `dns-client-config` aspect = ongoing
- *     DNS. The per-type lists are in the callback. See v2/LXC_INTERNAL_DNS.md.
+ *     DNS. The per-type lists are in the callback. See openspec/specs/lxc-dns-at-birth/spec.md.
  *
  * Anchored on the resource's opening line — it never brace-matches the nested
  * disk/network/features blocks, so it's robust to attribute order/formatting.
@@ -736,7 +736,7 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
 
   // Dedicated DNS-ingress IP (ISS-0156). A dns_internal provider now deploys into
   // a PROTECTED zone (dmz) so it can see protected-zone query sources for
-  // split-horizon views (v2/INTERNAL_DNS_ZONE_VIEWS.md). `internal` devices have
+  // split-horizon views (openspec/specs/internal-dns-zone-views/spec.md). `internal` devices have
   // no route into the 10-net, so they reach the resolver through a firewall DNAT
   // on a dedicated `internal`-subnet address. A module opts in by declaring a
   // `dns_ingress_ip` infrastructure variable; we allocate a free IP from the

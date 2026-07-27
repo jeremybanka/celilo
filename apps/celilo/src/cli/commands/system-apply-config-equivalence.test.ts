@@ -1,5 +1,5 @@
 /**
- * End-to-end equivalence test for v2/MANAGEMENT_AS_NETAPP.md Phase 2.
+ * End-to-end equivalence test for openspec/specs/management-as-module/spec.md Phase 2.
  *
  * The spec calls for "celilo system apply-config" to write the same
  * systemConfig state that the legacy `celilo system init` produces,

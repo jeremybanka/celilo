@@ -33,4 +33,4 @@ requests happen, and where releases originate. It removes a dependency on an
 outside service and turns the project's own infrastructure into the proof that
 the infrastructure works.
 
-<!-- ponytail: starter content — source of record: v2/CI_PIPELINE.md -->
+<!-- ponytail: starter content — source of record: openspec/specs/forgejo-runner/spec.md -->

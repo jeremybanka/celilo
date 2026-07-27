@@ -326,7 +326,7 @@ async function performModuleRemove(
     }
   })();
 
-  // Announce teardown on the bus (D5, v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md). A
+  // Announce teardown on the bus (D5, openspec/specs/event-driven-hook-subscriptions/spec.md). A
   // dns_internal provider's system.destroyed.* subscription runs its
   // on_system_event hook (op: deregister) to remove each host's records.
   if (removedSystems.length > 0) {

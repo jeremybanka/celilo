@@ -247,7 +247,7 @@ celilo ipam ip list-reservations
 - ✅ **Bridge** - From `network.{zone}.bridge` system config
 - ✅ **VM Resources** - cores, memory, disk, storage from manifest defaults
 
-See [../../design/MODULE_DEVELOPMENT_GUIDE.md](../../design/MODULE_DEVELOPMENT_GUIDE.md) for complete zero-config documentation.
+See [../../reference/MODULE_DEVELOPMENT_GUIDE.md](../../reference/MODULE_DEVELOPMENT_GUIDE.md) for complete zero-config documentation.
 
 ### Database Location
 
@@ -262,7 +262,7 @@ See [../../design/MODULE_DEVELOPMENT_GUIDE.md](../../design/MODULE_DEVELOPMENT_G
 
 ### Testing Strategy
 
-**Three test tiers** (see [TESTING_STRATEGY.md](../../design/TESTING_STRATEGY.md) for details):
+**Three test tiers** (see [TESTING_STRATEGY.md](../../reference/TESTING_STRATEGY.md) for details):
 
 **Tier 1: Unit Tests** (< 1 second)
 ```bash
@@ -1539,9 +1539,9 @@ When debugging issues, check:
 
 **Documentation**:
 - [CLAUDE.md](../../CLAUDE.md) - Engineering standards
-- [TESTING_STRATEGY.md](../../design/TESTING_STRATEGY.md) - Testing approach
-- [IDENTIFIER_NAMING_CONVENTIONS.md](../../design/IDENTIFIER_NAMING_CONVENTIONS.md) - Naming rules
-- [TEMPLATE_VARIABLE_SYNTAX.md](../../design/TEMPLATE_VARIABLE_SYNTAX.md) - Variable syntax
+- [TESTING_STRATEGY.md](../../reference/TESTING_STRATEGY.md) - Testing approach
+- [IDENTIFIER_NAMING_CONVENTIONS.md](../../reference/IDENTIFIER_NAMING_CONVENTIONS.md) - Naming rules
+- [TEMPLATE_VARIABLE_SYNTAX.md](../../reference/TEMPLATE_VARIABLE_SYNTAX.md) - Variable syntax
 
 **Debugging Tools**:
 - Drizzle Studio: `bun run db:studio`

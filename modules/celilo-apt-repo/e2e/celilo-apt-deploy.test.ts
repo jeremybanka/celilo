@@ -3,8 +3,8 @@
  * via the apt_publish endpoint, and a fresh sim node can `apt install
  * celilo` from it end-to-end.
  *
- * This is the v2/CELILO_APT_PACKAGE.md Phase 4 test, which is also
- * v2/CELILO_MGMT_MIGRATION.md's P5 prerequisite.
+ * This is the openspec/specs/apt-package-install/spec.md Phase 4 test, which is also
+ * openspec/specs/management-server-backup/spec.md's P5 prerequisite.
  *
  * Topology: direct-internet (fw-main only, no greenwave)
  *   fw-main      192.168.0.254   iptables NAT + external routing

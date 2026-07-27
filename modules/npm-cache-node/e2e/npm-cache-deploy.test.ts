@@ -4,7 +4,7 @@
 /**
  * E2E test: npm-cache-node deploys and serves as a pass-through cache.
  *
- * Phase 1 scope per v2/NPM_CACHE_NODE.md testing strategy. Covers
+ * Phase 1 scope per openspec/changes/private-npm-registry/proposal.md testing strategy. Covers
  * the foundational read-cache stages (1, 3-6 from the doc — stage
  * 2 in the doc is the `npm_registry` capability check, which lands
  * in Phase 4 and is skipped here). All `bun add` ops happen from
@@ -328,7 +328,7 @@ describe('npm-cache-node deploy', () => {
   // When upstream is unreachable, even a cache-hit-on-tarball install
   // can't complete because the packument lookup goes upstream every
   // time. That's a real omission, but graceful-on-upstream-down is a
-  // Phase 2+ feature (see v2/NPM_CACHE_NODE.md "Phase 2 — Security
+  // Phase 2+ feature (see openspec/changes/private-npm-registry/proposal.md "Phase 2 — Security
   // scan daemon" / Phase-3+ planning notes — packument caching with
   // stale-fallback lands when the security scanner needs it).
   //
@@ -381,7 +381,7 @@ describe('npm-cache-node deploy', () => {
     progress.done('upstream-down behavior verified');
   }, 240_000);
 
-  // ── Stage 5: private-publish round-trip (v2/NPM_CACHE_NODE.md Phase 3.1) ──
+  // ── Stage 5: private-publish round-trip (openspec/changes/private-npm-registry/proposal.md Phase 3.1) ──
   //
   // The write path. Publish a synthetic @celilo/dummy@0.1.0 to the
   // deployed cache with the operator token, then prove the LAN-internal

@@ -63,6 +63,14 @@ const DOC_RESOURCES: ResourceEntry[] = [
     load: () => readDoc('GLOSSARY.md'),
   },
   {
+    uri: 'guide://versioning',
+    name: 'Module Versioning',
+    description:
+      'When to bump manifest.yml#version (X.Y.Z) vs the auto-assigned +N recipe revision — read before you publish.',
+    mimeType: 'text/markdown',
+    load: () => readDoc('MODULE_VERSIONING.md'),
+  },
+  {
     uri: 'schema://manifest',
     name: 'manifest.yml JSON Schema',
     description: 'JSON Schema for a module manifest.yml.',

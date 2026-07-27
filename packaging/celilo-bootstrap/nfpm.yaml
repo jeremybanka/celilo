@@ -1,7 +1,7 @@
 # nfpm spec for the celilo-bootstrap meta-package.
 #
 # Build with:  bash packaging/celilo-bootstrap/scripts/build-deb.sh
-# See v2/CELILO_BOOTSTRAP_VIRTUAL_PACKAGE.md.
+# See openspec/specs/bootstrap-meta-package/spec.md.
 #
 # arch is `all` — the meta-package itself ships no binaries; the
 # `Depends: celilo (= <version>)` pulls the right-arch base deb.
@@ -65,7 +65,7 @@ contents:
   # invoke apt/dpkg; the celilo-mgmt deploy's Ansible does). This script runs
   # the deploy OUTSIDE the dpkg transaction — waits for the apt lock to clear,
   # then deploys. Invoked by the systemd oneshot (real boxes) or detached by
-  # the postinst (no systemd). See v2/CELILO_BOOTSTRAP_VIRTUAL_PACKAGE.md.
+  # the postinst (no systemd). See openspec/specs/bootstrap-meta-package/spec.md.
   - src: ./scripts/deploy-once.sh
     dst: /usr/lib/celilo-bootstrap/deploy-once.sh
     file_info:

@@ -4,7 +4,7 @@ SQLite-backed pub/sub for single-host systems. Persistent event log,
 subprocess or in-process handlers, query/reply, typed event registry.
 Bun-first.
 
-See [`infra/design/SQLITE_EVENT_BUS.md`](../../design/SQLITE_EVENT_BUS.md)
+See [`infra/openspec/specs/event-bus/spec.md`](../../openspec/specs/event-bus/spec.md)
 for the full design.
 
 ## Quick start

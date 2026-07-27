@@ -34,7 +34,7 @@ RUN update-ca-certificates
 # AND /etc/environment so Ansible's SSH-invoked npm — a session that does NOT
 # inherit Docker ENV — also picks it up via pam_env. Without this, a module's
 # `npm install` against the npm-registry-sim fails SELF_SIGNED_CERT_IN_CHAIN.
-# (v2/EVENT_DRIVEN_HOOK_SUBSCRIPTIONS.md L6.)
+# (openspec/specs/event-driven-hook-subscriptions/spec.md L6.)
 ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt
 RUN echo 'NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt' >> /etc/environment
 

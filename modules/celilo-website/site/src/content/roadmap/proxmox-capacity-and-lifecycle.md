@@ -35,4 +35,4 @@ restart-based, so a brief downtime is expected and confirmed. This is how you
 evacuate a failing node or make room, and the recorded intent is reconciled
 against Proxmox afterward so the two never drift.
 
-<!-- ponytail: starter content — source of record: v2/PROXMOX_CAPACITY_AND_LIFECYCLE.md -->
+<!-- ponytail: starter content — source of record: openspec/changes/proxmox-capacity-lifecycle/proposal.md -->

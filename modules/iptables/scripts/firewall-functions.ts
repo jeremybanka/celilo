@@ -1,5 +1,5 @@
 /**
- * iptables Firewall Capability Functions (converge model — v2/UNIFIED_MANAGEMENT.md)
+ * iptables Firewall Capability Functions (converge model — openspec/changes/unified-management-no-ssh/proposal.md)
  *
  * exposeService/unexposeService register the desired forward into the shared-core
  * port-forward registry (the injected `PortForwardStore`), then CONVERGE: render

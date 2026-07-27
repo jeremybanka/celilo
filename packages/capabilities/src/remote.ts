@@ -3,7 +3,7 @@
  *
  * The SINGLE seam that builds an `ssh root@<host> <cmd>` invocation. Module
  * hooks call these typed primitives instead of hand-building SSH strings —
- * see v2/UNIFIED_MANAGEMENT.md ("modules never SSH"). Raw SSH lives only here
+ * see openspec/changes/unified-management-no-ssh/proposal.md ("modules never SSH"). Raw SSH lives only here
  * and in Ansible's transport; everything a hook needs against a remote box
  * routes through a primitive built on `remoteExec`.
  *
@@ -225,7 +225,7 @@ export function runAppCommandWithSecret(
 /**
  * Converge a runtime-computed config file onto a system: write it, validate it,
  * activate it, and roll back on failure — all in one atomic on-box script (one
- * SSH round-trip). This is the "converge" primitive of v2/UNIFIED_MANAGEMENT.md
+ * SSH round-trip). This is the "converge" primitive of openspec/changes/unified-management-no-ssh/proposal.md
  * for config whose *content* is computed at hook-time from celilo's DB (caddy's
  * Caddyfile from `web_routes`, knot's Unbound views from the DNS ledger, the
  * firewall's ruleset from the port-forward registry) — content a static Ansible

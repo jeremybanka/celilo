@@ -8,7 +8,7 @@
  * integration (a later step) decide how refs map onto live data.
  *
  * The function allow-list is the v1 set from
- * v2/INTERNAL_DNS_DHCP_AND_SPLIT_HORIZON.md (D1.1):
+ * openspec/specs/internal-dns-split-horizon/spec.md (D1.1):
  *   keys, values, map, concat, unique, format
  *
  * Secret-projection rule: `values(secret.*)` is rejected — it would leak

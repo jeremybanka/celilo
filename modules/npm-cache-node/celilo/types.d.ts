@@ -5,7 +5,7 @@
 /**
  * Configuration shape for the NPM Cache Node module.
  *
- * Self-hosted npm registry as a pass-through cache. Phase 1 of v2/NPM_CACHE_NODE.md ships the read-side: proxy npm registry requests to upstream (npmjs.com by default), store on disk by scope/name/version, serve subsequent hits from cache. Later phases add the security-scan daemon, write-through publish with forwarding policy, the `npm_registry` capability for downstream modules (notably the Forgejo Actions runner), peer chaining, and the validation-signal endpoint.
+ * Self-hosted npm registry as a pass-through cache. Phase 1 of openspec/changes/private-npm-registry/proposal.md ships the read-side: proxy npm registry requests to upstream (npmjs.com by default), store on disk by scope/name/version, serve subsequent hits from cache. Later phases add the security-scan daemon, write-through publish with forwarding policy, the `npm_registry` capability for downstream modules (notably the Forgejo Actions runner), peer chaining, and the validation-signal endpoint.
  *
  * Fields are derived from `variables.owns` and `variables.imports` in the
  * module manifest. Optional fields (marked with `?`) correspond to variables

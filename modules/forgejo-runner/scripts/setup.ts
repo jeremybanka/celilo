@@ -1,5 +1,5 @@
 /**
- * on_install hook for the forgejo-runner module (v2/FORGEJO_RUNNER.md Phase B).
+ * on_install hook for the forgejo-runner module (openspec/specs/forgejo-runner/spec.md Phase B).
  *
  * By the time this runs, Ansible has already installed the forgejo-runner
  * binary, config, and (unstarted) systemd unit. Registration can't go through

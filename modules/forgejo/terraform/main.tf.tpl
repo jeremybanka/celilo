@@ -16,7 +16,7 @@ provider "proxmox" {
 
 # Forgejo LXC.
 #
-# Phase 1.1 of v2/CI_PIPELINE.md. Mirrors the authentik module's
+# Phase 1.1 of openspec/specs/forgejo-runner/spec.md. Mirrors the authentik module's
 # proxmox_lxc shape — same network model (app zone, eth0 bridged to
 # the vlan-tagged bridge), same ssh_public_keys boilerplate, same
 # unprivileged container. Only the size differs: 4G/2c/40G to fit

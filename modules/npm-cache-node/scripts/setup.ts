@@ -1,5 +1,5 @@
 /**
- * npm-cache-node on_install hook — Phase 1 of v2/NPM_CACHE_NODE.md.
+ * npm-cache-node on_install hook — Phase 1 of openspec/changes/private-npm-registry/proposal.md.
  *
  * Wires three capability calls:
  *
@@ -69,7 +69,7 @@ export function internalNpmHostname(npmCacheFqdn: string): string {
 export async function npmCacheNodeSetup(deps: NpmCacheNodeSetupDeps): Promise<void> {
   const { config, systems, logger, capabilities } = deps;
 
-  // The cache's own host (v2/MODULE_SYSTEMS_ADDRESSING.md) —
+  // The cache's own host (openspec/specs/module-systems-addressing/spec.md) —
   // ipv4_address is already CIDR-stripped.
   const containerIp = systems[0]?.ipv4_address ?? '';
   if (!containerIp) {
