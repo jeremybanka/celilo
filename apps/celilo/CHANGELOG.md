@@ -1,5 +1,33 @@
 # @celilo/cli
 
+## 0.13.0
+
+### Minor Changes
+
+- e50ff32: feat(zones): recognize celilo's control-plane network (`secure-mgmt`)
+
+  `trustedSubnets` — what lets celilo reach every segmented tier through a
+  default-DROP FORWARD chain — was hardcoded to `network.internal.subnet`, assuming
+  the management server lives on the internal LAN. When it doesn't, celilo's own
+  control plane is trusted by nothing and its network is absent from the internal
+  resolver's split-horizon views, so internal names resolve publicly and can't be
+  hairpinned.
+
+  Adds `secure-mgmt` to the zone taxonomy (a placement zone and the control-plane
+  tier, outside the dmz→app→secure data-plane chain) and derives trusted sources
+  from where `celilo-mgmt` is actually deployed. Absent information falls back to
+  today's behaviour, so existing installs are unchanged.
+
+### Patch Changes
+
+- a8e9d5f: Aspect fan-out reaches the management box over Ansible's local connection.
+
+  celilo registers itself in the machine pool as `root@127.0.0.1` with no SSH key,
+  because Ansible reaches it locally. The aspect fan-out built its inventory
+  without the `local` flag the module-deploy path sets, so it tried to SSH to
+  itself with a 0-byte key file and the host went UNREACHABLE. writeTemporarySshKey
+  now refuses to write an empty key instead of deferring the failure to ssh.
+
 ## 0.12.1
 
 ### Patch Changes

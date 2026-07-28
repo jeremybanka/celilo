@@ -1,5 +1,13 @@
 # @celilo/mcp-dev-server
 
+## 0.2.1
+
+### Patch Changes
+
+- 869be50: Add `secure-mgmt` to the zones a scaffolded module can declare, so module authors
+  can target celilo's control-plane tier. The scaffolder and its manifest schema
+  enumerated the zones independently of the core taxonomy and had drifted.
+
 ## 0.2.0
 
 ### Minor Changes
