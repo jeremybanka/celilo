@@ -38,7 +38,7 @@ locally first.
 ## 4. Monitor scheduling and execution
 
 - [x] 4.1 Extract a non-interactive path through `apps/celilo/src/services/health-runner.ts` — no FuelGauge, injectable logger, hard per-run timeout
-- [ ] 4.2 Reuse the existing `mapConcurrent` / `HEALTH_CHECK_CONCURRENCY` cap (health-runner.ts) in the monitor sweep — the primitive exists; the sweep does not yet (spec: `module-health-checks` → *Local execution with SSH for remote checks*, MODIFIED)
+- [x] 4.2 Reuse the existing `mapConcurrent` / `HEALTH_CHECK_CONCURRENCY` cap (health-runner.ts) in the monitor sweep — the primitive exists; the sweep does not yet (spec: `module-health-checks` → *Local execution with SSH for remote checks*, MODIFIED)
 - [x] 4.2a Ensure a scheduled run does NOT transition module state; only `celilo module health` does (D15)
 - [x] 4.3 Implement `runModuleMonitor` → `{ outcome, failingKeys, items }`, mapping `health_check` items to keys per D4
 - [x] 4.4 Implement `runBuiltinMonitor` wrapping one `services/audit/*` check, producing `builtin:<check>/<target>` keys
@@ -47,7 +47,7 @@ locally first.
 - [ ] 4.6 Subscribe the monitor sweep to `timer.tick.5m` (due-selection done in `alerting/sweep.ts`; bus wiring pending — needs the group-5 reconciler to have anything to do)
 - [ ] 4.7 Auto-create a monitor on deploy when the manifest declares an interval and none exists; never overwrite an operator-set interval
 - [ ] 4.8 Resolve a monitor's alerts when it is deleted or disabled
-- [ ] 4.9 Unit tests for group 4, including the *Run reports nothing failing* vs *SSH times out* distinction
+- [x] 4.9 Unit tests for group 4, including the *Run reports nothing failing* vs *SSH times out* distinction
 
 ## 5. Alert lifecycle
 
@@ -58,7 +58,7 @@ locally first.
 - [ ] 5.5 Implement ack (stops escalation, alert stays firing, records person and time)
 - [ ] 5.6 Implement silence (`silenced_until`, expiring, audited) as distinct from ack and suppression
 - [ ] 5.7 Implement resolution fan-out: all-clear to every route that received a notification; silence for alerts that never notified
-- [ ] 5.8 Unit tests covering every scenario in `specs/alerting/spec.md` — particularly the three *failed runs resolve nothing* cases
+- [x] 5.8 Unit tests covering every scenario in `specs/alerting/spec.md` — particularly the three *failed runs resolve nothing* cases
 
 ## 6. Suppression
 
