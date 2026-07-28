@@ -811,6 +811,34 @@ This project is in early development with:
 1. **Workspace stale-version**: a package source change since the last `package.json` bump while the current version is on npm — would cause `bun publish` to silently no-op.
 2. **Module stale-manifest**: source files in a module changed after the last `manifest.yml` commit — the registry would publish stale code under an unchanged version.
 
+### ⚠️ Changesets — decided at PR time, NOT at publish time
+
+**Every PR that changes a published workspace package MUST carry a changeset.**
+This is part of "done" for the PR, not something to sort out later at release:
+without one the release never bumps or publishes the change, so it sits in
+`main` looking shipped and never reaches the fleet.
+
+Which bucket you're in is decided by what you touched:
+
+| Changed | What it needs |
+|---|---|
+| A published workspace package (`apps/celilo` = `@celilo/cli`, `packages/*`) | a changeset in `.changeset/` |
+| A module (`modules/<id>/**`) | bump `manifest.yml#version` — **NOT** a changeset |
+| Both | both, as separate concerns |
+
+**ALWAYS read `.changeset/config.json`'s `ignore` list first.** `@celilo/e2e`
+is ignored — naming an ignored package in a changeset **breaks the release
+workflow**. Bump its `package.json` by hand instead. (This is not
+hypothetical: it broke release run 917, fixed by PR #368.)
+
+Modules ship via the celilo registry, not npm, so a module content change needs
+a real `manifest.yml#version` bump (a fix is a patch). The `+N` suffix is an
+auto-assigned build revision — never write it, and never let it stand in for a
+content bump: consumers can't `require` it.
+
+Pick the semver bump with the operator — patch-vs-minor-vs-major is their call,
+not one to make alone.
+
 ### Recommended flow
 
 ```bash
