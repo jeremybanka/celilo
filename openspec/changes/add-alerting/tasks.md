@@ -94,7 +94,7 @@ locally first.
 - [ ] 9.1 `celilo person add|list|remove|edit` — addressed by name, no UUIDs shown
 - [ ] 9.2 `celilo route add|list|remove|test`
 - [ ] 9.3 `celilo escalation-policy add|list|remove|edit`
-- [ ] 9.4 `celilo monitor list|enable|disable|set-interval|run`
+- [x] 9.4 `celilo monitor list|enable|disable|set-interval|run`
 - [ ] 9.5 `celilo alerts` — `list` done (flat table + `--json`, D14); `ack|silence|resolve` pending
 - [ ] 9.5a Add the observed-health column to `celilo module list`, derived from live alert state: healthy / failing(n) / suppressed / not observed (D15)
 - [ ] 9.6 Raise any missing required value as an event-bus interview question — no new direct stdin prompts (CLAUDE.md)

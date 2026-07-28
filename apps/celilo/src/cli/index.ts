@@ -179,6 +179,7 @@ Commands:
   status                   Show system and module status
   audit                    Top-level alias for 'system audit'
   alerts                   View alerts raised by monitors
+  monitor                  Manage what celilo watches (health checks on a schedule)
   events                   SQLite event-bus operations (status, tail, run dispatcher, etc.)
   capability               View registered module capabilities
   dns                      View DNS bookkeeping (registrations ledger)
@@ -1707,6 +1708,11 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
           error: `Unknown subscribers subcommand: ${parsed.subcommand}\n\nRun "celilo subscribers --help" for usage.`,
         };
     }
+  }
+
+  if (parsed.command === 'monitor') {
+    const { handleMonitor } = await import('./commands/monitor');
+    return handleMonitor(parsed.subcommand, parsed.args, parsed.flags);
   }
 
   if (parsed.command === 'alerts') {

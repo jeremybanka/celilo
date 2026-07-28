@@ -1410,6 +1410,36 @@ export const COMMANDS: CommandDef[] = [
     ],
   },
   {
+    name: 'monitor',
+    description: 'Manage what celilo watches (health checks on a schedule)',
+    subcommands: [
+      { name: 'list', description: 'List configured monitors' },
+      {
+        name: 'add',
+        description: 'Watch a module or built-in check',
+        args: [{ name: 'target', description: 'Module id or built-in check name' }],
+        flags: [
+          { name: 'interval', description: 'Cadence, e.g. 15m, 1h, 1d', takesValue: true },
+        ],
+      },
+      {
+        name: 'run',
+        description: 'Run a monitor now',
+        args: [{ name: 'target', description: 'Module id or built-in check name' }],
+      },
+      {
+        name: 'enable',
+        description: 'Enable a monitor',
+        args: [{ name: 'target', description: 'Module id or built-in check name' }],
+      },
+      {
+        name: 'disable',
+        description: 'Disable a monitor and resolve its alerts',
+        args: [{ name: 'target', description: 'Module id or built-in check name' }],
+      },
+    ],
+  },
+  {
     name: 'alerts',
     description: 'View and manage alerts raised by monitors',
     subcommands: [

@@ -1,0 +1,159 @@
+/**
+ * `celilo monitor` — what celilo is watching, and running a check on demand.
+ *
+ * Thin adapter (Rule 10.5): parse, delegate, format. The scheduling decisions
+ * live in services/alerting/, and this command composes the real health runner
+ * and audit checks into the injectable deps `runOneMonitor` expects.
+ */
+
+import { getDb } from '../../db/client';
+import type { MonitorKind } from '../../db/schema';
+import { parseIntervalMinutes } from '../../manifest/schema';
+import { runBuiltinCheckForMonitor } from '../../services/alerting/builtin-source';
+import { loadModuleCoverage } from '../../services/alerting/coverage-source';
+import { HEALTH_COVERAGE_CHECK } from '../../services/alerting/health-coverage';
+import {
+  createMonitor,
+  findMonitorByTarget,
+  listMonitors,
+  setMonitorEnabled,
+} from '../../services/alerting/monitors';
+import { runOneMonitor } from '../../services/alerting/run-monitor';
+import { promoteReadyAlerts } from '../../services/alerting/store';
+import type { DriftCategory } from '../../services/audit/types';
+import { runModuleHealthCheck } from '../../services/health-runner';
+import type { CommandResult } from '../types';
+
+/** Grace window before a newly-fired alert may notify. */
+const DEFAULT_GRACE_MS = 60_000;
+
+function buildDeps() {
+  const db = getDb();
+  return {
+    runModuleCheck: (moduleId: string) =>
+      runModuleHealthCheck(moduleId, db, { unattended: true, noInteractive: true }),
+    runBuiltinCheck: (category: DriftCategory) => runBuiltinCheckForMonitor(category),
+    loadModuleCoverage: () => loadModuleCoverage(db),
+    now: () => new Date(),
+    graceMs: DEFAULT_GRACE_MS,
+  };
+}
+
+function handleList(): CommandResult {
+  const rows = listMonitors(getDb());
+  if (rows.length === 0) {
+    console.log('\nNo monitors configured.\n');
+    console.log('A module declaring hooks.health_check.interval gets one on deploy,');
+    console.log('or add one directly:  celilo monitor add <module> --interval 15m\n');
+    return { success: true, message: 'No monitors configured' };
+  }
+
+  const width = Math.max(6, ...rows.map((r) => r.target.length));
+  console.log('');
+  console.log(`${'TARGET'.padEnd(width)}  ${'KIND'.padEnd(14)}  ${'EVERY'.padEnd(6)}  STATE`);
+  for (const monitor of rows) {
+    const state = monitor.enabled ? 'enabled' : 'disabled';
+    const suffix = monitor.lastRunAt ? '' : '  (never run)';
+    const every = `${monitor.intervalMinutes}m`;
+    console.log(
+      `${monitor.target.padEnd(width)}  ${monitor.kind.padEnd(14)}  ${every.padEnd(6)}  ${state}${suffix}`,
+    );
+  }
+  console.log('');
+  return { success: true, message: `${rows.length} monitor(s)` };
+}
+
+function handleAdd(args: string[], flags: Record<string, boolean | string>): CommandResult {
+  const target = args[0];
+  if (!target) {
+    return { success: false, error: 'Usage: celilo monitor add <target> [--interval 15m]' };
+  }
+
+  const db = getDb();
+  if (findMonitorByTarget(db, target)) {
+    return { success: false, error: `A monitor for "${target}" already exists.` };
+  }
+
+  const interval = typeof flags.interval === 'string' ? flags.interval : '15m';
+  const intervalMinutes = parseIntervalMinutes(interval);
+  if (intervalMinutes === null) {
+    return {
+      success: false,
+      error: `Invalid --interval "${interval}". Use a duration like "15m", "1h", or "1d".`,
+    };
+  }
+
+  // A target naming an audit category is a built-in check; anything else is a
+  // module's health_check hook.
+  const kind: MonitorKind =
+    target === HEALTH_COVERAGE_CHECK || target.includes('_') ? 'builtin_check' : 'module_hook';
+
+  createMonitor(db, { kind, target, intervalMinutes });
+  return { success: true, message: `Monitoring ${target} every ${interval}` };
+}
+
+async function handleRun(args: string[]): Promise<CommandResult> {
+  const target = args[0];
+  if (!target) return { success: false, error: 'Usage: celilo monitor run <target>' };
+
+  const db = getDb();
+  const monitor = findMonitorByTarget(db, target);
+  if (!monitor) {
+    return {
+      success: false,
+      error: `No monitor for "${target}".\n\nRun "celilo monitor list" to see configured monitors.`,
+    };
+  }
+
+  const summary = await runOneMonitor(db, monitor, buildDeps());
+  promoteReadyAlerts(db, new Date());
+
+  if (summary.outcome === 'error') {
+    return {
+      success: true,
+      message: `${target}: check could not run — ${summary.errorMessage ?? 'unknown error'}`,
+    };
+  }
+  return {
+    success: true,
+    message: `${target}: ${summary.failingKeyCount} failing, ${summary.resolvedIds.length} resolved`,
+  };
+}
+
+function handleToggle(args: string[], enabled: boolean): CommandResult {
+  const target = args[0];
+  const verb = enabled ? 'enable' : 'disable';
+  if (!target) return { success: false, error: `Usage: celilo monitor ${verb} <target>` };
+
+  const db = getDb();
+  const monitor = findMonitorByTarget(db, target);
+  if (!monitor) return { success: false, error: `No monitor for "${target}".` };
+
+  setMonitorEnabled(db, monitor.id, enabled, new Date());
+  return { success: true, message: `Monitor for ${target} ${enabled ? 'enabled' : 'disabled'}` };
+}
+
+export async function handleMonitor(
+  subcommand: string | undefined,
+  args: string[],
+  flags: Record<string, boolean | string> = {},
+): Promise<CommandResult> {
+  switch (subcommand) {
+    case undefined:
+    case 'list':
+      return handleList();
+    case 'add':
+      return handleAdd(args, flags);
+    case 'run':
+      return handleRun(args);
+    case 'enable':
+      return handleToggle(args, true);
+    case 'disable':
+      return handleToggle(args, false);
+    default:
+      return {
+        success: false,
+        error: `Unknown monitor subcommand: ${subcommand}\n\nUse: list, add, run, enable, disable`,
+      };
+  }
+}
