@@ -3,9 +3,11 @@ name: celilo-release
 description: Ship a committed celilo change all the way to the live fleet — the full publish → .deb → apt → redeploy → verify chain, with the delivery-chain freshness gates baked in. Use when the user wants a fix to actually reach prod/celilo-mgr ("roll this to the fleet", "ship X to prod", "release and deploy", "do the prod rollout", "/celilo-release"). Composes /ship-alpha (publish) and /celilo-deploy (on-server redeploy); owns the .deb+apt middle and the "what changed → what must ship" decision that the sub-skills don't.
 user-invocable: true
 allowed-tools:
-  - Bash
+  - mcp__celilo__*
+  - ToolSearch
   - Read
   - AskUserQuestion
+  - Bash
 ---
 
 # /celilo-release — ship a change to the live fleet, end to end
@@ -99,8 +101,8 @@ above it.
 **[3/6] apt_publish the `.deb` (~10s) — ONLY for a cli change.**
 `POST https://apt.celilo.computer/-/publish` (publicly reachable):
 - `Authorization: Bearer <token>` — token is the `celilo-apt-repo`
-  `upload_token` secret (`sudo -u celilo celilo module secret get
-  celilo-apt-repo upload_token` on celilo-mgr; don't echo it).
+  `upload_token` secret (`celilo_module_secret_list` / the secret-get op via
+  `mcp__celilo__*`; don't echo it).
 - `X-Filename: celilo_<x.y.z-alpha.N>_arm64.deb` — must match
   `^celilo[a-z0-9_.+-]+\.deb$` (NO `:`/`~` — sanitize; reprepro reads the
   real version from the `.deb` control).
@@ -111,13 +113,14 @@ above it.
   `curl -o /dev/null -w '%{http_code}' …/pool/.../celilo_…%7e….deb`.
 
 **[4/6] apt upgrade on celilo-mgr (~1–2 min) — ONLY for a cli change.**
-`sudo apt-get update … && sudo apt-get install -y --only-upgrade celilo`.
-Confirm `celilo --version`. **If the change carried a migration**, verify
-it applied (ISS-0100) — the postinst won't; check the schema / run the
-migrate step before any deploy.
+`celilo_apt_upgrade` — one op: it upgrades the celilo packages **and applies
+pending DB migrations**, so the ISS-0100 "the postinst won't auto-apply"
+caveat does not bite on this path. No `sudo apt-get` by hand. Confirm the
+result afterwards (`celilo_status` / the version in `celilo_module_list`)
+rather than assuming — "it ran" is not verification.
 
 **[5/6] Refresh defs + redeploy (~3–5 min/module).** On celilo-mgr:
-`sudo -u celilo celilo module update` (registry sweep — refreshes ALL defs,
+`celilo_module_update` (registry sweep — refreshes ALL defs,
 auto-applies non-breaking). Then `module deploy <id>` for each module §0
 says needs it, **in dependency order** (provider before consumer; e.g.
 technitium before caddy). Hand off to `/celilo-deploy` for the per-deploy
@@ -153,13 +156,11 @@ regression:
 - **Ask before a workspace version bump** (semver is the operator's call).
   Module manifests auto-revision; alpha during iteration
   ([[feedback_alpha_publishes]]).
-- **The celilo server is reached via the SSH alias in
-  `.claude/celilo-target.json`** (written by `celilo-setup.ts`; the real IP
-  lives only in `~/.ssh/config`, so nothing names or routes to the box here).
-  If `target.vpn.required` and SSH times out, the VPN is down — say so
-  plainly, don't improvise another box (per `/celilo-deploy` §0–§0.2). Every
-  celilo command + log read is `sudo -u celilo` there. Missing file → the
-  operator hasn't run `bun .claude/skills/celilo-setup.ts --ip <ip>` yet.
+- **The celilo server is reached ONE way: the `mcp__celilo__*` tools** (see
+  `/celilo-deploy` §0). No SSH, no alias, no `celilo-target.json`, no local
+  `./celilo`. MCP config is per-session, so this works from any clone or
+  worktree without setup. If those tools are absent from the session that is an
+  MCP-configuration problem — say so and stop; never improvise a transport.
 - **Don't bundle unrelated drift.** If the publish surfaces a pre-existing
   stale workspace package (e.g. an unshipped capabilities fix), surface it
   and let the operator decide scope — shipping it may widen the rollout
