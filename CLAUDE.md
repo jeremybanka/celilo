@@ -2105,6 +2105,28 @@ Resolve review feedback before merging.
 
   Never assume what should be committed. When in doubt, ask first.
 
+  **Standing exception — working an approved OpenSpec change.** Once the user has
+  approved a change's `tasks.md` and implementation is underway, commits at
+  **task-group boundaries** do NOT need per-commit approval. Commit when the group
+  is complete and the gates are green (`bunx tsc --noEmit`, `bunx biome check`, the
+  affected tests), then **report what went in** rather than asking first. The point
+  of 9.5 is that the user is never surprised by a commit's contents — an approved
+  task list already tells them, so stopping at every boundary is friction without
+  information.
+
+  The exception is scoped, and these still require asking:
+  - Anything outside the change's task list (an unrelated fix noticed in passing,
+    a dependency bump, a rename that wasn't specced).
+  - A commit that would be red on any gate — that's Rule 9.4, and no standing
+    approval overrides it.
+  - Anything touching release machinery: `.changeset/` semver levels, version
+    fields, or publish config. Per `feedback_changesets_before_pr`, the semver
+    call is the operator's.
+  - `git push`, opening a PR, or merging. Approval to commit is not approval to
+    publish; see Rule 9.1/9.2.
+
+  Absent an approved change, the default stands: ask first.
+
 ### 10. Functions
 
 **Philosophy**: Functions must be intuitively understandable, easily typeable, and easily testable. They must expose clean public APIs with full and complete typing that are easy to understand without opening the module they are exported from.
