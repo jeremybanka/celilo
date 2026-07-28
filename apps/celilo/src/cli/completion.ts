@@ -37,6 +37,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'commands',
       'dns',
       'completion',
+      'alerts',
       'events',
       'help',
       'hook',
@@ -447,6 +448,11 @@ export async function getCompletions(words: string[], current: number): Promise<
   if (command === 'subscribers' && currentIndex === 1) {
     const subcommands = ['list', 'add', 'remove', 'test', 'serve', 'status'];
     return filterSuggestions(subcommands, args[1] || '');
+  }
+
+  // Alerts subcommands
+  if (command === 'alerts' && currentIndex === 1) {
+    return filterSuggestions(['list'], args[1] || '');
   }
 
   // Storage subcommands

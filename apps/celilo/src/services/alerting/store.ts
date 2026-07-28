@@ -9,7 +9,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, lte } from 'drizzle-orm';
 import type { DbClient } from '../../db/client';
 import { type Alert, type AlertSeverity, alerts } from '../../db/schema';
 import type { LiveAlert, ReconcileAction } from './reconcile';
@@ -159,6 +159,39 @@ export function confirmStillFailing(db: DbClient, alertIds: string[], now: Date)
     .set({ awaitingConfirmation: false, nextEscalationAt: now })
     .where(inArray(alerts.id, alertIds))
     .run();
+}
+
+/**
+ * Promote `pending` alerts whose grace window has elapsed to `firing`.
+ *
+ * Without this an alert never leaves `pending`, because nothing else writes
+ * that transition — `reconcile` only creates and resolves. Escalation would
+ * still behave correctly (it compares `graceUntil` directly), but every alert
+ * would read as `pending` forever in `celilo alerts` and in the health column,
+ * which is a lie about the system's state even though nothing downstream acts
+ * on it.
+ *
+ * Suppressed alerts are left alone: they are already accounted for, and moving
+ * them to `firing` would lose the record of what explains them.
+ */
+export function promoteReadyAlerts(db: DbClient, now: Date): number {
+  const ready = db
+    .select({ id: alerts.id })
+    .from(alerts)
+    .where(and(eq(alerts.state, 'pending'), lte(alerts.graceUntil, now)))
+    .all();
+
+  if (ready.length === 0) return 0;
+  db.update(alerts)
+    .set({ state: 'firing' })
+    .where(
+      inArray(
+        alerts.id,
+        ready.map((r) => r.id),
+      ),
+    )
+    .run();
+  return ready.length;
 }
 
 /** Every live alert, for the notify sweep and the health column. */

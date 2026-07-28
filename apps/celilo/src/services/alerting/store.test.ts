@@ -14,6 +14,7 @@ import {
   loadLiveAlerts,
   markSuppressed,
   markUnsuppressed,
+  promoteReadyAlerts,
   summariseByModule,
 } from './store';
 
@@ -155,6 +156,43 @@ describe('alert store', () => {
 
   test('confirming an empty list is a no-op', () => {
     expect(() => confirmStillFailing(db, [], NOW)).not.toThrow();
+  });
+
+  describe('promoteReadyAlerts', () => {
+    // Nothing else writes pending -> firing, so without this every alert reads
+    // as pending forever.
+    test('a pending alert past its grace window becomes firing', () => {
+      applyReconcileActions(db, [create(DISK)], context);
+      expect(promoteReadyAlerts(db, LATER)).toBe(1);
+      const row = db.select().from(alerts).where(eq(alerts.key, DISK)).get();
+      expect(row?.state).toBe('firing');
+    });
+
+    test('a pending alert inside its grace window is left alone', () => {
+      applyReconcileActions(
+        db,
+        [{ type: 'create', key: DISK, severity: 'critical', message: 'bad', graceUntil: LATER }],
+        context,
+      );
+      expect(promoteReadyAlerts(db, NOW)).toBe(0);
+      const row = db.select().from(alerts).where(eq(alerts.key, DISK)).get();
+      expect(row?.state).toBe('pending');
+    });
+
+    // Promoting these would lose the record of what explains them.
+    test('a suppressed alert is not promoted', () => {
+      const { createdIds } = applyReconcileActions(db, [create(DISK)], context);
+      markSuppressed(db, createdIds[0], { alertId: 'ancestor-1' });
+      expect(promoteReadyAlerts(db, LATER)).toBe(0);
+      const row = db.select().from(alerts).where(eq(alerts.id, createdIds[0])).get();
+      expect(row?.state).toBe('suppressed');
+    });
+
+    test('promotion is idempotent', () => {
+      applyReconcileActions(db, [create(DISK)], context);
+      expect(promoteReadyAlerts(db, LATER)).toBe(1);
+      expect(promoteReadyAlerts(db, LATER)).toBe(0);
+    });
   });
 });
 

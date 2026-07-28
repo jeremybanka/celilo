@@ -1410,6 +1410,17 @@ export const COMMANDS: CommandDef[] = [
     ],
   },
   {
+    name: 'alerts',
+    description: 'View and manage alerts raised by monitors',
+    subcommands: [
+      {
+        name: 'list',
+        description: 'List current alerts',
+        flags: [{ name: 'json', description: 'Machine-readable output', takesValue: false }],
+      },
+    ],
+  },
+  {
     name: 'storage',
     description: 'Manage backup storage destinations',
     subcommands: [

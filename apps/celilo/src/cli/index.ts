@@ -178,6 +178,7 @@ Usage:
 Commands:
   status                   Show system and module status
   audit                    Top-level alias for 'system audit'
+  alerts                   View alerts raised by monitors
   events                   SQLite event-bus operations (status, tail, run dispatcher, etc.)
   capability               View registered module capabilities
   dns                      View DNS bookkeeping (registrations ledger)
@@ -1706,6 +1707,19 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
           error: `Unknown subscribers subcommand: ${parsed.subcommand}\n\nRun "celilo subscribers --help" for usage.`,
         };
     }
+  }
+
+  if (parsed.command === 'alerts') {
+    if (!parsed.subcommand || parsed.subcommand === 'list') {
+      const alertsFlagError = checkFlags('alerts', 'list', parsed.flags, parsed.args);
+      if (alertsFlagError) return alertsFlagError;
+      const { handleAlertsList } = await import('./commands/alerts-list');
+      return handleAlertsList(parsed.args, parsed.flags);
+    }
+    return {
+      success: false,
+      error: `Unknown alerts subcommand: ${parsed.subcommand}\n\nRun "celilo alerts list" to see current alerts.`,
+    };
   }
 
   if (parsed.command === 'storage') {
