@@ -51,6 +51,17 @@ export class NetworkBuilder {
     return this;
   }
 
+  /**
+   * Place the celilo management container in a given zone. Defaults to
+   * `internal`; `secure-mgmt` gives celilo-mgr its own control-plane network
+   * (the production topology), so a test can exercise celilo reaching and
+   * resolving for a fleet from OFF the internal LAN.
+   */
+  managementZone(zone: 'internal' | 'secure-mgmt'): this {
+    this.config.managementZone = zone;
+    return this;
+  }
+
   /** Append `{name, ip, zone, ...extra}` for each entry to a zone's machine list. */
   private addMachines(
     target: MachineSpec[],

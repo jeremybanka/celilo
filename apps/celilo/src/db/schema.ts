@@ -197,7 +197,7 @@ export const ipAllocations = sqliteTable('ip_allocations', {
     .references(() => modules.id, { onDelete: 'cascade' }),
   vmid: integer('vmid').notNull().unique(),
   containerIp: text('container_ip').notNull().unique(), // CIDR format (e.g., "10.0.10.10/24")
-  zone: text('zone').$type<'dmz' | 'app' | 'secure' | 'internal'>().notNull(),
+  zone: text('zone').$type<'dmz' | 'app' | 'secure' | 'secure-mgmt' | 'internal'>().notNull(),
   allocatedAt: integer('allocated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
 });
 
@@ -210,7 +210,7 @@ export const ipReservations = sqliteTable('ip_reservations', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   ipStart: text('ip_start').notNull(), // Single IP or range start
   ipEnd: text('ip_end'), // NULL for single IP, end IP for range
-  zone: text('zone').$type<'dmz' | 'app' | 'secure' | 'internal'>().notNull(),
+  zone: text('zone').$type<'dmz' | 'app' | 'secure' | 'secure-mgmt' | 'internal'>().notNull(),
   reason: text('reason').notNull(),
   reservedAt: integer('reserved_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
 });
@@ -253,9 +253,26 @@ export const moduleBuilds = sqliteTable('module_builds', {
  * - dmz: Public-facing services in home lab (10.0.10.0/24)
  * - app: Internal application services (10.0.20.0/24)
  * - secure: Authentication and database services (10.0.30.0/24)
+ * - secure-mgmt: celilo's own control plane (management server + management-plane
+ *   modules). Outside the data-plane tier chain; reaches every tier by trust.
  * - external: Internet-hosted services (outside home network)
  */
-export type NetworkZone = 'internal' | 'dmz' | 'app' | 'secure' | 'external';
+export const NETWORK_ZONES = [
+  'internal',
+  'dmz',
+  'app',
+  'secure',
+  'secure-mgmt',
+  'external',
+] as const;
+
+/**
+ * Derived from NETWORK_ZONES on purpose: a hand-maintained runtime copy of this
+ * list silently dropped `secure-mgmt`, so zone validation returned null for it
+ * and callers fell back to a wrong-but-valid zone. Deriving the type from the
+ * single array means a new zone cannot be added to one and missed by the other.
+ */
+export type NetworkZone = (typeof NETWORK_ZONES)[number];
 
 /**
  * Container services table

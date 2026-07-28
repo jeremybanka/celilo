@@ -7,16 +7,37 @@
 export type Protocol = 'TCP' | 'UDP';
 export type PortOrRange = number | { start: number; end: number };
 
-export const INTERNAL_SUBNETS = [
-  '192.168.', // internal
-  '10.0.10.', // dmz
-  '10.0.20.', // app
-  '10.0.30.', // secure
-  '127.', // loopback
-];
-
+/**
+ * Is this a private (non-routable) address?
+ *
+ * Classified by RFC1918 + loopback + link-local rather than a list of literal
+ * zone prefixes. The previous list enumerated the *expected* zone subnets
+ * ('10.0.10.', '10.0.20.', '10.0.30.', …), which meant any private network it
+ * hadn't been told about was treated as PUBLIC. When celilo's control plane got
+ * its own network, the firewall picked that interface as its WAN edge and
+ * published an RFC1918 address as the service's public address — a private
+ * address escaping into public DNS.
+ *
+ * Subnets are operator config, so a literal pinned to a zone role is always a
+ * latent bug (CLAUDE.md: "Never pin a literal address to a zone role"). What
+ * makes an address non-public is the RFC, not celilo's zone layout.
+ *
+ * Note 100.64.0.0/10 (CGNAT) is deliberately NOT private here: it is routable
+ * from the firewall's perspective and the e2e simulator uses it for the public
+ * internet edge.
+ */
 export function isInternalIp(ip: string): boolean {
-  return INTERNAL_SUBNETS.some((prefix) => ip.startsWith(prefix));
+  const octets = ip.split('.').map(Number);
+  if (octets.length !== 4 || octets.some((o) => !Number.isInteger(o) || o < 0 || o > 255)) {
+    return false;
+  }
+  const [a, b] = octets;
+  if (a === 10) return true; // 10.0.0.0/8
+  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
+  if (a === 192 && b === 168) return true; // 192.168.0.0/16
+  if (a === 127) return true; // loopback
+  if (a === 169 && b === 254) return true; // link-local
+  return false;
 }
 
 /**

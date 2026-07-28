@@ -40,6 +40,8 @@ export type TechnitiumConfig = {
   internal_subnet?: string;
   /** WireGuard VPN client subnet (in-zone split-horizon view, derived from system config) */
   vpn_subnet?: string;
+  /** celilo control-plane subnet (in-zone split-horizon view, derived from system config) */
+  secure_mgmt_subnet?: string;
   /** DMZ zone gateway IP (derived from firewall system config) */
   dmz_gateway?: string;
   /** App zone gateway IP (derived from firewall system config) */

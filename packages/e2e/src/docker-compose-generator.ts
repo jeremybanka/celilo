@@ -109,6 +109,16 @@ export const SHARED_NETWORKS = {
  * Default topology: fw-isp (greenwave) + fw-main (iptables)
  * Two-layer NAT: internet → fw-isp → fw-main → target
  */
+/**
+ * celilo's own control-plane network, used only when `managementZone` is
+ * 'secure-mgmt'. Deliberately NOT one of the segmented data-plane tiers: it is
+ * where celilo-mgr itself lives, mirroring the production topology the suite
+ * previously could not express.
+ */
+const SECURE_MGMT_SUBNET = '10.0.120.0/24';
+const SECURE_MGMT_GATEWAY = '10.0.120.1';
+const SECURE_MGMT_MANAGEMENT_IP = '10.0.120.100';
+
 function defaultTopologyServices(): Record<string, unknown> {
   return {
     'fw-main': baseService({
@@ -337,11 +347,17 @@ export function generateSharedInfraYaml(): string {
  * Creates its own internal, dmz, app, secure networks.
  */
 export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: string): string {
+  const mgmtOnOwnNetwork = config.managementZone === 'secure-mgmt';
   const networks: Record<string, unknown> = {
     internal: networkDef('192.168.0.0/24', '192.168.0.250'),
     dmz: networkDef('10.0.10.0/24', '10.0.10.250'),
     app: networkDef('10.0.20.0/24', '10.0.20.250'),
     secure: networkDef('10.0.30.0/24', '10.0.30.250'),
+    // Only when celilo-mgr lives off the internal LAN — keeps the default
+    // topology's generated compose byte-identical for every existing test.
+    ...(mgmtOnOwnNetwork
+      ? { 'secure-mgmt': networkDef(SECURE_MGMT_SUBNET, '10.0.120.250') }
+      : {}),
     'isp-external': networkDef('100.100.0.0/24', '100.100.0.250'),
     // internet-external is owned by shared infra; real-internet is per-test
     // (it just bridges fw-ext ↔ comcast-resolver, no shared service uses it).
@@ -392,11 +408,15 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
   // first. container-manager's celilo-init + routing-verify target the
   // `management` container by name, so `celilo-mgr-2` comes up fresh and
   // un-init'd — the empty target restore needs.
-  const emitManagement = (variant: 'default' | 'vanilla' | undefined, ip: string) =>
+  const emitManagement = (
+    variant: 'default' | 'vanilla' | undefined,
+    ip: string,
+    zone: 'internal' | 'secure-mgmt' = 'internal',
+  ) =>
     baseService({
       image:
         variant === 'vanilla' ? 'celilo-e2e/management:vanilla' : 'celilo-e2e/management:latest',
-      networks: { internal: { ipv4_address: ip } },
+      networks: { [zone]: { ipv4_address: ip } },
       cap_add: ['NET_ADMIN'],
       // ISS-0157: `module import`'s `bun install` hard-links packages from the
       // bun cache into node_modules, which on overlayfs forces a copy-up + fsync
@@ -416,12 +436,17 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
       ],
       environment: {
         DDNS_ENDPOINT: `http://${SIMULATOR_IPS.NAMECHEAP_DNS}:8080/update`,
-        DEFAULT_GATEWAY: managementDefaultGw,
+        // On its own control-plane network the only router in reach is fw-main's
+        // leg there — both for the default route and for the segmented zones.
+        DEFAULT_GATEWAY: zone === 'secure-mgmt' ? SECURE_MGMT_GATEWAY : managementDefaultGw,
+        ...(zone === 'secure-mgmt' ? { FW_MAIN_HOP: SECURE_MGMT_GATEWAY } : {}),
         CELILO_REGISTRY_URL: 'http://e2e-registry.lab',
       },
     });
 
-  services.management = emitManagement(config.managementVariant, '192.168.0.100');
+  services.management = mgmtOnOwnNetwork
+    ? emitManagement(config.managementVariant, SECURE_MGMT_MANAGEMENT_IP, 'secure-mgmt')
+    : emitManagement(config.managementVariant, '192.168.0.100');
 
   if (config.secondaryManagementVariant) {
     services['celilo-mgr-2'] = emitManagement(config.secondaryManagementVariant, '192.168.0.101');
@@ -450,6 +475,17 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
   // --- Topology-specific infrastructure (south of fw-ext) ---
   const topologyFn = TOPOLOGY_SERVICES[config.topology] || TOPOLOGY_SERVICES.default;
   Object.assign(services, topologyFn());
+
+  // Give fw-main a leg on the control-plane network when celilo-mgr lives there,
+  // so the management box is routed like any other segmented network rather than
+  // being stranded. Applied as a post-step so the default topology's generated
+  // compose is untouched.
+  if (mgmtOnOwnNetwork) {
+    const fwMain = services['fw-main'] as { networks?: Record<string, unknown> } | undefined;
+    if (fwMain?.networks) {
+      fwMain.networks['secure-mgmt'] = { ipv4_address: SECURE_MGMT_GATEWAY };
+    }
+  }
 
   // --- Routing infrastructure (bridges per-test to shared infra) ---
   services['fw-ext'] = baseService({

@@ -31,6 +31,8 @@ export function reachabilityHint(zone: NetworkZone | string): string {
     case 'app':
     case 'secure':
       return `firewall-segmented (${zone}) — reach via the firewall's natIp DNAT, not routable directly from the LAN`;
+    case 'secure-mgmt':
+      return "celilo's control plane — firewall-segmented inbound like the other zones, but trusted OUTBOUND to every segmented tier";
     default:
       return `zone ${zone}`;
   }

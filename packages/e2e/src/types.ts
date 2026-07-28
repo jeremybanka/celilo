@@ -46,6 +46,17 @@ export interface NetworkConfig {
   /** Include a DHCP client container on the internal network */
   dhcpClient: boolean;
   /**
+   * Which zone the celilo management container sits in. Defaults to `internal`
+   * — the single-network topology every existing test uses.
+   *
+   * `secure-mgmt` places celilo-mgr on its OWN control-plane network, which is
+   * the production topology and the one the suite could not express before. That
+   * gap is why the control-plane-network bug reached production: with management
+   * always on `internal`, the hardcoded "trusted subnet == network.internal.subnet"
+   * assumption was accidentally true in every test.
+   */
+  managementZone?: 'internal' | 'secure-mgmt';
+  /**
    * Observer vantages to inject into the topology. Each becomes an `observer-*`
    * container — a passive spy carrying the probe tooling, placed at the named
    * vantage's network location with a routing profile that mirrors a real device

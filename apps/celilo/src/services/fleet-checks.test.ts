@@ -10,12 +10,14 @@ import {
   moduleConfigs,
   moduleSystems,
   modules,
+  systemConfig,
 } from '../db/schema';
 import type { ModuleManifest } from '../manifest/schema';
 import { setupTestDatabase } from '../test-utils/setup-test-db';
 import { getDaemonUnitPath } from './events-daemon';
 import {
   checkCapabilityProviders,
+  checkControlPlaneNetwork,
   checkDispatcher,
   checkSchemaDrift,
   checkServiceDns,
@@ -506,5 +508,98 @@ describe('findBrokenCapabilityDerivations (shared predicate)', () => {
       dns_external: { server: { ip: {} } },
     });
     expect(broken[0].reason).toBe('empty-value');
+  });
+});
+
+describe('checkControlPlaneNetwork', () => {
+  let db: DbClient;
+  let cpDir: string;
+
+  function setSubnet(zone: string, cidr: string) {
+    db.insert(systemConfig)
+      .values({ key: `network.${zone}.subnet`, value: cidr })
+      .run();
+  }
+
+  function deployCeliloMgmt(zone: string, ip: string) {
+    db.insert(modules)
+      .values({
+        id: 'celilo-mgmt',
+        name: 'celilo-mgmt',
+        version: '1.0.0',
+        manifestData: {},
+        sourcePath: '/tmp/celilo-mgmt',
+      })
+      .run();
+    db.insert(moduleSystems)
+      .values({
+        moduleId: 'celilo-mgmt',
+        name: 'main',
+        hostname: 'celilo-mgr',
+        ipv4Address: ip,
+        zone: zone as 'internal' | 'secure-mgmt',
+        infraType: 'machine',
+      })
+      .run();
+  }
+
+  beforeEach(async () => {
+    cpDir = mkdtempSync(join(tmpdir(), 'fleet-cpn-'));
+    db = await setupTestDatabase(join(cpDir, 'celilo.db'));
+  });
+
+  afterEach(() => {
+    try {
+      rmSync(cpDir, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
+  });
+
+  it('is ok when the control-plane network is a configured zone', () => {
+    setSubnet('secure-mgmt', '10.0.120.0/24');
+    deployCeliloMgmt('secure-mgmt', '10.0.120.10');
+
+    const finding = checkControlPlaneNetwork(db);
+    expect(finding.status).toBe('ok');
+    expect(finding.summary).toContain('10.0.120.0/24');
+    expect(finding.remediation).toBeNull();
+  });
+
+  it('warns — naming BOTH consequences — when the network is unrecognized', () => {
+    // The production case: celilo-mgr on a network with no configured subnet.
+    deployCeliloMgmt('secure-mgmt', '10.0.120.10');
+
+    const finding = checkControlPlaneNetwork(db);
+    expect(finding.status).toBe('warn');
+    const detail = finding.detail.join(' ');
+    // Silence is the bug; the report must name what actually breaks.
+    expect(detail).toContain('firewall');
+    expect(detail).toContain('resolver');
+    expect(detail).toContain('hairpin');
+    // ...and where it is, so the operator can act.
+    expect(detail).toContain('10.0.120.10');
+  });
+
+  it('remediation names the concrete config key to set', () => {
+    deployCeliloMgmt('secure-mgmt', '10.0.120.10');
+
+    const finding = checkControlPlaneNetwork(db);
+    expect(finding.remediation).toContain('network.secure-mgmt.subnet');
+  });
+
+  it('warns when celilo-mgmt is not deployed at all', () => {
+    const finding = checkControlPlaneNetwork(db);
+    expect(finding.status).toBe('warn');
+    expect(finding.detail.join(' ')).toContain('no deployed systems');
+  });
+
+  it('is ok for the common case: control plane on the internal LAN', () => {
+    setSubnet('internal', '192.168.0.0/24');
+    deployCeliloMgmt('internal', '192.168.0.10');
+
+    const finding = checkControlPlaneNetwork(db);
+    expect(finding.status).toBe('ok');
+    expect(finding.summary).toContain('192.168.0.0/24');
   });
 });

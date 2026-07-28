@@ -73,6 +73,7 @@ export async function handleServiceAddProxmox(
           { value: 'dmz', label: 'dmz' },
           { value: 'app', label: 'app' },
           { value: 'secure', label: 'secure' },
+          { value: 'secure-mgmt', label: 'secure-mgmt' },
           { value: 'external', label: 'external' },
         ],
         required: true,

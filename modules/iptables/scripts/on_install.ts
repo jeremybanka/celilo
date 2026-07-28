@@ -24,7 +24,8 @@ export interface ProvidedNetwork {
   vlan?: number;
 }
 
-/** Zones a firewall may provide. `internal` is the mgmt box's own network. */
+/** Zones a firewall may provide. `internal` (semi-trusted LAN) and `secure-mgmt`
+ *  (celilo's control plane) are discovered at management install, not declared here. */
 const PROVIDABLE_ZONES = new Set(['dmz', 'app', 'secure']);
 
 /**

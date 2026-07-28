@@ -309,7 +309,13 @@ export async function handleIpamIpReserve(
       };
     }
 
-    if (zone !== 'dmz' && zone !== 'app' && zone !== 'secure' && zone !== 'internal') {
+    if (
+      zone !== 'dmz' &&
+      zone !== 'app' &&
+      zone !== 'secure' &&
+      zone !== 'secure-mgmt' &&
+      zone !== 'internal'
+    ) {
       return {
         success: false,
         error: `Invalid zone: ${zone}. Must be internal, dmz, app, or secure`,
@@ -376,7 +382,13 @@ export async function handleIpamIpUnreserve(
       };
     }
 
-    if (zone !== 'dmz' && zone !== 'app' && zone !== 'secure' && zone !== 'internal') {
+    if (
+      zone !== 'dmz' &&
+      zone !== 'app' &&
+      zone !== 'secure' &&
+      zone !== 'secure-mgmt' &&
+      zone !== 'internal'
+    ) {
       return {
         success: false,
         error: `Invalid zone: ${zone}. Must be internal, dmz, app, or secure`,
@@ -489,7 +501,7 @@ export async function handleIpamShow(
     lines.push('');
 
     // IP section - group by zone
-    const zones = ['internal', 'dmz', 'app', 'secure'];
+    const zones = ['internal', 'dmz', 'app', 'secure', 'secure-mgmt'];
     for (const zone of zones) {
       const zoneAllocations = allocations.filter((a) => a.zone === zone);
       const zoneReservations = ipReservations.filter((r) => r.zone === zone);

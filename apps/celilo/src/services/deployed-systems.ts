@@ -2,6 +2,7 @@ import type { DeployedSystem } from '@celilo/capabilities';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
 import {
+  NETWORK_ZONES,
   type NetworkZone,
   machines,
   moduleConfigs,
@@ -198,9 +199,7 @@ export function upsertDeployedSystem(
     .run();
 }
 
-const NETWORK_ZONES: readonly NetworkZone[] = ['internal', 'dmz', 'app', 'secure', 'external'];
-
-function asZone(value: string | undefined): NetworkZone | null {
+function asZone(value: string | null | undefined): NetworkZone | null {
   return value && (NETWORK_ZONES as readonly string[]).includes(value)
     ? (value as NetworkZone)
     : null;
@@ -238,19 +237,21 @@ export async function recordDeployedSystemForModule(
   // IP: the module's resolved target_ip, else ip.primary, else the assigned
   // machine's own IP (machine-pool deploys where neither was written).
   let ip = cfg('target_ip') ?? cfg('ip.primary');
-  if (!ip && infrastructure?.machineId) {
-    const machine = db
-      .select()
-      .from(machines)
-      .where(eq(machines.id, infrastructure.machineId))
-      .get();
-    ip = machine?.ipAddress;
-  }
+  const machine = infrastructure?.machineId
+    ? db.select().from(machines).where(eq(machines.id, infrastructure.machineId)).get()
+    : undefined;
+  if (!ip) ip = machine?.ipAddress;
   if (!ip) return [];
 
   // Single-system transition: take the first declared system's name + zone.
   const decl = declared[0];
-  const zone = asZone(decl.resources.zone) ?? asZone(cfg('zone'));
+  // A machine-pool deploy lands on a specific box, and THAT box's zone is where
+  // the system actually is. `requires.system.zone` is the minimum used to select
+  // a host — not a description of the result — exactly as `requires.system.memory`
+  // is a floor rather than the deployed size. Recording the manifest's zone here
+  // would report the control plane as living on `internal` while it sits on
+  // `secure-mgmt`, which is the misreading this whole change exists to remove.
+  const zone = asZone(machine?.zone) ?? asZone(decl.resources.zone) ?? asZone(cfg('zone'));
   if (!zone) {
     throw new Error(
       `Cannot record deployed system for '${moduleId}': no resolvable network zone (checked requires.systems[].resources.zone and config.zone).`,
@@ -324,13 +325,19 @@ export function backfillModuleSystems(db: DbClient): string[] {
     // IP (machine-pool deploy where neither was written). Mirrors
     // recordDeployedSystemForModule. CIDR is stripped by upsertDeployedSystem.
     let ip = cfg('target_ip') ?? cfg('ip.primary');
-    if (!ip && infra.machineId) {
-      ip = db.select().from(machines).where(eq(machines.id, infra.machineId)).get()?.ipAddress;
-    }
+    const machine = infra.machineId
+      ? db.select().from(machines).where(eq(machines.id, infra.machineId)).get()
+      : undefined;
+    if (!ip) ip = machine?.ipAddress;
     if (!ip) continue;
 
     const decl = declared[0];
-    const zone = asZone(decl.resources.zone) ?? asZone(cfg('zone'));
+    // Same precedence as recordDeployedSystemForModule: the machine a deploy
+    // landed on is where the system IS; `requires.system.zone` is only the
+    // minimum used to pick a host. These two paths must agree — the control
+    // plane is recorded HERE, not by the deploy path, so a divergence between
+    // them is invisible until the firewall trusts the wrong subnet.
+    const zone = asZone(machine?.zone) ?? asZone(decl.resources.zone) ?? asZone(cfg('zone'));
     // Can't address a system without a zone; skip rather than abort the whole
     // backfill (a re-deploy will record it properly).
     if (!zone) continue;

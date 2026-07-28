@@ -73,7 +73,7 @@ async function getZoneSubnet(zone: NetworkZone): Promise<string | null> {
  */
 export async function detectZoneFromIp(ip: string): Promise<NetworkZone> {
   // Check each zone's subnet
-  const zones: NetworkZone[] = ['internal', 'dmz', 'app', 'secure'];
+  const zones: NetworkZone[] = ['internal', 'dmz', 'app', 'secure', 'secure-mgmt'];
 
   for (const zone of zones) {
     const subnet = await getZoneSubnet(zone);

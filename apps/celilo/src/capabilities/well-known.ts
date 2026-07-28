@@ -12,10 +12,17 @@
  * - app: Internal services in home lab (VLAN 20, e.g., 10.0.20.0/24)
  * - secure: Auth/DB in home lab (VLAN 30, e.g., 10.0.30.0/24)
  *
+ * Control Plane:
+ * - secure-mgmt: Where celilo's own management server and management-plane modules
+ *   run. A placement zone AND the control-plane tier: it sits outside the
+ *   dmz->app->secure data-plane chain and reaches every data-plane tier by trust
+ *   instead. Modules placed here inherit that reach, so placement is a privilege
+ *   decision. celilo-mgmt may equally run in `internal`.
+ *
  * External Zone (Cloud/VPS):
  * - external: Services hosted outside home network (no VLAN, e.g., VPS on internet)
  */
-export type NetworkZone = 'internal' | 'dmz' | 'app' | 'secure' | 'external';
+export type NetworkZone = 'internal' | 'dmz' | 'app' | 'secure' | 'secure-mgmt' | 'external';
 
 export interface WellKnownCapability {
   canonical_hostname: string;

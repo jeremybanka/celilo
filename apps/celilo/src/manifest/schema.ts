@@ -321,7 +321,7 @@ export const SystemResourceSchema = z.object({
         'Modules declare this explicitly; celilo never infers it. Moot for machine-pool / external infra.',
     ),
   zone: z
-    .enum(['internal', 'dmz', 'app', 'secure', 'external'])
+    .enum(['internal', 'dmz', 'app', 'secure', 'secure-mgmt', 'external'])
     .describe('Required security zone for this module'),
 });
 
