@@ -54,7 +54,7 @@ locally first.
 - [x] 5.1 Implement alert key construction and parsing (`module:<id>[/check:<name>]`, `builtin:<check>/<kind>:<target>`) as a pure module
 - [x] 5.2 Implement reconciliation for a **successful** run: new keys → pending with `grace_until`; present keys → refresh `last_seen_at`; absent keys → resolved
 - [x] 5.3 Implement reconciliation for an **errored** run: touch no item alerts, fire the module-level key (D5 — the rule that must not be got backwards)
-- [ ] 5.4 Grace window: `grace_until` is now set on create (`alerting/reconcile.ts`); the notify-time half — a pending alert that resolves inside the window never notifies — is still pending
+- [x] 5.4 Grace window: `grace_until` set on create (`alerting/reconcile.ts`) + notify-time enforcement (`alerting/escalation.ts` `within_grace`)
 - [ ] 5.5 Implement ack (stops escalation, alert stays firing, records person and time)
 - [ ] 5.6 Implement silence (`silenced_until`, expiring, audited) as distinct from ack and suppression
 - [ ] 5.7 Implement resolution fan-out: all-clear to every route that received a notification; silence for alerts that never notified
@@ -75,19 +75,19 @@ locally first.
 ## 7. Escalation
 
 - [ ] 7.1 Subscribe the escalation sweep to `timer.tick.5m`; select alerts with `next_escalation_at` due
-- [ ] 7.2 Re-check current state before acting — skip resolved, acked, silenced, suppressed, or awaiting-confirmation alerts
-- [ ] 7.3 Advance `escalation_step` and schedule the next step from the policy
-- [ ] 7.4 Apply the route severity floor; skip routes below it without consuming a step
+- [x] 7.2 Re-check current state before acting — skip resolved, acked, silenced, suppressed, or awaiting-confirmation alerts
+- [x] 7.3 Advance `escalation_step` and schedule the next step from the policy
+- [x] 7.4 Apply the route severity floor; skip routes below it without consuming a step
 - [ ] 7.5 Broadcast a secondary's ack to everyone already notified
-- [ ] 7.6 Unit tests: self-resolve before next step, long-suppression restart-from-step-one, floor filtering
+- [x] 7.6 Unit tests: self-resolve before next step, long-suppression restart-from-step-one, floor filtering
 
 ## 8. Quiet hours
 
-- [ ] 8.1 Implement the quiet-hours predicate against `people.timezone` — pure, injectable clock
+- [x] 8.1 Implement the quiet-hours predicate against `people.timezone` — pure, injectable clock
 - [ ] 8.2 Defer delivery inside a window while letting escalation steps advance (D13)
 - [ ] 8.3 Deliver deferred notifications at window end, re-checking current state first
-- [ ] 8.4 Honour `escalation_policies.bypass_quiet_hours`
-- [ ] 8.5 Unit tests including *deferred alert resolves before the window ends* → neither page nor all-clear
+- [x] 8.4 Honour `escalation_policies.bypass_quiet_hours`
+- [x] 8.5 Unit tests including *deferred alert resolves before the window ends* → neither page nor all-clear
 
 ## 9. CLI surface
 
