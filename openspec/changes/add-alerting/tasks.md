@@ -104,12 +104,12 @@ locally first.
 
 ## 10. Notification delivery
 
-- [ ] 10.1 Implement token mint/lookup/expire against `notification_deliveries`
+- [x] 10.1 Implement token mint/lookup/expire against `notification_deliveries`
 - [ ] 10.2 Implement outbound send: resolve escalation step → route → transport module → `send`, recording the delivery
 - [ ] 10.3 Render alert, all-clear, and interview message bodies (plain text, token included)
 - [ ] 10.4 Add the inbound receive poller to `apps/celilo/src/services/events-daemon.ts` — ~10s interval, persisted cursor, emits `notification.inbound.<transport>`
-- [ ] 10.5 Implement inbound authn: valid unexpired token **and** sender address matching the issuing route; unknown senders dropped and logged without reply
-- [ ] 10.6 Implement bare-token ack, and tokenless ack when exactly one alert is outstanding for that person
+- [x] 10.5 Implement inbound authn: valid unexpired token **and** sender address matching the issuing route; unknown senders dropped and logged without reply
+- [x] 10.6 Implement bare-token ack, and tokenless ack when exactly one alert is outstanding for that person
 - [ ] 10.7 Make inbound actions idempotent so at-least-once delivery is safe
 - [ ] 10.8 Unit tests: token-from-wrong-sender refused, expired token refused, unknown sender silent, double-processing harmless
 
