@@ -6,6 +6,8 @@
  * and audit checks into the injectable deps `runOneMonitor` expects.
  */
 
+import { defineEvents, openBus } from '@celilo/event-bus';
+import { getEventBusPath } from '../../config/paths';
 import { getDb } from '../../db/client';
 import type { MonitorKind } from '../../db/schema';
 import { parseIntervalMinutes } from '../../manifest/schema';
@@ -14,6 +16,7 @@ import { loadModuleCoverage } from '../../services/alerting/coverage-source';
 import { HEALTH_COVERAGE_CHECK } from '../../services/alerting/health-coverage';
 import {
   createMonitor,
+  ensureSweepSubscriber,
   findMonitorByTarget,
   listMonitors,
   setMonitorEnabled,
@@ -23,6 +26,8 @@ import { promoteReadyAlerts } from '../../services/alerting/store';
 import type { DriftCategory } from '../../services/audit/types';
 import { runModuleHealthCheck } from '../../services/health-runner';
 import type { CommandResult } from '../types';
+
+const NO_SCHEMAS = defineEvents({});
 
 /** Grace window before a newly-fired alert may notify. */
 const DEFAULT_GRACE_MS = 60_000;
@@ -89,7 +94,21 @@ function handleAdd(args: string[], flags: Record<string, boolean | string>): Com
     target === HEALTH_COVERAGE_CHECK || target.includes('_') ? 'builtin_check' : 'module_hook';
 
   createMonitor(db, { kind, target, intervalMinutes });
-  return { success: true, message: `Monitoring ${target} every ${interval}` };
+
+  // Creating the first monitor is also what switches the sweep on. Registering
+  // here rather than at install means a celilo with no monitors carries no
+  // subscriber and does no periodic work.
+  const bus = openBus({ dbPath: getEventBusPath(), events: NO_SCHEMAS });
+  try {
+    ensureSweepSubscriber(bus);
+  } finally {
+    bus.close();
+  }
+
+  return {
+    success: true,
+    message: `Monitoring ${target} every ${interval} (sweep runs on timer.tick.5m)`,
+  };
 }
 
 async function handleRun(args: string[]): Promise<CommandResult> {

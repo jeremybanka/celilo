@@ -126,6 +126,39 @@ export function resolveMonitorAlerts(db: DbClient, monitorId: string, now: Date)
   return live.length;
 }
 
+/**
+ * The bus subscriber that makes alerting run by itself.
+ *
+ * Registered as an ordinary subscriber with a shell handler, exactly like a
+ * module subscription — the dispatcher spawns `celilo alerts sweep` on every
+ * five-minute tick. No new scheduling mechanism: `timer.tick.5m` already
+ * exists, already survives restarts, and already has retry and dedup.
+ *
+ * Idempotent: `bus.subscribe` upserts by name, so calling this on every
+ * monitor creation is safe and means switching on the first monitor is also
+ * what switches on the sweep.
+ */
+export const ALERTING_SWEEP_SUBSCRIBER = 'celilo-alerting-sweep';
+export const ALERTING_SWEEP_PATTERN = 'timer.tick.5m';
+
+export interface SubscriberRegistrar {
+  subscribe(options: {
+    name: string;
+    pattern: string;
+    handler: string;
+    registeredBy?: string;
+  }): unknown;
+}
+
+export function ensureSweepSubscriber(bus: SubscriberRegistrar): void {
+  bus.subscribe({
+    name: ALERTING_SWEEP_SUBSCRIBER,
+    pattern: ALERTING_SWEEP_PATTERN,
+    handler: 'celilo alerts sweep',
+    registeredBy: 'celilo-alerting',
+  });
+}
+
 export function deleteMonitor(db: DbClient, monitorId: string, now: Date): void {
   resolveMonitorAlerts(db, monitorId, now);
   db.delete(monitors).where(eq(monitors.id, monitorId)).run();

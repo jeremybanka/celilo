@@ -1448,6 +1448,10 @@ export const COMMANDS: CommandDef[] = [
         description: 'List current alerts',
         flags: [{ name: 'json', description: 'Machine-readable output', takesValue: false }],
       },
+      {
+        name: 'sweep',
+        description: 'Run one alerting pass (invoked by the dispatcher on timer.tick.5m)',
+      },
     ],
   },
   {

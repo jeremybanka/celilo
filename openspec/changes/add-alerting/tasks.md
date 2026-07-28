@@ -44,7 +44,7 @@ locally first.
 - [x] 4.4 Implement `runBuiltinMonitor` wrapping one `services/audit/*` check, producing `builtin:<check>/<target>` keys
 - [x] 4.4a Implement the `health_coverage` built-in check: deployed modules with no enabled monitor, or no `health_check` hook at all (D15). Roster + monitors only — no remote contact.
 - [x] 4.5 Map item status to severity per D6: `fail` → monitor severity, `warn` → warning, `pass` → no key
-- [ ] 4.6 Subscribe the monitor sweep to `timer.tick.5m` (due-selection done in `alerting/sweep.ts`; bus wiring pending — needs the group-5 reconciler to have anything to do)
+- [x] 4.6 Subscribe the monitor sweep to `timer.tick.5m` — `celilo alerts sweep`, registered as `celilo-alerting-sweep` when the first monitor is created
 - [ ] 4.7 Auto-create a monitor on deploy when the manifest declares an interval and none exists; never overwrite an operator-set interval
 - [ ] 4.8 Resolve a monitor's alerts when it is deleted or disabled
 - [x] 4.9 Unit tests for group 4, including the *Run reports nothing failing* vs *SSH times out* distinction
@@ -74,7 +74,7 @@ locally first.
 
 ## 7. Escalation
 
-- [ ] 7.1 Subscribe the escalation sweep to `timer.tick.5m`; select alerts with `next_escalation_at` due
+- [x] 7.1 Subscribe the escalation sweep to `timer.tick.5m`; select alerts with `next_escalation_at` due
 - [x] 7.2 Re-check current state before acting — skip resolved, acked, silenced, suppressed, or awaiting-confirmation alerts
 - [x] 7.3 Advance `escalation_step` and schedule the next step from the policy
 - [x] 7.4 Apply the route severity floor; skip routes below it without consuming a step

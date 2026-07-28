@@ -458,7 +458,7 @@ export async function getCompletions(words: string[], current: number): Promise<
 
   // Alerts subcommands
   if (command === 'alerts' && currentIndex === 1) {
-    return filterSuggestions(['list'], args[1] || '');
+    return filterSuggestions(['list', 'sweep'], args[1] || '');
   }
 
   // Storage subcommands
