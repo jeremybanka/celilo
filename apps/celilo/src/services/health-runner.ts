@@ -8,12 +8,12 @@
 import { eq } from 'drizzle-orm';
 import { FuelGauge } from '../cli/fuel-gauge';
 import type { DbClient } from '../db/client';
-import { modules } from '../db/schema';
+import { type ModuleState, modules } from '../db/schema';
 import { loadCapabilityFunctions } from '../hooks/capability-loader';
 import { invokeHook } from '../hooks/executor';
 import { loadHookConfigMap } from '../hooks/load-hook-config';
 import { createCapturingLogger, createConsoleLogger, createGaugeLogger } from '../hooks/logger';
-import type { HookResult } from '../hooks/types';
+import type { HookLogger, HookResult } from '../hooks/types';
 import type { ModuleManifest } from '../manifest/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
@@ -33,21 +33,108 @@ export interface HealthCheckResult {
   error?: string;
 }
 
+export interface HealthCheckOptions {
+  debug?: boolean;
+  noInteractive?: boolean;
+  onProgress?: (msg: string) => void;
+  /**
+   * Scheduled/monitor-driven run: no FuelGauge, no stdout, and — the part
+   * that matters beyond cosmetics — the module's lifecycle state is NOT
+   * touched. See `createHealthCheckPresentation` and the state-transition
+   * guard below.
+   */
+  unattended?: boolean;
+}
+
+/**
+ * How a health-check run reports itself while it runs.
+ *
+ * The four modes differ ONLY in which logger they build and whether a
+ * gauge needs stopping afterwards, so they are resolved here rather than
+ * branching around four copies of the `invokeHook` call (Rule 10.1 —
+ * presentation is not execution).
+ */
+interface HealthCheckPresentation {
+  logger: HookLogger;
+  /** Called once the hook returns; stops the gauge when there is one. */
+  finish(success: boolean): void;
+}
+
+const NO_OP_FINISH = (): void => {};
+
+function createHealthCheckPresentation(
+  moduleId: string,
+  options: HealthCheckOptions,
+): HealthCheckPresentation {
+  if (options.debug) {
+    return { logger: createConsoleLogger(moduleId, 'health_check'), finish: NO_OP_FINISH };
+  }
+
+  // Scheduled run: capture hook output rather than letting it reach a
+  // terminal nobody is watching.
+  if (options.unattended) {
+    return { logger: createCapturingLogger().logger, finish: NO_OP_FINISH };
+  }
+
+  // TUI mode: emit a progress message instead of drawing FuelGauge
+  // (which writes to stdout and would corrupt the alt-screen render).
+  // Use a capturing logger to absorb hook-level log lines that would
+  // otherwise leak to stdout via createConsoleLogger.
+  if (options.onProgress) {
+    options.onProgress(`Checking ${moduleId}`);
+    return { logger: createCapturingLogger().logger, finish: NO_OP_FINISH };
+  }
+
+  const gauge = new FuelGauge('Testing app', { skipAnimation: options.noInteractive });
+  gauge.start();
+  return {
+    logger: createGaugeLogger(gauge, moduleId, 'health_check'),
+    finish: (success) => gauge.stop(success),
+  };
+}
+
+/**
+ * Decide whether a health-check result should move a module's lifecycle
+ * state, returning the new state or `null` to leave it alone.
+ *
+ * A SCHEDULED run observes only. `VERIFIED` asserts that a check was
+ * deliberately run and passed; letting a recurring unattended check drive it
+ * would silently change what the state means — from "someone verified this"
+ * to "it was up N minutes ago" — and would churn it on every transient
+ * failure, damping that the alert lifecycle already provides and module state
+ * does not. Continuously observed health is reported through alerts and the
+ * `celilo module list` health column instead.
+ *
+ * Pure on purpose: this rule is the one thing in the scheduling work that
+ * regresses invisibly (a wrong boolean here just makes state flicker), so it
+ * is testable without a database or a hook subprocess.
+ *
+ * See openspec/changes/add-alerting/design.md D15.
+ */
+export function nextModuleState(
+  current: ModuleState,
+  status: 'healthy' | 'degraded' | 'unhealthy',
+  unattended: boolean,
+): ModuleState | null {
+  if (unattended) return null;
+  if (status === 'healthy' || status === 'degraded') return 'VERIFIED';
+  return current === 'VERIFIED' ? 'INSTALLED' : null;
+}
+
 /**
  * Run health checks for a single module
  *
  * `onProgress` (when supplied) replaces the FuelGauge animation. Used
  * by the audit TUI to stream progress messages into its own UI rather
  * than letting them leak to stdout before the alt-screen takes over.
+ *
+ * `unattended` marks a monitor-driven run: silent, and non-mutating with
+ * respect to module state.
  */
 export async function runModuleHealthCheck(
   moduleId: string,
   db: DbClient,
-  options: {
-    debug?: boolean;
-    noInteractive?: boolean;
-    onProgress?: (msg: string) => void;
-  } = {},
+  options: HealthCheckOptions = {},
 ): Promise<HealthCheckResult> {
   const module = db.select().from(modules).where(eq(modules.id, moduleId)).get();
   if (!module) {
@@ -83,75 +170,25 @@ export async function runModuleHealthCheck(
   // Run the hook. Logger is constructed BEFORE loadCapabilityFunctions
   // so the auto-logging wrapper (HOOK_API_V2 D6) can capture it for
   // every capability call.
-  let hookResult: HookResult;
-  if (options.debug) {
-    const logger = createConsoleLogger(moduleId, 'health_check');
-    const capabilityFunctions = await loadCapabilityFunctions(moduleId, db, logger);
-    hookResult = await invokeHook(
-      module.sourcePath,
-      'health_check',
-      manifest.celilo_contract,
-      hookDef,
-      {},
-      configMap,
-      secretMap,
-      logger,
-      {
-        debug: true,
-        capabilities: capabilityFunctions,
-        requiredCapabilities,
-        systems: getModuleSystems(moduleId, db),
-      },
-    );
-  } else if (options.onProgress) {
-    // TUI mode: emit a progress message instead of drawing FuelGauge
-    // (which writes to stdout and would corrupt the alt-screen render).
-    // Use a capturing logger to absorb hook-level log lines that would
-    // otherwise leak to stdout via createConsoleLogger.
-    options.onProgress(`Checking ${moduleId}`);
-    const { logger } = createCapturingLogger();
-    const capabilityFunctions = await loadCapabilityFunctions(moduleId, db, logger);
-    hookResult = await invokeHook(
-      module.sourcePath,
-      'health_check',
-      manifest.celilo_contract,
-      hookDef,
-      {},
-      configMap,
-      secretMap,
-      logger,
-      {
-        debug: false,
-        capabilities: capabilityFunctions,
-        requiredCapabilities,
-        systems: getModuleSystems(moduleId, db),
-      },
-    );
-  } else {
-    const gauge = new FuelGauge('Testing app', {
-      skipAnimation: options.noInteractive,
-    });
-    gauge.start();
-    const logger = createGaugeLogger(gauge, moduleId, 'health_check');
-    const capabilityFunctions = await loadCapabilityFunctions(moduleId, db, logger);
-    hookResult = await invokeHook(
-      module.sourcePath,
-      'health_check',
-      manifest.celilo_contract,
-      hookDef,
-      {},
-      configMap,
-      secretMap,
-      logger,
-      {
-        debug: false,
-        capabilities: capabilityFunctions,
-        requiredCapabilities,
-        systems: getModuleSystems(moduleId, db),
-      },
-    );
-    gauge.stop(hookResult.success);
-  }
+  const presentation = createHealthCheckPresentation(moduleId, options);
+  const capabilityFunctions = await loadCapabilityFunctions(moduleId, db, presentation.logger);
+  const hookResult: HookResult = await invokeHook(
+    module.sourcePath,
+    'health_check',
+    manifest.celilo_contract,
+    hookDef,
+    {},
+    configMap,
+    secretMap,
+    presentation.logger,
+    {
+      debug: options.debug ?? false,
+      capabilities: capabilityFunctions,
+      requiredCapabilities,
+      systems: getModuleSystems(moduleId, db),
+    },
+  );
+  presentation.finish(hookResult.success);
 
   if (!hookResult.success) {
     return {
@@ -178,12 +215,9 @@ export async function runModuleHealthCheck(
       ? 'degraded'
       : 'healthy';
 
-  // Update module state to VERIFIED if healthy or degraded
-  if (status === 'healthy' || status === 'degraded') {
-    db.update(modules).set({ state: 'VERIFIED' }).where(eq(modules.id, moduleId)).run();
-  } else if (module.state === 'VERIFIED') {
-    // Revert to INSTALLED if previously verified but now unhealthy
-    db.update(modules).set({ state: 'INSTALLED' }).where(eq(modules.id, moduleId)).run();
+  const nextState = nextModuleState(module.state, status, options.unattended ?? false);
+  if (nextState) {
+    db.update(modules).set({ state: nextState }).where(eq(modules.id, moduleId)).run();
   }
 
   return { moduleId, status, checks };

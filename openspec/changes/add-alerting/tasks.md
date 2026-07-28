@@ -37,21 +37,21 @@ locally first.
 
 ## 4. Monitor scheduling and execution
 
-- [ ] 4.1 Extract a non-interactive path through `apps/celilo/src/services/health-runner.ts` — no FuelGauge, injectable logger, hard per-run timeout
-- [ ] 4.2 Add a bounded-concurrency runner so simultaneous due monitors cannot starve the dispatcher (spec: `module-health-checks` → *Local execution with SSH for remote checks*, MODIFIED)
-- [ ] 4.2a Ensure a scheduled run does NOT transition module state; only `celilo module health` does (D15)
-- [ ] 4.3 Implement `runModuleMonitor` → `{ outcome, failingKeys, items }`, mapping `health_check` items to keys per D4
-- [ ] 4.4 Implement `runBuiltinMonitor` wrapping one `services/audit/*` check, producing `builtin:<check>/<target>` keys
-- [ ] 4.4a Implement the `health_coverage` built-in check: deployed modules with no enabled monitor, or no `health_check` hook at all (D15). Roster + monitors only — no remote contact.
-- [ ] 4.5 Map item status to severity per D6: `fail` → monitor severity, `warn` → warning, `pass` → no key
-- [ ] 4.6 Subscribe the monitor sweep to `timer.tick.5m`; select due monitors by `last_run_at + interval`
+- [x] 4.1 Extract a non-interactive path through `apps/celilo/src/services/health-runner.ts` — no FuelGauge, injectable logger, hard per-run timeout
+- [ ] 4.2 Reuse the existing `mapConcurrent` / `HEALTH_CHECK_CONCURRENCY` cap (health-runner.ts) in the monitor sweep — the primitive exists; the sweep does not yet (spec: `module-health-checks` → *Local execution with SSH for remote checks*, MODIFIED)
+- [x] 4.2a Ensure a scheduled run does NOT transition module state; only `celilo module health` does (D15)
+- [x] 4.3 Implement `runModuleMonitor` → `{ outcome, failingKeys, items }`, mapping `health_check` items to keys per D4
+- [x] 4.4 Implement `runBuiltinMonitor` wrapping one `services/audit/*` check, producing `builtin:<check>/<target>` keys
+- [x] 4.4a Implement the `health_coverage` built-in check: deployed modules with no enabled monitor, or no `health_check` hook at all (D15). Roster + monitors only — no remote contact.
+- [x] 4.5 Map item status to severity per D6: `fail` → monitor severity, `warn` → warning, `pass` → no key
+- [ ] 4.6 Subscribe the monitor sweep to `timer.tick.5m` (due-selection done in `alerting/sweep.ts`; bus wiring pending — needs the group-5 reconciler to have anything to do)
 - [ ] 4.7 Auto-create a monitor on deploy when the manifest declares an interval and none exists; never overwrite an operator-set interval
 - [ ] 4.8 Resolve a monitor's alerts when it is deleted or disabled
 - [ ] 4.9 Unit tests for group 4, including the *Run reports nothing failing* vs *SSH times out* distinction
 
 ## 5. Alert lifecycle
 
-- [ ] 5.1 Implement alert key construction and parsing (`module:<id>[/check:<name>]`, `builtin:<check>/<kind>:<target>`) as a pure module
+- [x] 5.1 Implement alert key construction and parsing (`module:<id>[/check:<name>]`, `builtin:<check>/<kind>:<target>`) as a pure module
 - [ ] 5.2 Implement reconciliation for a **successful** run: new keys → pending with `grace_until`; present keys → refresh `last_seen_at`; absent keys → resolved
 - [ ] 5.3 Implement reconciliation for an **errored** run: touch no item alerts, fire the module-level key (D5 — the rule that must not be got backwards)
 - [ ] 5.4 Implement the grace window: pending alerts that resolve before `grace_until` close without notifying
