@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: technitium
 name: Technitium DNS Server
-version: 1.0.3
+version: 1.0.4
 description: Internal DNS resolver and authoritative server for split-horizon DNS. Provides recursive resolution and internal zone management via web UI and HTTP API.
 
 requires:
@@ -266,7 +266,7 @@ base_module_aspect:
   # only DNS config for non-celilo-provisioned (machine-pool) hosts. Both point
   # at the same resolver, so they don't conflict.
   ansible_role: dns-client-config
-  applicable_zones: [dmz, app, secure, internal]
+  applicable_zones: [dmz, app, secure, internal, secure-mgmt]
   triggers: [on_install]
   ansible_vars:
     # The role consumes `{{ dns_server_ip }}` and writes it into /etc/resolv.conf.
