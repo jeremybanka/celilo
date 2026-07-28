@@ -95,7 +95,7 @@ production unnoticed: every existing e2e runs the one topology where the hardcod
 
 - [ ] 7.2 E2E: with no management network recorded, the condition is reported rather than silently degrading
 - [x] 7.3 Confirm the existing VPN behaviour (#275) is unchanged — `dns-internal-functions.test.ts` 34/34, incl. the VPN zone-subnet case; `secure-mgmt` is an additional entry, not a replacement
-- [ ] 7.4 `bunx tsc --noEmit`, `bunx biome check`, and the affected unit suites clean
+- [x] 7.4 `bunx tsc --noEmit`, `bunx biome check`, and the affected unit suites clean
 - [ ] 7.5 Full `cele2e` run — this touches the firewall ruleset and DNS views, which is exactly the blast radius the suite covers
 
 ## 8. Production remediation (separate from the code change)
