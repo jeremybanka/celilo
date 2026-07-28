@@ -1,0 +1,173 @@
+import { describe, expect, test } from 'bun:test';
+import { composeBody } from './notification';
+import {
+  type JsonRpcTransport,
+  type SignalRpcOptions,
+  SignalRpcError,
+  checkLinked,
+  receiveMessages,
+  sendMessage,
+} from './signal-rpc';
+
+const ACCOUNT = '+15551234567';
+
+function transportReturning(payload: unknown, ok = true, status = 200): JsonRpcTransport {
+  return async () => ({
+    ok,
+    status,
+    text: async () => (typeof payload === 'string' ? payload : JSON.stringify(payload)),
+  });
+}
+
+const options = (transport: JsonRpcTransport): SignalRpcOptions => ({
+  endpoint: 'http://10.0.0.5:8080/api/v1/rpc',
+  account: ACCOUNT,
+  transport,
+});
+
+describe('sendMessage', () => {
+  test('returns the message timestamp on success', async () => {
+    const result = await sendMessage(
+      options(transportReturning({ jsonrpc: '2.0', result: { timestamp: 1722200000000 } })),
+      '+15559999999',
+      'hello',
+    );
+    expect(result.timestamp).toBe(1722200000000);
+  });
+
+  test('sends the recipient and body signal-cli expects', async () => {
+    let captured = '';
+    const transport: JsonRpcTransport = async (_url, init) => {
+      captured = init.body;
+      return { ok: true, status: 200, text: async () => JSON.stringify({ result: { timestamp: 1 } }) };
+    };
+    await sendMessage(options(transport), '+15559999999', 'disk full');
+
+    const sent = JSON.parse(captured);
+    expect(sent.method).toBe('send');
+    expect(sent.params.account).toBe(ACCOUNT);
+    expect(sent.params.recipient).toEqual(['+15559999999']);
+    expect(sent.params.message).toBe('disk full');
+  });
+
+  // THE trap. signal-cli reports failures as a JSON-RPC error member with HTTP
+  // 200, so checking response.ok alone reports a message as sent that Signal
+  // rejected — a page nobody received, recorded as delivered.
+  test('a JSON-RPC error inside a 200 response still throws', async () => {
+    const transport = transportReturning({
+      jsonrpc: '2.0',
+      error: { code: -1, message: 'Unregistered user' },
+    });
+    await expect(sendMessage(options(transport), '+15550000000', 'x')).rejects.toThrow(
+      'Unregistered user',
+    );
+  });
+
+  test('an HTTP failure throws with the status', async () => {
+    const transport = transportReturning('upstream down', false, 502);
+    await expect(sendMessage(options(transport), '+1', 'x')).rejects.toThrow('HTTP 502');
+  });
+
+  test('non-JSON output throws rather than being silently ignored', async () => {
+    const transport = transportReturning('<html>gateway</html>');
+    await expect(sendMessage(options(transport), '+1', 'x')).rejects.toThrow('non-JSON');
+  });
+
+  // A send that reports success but returns nothing identifiable is not a
+  // success we should record.
+  test('a result without a timestamp throws', async () => {
+    const transport = transportReturning({ result: {} });
+    await expect(sendMessage(options(transport), '+1', 'x')).rejects.toBeInstanceOf(SignalRpcError);
+  });
+});
+
+describe('receiveMessages', () => {
+  test('extracts sender, body and a stable message id', async () => {
+    const transport = transportReturning({
+      result: [
+        {
+          envelope: {
+            sourceNumber: '+15559999999',
+            timestamp: 1722200000000,
+            dataMessage: { message: 'K7QM2X' },
+          },
+        },
+      ],
+    });
+    const messages = await receiveMessages(options(transport));
+    expect(messages).toEqual([
+      {
+        senderAddress: '+15559999999',
+        body: 'K7QM2X',
+        receivedAt: 1722200000000,
+        messageId: '+15559999999:1722200000000',
+      },
+    ]);
+  });
+
+  // Receipts, typing indicators and sync messages are not replies. Passing
+  // them through would have celilo interpret them as unrecognised inbound.
+  test('drops envelopes with no data message', async () => {
+    const transport = transportReturning({
+      result: [
+        { envelope: { sourceNumber: '+1', timestamp: 1, receiptMessage: { isDelivery: true } } },
+        { envelope: { sourceNumber: '+1', timestamp: 2, typingMessage: { action: 'STARTED' } } },
+        { envelope: { sourceNumber: '+1', timestamp: 3, dataMessage: { message: 'ack' } } },
+      ],
+    });
+    const messages = await receiveMessages(options(transport));
+    expect(messages).toHaveLength(1);
+    expect(messages[0].body).toBe('ack');
+  });
+
+  test('falls back to source when sourceNumber is absent', async () => {
+    const transport = transportReturning({
+      result: [{ envelope: { source: '+15558888888', timestamp: 5, dataMessage: { message: 'ok' } } }],
+    });
+    expect((await receiveMessages(options(transport)))[0].senderAddress).toBe('+15558888888');
+  });
+
+  test('an empty queue yields no messages', async () => {
+    expect(await receiveMessages(options(transportReturning({ result: [] })))).toEqual([]);
+  });
+
+  test('a non-array result yields no messages rather than throwing', async () => {
+    expect(await receiveMessages(options(transportReturning({ result: null })))).toEqual([]);
+  });
+});
+
+describe('checkLinked', () => {
+  // Reachability is not health: a device whose link was revoked from the
+  // primary phone answers HTTP perfectly and can send nothing.
+  test('true when the account is present', async () => {
+    const transport = transportReturning({ result: [{ number: ACCOUNT }] });
+    expect(await checkLinked(options(transport))).toBe(true);
+  });
+
+  test('false when the link has been revoked', async () => {
+    const transport = transportReturning({ result: [] });
+    expect(await checkLinked(options(transport))).toBe(false);
+  });
+
+  test('false when a different account is linked', async () => {
+    const transport = transportReturning({ result: [{ number: '+19998887777' }] });
+    expect(await checkLinked(options(transport))).toBe(false);
+  });
+
+  test('handles the wrapped accounts shape', async () => {
+    const transport = transportReturning({ result: { accounts: [{ number: ACCOUNT }] } });
+    expect(await checkLinked(options(transport))).toBe(true);
+  });
+});
+
+describe('composeBody', () => {
+  test('appends a bare reply instruction when a token is present', () => {
+    expect(composeBody({ address: '+1', body: 'caddy is down', token: 'K7QM2X' })).toBe(
+      'caddy is down\n\nreply K7QM2X',
+    );
+  });
+
+  test('sends the body unchanged when no reply is possible', () => {
+    expect(composeBody({ address: '+1', body: 'caddy is down' })).toBe('caddy is down');
+  });
+});

@@ -1,0 +1,28 @@
+/**
+ * Signal on_install.
+ *
+ * Deliberately does NOT attempt to link the device. Linking requires scanning
+ * a QR code with the primary phone — a human action that cannot be automated
+ * and must not be silently skipped. The hook instead reports the exact command
+ * to run, so the operator learns what remains at install time rather than when
+ * the first page fails to arrive.
+ */
+
+import { defineHook } from '@celilo/capabilities';
+import type { SignalConfig } from '../celilo/types';
+
+export default defineHook({
+  hook: 'on_install',
+  requires: [] as const,
+  handler: async ({ config, logger }) => {
+    const typed = config as SignalConfig;
+    logger.info(`signal-cli daemon configured on ${typed.target_ip}:${typed.rpc_port}`);
+    logger.info('');
+    logger.info('ONE MANUAL STEP REMAINS — link this device to your Signal account:');
+    logger.info(`  ssh root@${typed.target_ip} 'signal-cli link -n celilo'`);
+    logger.info('  then scan the printed QR with Signal on your phone:');
+    logger.info('  Settings → Linked Devices → Link New Device');
+    logger.info('');
+    logger.info('Until then `celilo monitor run signal` will report account_linked failing.');
+  },
+});

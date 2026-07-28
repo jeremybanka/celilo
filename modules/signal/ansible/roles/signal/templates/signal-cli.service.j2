@@ -1,0 +1,27 @@
+[Unit]
+Description=signal-cli JSON-RPC daemon (celilo notification transport)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=signal-cli
+Group=signal-cli
+Environment=SIGNAL_CLI_DATA={{ signal_data_dir }}
+# Bound to this host's own address: reachable from celilo-mgr over the
+# management network, never from the public internet.
+ExecStart=/opt/signal-cli/bin/signal-cli \
+  --config {{ signal_data_dir }} \
+  daemon --http {{ target_ip }}:{{ rpc_port }}
+Restart=always
+RestartSec=10
+
+# The data directory is the device identity; nothing else needs writing.
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+ReadWritePaths={{ signal_data_dir }}
+
+[Install]
+WantedBy=multi-user.target

@@ -123,15 +123,15 @@ locally first.
 
 ## 12. Signal module
 
-- [ ] 12.1 Scaffold `modules/signal/` via `scaffold_module`, providing `notification`
-- [ ] 12.2 Terraform/Ansible to run signal-cli as a daemon on its system, with JSON-RPC reachable from celilo-mgr only
-- [ ] 12.3 Enrol as a **secondary device** via `signal-cli link` (no phone-number registration) — document the operator's one-time linking step
-- [ ] 12.4 Implement `send` over signal-cli JSON-RPC
-- [ ] 12.5 Implement `receive` with a since-cursor
-- [ ] 12.6 Implement `health_check` covering daemon liveness and link validity, with a suggested interval
-- [ ] 12.7 Implement `on_backup` / `on_restore` covering the signal-cli registration/link state (R3 — identity loss is unrecoverable without it)
-- [ ] 12.8 Unit tests for the hooks; `validate_manifest` clean
-- [ ] 12.9 Update `apps/celilo/CELILO_CORE_MODULES.md` with the module and its `provides`
+- [x] 12.1 Scaffold `modules/signal/` via `scaffold_module`, providing `notification`
+- [x] 12.2 Ansible role: JVM + signal-cli + hardened systemd unit, JSON-RPC bound to the host's own address (untested against a live box — no linked Signal account yet)
+- [x] 12.3 Secondary-device enrolment documented; `on_install` prints the exact `signal-cli link` command and QR instructions rather than pretending to automate a step that needs a human with a phone
+- [x] 12.4 Implement `send` over signal-cli JSON-RPC
+- [x] 12.5 Implement `receive` with a since-cursor
+- [x] 12.6 Implement `health_check` covering daemon liveness and link validity, with a suggested interval
+- [x] 12.7 Implement `on_backup` / `on_restore` covering the signal-cli registration/link state (R3 — identity loss is unrecoverable without it)
+- [x] 12.8 Unit tests for the hooks; `validate_manifest` clean
+- [x] 12.9 Update `apps/celilo/CELILO_CORE_MODULES.md` with the module and its `provides`
 
 ## 13. Verification
 

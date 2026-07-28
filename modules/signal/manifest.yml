@@ -1,0 +1,120 @@
+# yaml-language-server: $schema=../../schemas/module-manifest.schema.json
+celilo_contract: "1.0"
+id: signal
+name: Signal Notification Transport
+version: 0.1.0
+description: >-
+  Bidirectional Signal transport for celilo alerts and interview questions.
+  Runs signal-cli in daemon mode with its JSON-RPC socket bound to localhost,
+  and provides the `notification` capability: `send` pages a person, `receive`
+  collects their reply.
+
+  Enrolled as a SECONDARY DEVICE of an existing Signal account
+  (`signal-cli link`) rather than registering its own phone number. Signal
+  blocks most VOIP ranges and bans bot-ish registrations, so a fresh number is
+  the least reliable path; linking costs nothing and cannot be revoked by a
+  carrier. The trade-off is that messages appear to come from the operator's
+  own account. See openspec/changes/add-alerting/design.md R2.
+
+requires:
+  # Nothing. A notification transport that depended on the reverse proxy, the
+  # registrar, or the firewall could not tell you those were broken — which is
+  # precisely when you need it. The JSON-RPC socket is reached over the
+  # management network only, so no public ingress is involved.
+  capabilities: []
+  system:
+    cpu: 1
+    # signal-cli is a JVM process; below ~1GB it OOMs during link and during
+    # large receive batches.
+    memory: 1024
+    disk: 8
+    zone: internal
+
+provides:
+  capabilities:
+    - name: notification
+      version: 1.0.0
+      data:
+        provider: signal
+        # Bidirectional: `receive` is implemented, so routes on this transport
+        # can acknowledge. The framework surfaces this as routes.can_ack.
+        direction: bidirectional
+      functions:
+        - send
+        - receive
+
+variables:
+  owns:
+    - name: target_node
+      type: string
+      required: false
+      description: Proxmox node for LXC deployment (auto-derived from container service)
+      source: infrastructure
+
+    - name: lxc_template
+      type: string
+      required: false
+      description: LXC template path (auto-derived from container service)
+      source: infrastructure
+
+    - name: target_ip
+      type: string
+      required: false
+      description: Deployed system address (auto-derived from infrastructure)
+      source: infrastructure
+
+    - name: hostname
+      type: string
+      required: false
+      default: signal
+      description: Hostname for the signal-cli host
+      source: user
+
+    - name: rpc_port
+      type: integer
+      required: false
+      default: 8080
+      description: >-
+        Port signal-cli's JSON-RPC daemon listens on. Bound to the host's own
+        address and reachable from celilo-mgr only — never exposed publicly.
+      source: user
+
+    - name: signal_cli_version
+      type: string
+      required: false
+      default: "0.13.9"
+      description: signal-cli release to install
+      source: user
+
+  imports: []
+
+secrets:
+  declares:
+    - name: account_number
+      type: string
+      required: true
+      sensitive: true
+      description: >-
+        The phone number of the Signal account this device is linked to, in
+        E.164 form (e.g. +15551234567). This is the SENDER identity, not a
+        recipient — recipients live on celilo routes, so adding a person never
+        requires redeploying this module.
+
+hooks:
+  on_install:
+    script: ./scripts/setup.ts
+    timeout: 300000
+  health_check:
+    script: ./scripts/health-check.ts
+    timeout: 30000
+    # Suggested cadence. The operator's monitor row is the effective schedule.
+    interval: 15m
+  on_uninstall:
+    script: ./scripts/teardown.ts
+    timeout: 60000
+  on_backup:
+    script: ./scripts/backup.ts
+    timeout: 120000
+  on_restore:
+    script: ./scripts/restore.ts
+    timeout: 120000
