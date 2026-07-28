@@ -3,6 +3,7 @@ import type { Alert } from '../../db/schema';
 import {
   alertDetail,
   humaniseAge,
+  humaniseRemaining,
   moduleHealthCell,
   renderAlertTable,
   sortAlertRows,
@@ -57,6 +58,21 @@ describe('humaniseAge', () => {
   });
 });
 
+describe('humaniseRemaining — rounds up so a countdown never overstates', () => {
+  test.each([
+    [90, '2h'],
+    [59, '59m'],
+    [61, '2h'],
+    [0, '0s'],
+  ])('%p minutes remaining → %p', (minutes, expected) => {
+    expect(humaniseRemaining(ahead(minutes), NOW)).toBe(expected);
+  });
+
+  test('a past instant clamps to zero', () => {
+    expect(humaniseRemaining(ago(5), NOW)).toBe('0s');
+  });
+});
+
 describe('alertDetail — says the most actionable thing', () => {
   test('an acked alert says so, not its message', () => {
     expect(alertDetail(alert({ state: 'acked' }), NOW)).toBe('acked');
@@ -74,8 +90,13 @@ describe('alertDetail — says the most actionable thing', () => {
     );
   });
 
-  test('a silenced alert reports how long is left', () => {
-    expect(alertDetail(alert({ silencedUntil: ahead(90) }), NOW)).toBe('silenced for 1h');
+  // Rounded UP: with 1h30m left, "1h" would read as nearly over.
+  test('a silenced alert reports how long is left, rounded up', () => {
+    expect(alertDetail(alert({ silencedUntil: ahead(90) }), NOW)).toBe('silenced for 2h');
+  });
+
+  test('a silence just short of its full duration does not read as an hour less', () => {
+    expect(alertDetail(alert({ silencedUntil: ahead(119) }), NOW)).toBe('silenced for 2h');
   });
 
   test('an expired silence no longer claims to be silenced', () => {

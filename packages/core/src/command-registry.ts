@@ -1533,6 +1533,23 @@ export const COMMANDS: CommandDef[] = [
         flags: [{ name: 'json', description: 'Machine-readable output', takesValue: false }],
       },
       {
+        name: 'ack',
+        description: 'Acknowledge an alert — stops escalation, does not resolve it',
+        args: [{ name: 'key', description: 'Alert key from `celilo alerts list`' }],
+        flags: [{ name: 'as', description: 'Person acknowledging', takesValue: true }],
+      },
+      {
+        name: 'silence',
+        description: 'Silence an alert for a while — deliberate and expiring',
+        args: [{ name: 'key', description: 'Alert key' }],
+        flags: [{ name: 'for', description: 'Duration, e.g. 2h, 30m, 1d', takesValue: true }],
+      },
+      {
+        name: 'resolve',
+        description: 'Manually resolve an alert (it re-fires if the check still fails)',
+        args: [{ name: 'key', description: 'Alert key' }],
+      },
+      {
         name: 'sweep',
         description: 'Run one alerting pass (invoked by the dispatcher on timer.tick.5m)',
       },

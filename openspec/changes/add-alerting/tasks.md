@@ -55,8 +55,8 @@ locally first.
 - [x] 5.2 Implement reconciliation for a **successful** run: new keys → pending with `grace_until`; present keys → refresh `last_seen_at`; absent keys → resolved
 - [x] 5.3 Implement reconciliation for an **errored** run: touch no item alerts, fire the module-level key (D5 — the rule that must not be got backwards)
 - [x] 5.4 Grace window: `grace_until` set on create (`alerting/reconcile.ts`) + notify-time enforcement (`alerting/escalation.ts` `within_grace`)
-- [ ] 5.5 Implement ack (stops escalation, alert stays firing, records person and time)
-- [ ] 5.6 Implement silence (`silenced_until`, expiring, audited) as distinct from ack and suppression
+- [x] 5.5 Implement ack (stops escalation, alert stays firing, records person and time)
+- [x] 5.6 Implement silence (`silenced_until`, expiring, audited) as distinct from ack and suppression
 - [x] 5.7 Implement resolution fan-out: all-clear to every route that received a notification; silence for alerts that never notified
 - [x] 5.8 Unit tests covering every scenario in `specs/alerting/spec.md` — particularly the three *failed runs resolve nothing* cases
 
@@ -78,7 +78,7 @@ locally first.
 - [x] 7.2 Re-check current state before acting — skip resolved, acked, silenced, suppressed, or awaiting-confirmation alerts
 - [x] 7.3 Advance `escalation_step` and schedule the next step from the policy
 - [x] 7.4 Apply the route severity floor; skip routes below it without consuming a step
-- [ ] 7.5 Broadcast a secondary's ack to everyone already notified
+- [ ] 7.5 Broadcast a secondary's ack to everyone already notified — `acknowledgeAlert` returns the routes; the SEND is pending the inbound path
 - [x] 7.6 Unit tests: self-resolve before next step, long-suppression restart-from-step-one, floor filtering
 
 ## 8. Quiet hours
@@ -95,12 +95,12 @@ locally first.
 - [x] 9.2 `celilo route add|list|remove|test`
 - [x] 9.3 `celilo escalation-policy add|list|remove|edit`
 - [x] 9.4 `celilo monitor list|enable|disable|set-interval|run`
-- [ ] 9.5 `celilo alerts` — `list` done (flat table + `--json`, D14); `ack|silence|resolve` pending
+- [x] 9.5 `celilo alerts list|ack|silence|resolve` (flat table + `--json`, D14)
 - [ ] 9.5a Add the observed-health column to `celilo module list`, derived from live alert state: healthy / failing(n) / suppressed / not observed (D15)
 - [ ] 9.6 Raise any missing required value as an event-bus interview question — no new direct stdin prompts (CLAUDE.md)
 - [ ] 9.7 Add every new command to `apps/celilo/src/cli/completion.ts`; `bun run test:completion` green
 - [ ] 9.8 Regenerate and install the zsh completion via `completions/install-zsh-completion.sh`
-- [ ] 9.9 Confirm the MCP tool surface picks the new commands up from `celilo commands --json` and its coverage test passes
+- [x] 9.9 Confirm the MCP tool surface picks the new commands up from `celilo commands --json` and its coverage test passes
 
 ## 10. Notification delivery
 

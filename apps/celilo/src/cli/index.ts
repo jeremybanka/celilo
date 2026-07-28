@@ -1734,6 +1734,18 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
   }
 
   if (parsed.command === 'alerts') {
+    if (parsed.subcommand === 'ack') {
+      const { handleAlertsAck } = await import('./commands/alerts-act');
+      return handleAlertsAck(parsed.args, parsed.flags);
+    }
+    if (parsed.subcommand === 'silence') {
+      const { handleAlertsSilence } = await import('./commands/alerts-act');
+      return handleAlertsSilence(parsed.args, parsed.flags);
+    }
+    if (parsed.subcommand === 'resolve') {
+      const { handleAlertsResolve } = await import('./commands/alerts-act');
+      return handleAlertsResolve(parsed.args);
+    }
     if (parsed.subcommand === 'sweep') {
       const { handleAlertsSweep } = await import('./commands/alerts-sweep');
       return handleAlertsSweep();
@@ -1746,7 +1758,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     }
     return {
       success: false,
-      error: `Unknown alerts subcommand: ${parsed.subcommand}\n\nUse: list, sweep`,
+      error: `Unknown alerts subcommand: ${parsed.subcommand}\n\nUse: list, ack, silence, resolve, sweep`,
     };
   }
 

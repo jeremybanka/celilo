@@ -43,6 +43,23 @@ export function humaniseAge(from: Date, now: Date): string {
 }
 
 /**
+ * Time REMAINING, rounded up.
+ *
+ * `humaniseAge` floors, which is right for elapsed time and wrong for a
+ * countdown: with 1h59m left, "1h" reads as though a 2h silence were nearly
+ * over. Rounding up never overstates how soon an alert comes back.
+ */
+export function humaniseRemaining(until: Date, now: Date): string {
+  const seconds = Math.max(0, Math.ceil((until.getTime() - now.getTime()) / 1000));
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.ceil(seconds / 60);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.ceil(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.ceil(hours / 24)}d`;
+}
+
+/**
  * The most useful thing to say about an alert beyond its state.
  *
  * Ordering is by what an operator would act on: an acknowledgement tells them
@@ -56,7 +73,7 @@ export function alertDetail(alert: Alert, now: Date): string {
     return alert.suppressedByWindowId ? 'deploy in progress' : 'explained by an upstream alert';
   }
   if (alert.silencedUntil && alert.silencedUntil > now) {
-    return `silenced for ${humaniseAge(now, alert.silencedUntil)}`;
+    return `silenced for ${humaniseRemaining(alert.silencedUntil, now)}`;
   }
   if (alert.awaitingConfirmation) return 'awaiting confirmation';
   if (alert.state === 'pending' && alert.graceUntil > now) return 'within grace window';
