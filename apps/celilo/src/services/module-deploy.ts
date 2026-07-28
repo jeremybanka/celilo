@@ -40,7 +40,7 @@ import { resolveInfrastructureVariables } from './infrastructure-variable-resolv
 import { findMachineForModule } from './machine-pool';
 import { checkProxmoxReachable, formatProxmoxUnreachableError } from './proxmox-preflight';
 import { republishStaticWebConsumers } from './public-web-republish';
-import { deleteTemporarySshKey, writeTemporarySshKey } from './ssh-key-manager';
+import { LOCAL_MACHINE_IP, deleteTemporarySshKey, writeTemporarySshKey } from './ssh-key-manager';
 import { buildTerraformEnvForService } from './terraform-env';
 
 export interface DeployResult {
@@ -1129,8 +1129,20 @@ async function deployModuleImpl(
 
     let machineId: string | undefined;
     if (plan.infrastructure?.type === 'machine' && plan.infrastructure.machineId) {
-      machineId = plan.infrastructure.machineId;
-      await writeTemporarySshKey(machineId);
+      // The management box deploys to ITSELF (registered in the machine pool as
+      // 127.0.0.1) over Ansible's local connection — it has no stored SSH key,
+      // and pinning one here throws before Ansible ever runs. `inventory.ts` and
+      // `aspect-runner.ts` both already skip the key for the local box; this call
+      // site did not, so celilo-mgmt could not complete a self-deploy.
+      const machine = db
+        .select()
+        .from(machines)
+        .where(eq(machines.id, plan.infrastructure.machineId))
+        .get();
+      if (machine?.ipAddress !== LOCAL_MACHINE_IP) {
+        machineId = plan.infrastructure.machineId;
+        await writeTemporarySshKey(machineId);
+      }
     }
 
     try {

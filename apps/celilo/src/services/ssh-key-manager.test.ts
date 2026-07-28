@@ -10,6 +10,7 @@ import { closeDb } from '../db/client';
 import { runMigrations } from '../db/migrate';
 import { addMachine } from './machine-pool';
 import {
+  LOCAL_MACHINE_IP,
   ManagedSshKey,
   cleanupTemporarySshKeys,
   deleteTemporarySshKey,
@@ -324,5 +325,18 @@ describe('ssh-key-manager', () => {
 
       expect(() => managedKey.getPath()).toThrow('SSH key not written yet');
     });
+  });
+});
+
+// The management box is reached over Ansible's local connection, never by
+// `ssh root@127.0.0.1`, so callers must skip key materialization for it. Three
+// call sites decide this — inventory.ts, aspect-runner.ts and module-deploy.ts —
+// and module-deploy.ts did NOT, so `celilo module deploy celilo-mgmt` threw
+// "has no SSH key stored" before Ansible ever ran and the control plane could
+// not self-deploy. The literal now lives in one place so a fourth caller finds
+// it instead of retyping it.
+describe('LOCAL_MACHINE_IP', () => {
+  it('is the loopback address the management box registers itself under', () => {
+    expect(LOCAL_MACHINE_IP).toBe('127.0.0.1');
   });
 });

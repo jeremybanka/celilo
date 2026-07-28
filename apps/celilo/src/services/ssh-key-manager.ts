@@ -18,6 +18,18 @@ function getTempKeysDir(): string {
 }
 
 /**
+ * The address the management box registers itself under in its own machine pool.
+ *
+ * celilo-mgr deploys to ITSELF, so it appears in the pool as a machine — but it
+ * has no stored SSH key and must be reached over Ansible's local connection
+ * rather than `ssh root@127.0.0.1`. Three call sites need to know this
+ * (`inventory.ts`, `aspect-runner.ts`, `module-deploy.ts`); one of them silently
+ * didn't, and celilo-mgmt could not complete a self-deploy as a result. Exported
+ * so the next caller finds it instead of retyping the literal.
+ */
+export const LOCAL_MACHINE_IP = '127.0.0.1';
+
+/**
  * Ensure the temp keys directory exists
  */
 function ensureTempKeysDir(): void {
