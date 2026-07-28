@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: iptables
 name: iptables Firewall
-version: 1.0.0
+version: 1.0.1
 description: Manages iptables firewall rules and NAT. Provides firewall capability for cross-VLAN port exposure with recursive upstream delegation.
 
 provides:

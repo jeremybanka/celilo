@@ -20,8 +20,20 @@ describe('isInternalIp', () => {
     ['10.0.30.3', true],
     ['127.0.0.1', true],
     ['1.2.3.4', false],
-    ['10.0.40.3', false], // no such zone
-    ['172.16.0.1', false],
+    // Private by RFC, not by celilo's zone layout. These two previously asserted
+    // `false` — encoding the bug that any private network the firewall hadn't
+    // been told about counted as public. 10.0.120.x (celilo's control plane) hit
+    // exactly that: the firewall chose it as the WAN edge and published an
+    // RFC1918 address into public DNS.
+    ['10.0.40.3', true], // 10.0.0.0/8, zone or not
+    ['10.0.120.1', true], // control-plane network
+    ['172.16.0.1', true], // 172.16.0.0/12
+    ['172.31.255.254', true],
+    ['169.254.1.1', true], // link-local
+    // Public edges must stay public, or the firewall loses its WAN.
+    ['172.32.0.1', false], // just outside 172.16/12
+    ['100.100.0.100', false], // CGNAT — the simulator's public internet edge
+    ['203.0.113.5', false],
   ])('isInternalIp(%s) = %s', (ip, expected) => {
     expect(isInternalIp(ip)).toBe(expected);
   });
