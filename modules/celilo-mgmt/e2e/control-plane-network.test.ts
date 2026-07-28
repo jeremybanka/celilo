@@ -66,11 +66,12 @@ describe('control plane on its own network', () => {
     const mgmtSubnet = await net.celilo('system config get network.secure-mgmt.subnet');
     expect(mgmtSubnet.stdout).toContain(CONTROL_PLANE_SUBNET);
 
-    progress('deploying firewall (provides dmz)', 'firewall deployed');
-    await net.deployFirewall({ zones: ['dmz'] });
-
     // Tell celilo where its control plane lives, by deploying celilo-mgmt to
     // this box. `trustedSubnets` is derived from this — not from a hardcoded zone.
+    // This runs BEFORE the firewall on purpose: celilo-mgmt is the first module
+    // deployed in a real fleet, and the firewall's trusted sources are computed
+    // when its rules are generated. If the control plane were not yet recorded,
+    // that derivation would have nothing to read and would fall back to `internal`.
     progress('publishing + self-deploying celilo-mgmt', 'control plane registered');
     await net.publishModule(CELILO_MGMT_MODULE_DIR);
     await net.celilo(`machine add 127.0.0.1 --zone secure-mgmt --earmark celilo-mgmt`);
@@ -79,6 +80,9 @@ describe('control plane on its own network', () => {
     await net.celilo('module config set celilo-mgmt install_terraform false');
     await net.celilo('module config set celilo-mgmt db_path /root/.local/share/celilo/celilo.db');
     await net.celilo('module deploy celilo-mgmt', 240_000);
+
+    progress('deploying firewall (provides dmz)', 'firewall deployed');
+    await net.deployFirewall({ zones: ['dmz'] });
 
     // ── Assertion 1: the control plane can actually deploy from off the LAN ──
     progress('deploying a module to the dmz from the control plane', 'module deployed');

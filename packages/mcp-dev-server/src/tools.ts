@@ -178,7 +178,7 @@ export const TOOLS: ToolDef[] = [
         description: { type: 'string', description: 'One-line description.' },
         zone: {
           type: 'string',
-          enum: ['internal', 'dmz', 'app', 'secure', 'external'],
+          enum: ['internal', 'dmz', 'app', 'secure', 'secure-mgmt', 'external'],
           description: 'Placement/security zone for the host (default app). Ignored if hostless.',
         },
         requires: {
