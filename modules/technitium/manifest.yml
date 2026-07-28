@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: technitium
 name: Technitium DNS Server
-version: 1.0.2
+version: 1.0.3
 description: Internal DNS resolver and authoritative server for split-horizon DNS. Provides recursive resolution and internal zone management via web UI and HTTP API.
 
 requires:

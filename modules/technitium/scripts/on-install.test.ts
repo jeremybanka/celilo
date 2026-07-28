@@ -122,3 +122,84 @@ describe('technitiumOnInstall', () => {
     expect(dhcp.setCalls.every((c) => !c.startsWith('setDomain:'))).toBe(true);
   });
 });
+
+describe('technitiumOnInstall: dhcp_server is optional on FAILURE, not just absence', () => {
+  // Regression: greenwave's router client had no request timeout, so a wedged
+  // `Device.DHCPv4.Server.Pool.1.` endpoint hung until the 30s hook budget
+  // expired. on_install aborted AFTER the zones, resolver and :53 ingress were
+  // already in place, leaving technitium in DEPLOYED -- which skipped the
+  // deploy's internal-DNS backfill and left every internal zone answering
+  // empty. DHCP is a convenience; it must never cost us the resolver.
+  function failingDhcp(message: string): DhcpServerCapability {
+    return {
+      async getDnsServers(): Promise<string[]> {
+        throw new Error(message);
+      },
+      async setDnsServers(): Promise<void> {
+        throw new Error(message);
+      },
+      async getDomainName(): Promise<string> {
+        throw new Error(message);
+      },
+      async setDomainName(): Promise<void> {
+        throw new Error(message);
+      },
+    };
+  }
+
+  test('a hanging/failing DHCP call does not abort the hook', async () => {
+    const logger = createSilentLogger();
+
+    // The assertion that matters: it RESOLVES rather than rejecting.
+    await technitiumOnInstall({
+      config: baseConfig,
+      systems: baseSystems,
+      logger,
+      capabilities: { dhcp_server: failingDhcp('router request timed out after 8000ms') },
+    });
+
+    expect(
+      logger.messages.some(
+        (m) => m.level === 'warn' && m.message.includes('DHCP DNS configuration failed'),
+      ),
+    ).toBe(true);
+  });
+
+  test('the warning tells the operator what to set by hand', async () => {
+    const logger = createSilentLogger();
+
+    await technitiumOnInstall({
+      config: baseConfig,
+      systems: baseSystems,
+      logger,
+      capabilities: { dhcp_server: failingDhcp('boom') },
+    });
+
+    const warning = logger.messages.find((m) => m.level === 'warn')?.message ?? '';
+    expect(warning).toContain('10.0.10.5');
+    expect(warning).toContain('boom');
+  });
+
+  test('a failure partway through (set succeeds, read-back fails) still resolves', async () => {
+    const logger = createSilentLogger();
+    const dhcp: DhcpServerCapability = {
+      async getDnsServers(): Promise<string[]> {
+        return ['192.168.0.1'];
+      },
+      async setDnsServers(): Promise<void> {},
+      async getDomainName(): Promise<string> {
+        throw new Error('read-back failed');
+      },
+      async setDomainName(): Promise<void> {},
+    };
+
+    await technitiumOnInstall({
+      config: baseConfig,
+      systems: baseSystems,
+      logger,
+      capabilities: { dhcp_server: dhcp },
+    });
+
+    expect(logger.messages.some((m) => m.level === 'warn')).toBe(true);
+  });
+});

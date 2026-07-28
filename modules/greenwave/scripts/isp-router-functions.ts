@@ -32,10 +32,46 @@ export interface CreateIspRouterDeps extends RouterCredentials {
 }
 
 /**
+ * Every router request is bounded. The C4000XG will accept a connection and
+ * then never answer -- observed on `Device.DHCPv4.Server.Pool.1.`, where an
+ * unbounded fetch consumed a consumer's entire hook budget and surfaced as
+ * "Hook total timeout exceeded" with nothing naming the router as the cause.
+ * A bounded request fails fast and says who timed out.
+ */
+const ROUTER_REQUEST_TIMEOUT_MS = 8_000;
+
+/**
+ * Wrap a Fetcher so no single router request can hang forever.
+ *
+ * Races the request against a timer rather than relying solely on the abort
+ * signal: aborting only helps if the underlying fetch HONORS the signal, and a
+ * transport that ignores it would leave us awaiting a promise that never
+ * settles -- reintroducing the exact hang this guards against. The signal is
+ * still passed so a well-behaved fetch also releases the socket.
+ */
+export function withRequestTimeout(inner: Fetcher, timeoutMs: number): Fetcher {
+  return async (input, init) => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const expired = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new Error(`router request timed out after ${timeoutMs}ms: ${String(input)}`));
+      }, timeoutMs);
+    });
+    try {
+      return await Promise.race([inner(input, { ...init, signal: controller.signal }), expired]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+}
+
+/**
  * Create an ISP router capability interface.
  */
 export function createIspRouter(deps: CreateIspRouterDeps) {
-  const fetchImpl = deps.fetchImpl ?? fetch;
+  const fetchImpl = withRequestTimeout(deps.fetchImpl ?? fetch, ROUTER_REQUEST_TIMEOUT_MS);
 
   async function withSession<T>(
     fn: (session: Awaited<ReturnType<typeof routerLogin>>) => Promise<T>,

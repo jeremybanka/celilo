@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: greenwave
 name: GreenWave C4000XG ISP Router
-version: 1.0.0
+version: 1.0.1
 description: Manages ISP router port forwarding and network configuration via REST API. Provides isp_router capability for automated port forwarding and public IP discovery.
 
 provides:
