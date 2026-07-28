@@ -130,9 +130,16 @@ export async function selectInfrastructure(module: Module): Promise<Infrastructu
   const zone = requirements.zone;
   const moduleId = module.id;
 
-  // 0. Check for earmarked machines first (highest priority)
-  const earmarkedMachines = await listMachines({ zone });
-  const earmarked = earmarkedMachines.find((m) => m.earmarkedModule === moduleId);
+  // 0. Check for earmarked machines first (highest priority).
+  // Deliberately NOT zone-filtered: an earmark is the operator stating outright
+  // which box a module goes on, so it outranks the manifest's zone requirement
+  // (which exists to *pick* a host when nobody said). Filtering by zone made an
+  // earmarked machine silently invisible and produced a "no infrastructure in
+  // zone X" error that never mentioned the box the operator had named. The
+  // control plane is the case that forced this: celilo-mgmt declares `internal`
+  // (it bootstraps before any firewall exists) but legitimately lives on
+  // `secure-mgmt` in a segmented fleet. Role validation below still applies.
+  const earmarked = (await listMachines()).find((m) => m.earmarkedModule === moduleId);
   if (earmarked) {
     validateMachineRoleForModule(earmarked, module);
     return {

@@ -257,7 +257,22 @@ export const moduleBuilds = sqliteTable('module_builds', {
  *   modules). Outside the data-plane tier chain; reaches every tier by trust.
  * - external: Internet-hosted services (outside home network)
  */
-export type NetworkZone = 'internal' | 'dmz' | 'app' | 'secure' | 'secure-mgmt' | 'external';
+export const NETWORK_ZONES = [
+  'internal',
+  'dmz',
+  'app',
+  'secure',
+  'secure-mgmt',
+  'external',
+] as const;
+
+/**
+ * Derived from NETWORK_ZONES on purpose: a hand-maintained runtime copy of this
+ * list silently dropped `secure-mgmt`, so zone validation returned null for it
+ * and callers fell back to a wrong-but-valid zone. Deriving the type from the
+ * single array means a new zone cannot be added to one and missed by the other.
+ */
+export type NetworkZone = (typeof NETWORK_ZONES)[number];
 
 /**
  * Container services table

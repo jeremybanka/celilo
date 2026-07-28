@@ -11,7 +11,13 @@ import {
   moduleSystems,
   modules,
 } from '../db/schema';
-import { backfillModuleSystems, getModuleSystems, upsertDeployedSystem } from './deployed-systems';
+import type { ModuleManifest } from '../manifest/schema';
+import {
+  backfillModuleSystems,
+  getModuleSystems,
+  recordDeployedSystemForModule,
+  upsertDeployedSystem,
+} from './deployed-systems';
 
 const TEST_DB_PATH = './test-deployed-systems.db';
 
@@ -207,6 +213,109 @@ describe('backfillModuleSystems', () => {
       infrastructure: { type: 'machine', machineId: 'm-1' },
     });
     expect(systems[0].infrastructure.vmid).toBeUndefined();
+  });
+
+  // The control plane is recorded by THIS path, not the deploy path, so the two
+  // must agree on zone precedence. They didn't: the deploy path took the machine's
+  // zone while backfill still took the manifest's, so celilo-mgmt was persisted as
+  // `internal` while sitting on `secure-mgmt` — and the firewall trusted the wrong
+  // subnet, silently dropping celilo's own SSH to the fleet.
+  test('backfill records the MACHINE zone, matching the deploy path', () => {
+    db.insert(machines)
+      .values({
+        id: 'm-mgmt-bf',
+        hostname: 'celilo-mgr',
+        ipAddress: '10.0.120.100',
+        sshUser: 'root',
+        sshKeyEncrypted: JSON.stringify({ encryptedValue: '', iv: '', authTag: '' }),
+        hardware: { cpu_cores: 4, memory_mb: 8192, disk_gb: 64 },
+        zone: 'secure-mgmt',
+      })
+      .run();
+    db.insert(modules)
+      .values({
+        id: 'celilo-mgmt',
+        name: 'celilo-mgmt',
+        version: '1.0.0',
+        manifestData: { requires: { system: { zone: 'internal' } } },
+        sourcePath: '/tmp/celilo-mgmt',
+        state: 'VERIFIED',
+      })
+      .run();
+    db.insert(moduleInfrastructure)
+      .values({
+        id: 'infra-celilo-mgmt',
+        moduleId: 'celilo-mgmt',
+        infrastructureType: 'machine',
+        machineId: 'm-mgmt-bf',
+      })
+      .run();
+    db.insert(moduleConfigs)
+      .values({
+        moduleId: 'celilo-mgmt',
+        key: 'hostname',
+        value: 'celilo-mgr',
+        valueJson: '"celilo-mgr"',
+      })
+      .run();
+
+    expect(backfillModuleSystems(db)).toEqual(['celilo-mgmt']);
+    expect(getModuleSystems('celilo-mgmt', db)[0]).toMatchObject({
+      zone: 'secure-mgmt',
+      ipv4_address: '10.0.120.100',
+    });
+  });
+
+  // The control-plane case. celilo-mgmt declares `internal` (it bootstraps before
+  // any firewall exists) but in a segmented fleet the operator earmarks a box on
+  // `secure-mgmt`. What gets RECORDED must be where the system actually is, since
+  // the firewall's trusted source is derived from it — recording the manifest's
+  // zone silently trusts the wrong subnet and drops celilo's own SSH to the fleet.
+  //
+  // This fails two distinct ways before the fix: the machine's zone was never
+  // consulted, AND a hand-maintained zone list omitted `secure-mgmt`, so validating
+  // it returned null and fell back to a wrong-but-valid zone.
+  test('records the zone of the MACHINE it landed on, not the manifest minimum', async () => {
+    db.insert(machines)
+      .values({
+        id: 'm-mgmt',
+        hostname: 'celilo-mgr',
+        ipAddress: '10.0.120.100',
+        sshUser: 'root',
+        sshKeyEncrypted: JSON.stringify({ encryptedValue: '', iv: '', authTag: '' }),
+        hardware: { cpu_cores: 4, memory_mb: 8192, disk_gb: 64 },
+        zone: 'secure-mgmt',
+        earmarkedModule: 'celilo-mgmt',
+      })
+      .run();
+    db.insert(modules)
+      .values({
+        id: 'celilo-mgmt',
+        name: 'celilo-mgmt',
+        version: '1.0.0',
+        manifestData: { requires: { system: { zone: 'internal' } } },
+        sourcePath: '/tmp/celilo-mgmt',
+        state: 'VERIFIED',
+      })
+      .run();
+    db.insert(moduleConfigs)
+      .values({
+        moduleId: 'celilo-mgmt',
+        key: 'hostname',
+        value: 'celilo-mgr',
+        valueJson: '"celilo-mgr"',
+      })
+      .run();
+
+    const recorded = await recordDeployedSystemForModule(
+      'celilo-mgmt',
+      { requires: { system: { zone: 'internal' } } } as ModuleManifest,
+      { type: 'machine', machineId: 'm-mgmt' },
+      db,
+    );
+
+    expect(recorded[0]).toMatchObject({ zone: 'secure-mgmt', ipv4_address: '10.0.120.100' });
+    expect(getModuleSystems('celilo-mgmt', db)[0]).toMatchObject({ zone: 'secure-mgmt' });
   });
 
   test('skips an API-only module (no declared systems)', () => {

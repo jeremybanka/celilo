@@ -368,7 +368,14 @@ export async function buildResolutionContext(
           name: decl.name,
           hostname,
           ipv4Address: machineRow.ipAddress,
-          zone,
+          // The machine's own zone, matching recordDeployedSystemForModule and
+          // backfillModuleSystems. This is the THIRD place that decides a
+          // deployed system's zone, and it ran last — so while the other two
+          // took the machine's zone, this one kept overwriting it with the
+          // manifest's, and the control plane stayed recorded as `internal`.
+          // `requires.system.zone` is the minimum used to SELECT a host; the
+          // machine we selected is where the system actually is.
+          zone: machineRow.zone ?? zone,
           infraType: 'machine',
           machineId: infraSelection.machineId,
         });
