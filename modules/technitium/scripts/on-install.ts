@@ -74,20 +74,35 @@ export async function technitiumOnInstall(deps: TechnitiumOnInstallDeps): Promis
   const dhcpDnsServer = dnsIngressIp || containerIp;
   logger.info(`Configuring DHCP server to hand out ${dhcpDnsServer} as DNS...`);
 
-  const previousServers = await dhcp.getDnsServers();
-  logger.info(`Previous DHCP DNS servers: ${previousServers.join(', ')}`);
+  // dhcp_server is declared `optional`, and that has to mean optional on
+  // FAILURE, not just on absence. Everything this module actually provides --
+  // the zones, the resolver, the :53 ingress DNAT -- is already in place by
+  // here; handing the resolver out over DHCP is a convenience on top. A router
+  // that is slow, wedged or firmware-mismatched must not abort the hook: doing
+  // so leaves the module in DEPLOYED and skips the deploy's internal-DNS
+  // backfill, which is far worse than clients keeping their old DNS server.
+  try {
+    const previousServers = await dhcp.getDnsServers();
+    logger.info(`Previous DHCP DNS servers: ${previousServers.join(', ')}`);
 
-  await dhcp.setDnsServers([dhcpDnsServer]);
+    await dhcp.setDnsServers([dhcpDnsServer]);
 
-  const currentServers = await dhcp.getDnsServers();
-  logger.success(`DHCP DNS servers updated: ${currentServers.join(', ')}`);
+    const currentServers = await dhcp.getDnsServers();
+    logger.success(`DHCP DNS servers updated: ${currentServers.join(', ')}`);
 
-  const domain = config.domain;
-  if (domain) {
-    logger.info(`Setting DHCP search domain to ${domain}...`);
-    await dhcp.setDomainName(domain);
-    const currentDomain = await dhcp.getDomainName();
-    logger.success(`DHCP search domain updated: ${currentDomain}`);
+    const domain = config.domain;
+    if (domain) {
+      logger.info(`Setting DHCP search domain to ${domain}...`);
+      await dhcp.setDomainName(domain);
+      const currentDomain = await dhcp.getDomainName();
+      logger.success(`DHCP search domain updated: ${currentDomain}`);
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    logger.warn(
+      `DHCP DNS configuration failed: ${message}. Point your router's DHCP DNS at ` +
+        `${dhcpDnsServer} manually; the resolver itself is up and serving.`,
+    );
   }
 }
 

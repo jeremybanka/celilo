@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createMockFetcher } from '@celilo/capabilities';
 import type { MockFetchResponse } from '@celilo/capabilities';
-import { createIspRouter } from './isp-router-functions';
+import { createIspRouter, withRequestTimeout } from './isp-router-functions';
 
 const creds = {
   routerIp: '192.168.0.1',
@@ -203,5 +203,41 @@ describe('createIspRouter logout', () => {
 
     // login + public-ip-fetch + logout = 3 calls
     expect(calls).toHaveLength(3);
+  });
+});
+
+describe('withRequestTimeout', () => {
+  // Regression: the router client had NO request timeout. The C4000XG accepted
+  // the connection for `Device.DHCPv4.Server.Pool.1.` and never answered, so
+  // the unbounded fetch consumed technitium's entire 30s hook budget. The hook
+  // died as "Hook total timeout exceeded" -- naming the hook, never the router.
+  test('a hanging request rejects instead of hanging forever', async () => {
+    const neverResolves = () => new Promise<Response>(() => {});
+    const bounded = withRequestTimeout(neverResolves, 25);
+
+    await expect(bounded('http://192.168.0.1/x')).rejects.toThrow(/timed out after 25ms/);
+  });
+
+  test('the error names the router request, so the cause is attributable', async () => {
+    const bounded = withRequestTimeout(() => new Promise<Response>(() => {}), 15);
+
+    await expect(bounded('http://192.168.0.1/Device.DHCPv4.Server.Pool.1.')).rejects.toThrow(
+      /Device\.DHCPv4\.Server\.Pool\.1\./,
+    );
+  });
+
+  test('a fast response passes straight through untouched', async () => {
+    const expected = new Response('ok', { status: 200 });
+    const bounded = withRequestTimeout(async () => expected, 5_000);
+
+    expect(await bounded('http://192.168.0.1/x')).toBe(expected);
+  });
+
+  test('a transport error propagates as itself, not as a timeout', async () => {
+    const bounded = withRequestTimeout(async () => {
+      throw new Error('ECONNREFUSED');
+    }, 5_000);
+
+    await expect(bounded('http://192.168.0.1/x')).rejects.toThrow('ECONNREFUSED');
   });
 });
