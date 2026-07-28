@@ -152,4 +152,49 @@ describe('bumpUpdatesFor', () => {
       '@celilo/event-bus',
     ]);
   });
+
+  // #399: pins are now written during the version phase from WORKSPACE versions,
+  // which run ahead of npm until the publish lands. The publish-phase pass still
+  // reads npm-latest, so without a guard it would walk those pins BACKWARDS and
+  // ship modules bundling the previous capability code — the exact bundle/repo
+  // drift ISS-0104 exists to prevent.
+  describe('never downgrades a pin', () => {
+    test('an older npm-latest leaves a newer workspace pin alone', () => {
+      const pkg: PackageJson = { dependencies: { '@celilo/capabilities': '^0.7.1' } };
+      expect(bumpUpdatesFor(pkg, latest({ '@celilo/capabilities': '0.7.0' }))).toEqual([]);
+    });
+
+    test('across a minor and a major', () => {
+      expect(
+        bumpUpdatesFor(
+          { dependencies: { '@celilo/cli': '^0.13.0' } },
+          latest({ '@celilo/cli': '0.12.1' }),
+        ),
+      ).toEqual([]);
+      expect(
+        bumpUpdatesFor(
+          { dependencies: { '@celilo/cli': '^1.0.0' } },
+          latest({ '@celilo/cli': '0.99.9' }),
+        ),
+      ).toEqual([]);
+    });
+
+    test('still bumps forward', () => {
+      const updates = bumpUpdatesFor(
+        { dependencies: { '@celilo/capabilities': '^0.7.0' } },
+        latest({ '@celilo/capabilities': '0.7.1' }),
+      );
+      expect(updates).toHaveLength(1);
+      expect(updates[0].newSpec).toBe('^0.7.1');
+    });
+
+    test('a prerelease suffix does not confuse the comparison', () => {
+      expect(
+        bumpUpdatesFor(
+          { dependencies: { '@celilo/cli': '^0.13.0' } },
+          latest({ '@celilo/cli': '0.12.1-alpha.3' }),
+        ),
+      ).toEqual([]);
+    });
+  });
 });

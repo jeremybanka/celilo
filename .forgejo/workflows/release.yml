@@ -135,6 +135,12 @@ jobs:
           git config user.email "ci@celilo.computer"
           git config user.name "Celilo CI"
           bunx changeset version
+          # Bump every consumer's @celilo/* pin to the versions `changeset
+          # version` just wrote, so they land in THIS commit (#399). The publish
+          # phase used to do this itself, after npm had published — which left the
+          # tree dirty and the module-registry publish (which refuses a dirty
+          # tree) dead in the water, with npm already shipped and no way back.
+          bun scripts/sync-consumer-pins.ts
           # Push the version bump to a branch so it becomes a reviewable PR.
           git checkout -b changeset-release/main
           git add -A
