@@ -3,9 +3,11 @@ name: celilo-deploy
 description: Drive a celilo module deploy / update / system update from THE celilo server with great UX — know the full CLI (never reinvent what celilo already does), verify the server, place the module right, and narrate clean numbered progress with time estimates (never raw SSH, never internal jargon). Use when the user wants to deploy/redeploy/update a module or the system, or operate celilo at all. Trigger phrases: "deploy <module>", "redeploy <module>", "module update", "system update", "/celilo-deploy", "ship <module> to the fleet".
 user-invocable: true
 allowed-tools:
-  - Bash
+  - mcp__celilo__*
+  - ToolSearch
   - Read
   - AskUserQuestion
+  - Bash
 ---
 
 # /celilo-deploy — operate celilo from the celilo server, professionally
@@ -32,71 +34,46 @@ Skim it at the start of any celilo task.
 
 ---
 
-## §0 — THE CELILO SERVER (single source of truth, every run)
+## §0 — REACHING THE CELILO SERVER: the MCP service, and nothing else
 
-One machine is the celilo server. **Every** celilo command runs there. **Never ask
-which machine. Never use the local `./celilo`. Never silently fall back.**
+**There is exactly ONE way to reach celilo-mgr: the `mcp__celilo__*` tools.**
+No SSH alias. No pointer file. No `.claude/` config. No IP anywhere in this skill.
 
-The server's coordinates are **not** in this file — they're personal and live in
-`.claude/celilo-target.json` (git-ignored), written by `celilo-setup.ts`. Read it
-at the start of every run:
-
-```
-target = JSON.parse(.claude/celilo-target.json)
-  → target.alias        the SSH alias to reach the server (e.g. "celilo-prod")
-  → target.vpn.required  whether a VPN must be up first (see §0.2)
-```
-
-Then **every** command is `ssh <target.alias> 'sudo -u celilo celilo …'` — the alias
-resolves to the real host (over WireGuard if applicable) via the operator's
-`~/.ssh/config`. celilo's state is in `/var/celilo`, owned by the `celilo` user, so
-every celilo command AND every deploy-log read (`/var/celilo/*.log`) runs as
-`sudo -u celilo` on that box.
-
-> **`celilo --remote` (the SSH API).** For scripted / one-off commands you can
-> also drive the server with `celilo --remote celilo-api@<host> <command>` — a
-> typed API with per-operation authz and no root shell (grant a principal first
-> with `celilo api grant`; see `openspec/changes/replace-ssh-cli-api/proposal.md`). This skill still uses
-> `ssh <alias> 'sudo -u celilo celilo …'` because guided deploys need the
-> interview responder + deploy-log reads that `--remote` doesn't cover yet
-> (config/secret/ensure/aspect interview families). Prefer `--remote` for
-> read-only / one-off commands; use this skill for deploys.
-
-> If `.claude/celilo-target.json` is missing, the operator hasn't run setup yet —
-> stop and point them at §0.1. Never guess a host or fall back to the local CLI.
-
----
-
-## §0.1 — ONE-TIME SETUP: point the skill at your server
-
-Reaching the server needs three personal artifacts (an SSH alias, a runtime
-pointer, and an allow rule). **Don't hand-edit them** — one script writes all three:
+MCP config is per-session, not per-repo, so it works identically from every clone
+and every git-worktree. That is the whole point: a checkout that has never been
+"set up" is still fully able to drive the fleet.
 
 ```
-bun .claude/skills/celilo-setup.ts --ip <management-server-ip>
-# add --wireguard --wg-name <tunnel> if the box is only reachable over a VPN
+read-only   celilo_module_list · celilo_module_status · celilo_fleet_status
+            celilo_events_tail · celilo_module_logs · celilo_system_doctor
+mutating    celilo_apt_upgrade · celilo_module_update · celilo_module_deploy
+            celilo_module_config_set · celilo_module_secret_set
+            celilo_events_respond · celilo_events_reply
 ```
 
-It writes `~/.ssh/config` (the only place the IP lives), `.claude/celilo-target.json`
-(what §0 reads), and the `Bash(ssh <alias>:*)` rule in `.claude/settings.local.json`
-(personal + git-ignored). Re-runnable; `--dry-run` to preview; `--help` for options.
+Read ops route through the `celilo-mcp-ro` principal, mutating ops through
+`celilo-mcp-rw` — the authz split is enforced server-side, so you cannot
+accidentally mutate with a read grant.
 
-One genuine caveat: that allow rule auto-approves every command on the alias,
-mutating ones included. For a skill whose whole job is running deploys that breadth
-is defensible — but it's why the operator runs setup and signs off on it, not Claude.
-Nothing in the tracked skill files names or routes to your box.
+**Do NOT** ssh to the box, do NOT look for `celilo-target.json`, do NOT grep
+`~/.ssh/config`, do NOT use the local `./celilo`. If you find yourself resolving a
+hostname, you are on the wrong path — every one of those is a per-machine artifact
+that drifts, and chasing them is what strands a run in a fresh worktree.
 
----
+**The only failure mode:** the `mcp__celilo__*` tools are absent from the session.
+That is an MCP-configuration problem, not an ssh problem — say so plainly and stop.
+Do not improvise a transport. Never confuse "the tools aren't loaded" with "the
+server is down"; if the tools ARE present, call one (`celilo_module_list`) and let
+the actual result decide.
 
-## §0.2 — IF A VPN IS REQUIRED (target.vpn.required === true)
+> Tools may start the session **deferred** (name known, schema not loaded). Load
+> what you need in ONE `ToolSearch` call — e.g.
+> `select:mcp__celilo__celilo_module_deploy,mcp__celilo__celilo_module_update,mcp__celilo__celilo_events_respond`
+> — rather than one call per tool.
 
-When `target.vpn` says a VPN is required, the alias only resolves once that tunnel
-is up. Before the first SSH in a run, check reachability —
-`ssh -o ConnectTimeout=5 <alias> true`. If it fails, the VPN is almost certainly
-down: surface it plainly and tell the operator to bring it up (offer the
-`! <target.vpn.up>` one-liner if recorded), then retry. **Never** improvise another
-box or auto-run a sudo VPN bring-up — bringing the tunnel up is the operator's call.
-
+> **Migrations come free.** `celilo_apt_upgrade` upgrades the celilo packages AND
+> applies pending DB migrations, so the ISS-0100 "apt won't auto-apply" caveat does
+> not apply on this path. Still confirm afterwards rather than assuming.
 
 ## Updating the celilo management system itself (celilo-mgr is APT-managed)
 
@@ -127,8 +104,9 @@ enough; celilo-mgr won't see it until the .deb ships):
    HTTPS upload to `https://apt.celilo.computer/-/publish` → `reprepro
    processincoming` → re-signs Release). Intended automated path: build-bus → forgejo
    "build published" webhook → `apt_publish` (design D8).
-4. **On celilo-mgr:** `sudo apt update && sudo apt install celilo=<v>` (or
-   `sudo apt upgrade celilo` for latest) — the canonical upgrade path.
+4. **On celilo-mgr:** `celilo_apt_upgrade` — upgrades the celilo packages AND
+   applies pending DB migrations in one op. This is the canonical upgrade path;
+   there is no ssh/apt step to run by hand.
 
 ⚠️ The exact `build:deb` + manual `apt_publish` invocations weren't fully exercised
 yet — confirm them against `modules/celilo-apt-repo/` + `openspec/specs/apt-package-install/spec.md`
@@ -179,7 +157,7 @@ Refs: openspec/specs/apt-package-install/spec.md, modules/celilo-apt-repo/, apps
    deep-nested-quote monsters, no `echo "=== … ==="` banners, no multi-line
    heredocs.** If several celilo calls are needed, prefer separate clean commands
    over one ugly mega-command. The tool view should look deliberate.
-2. **Never put SSH/`sudo -u celilo`/heredoc plumbing in your prose.** Say
+2. **Never put transport plumbing in your prose.** Say
    "Importing technitium on celilo-mgr…", not the command.
 3. **Numbered steps with totals + time estimates.** Announce each phase as
    **`[2/7] Provisioning the LXC… (~30s)`** — current step, total steps, and a
@@ -208,7 +186,8 @@ paths — bare id → `modules/<id>`); `system update [flags]`; empty → ask *w
 
 **[1/7] Verify the server (~5s).** Confirm celilo-mgr responds AND resolves the
 internet (a dead resolver wedges `terraform init`):
-`sudo -u celilo celilo module list >/dev/null && getent hosts registry.terraform.io >/dev/null`.
+`celilo_module_list` (proves the server answers) then `celilo_system_doctor`
+(catches a dead resolver, which wedges `terraform init`).
 If celilo doesn't answer or DNS fails, stop and say so plainly — don't improvise
 another box.
 
@@ -266,7 +245,8 @@ don't pretend otherwise.)
   already does it.
 - One server (§0): verify it (incl. DNS) first; never ask where; never local
   `./celilo`; never silent fallback.
-- Every celilo command + log read uses `sudo -u celilo` on the server.
+- Every celilo command and log read goes through `mcp__celilo__*` — never ssh,
+  never the local `./celilo`. Logs: `celilo_module_logs` / `celilo_events_tail`.
 - Professional output: clean single-purpose commands; no plumbing/jargon in prose;
   numbered `[n/N]` steps with time estimates; you stream progress (never hand over a
   `tail -f`).
