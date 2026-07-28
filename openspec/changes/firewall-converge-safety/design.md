@@ -14,6 +14,8 @@ Note where the failure *appeared*: a DDNS timeout inside an unrelated module's i
 
 **A preview affordance already exists too.** `converge()` honours `config.dryRun`, logging the complete rendered ruleset instead of applying it. Rendering a dry run before the caddy deploy would have shown the absent `POSTROUTING` line in plain text. That is an operational gap as much as a code one — see D5.
 
+**The converge opens a window in which the fleet has no egress, and hooks run inside it.** Confirmed live: re-running `caddy on_install` converged 4 port-forwards and the *very next step in the same hook* — `dns_registrar.registerHost` — failed with "Unable to connect." A rule-keeper re-asserting the missing rules on a 1s interval could not close the gap; only a tight (~20ms) loop could. This matters for scoping: an external watchdog is not a fix, because the gap is bounded by how fast the next hook step runs, not by how fast a keeper polls. Only rendering the rules correctly in the first place removes the window.
+
 ## Goals / Non-Goals
 
 **Goals:**
