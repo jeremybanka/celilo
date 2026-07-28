@@ -49,6 +49,17 @@ function runCelilo(args: string[]): void {
  * so a thrown error means "unset". Used to avoid clobbering an
  * operator-set value on redeploy (issue #300).
  */
+/** Read a system-config value, or undefined when unset. */
+function systemConfigValue(key: string): string | undefined {
+  try {
+    const out = execFileSync('celilo', ['system', 'config', 'get', key], { encoding: 'utf-8' });
+    const match = out.match(/([0-9]{1,3}(?:\.[0-9]{1,3}){3}\/[0-9]{1,2})/);
+    return match?.[1];
+  } catch {
+    return undefined;
+  }
+}
+
 function systemConfigIsSet(key: string): boolean {
   try {
     execFileSync('celilo', ['system', 'config', 'get', key], { stdio: 'ignore' });
@@ -92,12 +103,20 @@ export default defineHook<CeliloMgmtConfig, [], [], 'on_install'>({
     // Discovery is a first-install fallback, NOT an override: a redeploy
     // must never clobber an already-set network.internal.subnet (issue #300).
     const internalAlreadySet = systemConfigIsSet('network.internal.subnet');
-    const internalOverrides = networkOverrides(internal, internalAlreadySet);
+    const internalOverrides = networkOverrides(internal, internalAlreadySet, {
+      internalSubnet: systemConfigValue('network.internal.subnet'),
+      secureMgmtAlreadySet: systemConfigIsSet('network.secure-mgmt.subnet'),
+    });
     overrides.push(...internalOverrides);
     if (internalAlreadySet) {
+      const recordedAsMgmt = internalOverrides.some((o) => o.startsWith('network.secure-mgmt.'));
       logger.info(
-        'network.internal.subnet is already set — preserving the operator-configured ' +
-          'value and skipping auto-discovery (redeploy idempotency, issue #300).',
+        recordedAsMgmt
+          ? 'network.internal.subnet is already set and this box is NOT on it — recording the ' +
+              "box's own network as network.secure-mgmt.* so celilo can trust and resolve for " +
+              'its control plane (issue #300 previously discarded this).'
+          : 'network.internal.subnet is already set — preserving the operator-configured ' +
+              'value and skipping auto-discovery (redeploy idempotency, issue #300).',
       );
     } else if (!internal) {
       logger.info(

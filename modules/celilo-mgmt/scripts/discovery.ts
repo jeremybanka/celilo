@@ -44,20 +44,50 @@ export function parseInternalNetwork(ipRouteOutput: string): InternalNetwork | n
 }
 
 /**
- * The `network.internal.*` config overrides to write at install. Discovery
- * is a first-install fallback, NOT an override: when the subnet is already
- * set we return nothing so a redeploy preserves the operator's value. This
- * matters because on a management box that lives off the internal network
- * `discoverInternalNetwork()` returns the WRONG subnet (issue #300).
+ * Where the management box's OWN discovered network should be recorded.
+ *
+ * Discovery finds the host's network. Which zone that IS depends on the topology:
+ *
+ *  - Single-network deployment (the common case): the box sits on the internal
+ *    LAN, so the discovered network IS `internal`. First install writes it there.
+ *  - Segmented deployment: the box sits on a dedicated control-plane network.
+ *    `internal` is then someone else's subnet (the semi-trusted LAN), and the
+ *    discovered value belongs under `secure-mgmt`.
+ *
+ * Issue #300 spotted that discovery "returns the WRONG subnet" for the second
+ * case and mitigated it by DISCARDING the value when `internal` was already set.
+ * That kept `internal` correct but left celilo blind to its own network — which
+ * is exactly what breaks control-plane firewall trust and split-horizon DNS
+ * (the resolver has no view for an unrecognized source, so it answers NOERROR
+ * with zero records and the name falls through to public DNS). Record it as
+ * `secure-mgmt` instead of throwing it away.
+ *
+ * Never clobbers an already-set value in either zone — discovery remains a
+ * first-install fallback, not an override.
  */
 export function networkOverrides(
-  internal: InternalNetwork | null,
+  host: InternalNetwork | null,
   internalAlreadySet: boolean,
+  opts: { internalSubnet?: string; secureMgmtAlreadySet?: boolean } = {},
 ): string[] {
-  if (!internal || internalAlreadySet) return [];
+  if (!host) return [];
+
+  if (!internalAlreadySet) {
+    // Nothing configured yet: the box's own network is the internal LAN.
+    return [
+      `network.internal.subnet=${host.subnet}`,
+      `network.internal.gateway=${host.gateway}`,
+    ];
+  }
+
+  // `internal` is already configured. If this box is NOT on it, it lives on a
+  // dedicated control-plane network worth recording.
+  const onInternal = opts.internalSubnet === undefined || opts.internalSubnet === host.subnet;
+  if (onInternal || opts.secureMgmtAlreadySet) return [];
+
   return [
-    `network.internal.subnet=${internal.subnet}`,
-    `network.internal.gateway=${internal.gateway}`,
+    `network.secure-mgmt.subnet=${host.subnet}`,
+    `network.secure-mgmt.gateway=${host.gateway}`,
   ];
 }
 

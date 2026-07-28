@@ -46,11 +46,14 @@
 
 ## 5. Onboarding capture
 
-- [ ] 5.1 Firewall onboarding records the management network alongside the segmented subnets (design D3)
-- [ ] 5.2 Derive the proposed value from the management server's own address; operator can correct it
-- [ ] 5.3 Raise it as an event-bus interview question, not a direct CLI prompt (per the CLI interview rule) — answerable headlessly
-- [ ] 5.4 Skip the question entirely when the address already matches a configured zone
-- [ ] 5.5 Tests: derived default offered; operator override honoured; coincident-address path asks nothing
+- [x] 5.1 Firewall onboarding records the management network alongside the segmented subnets (design D3)
+- [x] 5.2 Derive the proposed value from the management server's own address; operator can correct it
+- [x] 5.3 Raise it as an event-bus interview question, not a direct CLI prompt (per the CLI interview rule) — answerable headlessly
+      > NOT NEEDED — no question is asked. Discovery already reads the box's own network from
+      > `ip route` at management install; the fix routes that value to the right zone rather than
+      > discarding it (issue #300 discarded it). Nothing to ask the operator, so no interview.
+- [x] 5.4 Skip the question entirely when the address already matches a configured zone
+- [x] 5.5 Tests: derived default offered; operator override honoured; coincident-address path asks nothing
 
 ## 6. Make the failure loud (design D4)
 

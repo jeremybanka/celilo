@@ -132,6 +132,41 @@ describe('networkOverrides (issue #300 redeploy idempotency)', () => {
     expect(networkOverrides(internal, true)).toEqual([]);
   });
 
+  test('box IS on the configured internal network → nothing to record', () => {
+    expect(
+      networkOverrides(internal, true, { internalSubnet: '192.168.1.0/24' }),
+    ).toEqual([]);
+  });
+
+  test('box is OFF the internal network → records it as secure-mgmt, not discarded', () => {
+    // #300 discarded this value to protect `internal`. Correct, but it left celilo
+    // blind to its own network: untrusted by the firewall, and absent from the
+    // resolver's split-horizon views (NOERROR/0-records → public DNS → hairpin).
+    const mgmtBox = { subnet: '10.0.120.0/24', gateway: '10.0.120.1' };
+    expect(
+      networkOverrides(mgmtBox, true, { internalSubnet: '192.168.0.0/24' }),
+    ).toEqual([
+      'network.secure-mgmt.subnet=10.0.120.0/24',
+      'network.secure-mgmt.gateway=10.0.120.1',
+    ]);
+  });
+
+  test('never clobbers an already-set secure-mgmt subnet', () => {
+    const mgmtBox = { subnet: '10.0.120.0/24', gateway: '10.0.120.1' };
+    expect(
+      networkOverrides(mgmtBox, true, {
+        internalSubnet: '192.168.0.0/24',
+        secureMgmtAlreadySet: true,
+      }),
+    ).toEqual([]);
+  });
+
+  test('internal set but its value unreadable → stays conservative, writes nothing', () => {
+    // Without knowing the configured subnet we cannot tell whether this box is on
+    // it; guessing wrong would mislabel the LAN. Preserve #300's behaviour.
+    expect(networkOverrides(internal, true, {})).toEqual([]);
+  });
+
   test('writes nothing when discovery failed and nothing is set', () => {
     expect(networkOverrides(null, false)).toEqual([]);
   });
