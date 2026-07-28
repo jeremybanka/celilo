@@ -67,8 +67,8 @@ locally first.
 - [x] 6.3 Guard: a provider's alert never suppresses itself or its own check items via the zone edge
 - [x] 6.4 Guard: monitors marked `suppressible: false` are never suppressed by any edge
 - [x] 6.5 Evaluate suppression at notify time, not fire time (S1)
-- [ ] 6.6 On un-suppression: set `unsuppressed_at`, set `awaiting_confirmation`, and recompute `next_escalation_at` from that moment (S2/S3)
-- [ ] 6.7 Clear `awaiting_confirmation` on the next **successful** run — still failing → eligible to notify; absent → resolve quietly
+- [x] 6.6 On un-suppression: set `unsuppressed_at`, set `awaiting_confirmation`, and recompute `next_escalation_at` from that moment (S2/S3)
+- [x] 6.7 Clear `awaiting_confirmation` on the next **successful** run — still failing → eligible to notify; absent → resolve quietly
 - [ ] 6.8 Emit deploy `suppression_windows` at deploy start and close them at completion, including on failure
 - [x] 6.9 Unit tests: six-modules-on-one-machine collapse, unrelated-machine non-suppression, self-suppression guard, deploy window open/close
 
