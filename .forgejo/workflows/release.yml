@@ -178,9 +178,27 @@ jobs:
 
           git config user.email "ci@celilo.computer"
           git config user.name "Celilo CI"
-          bunx changeset publish
-          # Module registry publish (celilo-specific on top of npm publish).
+
+          # ONE publisher for npm. `bun run publish` does the workspace packages
+          # AND the celilo module registry; `changeset tag` only writes git tags.
+          #
+          # `changeset publish` is deliberately NOT used. It resolves its backend
+          # via getPublishTool(), which special-cases pnpm and otherwise falls back
+          # to `npm publish` — there is no bun backend. npm does not understand BUN
+          # workspaces, so it shipped `workspace:^` verbatim in @celilo/cli's
+          # dependencies. That published @celilo/cli@0.12.0 uninstallable: the .deb
+          # postinst's `bun add @celilo/cli@<v>` died with
+          #   error: @celilo/capabilities@workspace:^ failed to resolve
+          # leaving dpkg in `iF` on celilo-mgr. `bun publish` rewrites the specs
+          # correctly (verified: packing apps/celilo emits ^0.7.0/^0.1.9/^0.1.0/
+          # ^0.1.8, no workspace: left).
+          #
+          # Running both also raced: on a FIRST-ever publish the npm packument
+          # 404s while `bun run publish` computes its plan, so it re-attempted what
+          # changeset publish had just done and got 403 "cannot publish over the
+          # previously published versions" (@celilo/mcp-dev-server@0.2.0, run 955).
           bun run publish --yes --allow-stale
+          bunx changeset tag
 
       # Build the .deb for arm64 (celilo-mgr is arm64).
       # ISS-0119 tracks multi-arch; single-arch ships first.
