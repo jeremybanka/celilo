@@ -1,5 +1,13 @@
 # @celilo/cli
 
+## 0.13.3
+
+### Patch Changes
+
+- bbece31: Skip SSH-key materialization for the local management box in module-deploy, so
+  celilo-mgmt can complete a self-deploy. Adds a shared `LOCAL_MACHINE_IP` constant
+  used by all three call sites that decide local-vs-remote.
+
 ## 0.13.2
 
 ### Patch Changes
