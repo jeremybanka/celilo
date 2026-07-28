@@ -813,10 +813,19 @@ This project is in early development with:
 
 ### ⚠️ Changesets — decided at PR time, NOT at publish time
 
-**Every PR that changes a published workspace package MUST carry a changeset.**
-This is part of "done" for the PR, not something to sort out later at release:
-without one the release never bumps or publishes the change, so it sits in
-`main` looking shipped and never reaches the fleet.
+**EVERY PR must carry a changeset — including docs, CI, tests and tooling.**
+This is enforced in CI by `.forgejo/workflows/changeset-check.yml`, so a PR
+without one fails its checks. It is part of "done" for the PR, not something to
+sort out later at release: without one the release never bumps or publishes the
+change, so it sits in `main` looking shipped and never reaches the fleet.
+
+```bash
+bunx changeset          # a real version bump (patch/minor/major)
+bunx changeset --empty  # NO package release — CI, docs, tests, tooling
+```
+
+`--empty` is not a formality to dodge the check; it is how you state on the
+record that this PR ships no package.
 
 Which bucket you're in is decided by what you touched:
 
