@@ -78,17 +78,17 @@ management network) cannot be expressed at all. That gap is *why* this bug reach
 production unnoticed: every existing e2e runs the one topology where the hardcoded
 `internal` assumption happens to be correct.
 
-- [ ] 7a.1 Add a `secure-mgmt` network to the generated compose (`networkDef`, alongside internal/dmz/app/secure) with its own subnet
-- [ ] 7a.2 Give fw-main an interface on it, so the control plane is routed like any other segmented network
-- [ ] 7a.3 Add a builder option (e.g. `.managementZone('secure-mgmt')`) placing the management container there instead of on `internal`; default stays `internal` so every existing test is untouched
-- [ ] 7a.4 Seed `network.secure-mgmt.subnet` in system config for that topology
-- [ ] 7a.5 Confirm the default topology's generated compose is byte-identical to before (no existing test perturbed)
+- [x] 7a.1 Add a `secure-mgmt` network to the generated compose (`networkDef`, alongside internal/dmz/app/secure) with its own subnet
+- [x] 7a.2 Give fw-main an interface on it, so the control plane is routed like any other segmented network
+- [x] 7a.3 Add a builder option (e.g. `.managementZone('secure-mgmt')`) placing the management container there instead of on `internal`; default stays `internal` so every existing test is untouched
+- [x] 7a.4 Seed `network.secure-mgmt.subnet` in system config for that topology
+- [x] 7a.5 Confirm the default topology's generated compose is byte-identical to before (no existing test perturbed)
 
 ### 7b. The proof: deploy a module with celilo-mgr on secure-mgmt
 
-- [ ] 7b.1 E2E: celilo-mgr on `secure-mgmt` deploys a module end-to-end — the real capability, exercising control-plane trust → firewall reach → DNS view → deploy in one assertion
+- [x] 7b.1 E2E: celilo-mgr on `secure-mgmt` deploys a module end-to-end — the real capability, exercising control-plane trust → firewall reach → DNS view → deploy in one assertion
 - [ ] 7b.2 Within it, assert celilo-mgr resolves a fronted hostname to an in-zone address (not the public record it would have to hairpin) — the specific failure that started this
-- [ ] 7b.3 Assert the rendered ruleset trusts the secure-mgmt subnet, not `network.internal.subnet`
+- [x] 7b.3 Assert the rendered ruleset trusts the secure-mgmt subnet, not `network.internal.subnet`
 - [ ] 7b.4 Confirm this test FAILS against the pre-change code (otherwise it proves nothing)
 
 ### 7c. Regression + gates
