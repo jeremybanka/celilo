@@ -16,6 +16,51 @@ import {
   writeTemporarySshKey,
 } from './ssh-key-manager';
 
+describe('a machine with no stored SSH key fails loudly, not silently', () => {
+  // Regression: the management box registers itself in the machine pool as
+  // 127.0.0.1 with NO ssh key -- it does not need one, because Ansible reaches
+  // it over the local connection. writeTemporarySshKey happily wrote a 0-byte
+  // file, and the failure only surfaced much later inside Ansible as
+  //   Load key "/tmp/celilo-ansible-keys/machine-<uuid>.key": error in libcrypto
+  //   root@127.0.0.1: Permission denied (publickey)
+  // naming neither the machine nor the missing key. The host went UNREACHABLE
+  // and celilo could not configure its own resolv.conf.
+  let testDir2: string;
+
+  beforeEach(async () => {
+    testDir2 = mkdtempSync(join(tmpdir(), 'celilo-nokey-'));
+    process.env.CELILO_DB_PATH = join(testDir2, 'test.db');
+    process.env.CELILO_DATA_DIR = join(testDir2, 'data');
+    await runMigrations(join(testDir2, 'test.db'));
+    const masterKeyPath = join(testDir2, 'data', 'master.key');
+    process.env.CELILO_MASTER_KEY_PATH = masterKeyPath;
+    const fs = await import('node:fs/promises');
+    await fs.mkdir(join(testDir2, 'data'), { recursive: true });
+    await fs.writeFile(masterKeyPath, 'a'.repeat(64), 'utf8');
+  });
+
+  afterEach(() => {
+    closeDb();
+    rmSync(testDir2, { recursive: true, force: true });
+  });
+
+  it('throws instead of writing a 0-byte key file', async () => {
+    const machine = await addMachine({
+      hostname: 'celilo-mgr',
+      zone: 'internal',
+      ipAddress: '127.0.0.1',
+      sshUser: 'root',
+      sshKey: '',
+      hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 100 },
+      role: 'host',
+      interfaces: [],
+      assignedModuleIds: [],
+    });
+
+    await expect(writeTemporarySshKey(machine.id)).rejects.toThrow(/has no SSH key stored/);
+  });
+});
+
 describe('ssh-key-manager', () => {
   let testDbPath: string;
   let testDir: string;

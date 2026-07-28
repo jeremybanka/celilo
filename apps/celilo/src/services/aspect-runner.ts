@@ -225,12 +225,20 @@ export async function materializeAspectAnsible(args: {
   // ambient operator key — same as a normal LXC deploy (ISS-0028).
   const inventoryHosts: InventoryHost[] = [];
   for (const t of targetSystems) {
-    const keyPath = t.machineId ? await writeTemporarySshKey(t.machineId) : undefined;
+    // The management box registers itself in the machine pool as 127.0.0.1 and
+    // stores NO ssh key -- it does not need one, because Ansible reaches it with
+    // the local connection. Mirrors the module-deploy inventory path
+    // (ansible/inventory.ts). Without this the fan-out tried `ssh root@127.0.0.1`
+    // with an empty key file and the host failed UNREACHABLE with an opaque
+    // "error in libcrypto", so celilo could not configure its own resolv.conf.
+    const isLocal = t.ipAddress === '127.0.0.1';
+    const keyPath = t.machineId && !isLocal ? await writeTemporarySshKey(t.machineId) : undefined;
     inventoryHosts.push({
       hostname: t.hostname,
       ansibleHost: t.ipAddress,
       ansibleUser: t.sshUser,
       groups: ['aspect_targets', t.zone],
+      local: isLocal,
       ansibleSshPrivateKeyFile: keyPath,
     });
 
