@@ -355,6 +355,8 @@ _celilo_system_config_keys() {
     'network.secure.gateway:Secure gateway IP'
     'network.internal.subnet:Internal subnet'
     'network.internal.gateway:Internal gateway IP'
+    'network.secure-mgmt.subnet:Control-plane subnet (celilo-mgr own network)'
+    'network.secure-mgmt.gateway:Control-plane gateway IP'
     'dns.primary:Primary DNS server'
     'dns.fallback:Fallback DNS servers'
     'routing.internal_gateway:Internal gateway IP'
