@@ -32,8 +32,8 @@ import type { ConsumerPinItem, PackageJson } from './types';
  * to current npm-latest. Returns the file paths + per-bucket update
  * lists; doesn't write anything.
  */
-export function planConsumerPins(): ConsumerPinItem[] {
-  const latestMap = fetchLatestVersions();
+export function planConsumerPins(versions?: Map<string, string>): ConsumerPinItem[] {
+  const latestMap = versions ?? fetchLatestVersions();
   if (latestMap.size === 0) return [];
 
   const externalPaths = readExternalProjectPaths();
@@ -68,6 +68,23 @@ export function planConsumerPins(): ConsumerPinItem[] {
  *   - deps already at the target bare version (operator-class match,
  *     `^1.0.0` and `1.0.0` both count as "at version 1.0.0").
  */
+/**
+ * Compare `major.minor.patch`, ignoring any prerelease suffix. Returns
+ * -1 / 0 / 1. Deliberately tiny: pins only ever move between released
+ * `@celilo/*` versions, so full semver precedence is not needed.
+ */
+function compareVersions(a: string, b: string): number {
+  const parse = (v: string) => (v.split('-')[0] ?? '').split('.').map(Number);
+  const pa = parse(a);
+  const pb = parse(b);
+  for (let i = 0; i < 3; i++) {
+    const x = pa[i] ?? 0;
+    const y = pb[i] ?? 0;
+    if (x !== y) return x < y ? -1 : 1;
+  }
+  return 0;
+}
+
 export function bumpUpdatesFor(
   pkg: PackageJson,
   published: Map<string, string>,
@@ -89,6 +106,12 @@ export function bumpUpdatesFor(
       if (oldSpec.startsWith('workspace:')) continue;
       if (/^[a-z]+:/.test(oldSpec) && !oldSpec.startsWith('npm:')) continue;
       if (bareVersion(oldSpec) === newVersion) continue;
+      // Never walk a pin backwards. Pins are now written during the version
+      // phase from WORKSPACE versions, which are ahead of npm until the publish
+      // lands. Without this, the publish-phase pass — which still reads
+      // npm-latest — would "helpfully" downgrade every pin the version PR just
+      // set, and ship modules bundling the previous capability code.
+      if (compareVersions(newVersion, bareVersion(oldSpec)) < 0) continue;
       const newSpec = withOperator(oldSpec, newVersion);
       if (newSpec === oldSpec) continue;
       updates.push({ bucket, depName: name, oldSpec, newSpec });
