@@ -167,6 +167,26 @@ failure mode an alerting system has: confident false reassurance.
 | `healthy` / `degraded` / `unhealthy` | set difference applies: present → firing, absent → **resolved** | resolved |
 | `error` (could not run) | **frozen** — no resolves, no new fires | **fires** |
 
+**Observed in e2e (2026-07-28): the `error` branch is rarer than assumed.**
+A well-authored hook catches its own transport failures and reports them as
+failed *items* rather than throwing. Stopping sshd under caddy produced two
+failing checks, not an execution error — so `status: 'error'` fires only when a
+hook genuinely throws, times out, or the module is not installed at all.
+
+The branch is still necessary (those cases are real, and a hook that does not
+catch is exactly the one that would emit the false all-clear), but two
+consequences follow:
+
+1. For defensive hooks, an unreachable system yields N item alerts rather than
+   one module-level alert — so the module-level suppression edge never engages,
+   and the **machine-level** edge is the only thing collapsing the storm. That
+   makes a `machines_reachable` monitor load-bearing rather than optional; the
+   coverage check should arguably flag its absence.
+2. Hook-authoring guidance should say which behaviour is wanted. Reporting a
+   transport failure as a failed item is more informative per check; throwing
+   gets you one alert instead of N. Neither is wrong, but the choice changes
+   what an operator sees at 3am and is currently unstated.
+
 ### D6 — Severity: the item status modulates a per-monitor severity.
 
 ```

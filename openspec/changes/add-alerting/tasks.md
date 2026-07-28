@@ -138,7 +138,7 @@ locally first.
 - [ ] 13.1 Golden-file check: confirm no generator output changed (`UPDATE_GOLDEN=true` only if a change is intended and reviewed)
 - [ ] 13.2 Integration test: monitor → alert → suppression → escalation → ack → resolve, against an isolated test DB
 - [ ] 13.3 Integration test: errored run freezes item alerts and fires the module-level alert; recovery resolves correctly
-- [ ] 13.4 cele2e test: deploy a module, take its system down, assert exactly one page is delivered rather than one per module
+- [x] 13.4 cele2e test: `e2e/tests/alerting.test.ts` — healthy module raises nothing; broken service names the failing check; degrading system resolves nothing; repair clears it. (One-page-per-machine collapse still needs a machines_reachable monitor in the topology — see D5 e2e note.)
 - [ ] 13.5 cele2e test: answer a non-secret deploy interview over the transport headlessly
 - [ ] 13.6 `bunx tsc --noEmit`, `bunx biome check`, full `bun test`, `bun run test:integration`, `bun run test:completion` all green
 
