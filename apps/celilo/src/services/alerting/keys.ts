@@ -31,9 +31,13 @@ export interface BuiltinAlertKey {
   source: 'builtin';
   /** Audit check name, e.g. `machines_reachable`. */
   check: string;
-  /** What kind of thing the target is, e.g. `machine`, `module`. */
-  targetKind: string;
-  targetId: string;
+  /**
+   * What kind of thing the target is, e.g. `machine`, `module`. Absent on the
+   * bare `builtin:<check>` form, which means "the check itself could not run"
+   * — the built-in counterpart of the module-level key.
+   */
+  targetKind?: string;
+  targetId?: string;
 }
 
 export type ParsedAlertKey = ModuleAlertKey | BuiltinAlertKey;
@@ -53,6 +57,18 @@ export function moduleCheckAlertKey(moduleId: string, check: string): string {
 /** `builtin:<check>/<kind>:<target>` — one target of a built-in check. */
 export function builtinAlertKey(check: string, targetKind: string, targetId: string): string {
   return `builtin:${check}/${targetKind}:${targetId}`;
+}
+
+/**
+ * `builtin:<check>` — the check itself could not run.
+ *
+ * The built-in counterpart of the module-level key. Without it, a built-in
+ * check that throws would produce no failing keys at all, which the reconciler
+ * would read as "nothing is wrong" — the same false-all-clear this design
+ * exists to prevent, just on a different code path.
+ */
+export function builtinMonitorKey(check: string): string {
+  return `builtin:${check}`;
 }
 
 /**
@@ -80,7 +96,10 @@ export function parseAlertKey(key: string): ParsedAlertKey | null {
   if (key.startsWith('builtin:')) {
     const rest = key.slice('builtin:'.length);
     const slash = rest.indexOf('/');
-    if (slash === -1) return null;
+    if (slash === -1) {
+      // Bare `builtin:<check>` — the check itself could not run.
+      return rest.length > 0 ? { source: 'builtin', check: rest } : null;
+    }
     const check = rest.slice(0, slash);
     const target = rest.slice(slash + 1);
     const colon = target.indexOf(':');

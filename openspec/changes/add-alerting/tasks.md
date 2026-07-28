@@ -52,9 +52,9 @@ locally first.
 ## 5. Alert lifecycle
 
 - [x] 5.1 Implement alert key construction and parsing (`module:<id>[/check:<name>]`, `builtin:<check>/<kind>:<target>`) as a pure module
-- [ ] 5.2 Implement reconciliation for a **successful** run: new keys → pending with `grace_until`; present keys → refresh `last_seen_at`; absent keys → resolved
-- [ ] 5.3 Implement reconciliation for an **errored** run: touch no item alerts, fire the module-level key (D5 — the rule that must not be got backwards)
-- [ ] 5.4 Implement the grace window: pending alerts that resolve before `grace_until` close without notifying
+- [x] 5.2 Implement reconciliation for a **successful** run: new keys → pending with `grace_until`; present keys → refresh `last_seen_at`; absent keys → resolved
+- [x] 5.3 Implement reconciliation for an **errored** run: touch no item alerts, fire the module-level key (D5 — the rule that must not be got backwards)
+- [ ] 5.4 Grace window: `grace_until` is now set on create (`alerting/reconcile.ts`); the notify-time half — a pending alert that resolves inside the window never notifies — is still pending
 - [ ] 5.5 Implement ack (stops escalation, alert stays firing, records person and time)
 - [ ] 5.6 Implement silence (`silenced_until`, expiring, audited) as distinct from ack and suppression
 - [ ] 5.7 Implement resolution fan-out: all-clear to every route that received a notification; silence for alerts that never notified

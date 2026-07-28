@@ -67,12 +67,21 @@ describe('parseAlertKey', () => {
     });
   });
 
+  // The bare form is the built-in counterpart of the module-level key:
+  // "the check itself could not run", so it has no target.
+  test('a bare builtin key parses as the monitor-level form', () => {
+    expect(parseAlertKey('builtin:machines_reachable')).toEqual({
+      source: 'builtin',
+      check: 'machines_reachable',
+    });
+  });
+
   test.each([
     ['', 'empty'],
     ['caddy', 'no source prefix'],
     ['module:', 'empty module id'],
     ['module:caddy/check:', 'empty check name'],
-    ['builtin:machines_reachable', 'builtin without a target'],
+    ['builtin:', 'empty check name'],
     ['builtin:machines_reachable/iot', 'builtin target without a kind'],
     ['unknown:thing', 'unrecognized source'],
   ])('rejects %p (%s)', (key) => {
