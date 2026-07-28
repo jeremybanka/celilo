@@ -153,6 +153,13 @@ export type {
   ViewOverride,
 } from './dns-internal';
 export { registrableDomain } from './dns-internal';
+export type {
+  NotificationCapability,
+  SendNotificationRequest,
+  SendNotificationResult,
+  InboundMessage,
+  ReceiveResult,
+} from './notification';
 export type { CrossModuleReadCapability } from './cross-module-read';
 
 // Authoring helpers — `defineHook` for consumers, `defineCapabilityFunction`

@@ -50,6 +50,7 @@ see `openspec/specs/`. Companion doc: [CELILO_CORE_MODULES.md](./CELILO_CORE_MOD
 | `dhcp_server` | `packages/capabilities/src/dhcp-server.ts` | greenwave |
 | `source_forge` | `packages/capabilities/src/source-forge.ts` | forgejo |
 | `registry_publish` | `packages/capabilities/src/registry-publish.ts` | celilo-registry |
+| `notification` | `packages/capabilities/src/notification.ts` (`send`, optional `receive`) | signal (planned) — transports are ordinary modules, both self-hosted and credential-only |
 | `cross_module_read` | `packages/capabilities/src/cross-module-read.ts` | framework (read other modules' capability data) |
 
 ## Remote-ops primitives (the SSH seam — modules never hand-build SSH)
