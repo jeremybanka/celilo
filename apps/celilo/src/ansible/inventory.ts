@@ -6,7 +6,7 @@ import type { DbClient } from '../db/client';
 import { machines, moduleConfigs, systemConfig } from '../db/schema';
 import { getModuleSystems } from '../services/deployed-systems';
 import { parseStoredConfigValue } from '../services/module-config';
-import { getTempKeyPath } from '../services/ssh-key-manager';
+import { LOCAL_MACHINE_IP, getTempKeyPath } from '../services/ssh-key-manager';
 
 /**
  * Inventory generation result
@@ -395,7 +395,7 @@ export async function generateInventory(
 
       // Build host definition from machine. The local box (127.0.0.1)
       // uses Ansible's local connection — no SSH key/host.
-      const isLocal = machine.ipAddress === '127.0.0.1';
+      const isLocal = machine.ipAddress === LOCAL_MACHINE_IP;
       host = {
         hostname: moduleHostname || machine.hostname,
         ansibleHost: machine.ipAddress,
