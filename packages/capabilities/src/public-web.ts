@@ -791,16 +791,25 @@ export function createPublicWeb({
       // reconcile caddy — caddy reloads on reconcile and starts ACME, whose
       // HTTP-01 challenge must resolve this hostname to the firewall's external
       // IP. registerHost is a DDNS upsert, so this is idempotent and overwrites
-      // a stale/placeholder record (e.g. 1.2.3.4). The default hostname is
-      // caddy's own configured hostname (registered by caddy's on_install), so
-      // we skip it here — mirroring the internal-DNS guard below.
+      // a stale/placeholder record (e.g. 1.2.3.4).
+      //
+      // "NEW" means "not one caddy already registered", which is EVERY name in
+      // its configured `hostnames` -- caddy's on_install registers them all and
+      // obtains a certificate for each. Comparing against `defaultHostname`
+      // alone (hostnames[0]) mistook the 2nd..Nth configured hostname for a new
+      // one: registering a route on `celilo.computer` failed with "caddy has no
+      // known external IP" purely because `lunacycle.net` happened to sort
+      // first, even though celilo.computer was already served, already public
+      // and already holding a cert. That took the module registry offline.
       //
       // This wiring is AUTHORITATIVE and LOUD (D2 / ce-phz): if the public
       // path can't be wired (no dns_registrar, no external IP, or a write
       // error) the deploy FAILS with an actionable error rather than reporting
       // a success that never reached clients. "Served but silently unreachable"
-      // is the exact anti-pattern this closes.
-      if (requestHostname !== defaultHostname) {
+      // is the exact anti-pattern this closes -- so a hostname OUTSIDE the
+      // configured set still fails loudly.
+      const alreadyRegisteredByProvider = new Set(hostnames);
+      if (!alreadyRegisteredByProvider.has(requestHostname)) {
         if (!dnsRegistrar) {
           throw new Error(
             `Cannot make "${requestHostname}" publicly reachable: no dns_registrar capability is available.\n` +

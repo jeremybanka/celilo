@@ -60,6 +60,7 @@ const EXTERNAL_IP = '100.100.0.100';
 function makePublicWeb(overrides: {
   dnsRegistrar?: DnsRegistrarCapability;
   externalIp?: string;
+  hostnames?: string[];
 }) {
   return createPublicWeb({
     moduleId: 'test-consumer',
@@ -67,7 +68,7 @@ function makePublicWeb(overrides: {
     config: { target_ip: '10.0.10.10' },
     secrets: {},
     routeOps: fakeRouteOps(),
-    hostnames: [DEFAULT_HOST],
+    hostnames: overrides.hostnames ?? [DEFAULT_HOST],
     caddyModuleId: 'caddy',
     dnsManagedDomains: [DOMAIN],
     dnsRegistrarModuleId: 'namecheap',
@@ -126,5 +127,48 @@ describe('register_route public wiring is loud (D2 / #328)', () => {
 
     const result = await pw.register_route(newHostRoute);
     expect(result.success).toBe(true);
+  });
+});
+
+describe('a hostname caddy already serves is not treated as new', () => {
+  // Regression: the skip compared only against defaultHostname (hostnames[0]),
+  // so the 2nd..Nth CONFIGURED hostname looked new. celilo-registry registering
+  // `celilo.computer/registry` failed with "caddy has no known external IP"
+  // purely because `lunacycle.net` sorted first in caddy's hostnames -- even
+  // though celilo.computer was already served, already public, already holding
+  // a valid cert. It took the module registry offline, which in turn blocked
+  // publishing the modules needed to repair the fleet.
+  const SECOND_HOST = `second.${DOMAIN}`;
+  const configured = [DEFAULT_HOST, SECOND_HOST];
+
+  test('a non-first configured hostname needs no external IP', async () => {
+    const pw = makePublicWeb({ externalIp: undefined, hostnames: configured });
+
+    // Resolves: no public re-registration is attempted, so no external IP is needed.
+    await expect(
+      pw.register_route({ type: 'static', path: '/registry', hostname: SECOND_HOST }),
+    ).resolves.toBeDefined();
+  });
+
+  test('a non-first configured hostname does not re-register public DNS', async () => {
+    let registered = false;
+    const dnsRegistrar: DnsRegistrarCapability = {
+      registerHost: async () => {
+        registered = true;
+        return okResult();
+      },
+    };
+    const pw = makePublicWeb({ dnsRegistrar, externalIp: EXTERNAL_IP, hostnames: configured });
+
+    await pw.register_route({ type: 'static', path: '/x', hostname: SECOND_HOST });
+
+    expect(registered).toBe(false);
+  });
+
+  test('a hostname OUTSIDE the configured set still fails loudly', async () => {
+    const dnsRegistrar: DnsRegistrarCapability = { registerHost: async () => okResult() };
+    const pw = makePublicWeb({ dnsRegistrar, externalIp: undefined, hostnames: configured });
+
+    await expect(pw.register_route(newHostRoute)).rejects.toThrow(/no known external IP/);
   });
 });
