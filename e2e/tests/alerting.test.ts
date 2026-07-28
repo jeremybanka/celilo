@@ -1,0 +1,205 @@
+/**
+ * E2E test: alerting reports the truth about a deployed module.
+ *
+ * Everything is driven through the celilo CLI — `monitor add`, `monitor run`,
+ * `alerts list --json`. Nothing seeds the alerts table directly, because a test
+ * that pre-seeds the database proves only that the database accepts writes.
+ *
+ * The failure is induced honestly: the caddy service is stopped on its own
+ * container, which is what a real crash looks like from celilo's side. That is
+ * fault injection, not a cheat — the point is that the health check discovers
+ * it the way it would in production.
+ *
+ * Four things this proves that unit tests cannot:
+ *   1. A healthy deployed module raises no alerts (no false positives — the
+ *      failure mode that trains an operator to ignore the system).
+ *   2. A genuinely broken service produces an alert naming the failing check.
+ *   3. Repairing it resolves the alert by set difference, with nothing left
+ *      hanging.
+ *   4. An unreachable system does NOT resolve a standing alert — the
+ *      false-all-clear guard, end to end against a real box.
+ */
+
+import { afterAll, describe, expect, test } from 'bun:test';
+import { network, progress } from '@celilo/e2e';
+import type { NetworkHandle } from '@celilo/e2e/types';
+
+interface AlertJson {
+  key: string;
+  state: string;
+  severity: string;
+  suppressed: boolean;
+  message: string;
+}
+
+describe('alerting reflects real module health', () => {
+  let net: NetworkHandle;
+  let stageError: string | null = null;
+
+  function requireStage(_label: string) {
+    if (stageError) throw new Error(`Skipped — prior stage failed (${stageError})`);
+  }
+
+  async function listAlerts(): Promise<AlertJson[]> {
+    const result = await net.celilo('alerts list --json');
+    return JSON.parse(result.stdout.trim() || '[]') as AlertJson[];
+  }
+
+  const keysOf = (alerts: AlertJson[]) => alerts.map((a) => a.key).sort();
+
+  afterAll(async () => {
+    await net?.stop();
+  });
+
+  // ── Stage 1: deploy a module that actually works ───────────────────────────
+  test('stage 1: a healthy deployed module raises no alerts', async () => {
+    try {
+      net = await network()
+        .topology('direct-internet')
+        .dmz({ caddy: '10.0.10.10' })
+        .observe('publicInternet')
+        .start();
+
+      progress('deploying firewall (provides dmz)', 'firewall deployed');
+      await net.deployFirewall({ zones: ['dmz'] });
+
+      progress('adding machines', 'machines added');
+      await net.celilo('machine add 10.0.10.10 --ssh-user root');
+
+      progress('importing modules', 'modules imported');
+      await net.celilo('module import namecheap');
+      await net.celilo('module import caddy');
+
+      progress('configuring modules', 'modules configured');
+      await net.celilo(
+        `module secret set namecheap ddns_passwords '{"iamtheinternet.org":"test123"}'`,
+      );
+      await net.celilo('module config set caddy hostname www');
+      await net.celilo(`module config set caddy hostnames '["www.iamtheinternet.org"]'`);
+      await net.configureAcme();
+      await net.celilo('module config set caddy acme_email admin@iamtheinternet.org');
+
+      progress('deploying namecheap', 'namecheap deployed');
+      await net.celilo('module deploy namecheap');
+
+      progress('deploying caddy', 'caddy deployed');
+      await net.celilo('module deploy caddy', 180_000);
+
+      progress('creating a monitor for caddy', 'monitor created');
+      await net.celilo('monitor add caddy --interval 15m');
+
+      const monitors = await net.celilo('monitor list');
+      expect(monitors.stdout).toContain('caddy');
+
+      progress('running the monitor against a healthy caddy', 'monitor run complete');
+      const run = await net.celilo('monitor run caddy', 120_000);
+      expect(run.stdout).toContain('0 failing');
+
+      // The load-bearing assertion: a working module produces NOTHING. An
+      // alerting system that cries wolf on a healthy fleet is worse than none.
+      expect(keysOf(await listAlerts())).toEqual([]);
+
+      progress.done('healthy module raises no alerts');
+    } catch (error) {
+      stageError = 'stage 1';
+      throw error;
+    }
+  }, 300_000);
+
+  // ── Stage 2: break it for real ─────────────────────────────────────────────
+  test('stage 2: a broken service produces an alert naming the failing check', async () => {
+    requireStage('stage 2');
+    try {
+      progress('stopping caddy on its own container', 'caddy stopped');
+      await net.exec('caddy', 'systemctl stop caddy');
+
+      progress('running the monitor against a broken caddy', 'monitor run complete');
+      const run = await net.celilo('monitor run caddy', 120_000);
+      expect(run.stdout).not.toContain('0 failing');
+
+      const alerts = await listAlerts();
+      const keys = keysOf(alerts);
+
+      // The check that actually failed must be named. A generic "caddy is
+      // unhealthy" would not tell an operator where to look.
+      expect(keys).toContain('module:caddy/check:caddy_running');
+
+      // The hook RAN — it just found a failure — so this is not the
+      // could-not-run case and the module-level key must not be firing.
+      expect(keys).not.toContain('module:caddy');
+
+      const running = alerts.find((a) => a.key === 'module:caddy/check:caddy_running');
+      expect(running?.severity).toBe('critical');
+      expect(running?.suppressed).toBe(false);
+
+      progress.done(`alert raised: ${running?.message ?? 'caddy_running failing'}`);
+    } catch (error) {
+      stageError = 'stage 2';
+      throw error;
+    }
+  }, 180_000);
+
+  // ── Stage 3: the false-all-clear guard, for real ───────────────────────────
+  test('stage 3: an unreachable system does not clear a standing alert', async () => {
+    requireStage('stage 3');
+    try {
+      const before = keysOf(await listAlerts());
+      expect(before).toContain('module:caddy/check:caddy_running');
+
+      // Make the box itself unreachable while a problem is already firing.
+      // This is the 3am scenario: a naive set-difference would read the empty
+      // result as "everything recovered" and send an all-clear.
+      progress('making the caddy box unreachable', 'sshd stopped');
+      await net.exec('caddy', 'systemctl stop ssh || systemctl stop sshd');
+
+      progress('running the monitor against an unreachable box', 'monitor run complete');
+      const run = await net.celilo('monitor run caddy', 120_000);
+      expect(run.stdout).toContain('could not run');
+
+      const after = await listAlerts();
+      const keys = keysOf(after);
+
+      // The standing alert survives. Nothing was resolved.
+      expect(keys).toContain('module:caddy/check:caddy_running');
+      // And the module-level alert now fires, carrying the real reason.
+      expect(keys).toContain('module:caddy');
+
+      const moduleAlert = after.find((a) => a.key === 'module:caddy');
+      expect(moduleAlert?.message.toLowerCase()).toMatch(/ssh|connect|timed out|unreachable/);
+
+      progress.done('standing alert survived an unreachable system');
+    } catch (error) {
+      stageError = 'stage 3';
+      throw error;
+    }
+  }, 180_000);
+
+  // ── Stage 4: repair clears everything, by set difference ───────────────────
+  test('stage 4: repairing the service resolves the alerts', async () => {
+    requireStage('stage 4');
+    try {
+      progress('restoring ssh and caddy', 'services restored');
+      await net.exec('caddy', 'systemctl start ssh || systemctl start sshd');
+      await net.exec('caddy', 'systemctl start caddy');
+
+      progress('waiting for caddy to serve again', 'caddy healthy');
+      await net.waitFor(
+        async () => {
+          const run = await net.celilo('monitor run caddy', 120_000);
+          return run.stdout.includes('0 failing');
+        },
+        120_000,
+        'caddy health check passing again',
+      );
+
+      // Both the item alert and the module-level alert are gone: the run
+      // executed and did not report them, so set difference retired them.
+      expect(keysOf(await listAlerts())).toEqual([]);
+
+      progress.done('alerts resolved once the service recovered');
+    } catch (error) {
+      stageError = 'stage 4';
+      throw error;
+    }
+  }, 240_000);
+});
