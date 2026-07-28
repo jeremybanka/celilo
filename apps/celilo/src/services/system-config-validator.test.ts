@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { SystemConfigProperty, SystemConfigSchema } from './system-config-schema-types';
 import { validateKey, validateValue } from './system-config-validator';
 
@@ -157,4 +159,27 @@ describe('validateKey', () => {
     expect(result.error).toContain('network.dmz.gateway');
     expect(result.error).toContain('network.bridge');
   });
+});
+
+// The shipped schema is what `celilo system config set` validates against, and it
+// is a hand-maintained enumeration of zones. `secure-mgmt` was added to
+// NETWORK_ZONES, IPAM, zone detection and the manifest schema but NOT here, so the
+// zone existed everywhere except the one place its subnet could be RECORDED — and
+// recording it is what derives firewall trust and the resolver's split-horizon
+// view. It failed only on the live box, at `system config set`.
+describe('shipped system_config.json covers every placement zone', () => {
+  const shipped = JSON.parse(
+    readFileSync(join(import.meta.dir, '../../schemas/system_config.json'), 'utf-8'),
+  ) as SystemConfigSchema;
+
+  // `external` is deliberately absent: cloud/VPS systems carry their own
+  // addressing and celilo allocates nothing for them.
+  const ADDRESSABLE_ZONES = ['internal', 'dmz', 'app', 'secure', 'secure-mgmt'] as const;
+
+  for (const zone of ADDRESSABLE_ZONES) {
+    it(`accepts network.${zone}.subnet and .gateway`, () => {
+      expect(validateKey(`network.${zone}.subnet`, shipped).valid).toBe(true);
+      expect(validateKey(`network.${zone}.gateway`, shipped).valid).toBe(true);
+    });
+  }
 });
