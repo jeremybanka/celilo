@@ -479,6 +479,60 @@ interchangeable with `INSTALLED` (`backup-create.ts:252`,
 would have been meaning and churn, not function. Worth stating plainly so this is
 not later re-litigated on a false premise.
 
+### D16 — The signal-cli contract, verified against the real daemon.
+
+An earlier draft of this design described uncertainty about signal-cli's
+JSON-RPC surface as an inherent limit of simulator-based testing. That was
+wrong twice over: the protocol is open source and documented, and the
+uncertainty was unchecked recall dressed up as a property of the problem.
+Everything below is now verified by running signal-cli 0.14.6 in a container
+and reading its published JSON schemas.
+
+**Verified:**
+
+| behaviour | fact |
+|---|---|
+| endpoint | `POST /api/v1/rpc` |
+| content type | `application/json` required — **415** otherwise |
+| errors | JSON-RPC `error` member inside **HTTP 200** |
+| unknown method | `-32601 "Method not implemented"` |
+| `send` result | `{ "timestamp": N, "results": [ … ] }` |
+| `receive` | a real JSON-RPC method taking `account` |
+| `listAccounts` | real; returns an **array** |
+| `version` | `{ "version": "0.14.6" }` |
+| health | `GET /api/v1/check` → 200, no account needed |
+| SSE | `GET /api/v1/events` → `text/event-stream`, event name `receive` |
+| envelope | `source`, `sourceNumber`, `sourceUuid`, `sourceName`, `sourceDevice`, `timestamp`, `dataMessage`, `receiptMessage`, `typingMessage`, `syncMessage`, `callMessage`, `editMessage`, `storyMessage` |
+| send param | `recipient` (singular) — `subparser.addArgument("recipient").nargs("*")` |
+
+**A THIRD failure mode, found only by reading the schemas.** Beyond the
+HTTP-200-carrying-an-error trap, `send-message-result.schema.json` has a `type`
+enum: `SUCCESS`, `NETWORK_FAILURE`, `UNREGISTERED_FAILURE`, `IDENTITY_FAILURE`,
+`RATE_LIMIT_FAILURE`, `INVALID_PRE_KEY_FAILURE`. So a call can return a
+`result` with no `error` and still not have delivered. signal-cli raises an
+error only when NOTHING succeeded (`SendMessageResultUtils.outputResult`:
+`if (!sendMessageResults.hasSuccess())`), so partial failure arrives inside a
+success. celilo sends to one recipient at a time, which makes total and partial
+failure the same case today — but a client that only checks `error` is one
+group-send away from recording an undelivered page as sent.
+
+**Two operational facts that only came from running it:**
+
+- signal-cli 0.14.6 is class-file 69 and needs a **Java 25** JRE.
+- it requires the native `libsignal-client` (`signal_jni`), shipped **x86_64
+  only** — as is the "Linux-native" build. The e2e image is amd64-pinned, and
+  the tarball is extracted on the builder's own architecture because `tar`
+  fails under qemu on arm64.
+
+**On testing against a real Signal network.** DNS is ours in e2e, and the TLS
+trust store is a swappable classpath resource (`whisper.store`, password
+`"whisper"` — `WhisperTrustStore.java`), so neither is a barrier. The
+unfakeable part is CDSI/SVR2 **SGX remote attestation**, whose measurements are
+compiled into `StagingConfig` and whose entire purpose is to make substitution
+impossible. So: the local JSON-RPC contract is fully verifiable with an
+UNLINKED daemon, and only actual delivery to a phone is out of reach. The
+former is where every mistake in this design lived.
+
 ### D14 — `celilo alerts` renders a flat table.
 
 No TUI in MVP, despite `system audit` having one. Alert triage is a list-scan,

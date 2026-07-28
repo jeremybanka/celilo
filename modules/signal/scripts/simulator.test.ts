@@ -20,7 +20,9 @@ import { createSignalNotifier } from './notification';
 const ACCOUNT = '+15551234567';
 const PETER = '+15550001111';
 const PORT = 18102;
-const RPC = `http://127.0.0.1:${PORT}`;
+const BASE = `http://127.0.0.1:${PORT}`;
+// Verified: the real daemon serves JSON-RPC only at this path (404 otherwise).
+const RPC = `${BASE}/api/v1/rpc`;
 
 let simulator: ReturnType<typeof Bun.spawn>;
 
@@ -30,7 +32,7 @@ const notifier = createSignalNotifier({
 });
 
 const control = (path: string, body?: unknown) =>
-  fetch(`${RPC}/_control/${path}`, {
+  fetch(`${BASE}/_control/${path}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
@@ -49,7 +51,7 @@ beforeAll(async () => {
 
   for (let i = 0; i < 100; i++) {
     try {
-      await fetch(`${RPC}/_control/sent`);
+      await fetch(`${BASE}/_control/sent`);
       return;
     } catch {
       await new Promise((r) => setTimeout(r, 50));
@@ -69,7 +71,7 @@ describe('signal client against a realistic daemon', () => {
     const result = await notifier.send({ address: PETER, body: 'caddy is down' });
     expect(result.messageId).toMatch(/^\d+$/);
 
-    const sent = (await (await fetch(`${RPC}/_control/sent`)).json()) as {
+    const sent = (await (await fetch(`${BASE}/_control/sent`)).json()) as {
       sent: { recipient: string; message: string }[];
     };
     expect(sent.sent[0]).toMatchObject({ recipient: PETER, message: 'caddy is down' });
@@ -77,7 +79,7 @@ describe('signal client against a realistic daemon', () => {
 
   test('appends the reply instruction when a token is supplied', async () => {
     await notifier.send({ address: PETER, body: 'caddy is down', token: 'K7QM2X' });
-    const sent = (await (await fetch(`${RPC}/_control/sent`)).json()) as {
+    const sent = (await (await fetch(`${BASE}/_control/sent`)).json()) as {
       sent: { message: string }[];
     };
     expect(sent.sent[0].message).toBe('caddy is down\n\nreply K7QM2X');
@@ -94,6 +96,16 @@ describe('signal client against a realistic daemon', () => {
     await control('unlink');
     await expect(notifier.send({ address: PETER, body: 'x' })).rejects.toThrow(/not registered|link/i);
     await control('relink');
+  });
+
+  // THE THIRD TRAP. signal-cli raises a JSON-RPC error only when NOTHING
+  // succeeded, so a per-recipient failure arrives inside a success. A client
+  // checking only `error` records an undelivered page as delivered.
+  test('a per-recipient failure inside a SUCCESS response still throws', async () => {
+    await control('soft-fail', { recipient: PETER });
+    await expect(notifier.send({ address: PETER, body: 'x' })).rejects.toThrow(
+      'UNREGISTERED_FAILURE',
+    );
   });
 
   test('receive returns replies and drops receipts and typing indicators', async () => {

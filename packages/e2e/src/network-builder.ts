@@ -39,6 +39,7 @@ export class NetworkBuilder {
     secureMachines: [],
     internalMachines: [],
     dhcpClient: false,
+    signalCli: false,
     observers: [],
     domain: 'iamtheinternet.org',
     ddnsPassword: 'test123',
@@ -105,6 +106,19 @@ export class NetworkBuilder {
 
   withDhcpClient(): this {
     this.config.dhcpClient = true;
+    return this;
+  }
+
+  /**
+   * Add a real, UNLINKED signal-cli daemon on the internal network.
+   *
+   * For verifying the JSON-RPC contract against the actual binary. It cannot
+   * send to a phone (no account, and CDSI/SVR2 attestation makes a local
+   * Signal substitute impossible), but every endpoint, envelope and error
+   * shape celilo's client relies on is checkable without one.
+   */
+  withSignalCli(): this {
+    this.config.signalCli = true;
     return this;
   }
 

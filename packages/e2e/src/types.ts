@@ -46,6 +46,15 @@ export interface NetworkConfig {
   /** Include a DHCP client container on the internal network */
   dhcpClient: boolean;
   /**
+   * Include a REAL signal-cli daemon on the internal network.
+   *
+   * Never linked to a Signal account — the JSON-RPC interface is served
+   * locally and needs none. It exists so the contract celilo's client depends
+   * on is verified against the actual binary rather than against a simulator
+   * that encodes the same assumptions. See design.md D16.
+   */
+  signalCli: boolean;
+  /**
    * Which zone the celilo management container sits in. Defaults to `internal`
    * — the single-network topology every existing test uses.
    *

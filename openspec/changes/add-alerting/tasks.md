@@ -139,7 +139,8 @@ locally first.
 - [ ] 13.2 Integration test: monitor → alert → suppression → escalation → ack → resolve, against an isolated test DB
 - [ ] 13.3 Integration test: errored run freezes item alerts and fires the module-level alert; recovery resolves correctly
 - [x] 13.4 cele2e test: `e2e/tests/alerting.test.ts` — healthy module raises nothing; broken service names the failing check; degrading system resolves nothing; repair clears it. (One-page-per-machine collapse still needs a machines_reachable monitor in the topology — see D5 e2e note.)
-- [ ] 13.5 cele2e test: answer a non-secret deploy interview over the transport headlessly. NOTE: a signal-cli JSON-RPC simulator now exists (`packages/e2e/simulators/signal-cli/`) driving the delivery loop in-process; a Docker-level e2e additionally needs signal-cli baked into an image, since the sealed sim network cannot fetch a GitHub release or a JVM.
+- [ ] 13.5 cele2e test: answer a non-secret deploy interview over the transport headlessly
+- [ ] 13.5a Run `e2e/tests/signal-contract.test.ts` under cele2e (written + harness wired via `network().withSignalCli()`; needs `cele2e build-infra` to bake the image, and #412 blocks running a top-level test by name from the repo root)
 - [ ] 13.6 `bunx tsc --noEmit`, `bunx biome check`, full `bun test`, `bun run test:integration`, `bun run test:completion` all green
 
 ## 14. Documentation and follow-ups

@@ -14,16 +14,20 @@
  * It pushes back rather than saying yes. Sending to a number that has not been
  * registered with the simulator fails the way Signal fails.
  *
- * ── IMPORTANT LIMIT ────────────────────────────────────────────────────────
- * This simulator encodes OUR understanding of signal-cli's JSON-RPC surface.
- * If that understanding is wrong, the simulator is wrong identically and a
- * test against it still passes. It therefore proves celilo's delivery loop —
- * routing, tokens, sender authentication, ack, all-clear — and does NOT prove
- * the wire contract. That needs one verification against a real signal-cli.
+ * ── FIDELITY ───────────────────────────────────────────────────────────────
+ * Every shape below is verified against signal-cli 0.14.6 running in a
+ * container, plus its published JSON schemas — not against recollection. The
+ * contract test in e2e re-checks the real daemon so this file cannot silently
+ * drift from it. See design.md D16 for the verified table.
+ *
+ * Still true: this cannot prove that a LINKED account delivers to a phone.
+ * That needs Signal's real network, and CDSI/SVR2 attestation makes a local
+ * substitute impossible. Everything short of delivery is verified.
  * ───────────────────────────────────────────────────────────────────────────
  *
  * Control surface (simulator-only, not part of signal-cli):
  *   POST /_control/inbound   {from, body}  queue a reply as if a human sent it
+ *   POST /_control/soft-fail {recipient}   make a recipient fail INSIDE a success
  *   POST /_control/unlink                  revoke the device link
  *   POST /_control/relink                  restore it
  *   GET  /_control/sent                    every message sent, for assertions
@@ -53,6 +57,13 @@ interface QueuedInbound {
 }
 
 const sent: SentMessage[] = [];
+/**
+ * Recipients that fail INSIDE a successful response, with a non-SUCCESS
+ * `type`. signal-cli only raises a JSON-RPC error when nothing succeeded, so
+ * this is how a partial failure looks — and how a client that checks only
+ * `error` ends up recording an undelivered page as sent.
+ */
+const unregisteredRecipients = new Set<string>();
 const inboundQueue: QueuedInbound[] = [];
 let linked = true;
 let clock = 1_722_200_000_000;
@@ -94,7 +105,17 @@ function handleSend(id: unknown, params: Record<string, unknown>): Response {
     sent.push({ recipient, message, timestamp });
     console.log(`[signal-sim] -> ${recipient}: ${message.split('\n')[0]}`);
   }
-  return rpcResult(id, { timestamp });
+
+  // Verified shape: { timestamp, results: [ { type, recipientAddress } ] }.
+  // The per-recipient `type` is the THIRD failure mode — a call can succeed
+  // at the JSON-RPC level and still not have delivered.
+  return rpcResult(id, {
+    timestamp,
+    results: recipients.map((recipient) => ({
+      type: unregisteredRecipients.has(recipient) ? 'UNREGISTERED_FAILURE' : 'SUCCESS',
+      recipientAddress: { number: recipient },
+    })),
+  });
 }
 
 /**
@@ -158,6 +179,14 @@ async function handleControl(url: URL, req: Request): Promise<Response> {
       inboundQueue.push({ from: body.from, body: body.body, timestamp: nextTimestamp() });
       return Response.json({ queued: inboundQueue.length });
     }
+    case '/_control/soft-fail': {
+      const body = (await req.json()) as { recipient?: string };
+      if (!body.recipient) {
+        return Response.json({ error: 'recipient required' }, { status: 400 });
+      }
+      unregisteredRecipients.add(body.recipient);
+      return Response.json({ softFailing: [...unregisteredRecipients] });
+    }
     case '/_control/unlink':
       linked = false;
       console.log('[signal-sim] device link revoked');
@@ -171,6 +200,7 @@ async function handleControl(url: URL, req: Request): Promise<Response> {
     case '/_control/reset':
       sent.length = 0;
       inboundQueue.length = 0;
+      unregisteredRecipients.clear();
       linked = true;
       return Response.json({ ok: true });
     default:
@@ -185,6 +215,21 @@ Bun.serve({
     const url = new URL(req.url);
 
     if (url.pathname.startsWith('/_control/')) return handleControl(url, req);
+
+    // Verified endpoints on the real daemon.
+    if (url.pathname === '/api/v1/check') {
+      return req.method === 'GET' ? new Response(null, { status: 200 }) : new Response(null, { status: 405 });
+    }
+    if (url.pathname === '/api/v1/events') {
+      return new Response('', { status: 200, headers: { 'content-type': 'text/event-stream' } });
+    }
+    if (url.pathname !== '/api/v1/rpc') return new Response('Not found', { status: 404 });
+
+    // Verified: the real daemon returns 415 when Content-Type is not JSON.
+    const contentType = req.headers.get('content-type');
+    if (!contentType?.startsWith('application/json')) {
+      return new Response(null, { status: 415 });
+    }
 
     if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 });
 
@@ -207,6 +252,9 @@ Bun.serve({
         return handleReceive(id);
       case 'listAccounts':
         return handleListAccounts(id);
+      case 'version':
+        // Verified: { "version": "0.14.6" }
+        return rpcResult(id, { version: '0.14.6' });
       default:
         return rpcError(id, -32601, `Method not found: ${method}`);
     }
@@ -217,3 +265,8 @@ console.log(`[signal-sim] signal-cli JSON-RPC simulator on :${PORT} as ${ACCOUNT
 if (KNOWN_RECIPIENTS.size > 0) {
   console.log(`[signal-sim] known recipients: ${[...KNOWN_RECIPIENTS].join(', ')}`);
 }
+
+// Marks this file a module so its top-level constants get their own scope.
+// Without it, `PORT` here collides with the same name in the isitup simulator,
+// which shares a tsconfig.
+export {};

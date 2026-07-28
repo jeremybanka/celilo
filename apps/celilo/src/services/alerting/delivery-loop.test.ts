@@ -35,7 +35,9 @@ import { deliveriesForAlert, findLiveDelivery, mintDelivery } from './tokens';
 const PETER = '+15550001111';
 const WIFE = '+15550002222';
 const PORT = 18101;
-const RPC = `http://127.0.0.1:${PORT}`;
+const BASE = `http://127.0.0.1:${PORT}`;
+// Verified: the real daemon serves JSON-RPC only at this path (404 otherwise).
+const RPC = `${BASE}/api/v1/rpc`;
 
 const NOW = new Date('2026-07-28T12:00:00Z');
 const at = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
@@ -43,7 +45,7 @@ const at = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
 let simulator: ReturnType<typeof Bun.spawn>;
 
 async function control(path: string, body?: unknown) {
-  const response = await fetch(`${RPC}/_control/${path}`, {
+  const response = await fetch(`${BASE}/_control/${path}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: body ? JSON.stringify(body) : undefined,
@@ -52,7 +54,7 @@ async function control(path: string, body?: unknown) {
 }
 
 async function sentMessages(): Promise<{ recipient: string; message: string }[]> {
-  const response = await fetch(`${RPC}/_control/sent`);
+  const response = await fetch(`${BASE}/_control/sent`);
   return ((await response.json()) as { sent: { recipient: string; message: string }[] }).sent;
 }
 
@@ -74,7 +76,7 @@ beforeAll(async () => {
   // Wait for it to bind rather than sleeping a guessed interval.
   for (let i = 0; i < 100; i++) {
     try {
-      await fetch(`${RPC}/_control/sent`);
+      await fetch(`${BASE}/_control/sent`);
       return;
     } catch {
       await new Promise((r) => setTimeout(r, 50));

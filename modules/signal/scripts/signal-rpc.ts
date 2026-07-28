@@ -76,11 +76,30 @@ export interface SendResult {
 }
 
 /**
+ * Per-recipient outcome inside a successful `send` response.
+ * Verified against send-message-result.schema.json (signal-cli 0.14.6).
+ */
+interface SendMessageResultEntry {
+  type?: string;
+}
+
+/**
  * Send a message to one recipient.
  *
- * `recipient` is an E.164 number. signal-cli returns the message timestamp,
- * which is Signal's message identifier — we surface it as `messageId` so a
- * delivery can be correlated in signal-cli's own logs during troubleshooting.
+ * `recipient` is singular and takes an array — verified against
+ * `SendCommand.java` (`subparser.addArgument("recipient").nargs("*")`).
+ *
+ * Two ways this call reports failure, and BOTH must be checked:
+ *
+ *  1. a JSON-RPC `error` member inside an HTTP 200 (handled in `call`);
+ *  2. a `result` with per-recipient entries whose `type` is not `SUCCESS`.
+ *
+ * The second exists because signal-cli only raises an error when NOTHING
+ * succeeded (SendMessageResultUtils.outputResult:
+ * `if (!sendMessageResults.hasSuccess())`). celilo sends to one recipient at a
+ * time, so total and partial failure coincide today — but checking only
+ * `error` is one group-send away from recording an undelivered page as sent,
+ * which is the worst bug a notification transport can have.
  */
 export async function sendMessage(
   options: SignalRpcOptions,
@@ -91,7 +110,14 @@ export async function sendMessage(
     account: options.account,
     recipient: [recipient],
     message: body,
-  })) as { timestamp?: number } | undefined;
+  })) as { timestamp?: number; results?: SendMessageResultEntry[] } | undefined;
+
+  const failures = (result?.results ?? []).filter((r) => r.type && r.type !== 'SUCCESS');
+  if (failures.length > 0) {
+    throw new SignalRpcError(
+      `signal-cli did not deliver to ${recipient}: ${failures.map((f) => f.type).join(', ')}`,
+    );
+  }
 
   const timestamp = result?.timestamp;
   if (typeof timestamp !== 'number') {
@@ -157,6 +183,8 @@ export async function receiveMessages(
  *
  * Reachability alone is not health: a device whose link has been revoked from
  * the primary phone answers HTTP perfectly well and cannot send anything.
+ * Verified: `listAccounts` returns a bare array (`{"result":[]}` when nothing
+ * is linked), so an empty result IS the revoked case.
  */
 export async function checkLinked(options: SignalRpcOptions): Promise<boolean> {
   const accounts = (await call(options, 'listAccounts', {})) as
