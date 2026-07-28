@@ -1410,6 +1410,90 @@ export const COMMANDS: CommandDef[] = [
     ],
   },
   {
+    name: 'person',
+    description: 'Manage people celilo can reach',
+    subcommands: [
+      { name: 'list', description: 'List configured people' },
+      {
+        name: 'add',
+        description: 'Add a person',
+        args: [{ name: 'name', description: 'Human-readable name, kebab-case' }],
+        flags: [
+          { name: 'timezone', description: 'IANA timezone, e.g. America/Los_Angeles', takesValue: true },
+          { name: 'quiet-hours', description: 'Local window, e.g. 22:00-07:00', takesValue: true },
+        ],
+      },
+      {
+        name: 'remove',
+        description: 'Remove a person and their routes',
+        args: [{ name: 'name', description: 'Person name' }],
+      },
+    ],
+  },
+  {
+    name: 'route',
+    description: 'Manage how each person is reached (transport + address)',
+    subcommands: [
+      { name: 'list', description: 'List configured routes' },
+      {
+        name: 'add',
+        description: 'Reach a person over a transport',
+        args: [
+          { name: 'person', description: 'Person name' },
+          { name: 'transport', description: 'Module providing the notification capability' },
+        ],
+        flags: [
+          { name: 'address', description: 'Transport-specific address', takesValue: true },
+          { name: 'severity-floor', description: 'warning | critical', takesValue: true },
+          { name: 'can-ack', description: 'Replies can arrive over this transport', takesValue: false },
+        ],
+      },
+      {
+        name: 'remove',
+        description: 'Remove a route',
+        args: [
+          { name: 'person', description: 'Person name' },
+          { name: 'transport', description: 'Transport module id' },
+        ],
+      },
+    ],
+  },
+  {
+    name: 'escalation-policy',
+    description: 'Manage who gets paged, and in what order',
+    subcommands: [
+      { name: 'list', description: 'List policies and their steps' },
+      {
+        name: 'add',
+        description: 'Create a named policy',
+        args: [{ name: 'name', description: 'Policy name' }],
+      },
+      {
+        name: 'step',
+        description: 'Append a step to a policy',
+        args: [
+          { name: 'policy', description: 'Policy name' },
+          { name: 'person', description: 'Person name' },
+          { name: 'transport', description: 'Transport module id' },
+        ],
+        flags: [{ name: 'after', description: 'Delay in minutes from escalation start', takesValue: true }],
+      },
+      {
+        name: 'assign',
+        description: 'Use a policy for a monitor',
+        args: [
+          { name: 'policy', description: 'Policy name' },
+          { name: 'monitor', description: 'Monitor target' },
+        ],
+      },
+      {
+        name: 'remove',
+        description: 'Remove a policy',
+        args: [{ name: 'name', description: 'Policy name' }],
+      },
+    ],
+  },
+  {
     name: 'monitor',
     description: 'Manage what celilo watches (health checks on a schedule)',
     subcommands: [

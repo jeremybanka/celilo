@@ -10,19 +10,31 @@
  * report counts.
  */
 
+import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
-import { modules } from '../../db/schema';
+import { type Alert, escalationPolicies, modules } from '../../db/schema';
 import { runBuiltinCheckForMonitor } from '../../services/alerting/builtin-source';
 import { loadModuleCoverage } from '../../services/alerting/coverage-source';
 import { listMonitors } from '../../services/alerting/monitors';
+import type { NotifyDeps } from '../../services/alerting/notifier';
+import { listPeople, listPolicySteps, listRoutes } from '../../services/alerting/people';
 import type { SuppressionTopology } from '../../services/alerting/suppression';
 import { runSweep } from '../../services/alerting/sweep-runner';
+import { mintDelivery } from '../../services/alerting/tokens';
+import { loadNotificationTransport } from '../../services/alerting/transport-loader';
 import { getModuleSystems } from '../../services/deployed-systems';
 import { runModuleHealthCheck } from '../../services/health-runner';
 import type { CommandResult } from '../types';
 
 /** Grace window before a newly-fired alert may notify. */
 const DEFAULT_GRACE_MS = 60_000;
+
+/**
+ * How long a reply token stays valid. A day is long enough that someone who
+ * sees a page overnight can still act on it in the morning, and short enough
+ * that a token found later is useless.
+ */
+const TOKEN_TTL_MS = 24 * 60 * 60_000;
 
 /**
  * Deployment topology for suppression, read once per sweep.
@@ -46,6 +58,69 @@ function loadTopology(db: ReturnType<typeof getDb>): SuppressionTopology {
   return { moduleSystems, zoneProviders: [] };
 }
 
+/**
+ * Assemble everything needed to page for one alert, or null when nobody can be.
+ *
+ * Returning null rather than an empty policy is deliberate: "no escalation
+ * policy assigned" and "policy exists but nobody is eligible" are different
+ * situations, and only the second is worth an escalation decision.
+ */
+function buildNotifyDeps(db: ReturnType<typeof getDb>, alert: Alert): NotifyDeps | null {
+  if (!alert.escalationPolicyId) return null;
+
+  const policy = db
+    .select()
+    .from(escalationPolicies)
+    .where(eq(escalationPolicies.id, alert.escalationPolicyId))
+    .get();
+  if (!policy) return null;
+
+  const steps = listPolicySteps(db, policy.id).map((step) => ({
+    stepIndex: step.stepIndex,
+    routeId: step.routeId,
+    delayMinutes: step.delayMinutes,
+  }));
+  if (steps.length === 0) return null;
+
+  const routeRows = listRoutes(db);
+  const people = listPeople(db);
+
+  return {
+    steps,
+    routes: new Map(
+      routeRows.map((r) => [
+        r.id,
+        { id: r.id, severityFloor: r.severityFloor, enabled: r.enabled },
+      ]),
+    ),
+    routeDetails: new Map(routeRows.map((r) => [r.id, r])),
+    quietHoursByPerson: new Map(
+      people
+        .filter((p) => p.quietHoursStart && p.quietHoursEnd)
+        .map((p) => [
+          p.id,
+          {
+            personId: p.id,
+            start: p.quietHoursStart,
+            end: p.quietHoursEnd,
+            timezone: p.timezone,
+          },
+        ]),
+    ),
+    bypassQuietHours: policy.bypassQuietHours,
+    transportFor: (route) => loadNotificationTransport(db, route.transportModuleId),
+    mintToken: (alertId, routeId) =>
+      mintDelivery(db, {
+        kind: 'alert',
+        targetId: alertId,
+        routeId,
+        now: new Date(),
+        ttlMs: TOKEN_TTL_MS,
+      }).token,
+    now: new Date(),
+  };
+}
+
 export async function handleAlertsSweep(): Promise<CommandResult> {
   const db = getDb();
   const monitorRows = listMonitors(db);
@@ -65,9 +140,7 @@ export async function handleAlertsSweep(): Promise<CommandResult> {
     // Deploy windows are emitted by the deploy path in a follow-up task.
     loadDeployWindowModules: () => new Set<string>(),
     isSuppressible: (alert) => suppressibleByMonitor.get(alert.monitorId) ?? true,
-    // Notification wiring lands with the person/route CLI; until routes exist
-    // there is nobody to page, and the sweep still does everything else.
-    notifyDepsFor: () => null,
+    notifyDepsFor: (alert) => buildNotifyDeps(db, alert),
     now: () => new Date(),
   });
 

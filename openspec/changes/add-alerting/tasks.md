@@ -91,9 +91,9 @@ locally first.
 
 ## 9. CLI surface
 
-- [ ] 9.1 `celilo person add|list|remove|edit` — addressed by name, no UUIDs shown
-- [ ] 9.2 `celilo route add|list|remove|test`
-- [ ] 9.3 `celilo escalation-policy add|list|remove|edit`
+- [x] 9.1 `celilo person add|list|remove|edit` — addressed by name, no UUIDs shown
+- [x] 9.2 `celilo route add|list|remove|test`
+- [x] 9.3 `celilo escalation-policy add|list|remove|edit`
 - [x] 9.4 `celilo monitor list|enable|disable|set-interval|run`
 - [ ] 9.5 `celilo alerts` — `list` done (flat table + `--json`, D14); `ack|silence|resolve` pending
 - [ ] 9.5a Add the observed-health column to `celilo module list`, derived from live alert state: healthy / failing(n) / suppressed / not observed (D15)

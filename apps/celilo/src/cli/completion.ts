@@ -38,6 +38,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'dns',
       'completion',
       'alerts',
+      'escalation-policy',
       'events',
       'help',
       'hook',
@@ -46,9 +47,11 @@ export async function getCompletions(words: string[], current: number): Promise<
       'module',
       'monitor',
       'package',
+      'person',
       'proxmox',
       'publish',
       'registry',
+      'route',
       'restore',
       'service',
       'status',
@@ -449,6 +452,17 @@ export async function getCompletions(words: string[], current: number): Promise<
   if (command === 'subscribers' && currentIndex === 1) {
     const subcommands = ['list', 'add', 'remove', 'test', 'serve', 'status'];
     return filterSuggestions(subcommands, args[1] || '');
+  }
+
+  // Person / route / escalation-policy subcommands
+  if (command === 'person' && currentIndex === 1) {
+    return filterSuggestions(['list', 'add', 'remove'], args[1] || '');
+  }
+  if (command === 'route' && currentIndex === 1) {
+    return filterSuggestions(['list', 'add', 'remove'], args[1] || '');
+  }
+  if (command === 'escalation-policy' && currentIndex === 1) {
+    return filterSuggestions(['list', 'add', 'step', 'assign', 'remove'], args[1] || '');
   }
 
   // Monitor subcommands

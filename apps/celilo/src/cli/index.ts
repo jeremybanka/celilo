@@ -180,6 +180,9 @@ Commands:
   audit                    Top-level alias for 'system audit'
   alerts                   View alerts raised by monitors
   monitor                  Manage what celilo watches (health checks on a schedule)
+  person                   Manage people celilo can reach
+  route                    Manage how each person is reached (transport + address)
+  escalation-policy        Manage who gets paged, and in what order
   events                   SQLite event-bus operations (status, tail, run dispatcher, etc.)
   capability               View registered module capabilities
   dns                      View DNS bookkeeping (registrations ledger)
@@ -1708,6 +1711,21 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
           error: `Unknown subscribers subcommand: ${parsed.subcommand}\n\nRun "celilo subscribers --help" for usage.`,
         };
     }
+  }
+
+  if (parsed.command === 'person') {
+    const { handlePerson } = await import('./commands/notify-config');
+    return handlePerson(parsed.subcommand, parsed.args, parsed.flags);
+  }
+
+  if (parsed.command === 'route') {
+    const { handleRoute } = await import('./commands/notify-config');
+    return handleRoute(parsed.subcommand, parsed.args, parsed.flags);
+  }
+
+  if (parsed.command === 'escalation-policy') {
+    const { handleEscalationPolicy } = await import('./commands/notify-config');
+    return handleEscalationPolicy(parsed.subcommand, parsed.args, parsed.flags);
   }
 
   if (parsed.command === 'monitor') {
