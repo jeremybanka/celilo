@@ -1,0 +1,219 @@
+/**
+ * signal-cli JSON-RPC daemon simulator.
+ *
+ * Mimics `signal-cli daemon --http <addr>`: JSON-RPC 2.0 over POST, with the
+ * behaviours that make the real thing awkward, because those are the ones
+ * celilo has to survive:
+ *
+ *   - errors arrive as a JSON-RPC `error` member with HTTP **200**, so code
+ *     that checks `response.ok` believes a rejected send succeeded;
+ *   - an unlinked/revoked account answers HTTP perfectly and can send nothing;
+ *   - `receive` returns receipts and typing indicators alongside real
+ *     messages, and those are not replies.
+ *
+ * It pushes back rather than saying yes. Sending to a number that has not been
+ * registered with the simulator fails the way Signal fails.
+ *
+ * ── IMPORTANT LIMIT ────────────────────────────────────────────────────────
+ * This simulator encodes OUR understanding of signal-cli's JSON-RPC surface.
+ * If that understanding is wrong, the simulator is wrong identically and a
+ * test against it still passes. It therefore proves celilo's delivery loop —
+ * routing, tokens, sender authentication, ack, all-clear — and does NOT prove
+ * the wire contract. That needs one verification against a real signal-cli.
+ * ───────────────────────────────────────────────────────────────────────────
+ *
+ * Control surface (simulator-only, not part of signal-cli):
+ *   POST /_control/inbound   {from, body}  queue a reply as if a human sent it
+ *   POST /_control/unlink                  revoke the device link
+ *   POST /_control/relink                  restore it
+ *   GET  /_control/sent                    every message sent, for assertions
+ */
+
+const ACCOUNT = process.env.SIGNAL_ACCOUNT ?? '+15551234567';
+const PORT = Number(process.env.SIGNAL_RPC_PORT ?? 8080);
+
+/** Numbers the simulator will accept as recipients. Anything else is rejected. */
+const KNOWN_RECIPIENTS = new Set(
+  (process.env.SIGNAL_KNOWN_RECIPIENTS ?? '')
+    .split(',')
+    .map((n) => n.trim())
+    .filter(Boolean),
+);
+
+interface SentMessage {
+  recipient: string;
+  message: string;
+  timestamp: number;
+}
+
+interface QueuedInbound {
+  from: string;
+  body: string;
+  timestamp: number;
+}
+
+const sent: SentMessage[] = [];
+const inboundQueue: QueuedInbound[] = [];
+let linked = true;
+let clock = 1_722_200_000_000;
+
+const nextTimestamp = () => ++clock;
+
+function rpcResult(id: unknown, result: unknown): Response {
+  return Response.json({ jsonrpc: '2.0', id, result });
+}
+
+/**
+ * A JSON-RPC error, returned with HTTP 200 exactly as signal-cli does. This is
+ * the single most important fidelity detail in the simulator.
+ */
+function rpcError(id: unknown, code: number, message: string): Response {
+  return Response.json({ jsonrpc: '2.0', id, error: { code, message } }, { status: 200 });
+}
+
+function handleSend(id: unknown, params: Record<string, unknown>): Response {
+  if (!linked) {
+    return rpcError(id, -32000, 'Account is not registered or the device link was removed');
+  }
+
+  const recipients = Array.isArray(params.recipient) ? (params.recipient as string[]) : [];
+  const message = typeof params.message === 'string' ? params.message : '';
+
+  if (recipients.length === 0) return rpcError(id, -32602, 'No recipient given');
+
+  for (const recipient of recipients) {
+    // Push back like Signal: an unregistered number is a hard failure, not a
+    // silent no-op.
+    if (KNOWN_RECIPIENTS.size > 0 && !KNOWN_RECIPIENTS.has(recipient)) {
+      return rpcError(id, -32000, `Unregistered user: ${recipient}`);
+    }
+  }
+
+  const timestamp = nextTimestamp();
+  for (const recipient of recipients) {
+    sent.push({ recipient, message, timestamp });
+    console.log(`[signal-sim] -> ${recipient}: ${message.split('\n')[0]}`);
+  }
+  return rpcResult(id, { timestamp });
+}
+
+/**
+ * Drain the inbound queue.
+ *
+ * Interleaves a delivery receipt and a typing indicator with real messages —
+ * the real daemon does, and a consumer that treats every envelope as a reply
+ * will misbehave on them.
+ */
+function handleReceive(id: unknown): Response {
+  if (!linked) {
+    return rpcError(id, -32000, 'Account is not registered or the device link was removed');
+  }
+
+  const envelopes: unknown[] = [
+    {
+      envelope: {
+        sourceNumber: ACCOUNT,
+        timestamp: nextTimestamp(),
+        receiptMessage: { isDelivery: true },
+      },
+    },
+  ];
+
+  while (inboundQueue.length > 0) {
+    const item = inboundQueue.shift() as QueuedInbound;
+    envelopes.push({
+      envelope: {
+        sourceNumber: item.from,
+        timestamp: item.timestamp,
+        dataMessage: { message: item.body },
+      },
+    });
+    console.log(`[signal-sim] <- ${item.from}: ${item.body}`);
+  }
+
+  envelopes.push({
+    envelope: {
+      sourceNumber: ACCOUNT,
+      timestamp: nextTimestamp(),
+      typingMessage: { action: 'STARTED' },
+    },
+  });
+
+  return rpcResult(id, envelopes);
+}
+
+function handleListAccounts(id: unknown): Response {
+  // A revoked link answers happily with an empty account list — reachability
+  // is not health.
+  return rpcResult(id, linked ? [{ number: ACCOUNT }] : []);
+}
+
+async function handleControl(url: URL, req: Request): Promise<Response> {
+  switch (url.pathname) {
+    case '/_control/inbound': {
+      const body = (await req.json()) as { from?: string; body?: string };
+      if (!body.from || !body.body) {
+        return Response.json({ error: 'from and body required' }, { status: 400 });
+      }
+      inboundQueue.push({ from: body.from, body: body.body, timestamp: nextTimestamp() });
+      return Response.json({ queued: inboundQueue.length });
+    }
+    case '/_control/unlink':
+      linked = false;
+      console.log('[signal-sim] device link revoked');
+      return Response.json({ linked });
+    case '/_control/relink':
+      linked = true;
+      console.log('[signal-sim] device link restored');
+      return Response.json({ linked });
+    case '/_control/sent':
+      return Response.json({ sent });
+    case '/_control/reset':
+      sent.length = 0;
+      inboundQueue.length = 0;
+      linked = true;
+      return Response.json({ ok: true });
+    default:
+      return new Response('Not found', { status: 404 });
+  }
+}
+
+Bun.serve({
+  port: PORT,
+  hostname: '0.0.0.0',
+  async fetch(req) {
+    const url = new URL(req.url);
+
+    if (url.pathname.startsWith('/_control/')) return handleControl(url, req);
+
+    if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 });
+
+    let payload: { id?: unknown; method?: string; params?: Record<string, unknown> };
+    try {
+      payload = (await req.json()) as typeof payload;
+    } catch {
+      return Response.json(
+        { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } },
+        { status: 200 },
+      );
+    }
+
+    const { id = null, method, params = {} } = payload;
+
+    switch (method) {
+      case 'send':
+        return handleSend(id, params);
+      case 'receive':
+        return handleReceive(id);
+      case 'listAccounts':
+        return handleListAccounts(id);
+      default:
+        return rpcError(id, -32601, `Method not found: ${method}`);
+    }
+  },
+});
+
+console.log(`[signal-sim] signal-cli JSON-RPC simulator on :${PORT} as ${ACCOUNT}`);
+if (KNOWN_RECIPIENTS.size > 0) {
+  console.log(`[signal-sim] known recipients: ${[...KNOWN_RECIPIENTS].join(', ')}`);
+}

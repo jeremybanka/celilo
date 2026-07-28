@@ -57,7 +57,7 @@ locally first.
 - [x] 5.4 Grace window: `grace_until` set on create (`alerting/reconcile.ts`) + notify-time enforcement (`alerting/escalation.ts` `within_grace`)
 - [ ] 5.5 Implement ack (stops escalation, alert stays firing, records person and time)
 - [ ] 5.6 Implement silence (`silenced_until`, expiring, audited) as distinct from ack and suppression
-- [ ] 5.7 Implement resolution fan-out: all-clear to every route that received a notification; silence for alerts that never notified
+- [x] 5.7 Implement resolution fan-out: all-clear to every route that received a notification; silence for alerts that never notified
 - [x] 5.8 Unit tests covering every scenario in `specs/alerting/spec.md` — particularly the three *failed runs resolve nothing* cases
 
 ## 6. Suppression
@@ -105,13 +105,13 @@ locally first.
 ## 10. Notification delivery
 
 - [x] 10.1 Implement token mint/lookup/expire against `notification_deliveries`
-- [ ] 10.2 Implement outbound send: resolve escalation step → route → transport module → `send`, recording the delivery
-- [ ] 10.3 Render alert, all-clear, and interview message bodies (plain text, token included)
+- [x] 10.2 Implement outbound send: resolve escalation step → route → transport module → `send`, recording the delivery
+- [x] 10.3 Render alert, all-clear, and interview message bodies (plain text, token included)
 - [ ] 10.4 Add the inbound receive poller to `apps/celilo/src/services/events-daemon.ts` — ~10s interval, persisted cursor, emits `notification.inbound.<transport>`
 - [x] 10.5 Implement inbound authn: valid unexpired token **and** sender address matching the issuing route; unknown senders dropped and logged without reply
 - [x] 10.6 Implement bare-token ack, and tokenless ack when exactly one alert is outstanding for that person
 - [ ] 10.7 Make inbound actions idempotent so at-least-once delivery is safe
-- [ ] 10.8 Unit tests: token-from-wrong-sender refused, expired token refused, unknown sender silent, double-processing harmless
+- [x] 10.8 Unit tests: token-from-wrong-sender refused, expired token refused, unknown sender silent, double-processing harmless
 
 ## 11. Interview unification
 
@@ -139,7 +139,7 @@ locally first.
 - [ ] 13.2 Integration test: monitor → alert → suppression → escalation → ack → resolve, against an isolated test DB
 - [ ] 13.3 Integration test: errored run freezes item alerts and fires the module-level alert; recovery resolves correctly
 - [x] 13.4 cele2e test: `e2e/tests/alerting.test.ts` — healthy module raises nothing; broken service names the failing check; degrading system resolves nothing; repair clears it. (One-page-per-machine collapse still needs a machines_reachable monitor in the topology — see D5 e2e note.)
-- [ ] 13.5 cele2e test: answer a non-secret deploy interview over the transport headlessly
+- [ ] 13.5 cele2e test: answer a non-secret deploy interview over the transport headlessly. NOTE: a signal-cli JSON-RPC simulator now exists (`packages/e2e/simulators/signal-cli/`) driving the delivery loop in-process; a Docker-level e2e additionally needs signal-cli baked into an image, since the sealed sim network cannot fetch a GitHub release or a JVM.
 - [ ] 13.6 `bunx tsc --noEmit`, `bunx biome check`, full `bun test`, `bun run test:integration`, `bun run test:completion` all green
 
 ## 14. Documentation and follow-ups

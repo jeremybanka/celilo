@@ -1,0 +1,125 @@
+/**
+ * The signal module's client, driven against the signal-cli simulator.
+ *
+ * `signal-rpc.test.ts` covers the client's branches with a stubbed transport.
+ * This drives the same client over real HTTP against a server that behaves
+ * like signal-cli — including reporting failures inside an HTTP 200, revoking
+ * a device link, and interleaving receipts with real messages.
+ *
+ * LIMIT, stated plainly: the simulator encodes the same understanding of
+ * signal-cli's JSON-RPC surface that the client does. If that understanding is
+ * wrong, both are wrong together and this still passes. It proves the client
+ * handles a realistic server's SHAPE of behaviour, not that the shape is right.
+ * One run against a real daemon is what would settle that.
+ */
+
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { join } from 'node:path';
+import { createSignalNotifier } from './notification';
+
+const ACCOUNT = '+15551234567';
+const PETER = '+15550001111';
+const PORT = 18102;
+const RPC = `http://127.0.0.1:${PORT}`;
+
+let simulator: ReturnType<typeof Bun.spawn>;
+
+const notifier = createSignalNotifier({
+  rpc: { endpoint: RPC, account: ACCOUNT, transport: (u, i) => fetch(u, i) },
+  logger: { info: () => {}, warn: () => {}, error: () => {}, success: () => {} },
+});
+
+const control = (path: string, body?: unknown) =>
+  fetch(`${RPC}/_control/${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+
+beforeAll(async () => {
+  const simulatorPath = join(
+    import.meta.dir,
+    '../../../packages/e2e/simulators/signal-cli/server.ts',
+  );
+  simulator = Bun.spawn(['bun', simulatorPath], {
+    env: { ...process.env, SIGNAL_RPC_PORT: String(PORT), SIGNAL_KNOWN_RECIPIENTS: PETER },
+    stdout: 'pipe',
+    stderr: 'pipe',
+  });
+
+  for (let i = 0; i < 100; i++) {
+    try {
+      await fetch(`${RPC}/_control/sent`);
+      return;
+    } catch {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
+  throw new Error('signal simulator did not start');
+});
+
+afterAll(() => simulator?.kill());
+
+beforeEach(async () => {
+  await control('reset');
+});
+
+describe('signal client against a realistic daemon', () => {
+  test('sends and gets a message id back', async () => {
+    const result = await notifier.send({ address: PETER, body: 'caddy is down' });
+    expect(result.messageId).toMatch(/^\d+$/);
+
+    const sent = (await (await fetch(`${RPC}/_control/sent`)).json()) as {
+      sent: { recipient: string; message: string }[];
+    };
+    expect(sent.sent[0]).toMatchObject({ recipient: PETER, message: 'caddy is down' });
+  });
+
+  test('appends the reply instruction when a token is supplied', async () => {
+    await notifier.send({ address: PETER, body: 'caddy is down', token: 'K7QM2X' });
+    const sent = (await (await fetch(`${RPC}/_control/sent`)).json()) as {
+      sent: { message: string }[];
+    };
+    expect(sent.sent[0].message).toBe('caddy is down\n\nreply K7QM2X');
+  });
+
+  // The trap, over real HTTP: the server answers 200 and the send failed.
+  test('a rejected recipient throws rather than reporting success', async () => {
+    await expect(notifier.send({ address: '+15559998888', body: 'x' })).rejects.toThrow(
+      'Unregistered user',
+    );
+  });
+
+  test('a revoked device link makes sends fail loudly', async () => {
+    await control('unlink');
+    await expect(notifier.send({ address: PETER, body: 'x' })).rejects.toThrow(/not registered|link/i);
+    await control('relink');
+  });
+
+  test('receive returns replies and drops receipts and typing indicators', async () => {
+    await control('inbound', { from: PETER, body: 'K7QM2X' });
+    const received = await notifier.receive?.(null);
+
+    expect(received?.messages).toHaveLength(1);
+    expect(received?.messages[0]).toMatchObject({ senderAddress: PETER, body: 'K7QM2X' });
+  });
+
+  test('an empty queue yields no messages, not an error', async () => {
+    const received = await notifier.receive?.(null);
+    expect(received?.messages).toEqual([]);
+  });
+
+  test('the cursor advances to the newest message id', async () => {
+    await control('inbound', { from: PETER, body: 'first' });
+    await control('inbound', { from: PETER, body: 'second' });
+    const received = await notifier.receive?.(null);
+
+    expect(received?.messages.map((m) => m.body)).toEqual(['first', 'second']);
+    expect(received?.cursor).toBe(received?.messages[1].messageId);
+  });
+
+  test('the cursor is preserved when nothing arrived', async () => {
+    const received = await notifier.receive?.('previous-cursor');
+    expect(received?.cursor).toBe('previous-cursor');
+  });
+});
