@@ -47,6 +47,18 @@ export async function writeTemporarySshKey(machineId: string): Promise<string> {
   // Get decrypted SSH key from database
   const keyContent = await getMachineSshKey(machineId);
 
+  // Refuse to write an empty key. A machine with no stored key (e.g. the
+  // management box, which registers itself as 127.0.0.1 and is reached by
+  // Ansible's LOCAL connection) previously produced a 0-byte file here; ssh
+  // then failed far downstream with "Load key ...: error in libcrypto" and the
+  // host went UNREACHABLE, naming neither the machine nor the missing key.
+  // Callers that legitimately have no key must not ask for one.
+  if (keyContent.trim() === '') {
+    throw new Error(
+      `Machine ${machineId} has no SSH key stored, so no key file can be written. If this is the local management box, use an Ansible local connection (InventoryHost.local) instead of pinning a key.`,
+    );
+  }
+
   // Write to temporary file with restrictive permissions
   const keyPath = getTempKeyPath(machineId);
   writeFileSync(keyPath, keyContent, { mode: 0o600 });
