@@ -461,6 +461,13 @@ export default defineCapabilityFunction<'dns_internal', TechnitiumConfig, Techni
     // they get the in-zone (caddy dmz) split-horizon view — same as a protected
     // zone — not the natIp hairpin (#275). Derived from network.vpn.subnet.
     if (config.vpn_subnet) zoneSubnets.push({ zone: 'vpn', subnet: config.vpn_subnet });
+    // celilo's control plane. Mechanically like vpn_subnet, but `secure-mgmt` is a
+    // HOSTING zone rather than a pure-client range: the management server (and any
+    // management-plane module) lives there and must resolve internal names to an
+    // address it can actually reach, not the public record it would have to
+    // hairpin. Without this entry the query matches no view at all.
+    if (config.secure_mgmt_subnet)
+      zoneSubnets.push({ zone: 'secure-mgmt', subnet: config.secure_mgmt_subnet });
     const gatewayIps = [config.dmz_gateway, config.app_gateway, config.secure_gateway].filter(
       (g): g is string => typeof g === 'string' && g.length > 0,
     );

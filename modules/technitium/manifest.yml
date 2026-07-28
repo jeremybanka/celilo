@@ -145,6 +145,19 @@ variables:
       source: system
       derive_from: "$system:network.vpn.subnet"
 
+    # celilo's control-plane subnet (`secure-mgmt`) → caddy's zone IP (in-zone
+    # view). The management server queries this resolver for internal names; with
+    # no entry the query matches NO view and Technitium answers NOERROR/0-records,
+    # so the name falls through to public DNS and celilo-mgr tries to hairpin off
+    # the WAN IP. That is what broke `apt-get update` against apt.celilo.computer.
+    # celilo-mgmt may equally live in `internal`, which already has its own entry.
+    - name: secure_mgmt_subnet
+      type: string
+      required: false
+      description: celilo control-plane subnet (in-zone split-horizon view, derived from system config)
+      source: system
+      derive_from: "$system:network.secure-mgmt.subnet"
+
     # Segmented-zone GATEWAY IPs (network.<zone>.gateway). A firewall-NAT'd
     # `internal` query that lands on a zone gateway must still get the natIp, not
     # be treated as an in-zone host — the APP record routes those /32s to natIp

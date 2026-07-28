@@ -78,7 +78,9 @@ export async function handleServiceConfigSet(args: string[]): Promise<CommandRes
 
     if (key === 'zones') {
       // Parse as JSON array of NetworkZone
-      const ZonesSchema = z.array(z.enum(['internal', 'dmz', 'app', 'secure', 'external']));
+      const ZonesSchema = z.array(
+        z.enum(['internal', 'dmz', 'app', 'secure', 'secure-mgmt', 'external']),
+      );
       const parsed = JSON.parse(valueRaw);
       const zones = ZonesSchema.parse(parsed) as NetworkZone[];
 

@@ -23,8 +23,11 @@ import { getModuleStoragePath } from '../config/paths';
 import type { DbClient } from '../db/client';
 import { capabilities as capabilitiesTable, modules } from '../db/schema';
 import { findSchemaDrift } from '../db/schema-introspection';
-import { resolveFirewallNatIp } from '../hooks/capability-loader';
+import { loadControlPlaneSubnet, resolveFirewallNatIp } from '../hooks/capability-loader';
 import type { ModuleManifest } from '../manifest/schema';
+
+/** The module that IS celilo's control plane. */
+const CONTROL_PLANE_MODULE = 'celilo-mgmt';
 import { getModuleSystems } from './deployed-systems';
 import { listDnsInternalRecords } from './dns-internal-records';
 import { type SupervisorPlatform, readInstalledUnit } from './events-daemon';
@@ -663,6 +666,68 @@ export interface RunFleetChecksOptions {
  * gating (skip when there's no celilo DB) and rendering; this just
  * returns the findings, in the order they're shown.
  */
+/**
+ * celilo's control plane must sit on a network celilo RECOGNIZES. When it doesn't,
+ * two things break silently and in different subsystems:
+ *
+ *  1. the firewall's trusted sources don't cover it, so a default-DROP FORWARD
+ *     chain blocks celilo's own SSH to every deployed box;
+ *  2. the internal resolver has no split-horizon view for it, so it answers
+ *     NOERROR with ZERO records — indistinguishable from "no such name". The name
+ *     then falls through to public DNS and the box tries to hairpin off the WAN IP.
+ *
+ * Neither surfaces where the cause is. In production this presented as
+ * `apt-get update` timing out against the celilo-hosted apt repo — three layers
+ * from the actual misconfiguration, and it took a multi-step investigation to
+ * locate precisely because every layer degraded politely. Hence this check.
+ */
+export function checkControlPlaneNetwork(db: DbClient): FleetFinding {
+  const systems = getModuleSystems(CONTROL_PLANE_MODULE, db);
+  const subnet = loadControlPlaneSubnet(db);
+
+  if (subnet) {
+    return {
+      id: 'control-plane-network',
+      title: "celilo's own network is recognized (firewall trust + internal DNS)",
+      status: 'ok',
+      summary: `control plane on ${subnet}`,
+      detail: [],
+      remediation: null,
+      autoFixable: false,
+    };
+  }
+
+  const notDeployed = systems.length === 0;
+  const zones = [...new Set(systems.map((sys) => sys.zone).filter(Boolean))];
+  const addresses = systems.map((sys) => sys.ipv4_address).filter(Boolean);
+
+  const detail = notDeployed
+    ? [`no deployed systems found for '${CONTROL_PLANE_MODULE}'`]
+    : [
+        `'${CONTROL_PLANE_MODULE}' is in zone(s): ${zones.join(', ') || '(unset)'}`,
+        `address(es): ${addresses.join(', ') || '(unknown)'}`,
+        'no network.<zone>.subnet is configured for that zone',
+      ];
+  detail.push(
+    'consequence 1: firewall trusted sources fall back to network.internal.subnet — celilo may be unable to reach segmented zones',
+    'consequence 2: the internal resolver has no view for this network — internal names resolve publicly and cannot be hairpinned',
+  );
+
+  return {
+    id: 'control-plane-network',
+    title: "celilo's own network is recognized (firewall trust + internal DNS)",
+    status: 'warn',
+    summary: notDeployed
+      ? "cannot determine celilo's control-plane network — falling back to the internal subnet"
+      : "celilo's control-plane network is not a configured zone",
+    detail,
+    remediation: notDeployed
+      ? `deploy '${CONTROL_PLANE_MODULE}' so celilo knows where its control plane runs, or set network.internal.subnet if it lives on the internal LAN`
+      : `run \`celilo system config set network.${zones[0] ?? '<zone>'}.subnet <cidr>\` for the control plane's network, then reconcile the firewall and the internal resolver`,
+    autoFixable: false,
+  };
+}
+
 export async function runFleetChecks(
   bus: Bus,
   db: DbClient,
@@ -673,6 +738,7 @@ export async function runFleetChecks(
     checkDispatcher(bus, { now: opts.now, installedCodeMtimeMs: opts.installedCodeMtimeMs }),
     checkSubscribers(bus, db),
     checkCapabilityProviders(db),
+    checkControlPlaneNetwork(db),
     await checkServiceDns(db),
   ];
 }

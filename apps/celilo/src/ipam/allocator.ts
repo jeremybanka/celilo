@@ -16,9 +16,9 @@ import { generateIPsInSubnet, isIPInRange, isInSubnet, stripCIDR } from './subne
 type DbOrTransaction = BunSQLiteDatabase<typeof schema> | DbClient;
 
 /** Zones that support IPAM auto-allocation of VMID and container IP */
-export type IpamZone = 'dmz' | 'app' | 'secure' | 'internal';
+export type IpamZone = 'dmz' | 'app' | 'secure' | 'secure-mgmt' | 'internal';
 
-const IPAM_ZONES: IpamZone[] = ['internal', 'dmz', 'app', 'secure'];
+const IPAM_ZONES: IpamZone[] = ['internal', 'dmz', 'app', 'secure', 'secure-mgmt'];
 
 /**
  * Infer which zone an IP address belongs to by checking configured zone subnets.

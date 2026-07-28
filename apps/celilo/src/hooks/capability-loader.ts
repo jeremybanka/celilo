@@ -661,9 +661,12 @@ const ZONE_TIER_ORDER = ['dmz', 'app', 'secure'] as const;
 interface FirewallZones {
   /** Ordered segmented tiers (dmz→app→secure adjacency) for the data-plane matrix. */
   zoneTiers: Array<{ name: string; subnet: string }>;
-  /** Trusted LAN subnets (internal) that reach every tier — celilo's control plane. */
+  /** Subnets that reach EVERY tier — celilo's control plane (see loadControlPlaneSubnet). */
   trustedSubnets: string[];
 }
+
+/** The module that IS celilo's control plane; its network is what we trust. */
+const CONTROL_PLANE_MODULE_ID = 'celilo-mgmt';
 
 function readZoneSubnet(db: DbClient, zone: string): string | undefined {
   const row = db
@@ -675,9 +678,32 @@ function readZoneSubnet(db: DbClient, zone: string): string | undefined {
 }
 
 /**
+ * The subnet celilo's control plane occupies: the zone `celilo-mgmt` is actually
+ * deployed in — NOT a hardcoded zone.
+ *
+ * This used to read `network.internal.subnet` outright, on the assumption that the
+ * management server lives on the internal LAN. When it doesn't, celilo's own
+ * control plane is trusted by nothing: default-DROP then blocks the SSH it uses to
+ * run hooks/converges/Ansible on every deployed box, and the same unrecognized
+ * network is absent from the resolver's split-horizon views (so internal names
+ * resolve publicly and can't be hairpinned).
+ *
+ * `celilo-mgmt` may legitimately run in `internal` OR in `secure-mgmt`; deriving
+ * from where it landed supports both without hardcoding either.
+ */
+export function loadControlPlaneSubnet(db: DbClient): string | undefined {
+  for (const system of getModuleSystems(CONTROL_PLANE_MODULE_ID, db)) {
+    const subnet = system.zone ? readZoneSubnet(db, system.zone) : undefined;
+    if (subnet) return subnet;
+  }
+  return undefined;
+}
+
+/**
  * Read the firewall zone matrix inputs from system config (network.<zone>.subnet):
- * the segmented tiers [dmz, app, secure] and the trusted internal LAN. Zones with
- * no configured subnet are omitted — their traffic stays denied (fail-closed).
+ * the segmented tiers [dmz, app, secure] and the control-plane subnet that reaches
+ * all of them. Zones with no configured subnet are omitted — their traffic stays
+ * denied (fail-closed).
  */
 function loadFirewallZones(db: DbClient): FirewallZones {
   const zoneTiers: Array<{ name: string; subnet: string }> = [];
@@ -685,8 +711,12 @@ function loadFirewallZones(db: DbClient): FirewallZones {
     const subnet = readZoneSubnet(db, zone);
     if (subnet) zoneTiers.push({ name: zone, subnet });
   }
-  const internal = readZoneSubnet(db, 'internal');
-  return { zoneTiers, trustedSubnets: internal ? [internal] : [] };
+  // Fall back to the internal subnet when celilo-mgmt's location can't be
+  // determined (e.g. installs predating celilo-mgmt-as-a-module). Losing control-
+  // plane trust outright would brick celilo's own fleet management, so absent
+  // information preserves today's behaviour; the gap is REPORTED separately.
+  const controlPlane = loadControlPlaneSubnet(db) ?? readZoneSubnet(db, 'internal');
+  return { zoneTiers, trustedSubnets: controlPlane ? [controlPlane] : [] };
 }
 
 async function buildFirewallChain(

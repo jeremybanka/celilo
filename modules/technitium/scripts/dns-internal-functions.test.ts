@@ -503,6 +503,44 @@ describe('buildSplitHorizonAppData (ISS-0156)', () => {
     // internal LAN still gets the natIp; the VPN range is NOT lumped with it.
     expect(data['192.168.0.0/24']).toEqual(['192.168.0.253']);
   });
+
+  test('control-plane subnet → caddy IP (in-zone view), not natIp and not absent', () => {
+    // The production failure this guards: celilo-mgr on its own management network
+    // queried the resolver for a fronted hostname, matched NO view, and got
+    // NOERROR with zero records — so the name fell through to public DNS, resolved
+    // to the WAN IP, and `apt-get update` died trying to hairpin off it.
+    const json = buildSplitHorizonAppData(
+      [
+        { zone: 'dmz', subnet: '10.0.10.0/24' },
+        { zone: 'secure-mgmt', subnet: '10.0.120.0/24' },
+      ],
+      '10.0.10.10', // caddy's dmz IP (in-zone answer)
+      '192.168.0.253', // natIp (default)
+      [],
+      '192.168.0.0/24',
+    );
+    const data = JSON.parse(json);
+    // Reachable from the control plane, NOT the public/hairpin path.
+    expect(data['10.0.120.0/24']).toEqual(['10.0.10.10']);
+    // And emphatically present — an absent key is the bug.
+    expect(Object.keys(data)).toContain('10.0.120.0/24');
+    // Unrelated views are unchanged.
+    expect(data['10.0.10.0/24']).toEqual(['10.0.10.10']);
+    expect(data['192.168.0.0/24']).toEqual(['192.168.0.253']);
+  });
+
+  test('no control-plane subnet configured → no secure-mgmt view (unchanged behaviour)', () => {
+    const json = buildSplitHorizonAppData(
+      [{ zone: 'dmz', subnet: '10.0.10.0/24' }],
+      '10.0.10.10',
+      '192.168.0.253',
+      [],
+      '192.168.0.0/24',
+    );
+    const data = JSON.parse(json);
+    expect(data['10.0.120.0/24']).toBeUndefined();
+    expect(data['10.0.10.0/24']).toEqual(['10.0.10.10']);
+  });
 });
 
 describe('createTechnitiumDnsInternal.registerRecord — split-horizon (ISS-0156)', () => {
