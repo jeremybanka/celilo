@@ -80,6 +80,16 @@ celilo-data/
 !*.j2
 !*.example
 
+# EXCEPT the e2e simulators' TLS fixtures. These are throwaway CA/leaf pairs for
+# FAKE domains (pebble's ACME endpoint, the off-fleet cPanel host sim), generated
+# once at authoring time and committed so the simulated internet is deterministic
+# and `cele2e build-infra` is reproducible from a clean checkout. They guard
+# nothing real. The exemption is explicit because the blanket rule above silently
+# dropped one and the only symptom was a Docker COPY failing in CI — green
+# locally, because the untracked file was sitting in the author's working tree.
+!packages/e2e/config/**/*.key
+!packages/e2e/config/**/*.pem
+
 # But never ignore TypeScript/JavaScript source files
 !**/*.ts
 !**/*.js
