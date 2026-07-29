@@ -258,6 +258,10 @@ Two rules, both enforced before anything is sent:
 
 ## See also
 
+- **Rolling this out to a live fleet**: `openspec/changes/add-alerting/ROLLOUT.md`
+  — ordered stages, what to verify at each, and how to back out.
+- **Building the libsignal aarch64 native** (needed on ARM hosts):
+  `modules/signal/build/README.md`
 - Design and the decisions behind it: `openspec/changes/add-alerting/design.md`
 - Subsystem map: [CELILO_SUBSYSTEMS.md](../CELILO_SUBSYSTEMS.md) § Alerting & notifications
 - The Signal transport: `modules/signal/README.md`
