@@ -45,8 +45,8 @@ locally first.
 - [x] 4.4a Implement the `health_coverage` built-in check: deployed modules with no enabled monitor, or no `health_check` hook at all (D15). Roster + monitors only — no remote contact.
 - [x] 4.5 Map item status to severity per D6: `fail` → monitor severity, `warn` → warning, `pass` → no key
 - [x] 4.6 Subscribe the monitor sweep to `timer.tick.5m` — `celilo alerts sweep`, registered as `celilo-alerting-sweep` when the first monitor is created
-- [ ] 4.7 Auto-create a monitor on deploy when the manifest declares an interval and none exists; never overwrite an operator-set interval
-- [ ] 4.8 Resolve a monitor's alerts when it is deleted or disabled
+- [x] 4.7 Auto-create a monitor on deploy when the manifest declares an interval and none exists; never overwrite an operator-set interval
+- [x] 4.8 Resolve a monitor's alerts when it is deleted or disabled
 - [x] 4.9 Unit tests for group 4, including the *Run reports nothing failing* vs *SSH times out* distinction
 
 ## 5. Alert lifecycle
@@ -69,7 +69,7 @@ locally first.
 - [x] 6.5 Evaluate suppression at notify time, not fire time (S1)
 - [x] 6.6 On un-suppression: set `unsuppressed_at`, set `awaiting_confirmation`, and recompute `next_escalation_at` from that moment (S2/S3)
 - [x] 6.7 Clear `awaiting_confirmation` on the next **successful** run — still failing → eligible to notify; absent → resolve quietly
-- [ ] 6.8 Emit deploy `suppression_windows` at deploy start and close them at completion, including on failure
+- [x] 6.8 Emit deploy `suppression_windows` at deploy start and close them at completion, including on failure
 - [x] 6.9 Unit tests: six-modules-on-one-machine collapse, unrelated-machine non-suppression, self-suppression guard, deploy window open/close
 
 ## 7. Escalation
@@ -96,7 +96,7 @@ locally first.
 - [x] 9.3 `celilo escalation-policy add|list|remove|edit`
 - [x] 9.4 `celilo monitor list|enable|disable|set-interval|run`
 - [x] 9.5 `celilo alerts list|ack|silence|resolve` (flat table + `--json`, D14)
-- [ ] 9.5a Add the observed-health column to `celilo module list`, derived from live alert state: healthy / failing(n) / suppressed / not observed (D15)
+- [x] 9.5a Add the observed-health column to `celilo module list`, derived from live alert state: healthy / failing(n) / suppressed / not observed (D15)
 - [ ] 9.6 Raise any missing required value as an event-bus interview question — no new direct stdin prompts (CLAUDE.md)
 - [ ] 9.7 Add every new command to `apps/celilo/src/cli/completion.ts`; `bun run test:completion` green
 - [ ] 9.8 Regenerate and install the zsh completion via `completions/install-zsh-completion.sh`
@@ -147,6 +147,6 @@ locally first.
 
 - [ ] 14.1 Operator guide: setting up people, routes, an escalation policy, and linking Signal
 - [ ] 14.2 Update `apps/celilo/CELILO_SUBSYSTEMS.md` with monitors, alerts, and the receive poller
-- [ ] 14.3 File a Forgejo issue: audit `on_install` hooks for verification logic that belongs in `health_check` (D3)
-- [ ] 14.4 File a Forgejo issue: dead-man's switch and periodic alert-path self-test (R8, deferred from MVP)
-- [ ] 14.5 File a Forgejo issue: `drizzle-kit generate` is unusable — `meta/0001_snapshot.json` and `0002_snapshot.json` both name `0000` as parent, and the journal has 16 entries against 3 snapshots, so generate errors on the collision and would emit migrations 0003–0015 as new. Migrations are hand-written today; nothing warns you of that.
+- [x] 14.3 File a Forgejo issue: audit `on_install` hooks for verification logic that belongs in `health_check` (D3)
+- [x] 14.4 File a Forgejo issue: dead-man's switch and periodic alert-path self-test (R8, deferred from MVP)
+- [x] 14.5 File a Forgejo issue: `drizzle-kit generate` is unusable — `meta/0001_snapshot.json` and `0002_snapshot.json` both name `0000` as parent, and the journal has 16 entries against 3 snapshots, so generate errors on the collision and would emit migrations 0003–0015 as new. Migrations are hand-written today; nothing warns you of that.

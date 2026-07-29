@@ -15,6 +15,7 @@ import { getDb } from '../../db/client';
 import { type Alert, escalationPolicies, modules } from '../../db/schema';
 import { runBuiltinCheckForMonitor } from '../../services/alerting/builtin-source';
 import { loadModuleCoverage } from '../../services/alerting/coverage-source';
+import { modulesInDeployWindow } from '../../services/alerting/deploy-hooks';
 import { listMonitors } from '../../services/alerting/monitors';
 import type { NotifyDeps } from '../../services/alerting/notifier';
 import { listPeople, listPolicySteps, listRoutes } from '../../services/alerting/people';
@@ -137,8 +138,7 @@ export async function handleAlertsSweep(): Promise<CommandResult> {
       graceMs: DEFAULT_GRACE_MS,
     },
     loadTopology: () => loadTopology(db),
-    // Deploy windows are emitted by the deploy path in a follow-up task.
-    loadDeployWindowModules: () => new Set<string>(),
+    loadDeployWindowModules: () => modulesInDeployWindow(db),
     isSuppressible: (alert) => suppressibleByMonitor.get(alert.monitorId) ?? true,
     notifyDepsFor: (alert) => buildNotifyDeps(db, alert),
     now: () => new Date(),
