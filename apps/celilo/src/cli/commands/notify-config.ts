@@ -10,10 +10,12 @@
  * by an id, because that is what someone actually knows about it.
  */
 
+import { defineEvents, openBus } from '@celilo/event-bus';
 import { eq } from 'drizzle-orm';
+import { getEventBusPath } from '../../config/paths';
 import { getDb } from '../../db/client';
 import { type AlertSeverity, modules, monitors } from '../../db/schema';
-import { findMonitorByTarget } from '../../services/alerting/monitors';
+import { ensureInboundSubscriber, findMonitorByTarget } from '../../services/alerting/monitors';
 import {
   addPolicyStep,
   createPerson,
@@ -32,6 +34,8 @@ import {
 } from '../../services/alerting/people';
 import { parseClockTime } from '../../services/alerting/quiet-hours';
 import type { CommandResult } from '../types';
+
+const NO_SCHEMAS = defineEvents({});
 
 function table(headers: string[], rows: string[][]): string {
   if (rows.length === 0) return '';
@@ -227,6 +231,17 @@ function routeAdd(args: string[], flags: Record<string, boolean | string>): Comm
     severityFloor: floor as AlertSeverity,
     canAck,
   });
+  // A route that can receive is what makes inbound polling worth doing, so
+  // that is when the subscriber is registered.
+  if (canAck) {
+    const bus = openBus({ dbPath: getEventBusPath(), events: NO_SCHEMAS });
+    try {
+      ensureInboundSubscriber(bus);
+    } finally {
+      bus.close();
+    }
+  }
+
   return {
     success: true,
     message: `Reaching ${personName} via ${transport} at ${address} (floor: ${floor})`,

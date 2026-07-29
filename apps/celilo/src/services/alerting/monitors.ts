@@ -150,11 +150,31 @@ export interface SubscriberRegistrar {
   }): unknown;
 }
 
+export const ALERTING_POLL_SUBSCRIBER = 'celilo-alerting-inbound';
+
 export function ensureSweepSubscriber(bus: SubscriberRegistrar): void {
   bus.subscribe({
     name: ALERTING_SWEEP_SUBSCRIBER,
     pattern: ALERTING_SWEEP_PATTERN,
     handler: 'celilo alerts sweep',
+    registeredBy: 'celilo-alerting',
+  });
+}
+
+/**
+ * Read inbound replies on the same five-minute tick.
+ *
+ * Five minutes is coarse for an ack — the design wants seconds — but the bus
+ * timer menu is deliberately fixed, and a coarse ack that works beats a
+ * bespoke scheduler that has to be supervised. An operator wanting faster
+ * turnaround runs `celilo alerts poll`, and a tighter loop can be added later
+ * without changing anything else.
+ */
+export function ensureInboundSubscriber(bus: SubscriberRegistrar): void {
+  bus.subscribe({
+    name: ALERTING_POLL_SUBSCRIBER,
+    pattern: ALERTING_SWEEP_PATTERN,
+    handler: 'celilo alerts poll',
     registeredBy: 'celilo-alerting',
   });
 }

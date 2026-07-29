@@ -429,17 +429,13 @@ export const COMMANDS: CommandDef[] = [
           {
             name: 'list',
             description: 'List the whole module-owner table',
-            flags: [
-              { name: 'registry', description: 'Registry URL', takesValue: true },
-            ],
+            flags: [{ name: 'registry', description: 'Registry URL', takesValue: true }],
           },
           {
             name: 'show',
             description: 'Show the owner of one module name',
             args: [{ name: 'module', description: 'Module name to look up' }],
-            flags: [
-              { name: 'registry', description: 'Registry URL', takesValue: true },
-            ],
+            flags: [{ name: 'registry', description: 'Registry URL', takesValue: true }],
           },
           {
             name: 'set',
@@ -448,9 +444,7 @@ export const COMMANDS: CommandDef[] = [
               { name: 'module', description: 'Module name to reassign' },
               { name: 'owner-sub', description: 'New owner subject (idp sub)' },
             ],
-            flags: [
-              { name: 'registry', description: 'Registry URL', takesValue: true },
-            ],
+            flags: [{ name: 'registry', description: 'Registry URL', takesValue: true }],
           },
         ],
       },
@@ -1419,7 +1413,11 @@ export const COMMANDS: CommandDef[] = [
         description: 'Add a person',
         args: [{ name: 'name', description: 'Human-readable name, kebab-case' }],
         flags: [
-          { name: 'timezone', description: 'IANA timezone, e.g. America/Los_Angeles', takesValue: true },
+          {
+            name: 'timezone',
+            description: 'IANA timezone, e.g. America/Los_Angeles',
+            takesValue: true,
+          },
           { name: 'quiet-hours', description: 'Local window, e.g. 22:00-07:00', takesValue: true },
         ],
       },
@@ -1445,7 +1443,11 @@ export const COMMANDS: CommandDef[] = [
         flags: [
           { name: 'address', description: 'Transport-specific address', takesValue: true },
           { name: 'severity-floor', description: 'warning | critical', takesValue: true },
-          { name: 'can-ack', description: 'Replies can arrive over this transport', takesValue: false },
+          {
+            name: 'can-ack',
+            description: 'Replies can arrive over this transport',
+            takesValue: false,
+          },
         ],
       },
       {
@@ -1476,7 +1478,13 @@ export const COMMANDS: CommandDef[] = [
           { name: 'person', description: 'Person name' },
           { name: 'transport', description: 'Transport module id' },
         ],
-        flags: [{ name: 'after', description: 'Delay in minutes from escalation start', takesValue: true }],
+        flags: [
+          {
+            name: 'after',
+            description: 'Delay in minutes from escalation start',
+            takesValue: true,
+          },
+        ],
       },
       {
         name: 'assign',
@@ -1502,9 +1510,7 @@ export const COMMANDS: CommandDef[] = [
         name: 'add',
         description: 'Watch a module or built-in check',
         args: [{ name: 'target', description: 'Module id or built-in check name' }],
-        flags: [
-          { name: 'interval', description: 'Cadence, e.g. 15m, 1h, 1d', takesValue: true },
-        ],
+        flags: [{ name: 'interval', description: 'Cadence, e.g. 15m, 1h, 1d', takesValue: true }],
       },
       {
         name: 'run',
@@ -1552,6 +1558,10 @@ export const COMMANDS: CommandDef[] = [
       {
         name: 'sweep',
         description: 'Run one alerting pass (invoked by the dispatcher on timer.tick.5m)',
+      },
+      {
+        name: 'poll',
+        description: 'Read replies off every bidirectional transport once',
       },
     ],
   },

@@ -1746,6 +1746,10 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       const { handleAlertsResolve } = await import('./commands/alerts-act');
       return handleAlertsResolve(parsed.args);
     }
+    if (parsed.subcommand === 'poll') {
+      const { handleAlertsPoll } = await import('./commands/alerts-poll');
+      return handleAlertsPoll();
+    }
     if (parsed.subcommand === 'sweep') {
       const { handleAlertsSweep } = await import('./commands/alerts-sweep');
       return handleAlertsSweep();
@@ -1758,7 +1762,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     }
     return {
       success: false,
-      error: `Unknown alerts subcommand: ${parsed.subcommand}\n\nUse: list, ack, silence, resolve, sweep`,
+      error: `Unknown alerts subcommand: ${parsed.subcommand}\n\nUse: list, ack, silence, resolve, sweep, poll`,
     };
   }
 
