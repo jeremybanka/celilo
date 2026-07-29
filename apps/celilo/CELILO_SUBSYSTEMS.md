@@ -45,6 +45,7 @@ see `openspec/specs/`. Companion doc: [CELILO_CORE_MODULES.md](./CELILO_CORE_MOD
 | `public_web` | `packages/capabilities/src/public-web.ts` (`createPublicWeb`). **Route lifecycle** is framework-owned at both ends, not per-module: removing a consumer runs `apps/celilo/src/services/web-route-cleanup.ts` (delete rows → reclaim `/srv/www/<slug>` → emit `routes_changed`) whether or not the module has an `on_uninstall`; deploying a provider runs `apps/celilo/src/services/public-web-republish.ts` (re-run every static consumer's `on_install`) so a provider rebuild refills the web roots it destroyed. | caddy |
 | `idp` | `packages/capabilities/src/idp.ts` | authentik |
 | `dns_registrar` | `packages/capabilities/src/dns-registrar.ts` (`registerHost`) | namecheap |
+| `external_web` | `packages/capabilities/src/external-web.ts` (`publishStaticSite`). **OFF-FLEET static publishing** — the counterpart to `public_web`. See the in-fleet vs off-fleet note below. | generic-cpanel-hosting-provider |
 | `firewall` | `packages/capabilities/src/firewall.ts` (`exposeService`, `unexposeService`, `listExposedServices`). **Converge model**: register into the shared-core port-forward registry → render the complete ruleset → apply atomically (see the firewall converge note below). | greenwave, iptables |
 | `dns_internal` | `packages/capabilities/src/dns-internal.ts` | knot-unbound-internal, technitium |
 | `dhcp_server` | `packages/capabilities/src/dhcp-server.ts` | greenwave |
@@ -53,6 +54,30 @@ see `openspec/specs/`. Companion doc: [CELILO_CORE_MODULES.md](./CELILO_CORE_MOD
 | `notification` | `packages/capabilities/src/notification.ts` (`send`, optional `receive`) | signal (planned) — transports are ordinary modules, both self-hosted and credential-only |
 | `cross_module_read` | `packages/capabilities/src/cross-module-read.ts` | framework (read other modules' capability data) |
 
+### In-fleet (`public_web`) vs off-fleet (`external_web`)
+
+Both serve a static site; the difference is **control, not file serving**. A
+system is *in-fleet* when celilo governs it — it can run a managed daemon, bind
+a port, drive the firewall, put the box on the VPN. It is **off-fleet** when
+celilo can only place files there: an unprivileged, jailed cPanel account is the
+canonical case. Off-fleet is a governance boundary, not a deploy boundary.
+
+| | `public_web` (caddy) | `external_web` |
+|---|---|---|
+| TLS certificate | celilo obtains it (ACME) | already installed by the host |
+| Public + split-horizon DNS | celilo registers | the host's |
+| Firewall ingress | celilo opens | not celilo's to open |
+| `idp` / reverse-proxy composition | yes | no |
+| Route | any path, incl. `/` | a subfolder only; `/` is REJECTED (the docroot holds the host's own site) |
+
+`external_web` is module-owned (loaded through `CAPABILITY_MODULE_MAP` like
+`dns_registrar`), not framework-owned like `createPublicWeb` — there is no
+celilo-side machinery to own, only a provider holding credentials. Its
+`publishStaticSite` signature is a subset of `public_web`'s on purpose, so a
+content module targets either with
+`capabilities.external_web ?? capabilities.public_web`. Both are
+**authoritative**: a publish that doesn't reach clients throws (#328).
+
 ## Remote-ops primitives (the SSH seam — modules never hand-build SSH)
 
 Module hooks reach a remote box ONLY through these typed primitives
@@ -60,16 +85,17 @@ Module hooks reach a remote box ONLY through these typed primitives
 `modules/**/scripts/` is a defect. Impl: `packages/capabilities/src/remote.ts`
 (exported from `packages/capabilities/src/index.ts`).
 
-- **`remoteExec`** — the ONE ssh seam (`ssh root@<target> <cmd>`); everything else builds on it.
+- **`remoteExec`** — the ONE ssh seam (`ssh <user>@<target> <cmd>`); everything else builds on it. `user`/`port`/`identityFile` on the target default to `root`/22/the agent key, so a fleet call is unchanged; an OFF-FLEET account (`external_web`) sets them.
 - **`probe`** — read-only health checks: `systemd` / `http` / `command`.
 - **`serviceCtl`** — systemctl start/stop/restart/reload/enable/disable.
 - **`runAppCommand` / `runAppCommandWithSecret`** — escape-hatch on-box command; the secret variant feeds the secret on **stdin** (`$SECRET`), never argv.
 - **`streamBackup` / `streamRestore` / `fetchFile` / `pushFile`** — binary-safe streaming via local shell redirect/pipe.
 - **`waitFor`** — predicate-poll combinator.
 - **`applyRenderedConfig`** — converge: write rendered config → validate → apply → rollback (one round-trip). Used by caddy (Caddyfile), knot (views), iptables (ruleset).
+- **`installAuthorizedKey`** — ONE-TIME credential bootstrap for an off-fleet account: `ssh-copy-id` under a password taken from the child ENV (`SSH_ASKPASS_REQUIRE=force`, so no `sshpass` dependency and the password never lands in a command string). Idempotent; used by `external_web` onboarding so every later publish is key-based.
 - **`tailLog` / `grepLog`** — journald reads (regex / ignoreCase).
 
-Target = `RemoteTarget` (`{ ipv4_address }`; `DeployedSystem` satisfies it). The
+Target = `RemoteTarget` (`{ ipv4_address }` plus optional `user` / `port` / `identityFile`; `DeployedSystem` satisfies it). The
 runner seam (`execRunner` real / `createMockRunner` for tests) lives in
 `packages/capabilities/src/testing.ts`. Authoring guide: `MODULE_PRIMITIVES.md`
 (ships in `@celilo/cli`).

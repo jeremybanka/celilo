@@ -48,6 +48,7 @@ export const CAPABILITY_CONTRACT_VERSIONS = {
   registry_publish: '1.0.0',
   dhcp_server: '1.0.0',
   dns_internal: '1.0.0',
+  external_web: '1.0.0',
   notification: '1.0.0',
   cross_module_read: '1.0.0',
 } as const satisfies Record<KnownCapabilityName, string>;

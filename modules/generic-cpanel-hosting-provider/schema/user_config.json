@@ -1,0 +1,15 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "Generic cPanel Hosting Provider Configuration",
+  "description": "Configuration for publishing static sites to an off-fleet cPanel/SSH web host",
+  "properties": {
+    "docroot_overrides": {
+      "type": "object",
+      "title": "Document Root Overrides",
+      "description": "Optional map of hostname to absolute document root path. Leave empty on a cPanel host: the docroot is read from ~/.cpanel/userdata/<hostname>.",
+      "additionalProperties": { "type": "string" },
+      "default": {}
+    }
+  }
+}

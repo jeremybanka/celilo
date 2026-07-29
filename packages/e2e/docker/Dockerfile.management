@@ -44,6 +44,12 @@ RUN chsh -s /bin/zsh root
 COPY config/proxy/squid-ca.crt /usr/local/share/ca-certificates/e2e-proxy-ca.crt
 # Trust Pebble's test CA (so bun fetch() trusts certs issued by the simulated Let's Encrypt)
 COPY config/pebble/pebble-ca.crt /usr/local/share/ca-certificates/pebble-ca.crt
+# Trust the OFF-FLEET cPanel host sim's CA. That host's cert is PRE-INSTALLED
+# (as a real shared host's AutoSSL cert is) rather than issued by Pebble —
+# external_web never owns TLS — so its CA is a separate, static trust anchor.
+# external_web's authoritative post-publish check HTTPS-GETs the route from
+# here, which is why mgmt in particular must trust it.
+COPY config/cpanel-host/cpanel-host-ca.crt /usr/local/share/ca-certificates/cpanel-host-ca.crt
 RUN update-ca-certificates
 
 # Tell bun (and Node-compat code) to merge the system CA bundle with

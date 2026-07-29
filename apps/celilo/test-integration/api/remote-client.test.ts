@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type RemoteTransport, runRemoteClient } from '@celilo/core';
 import { type IntegrationTestContext, setupIntegrationTest } from '@/test-utils/integration';
+import { type RemoteTransport, runRemoteClient } from '@celilo/core';
 
 const CLI = join(import.meta.dir, '../../src/cli/index.ts');
 const PUBKEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI tester@host';

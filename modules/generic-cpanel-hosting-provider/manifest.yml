@@ -1,0 +1,110 @@
+# yaml-language-server: $schema=../../schemas/module-manifest.schema.json
+celilo_contract: "1.0"
+id: generic-cpanel-hosting-provider
+name: Generic cPanel/SSH Hosting Provider
+version: 0.1.0
+description: >-
+  Publishes static sites to a cPanel/SSH web host that celilo deploys to but
+  does NOT govern (the host owns the domain, its DNS, its TLS, and its web
+  server). Provides the external_web capability.
+
+# SYSTEMLESS, like namecheap: this module holds credentials for an external
+# party. It has no `requires.system`, no zone, and no IPAM allocation — there
+# is no box for celilo to provision. The hosts it publishes to are OFF-FLEET:
+# celilo can place files there and control nothing else.
+provides:
+  capabilities:
+    - name: external_web
+      version: 1.0.0
+      data:
+        provider: generic-cpanel
+        supports:
+          - static_subfolder_publish
+          - spa_deep_link_fallback
+      functions:
+        - publish_static_site
+      ensures:
+        # Mirrors namecheap's `managed_domain`. The trigger value is the
+        # HOSTNAME a consumer asked to publish to, so both secret maps are
+        # keyed by it — resolution is a map lookup, with no domain routing
+        # between provider instances (celilo has none: it resolves a
+        # capability to allProviders[0]).
+        #
+        # Two domains on the same account get two entries carrying the same
+        # coordinates. That is deliberate: the coordinates are cheap, and the
+        # actual CREDENTIAL is celilo's system SSH key, which is shared.
+        - id: add_account
+          description: >-
+            Onboard the hosting account that serves a domain: its SSH
+            coordinates, plus the password used ONCE to install celilo's key.
+          inputs:
+            - kind: set_in_object
+              target: secret.accounts
+              key: "{{value}}"
+              prompt: "SSH coordinates for {{value}} (user@host:port)"
+              hint: "cPanel → SSH Access. Port is often 22 or 7822, e.g. theglo18@tangonexus.com:7822"
+            - kind: set_in_object
+              target: secret.bootstrap_passwords
+              key: "{{value}}"
+              prompt: "SSH password for {{value}} (used once, then discarded)"
+              hint: "Your cPanel account password. celilo installs its own key with it and never stores it."
+          post: redeploy_self
+
+requires:
+  capabilities: []
+
+variables:
+  owns:
+    # Document root override, hostname → absolute path. Only needed for a
+    # bare-SSH host with no cPanel userdata to read the docroot from.
+    - name: docroot_overrides
+      type: object
+      source: user
+      required: false
+      default: {}
+      description: >-
+        Optional map of hostname → absolute document root path. Leave empty on
+        a cPanel host: the docroot is read from ~/.cpanel/userdata/<hostname>.
+  # No imports: the SSH key celilo publishes with is the one `ssh-copy-id`
+  # installs during bootstrap — i.e. the celilo host's default identity. It is
+  # never named in config, so the key we install and the key we later offer
+  # cannot drift apart.
+  imports: []
+
+secrets:
+  declares:
+    - name: accounts
+      type: string-map
+      required: false
+      description: |
+        SSH coordinates per published hostname, as `user@host:port`. One entry
+        per domain this provider serves (added by the `add_account` ensure the
+        first time a consumer publishes to that hostname).
+      sensitive: false
+      key_label: Hostname
+      value_label: user@host:port
+    - name: bootstrap_passwords
+      type: string-map
+      required: false
+      description: |
+        TRANSIENT. The account password, used exactly once to append celilo's
+        system public key to the remote ~/.ssh/authorized_keys, then cleared.
+        An entry here means "this account has not been bootstrapped yet".
+      sensitive: true
+      key_label: Hostname
+      value_label: Password
+
+hooks:
+  # Credential bootstrap. validate_config runs on EVERY deploy — including the
+  # `redeploy_self` that `add_account` triggers — and is the one hook whose
+  # returned record the framework persists back as secrets, which is how the
+  # one-time password gets discarded once celilo's key is installed.
+  validate_config:
+    script: ./scripts/bootstrap.ts
+    timeout: 120000
+  health_check:
+    script: ./scripts/health-check.ts
+    timeout: 60000
+
+e2e:
+  tests_dir: e2e

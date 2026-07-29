@@ -43,6 +43,7 @@ export {
   pushFile,
   waitFor,
   applyRenderedConfig,
+  installAuthorizedKey,
   tailLog,
   grepLog,
 } from './remote';
@@ -101,6 +102,13 @@ export type {
 // `context.capabilities.<name>`, and the shapes that provider modules
 // must implement via their factory function.
 export type { PublicWebCapability } from './public-web';
+export {
+  validatePublishExternalSiteRequest,
+  type ExternalWebCapability,
+  type ExternalWebValidationResult,
+  type PublishExternalSiteRequest,
+  type PublishExternalSiteResult,
+} from './external-web';
 export type {
   IdpCapability,
   CreateOidcClientRequest,

@@ -9,3 +9,10 @@ com.                    IN NS   tld-dns.lab.
 
 park-your-domain        IN NS   ns1.park-your-domain.com.
 ns1.park-your-domain.com. IN A  100.64.0.55
+
+; The OFF-FLEET web host (external_web). Unlike every customer name, this one
+; resolves to the host's OWN public address (100.64.0.63), NOT the customer
+; firewall — because the host genuinely is a third party out on the internet,
+; not a service behind the customer's NAT. No RFC1918 leak: .62 is public.
+tangohost                IN NS   ns1.tangohost.com.
+ns1.tangohost.com.       IN A    100.64.0.55

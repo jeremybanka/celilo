@@ -37,6 +37,21 @@ describe('remoteExec', () => {
     );
   });
 
+  test('renders user, port, and identity file for an off-fleet target', () => {
+    const mock = createMockRunner([
+      { match: /^ssh /, result: { ok: true, stdout: '', stderr: '' } },
+    ]);
+    remoteExec(
+      { ipv4_address: 'host.example.com', user: 'theglo18', port: 7822, identityFile: '/k/id_ed' },
+      'whoami',
+      {},
+      mock.run,
+    );
+    expect(mock.calls[0].cmd).toBe(
+      "ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -p 7822 -i '/k/id_ed' theglo18@host.example.com 'whoami'",
+    );
+  });
+
   test('passes RunOptions through to the runner', () => {
     const mock = createMockRunner([{ match: 'ssh', result: { ok: true, stdout: '', stderr: '' } }]);
     remoteExec(system, 'cat', { input: 'payload', timeoutMs: 99 }, mock.run);

@@ -98,6 +98,10 @@ export const CAPABILITY_MODULE_MAP: Record<string, { script: string; legacyFacto
       script: 'scripts/notification.ts',
       legacyFactoryName: 'default',
     },
+    external_web: {
+      script: 'scripts/publish-functions.ts',
+      legacyFactoryName: 'default',
+    },
   };
 
 /**
