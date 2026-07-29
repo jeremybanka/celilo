@@ -141,6 +141,28 @@ This is a `@celilo/capabilities` change, so every consuming module needs
 republishing to pick it up (ISS-0104). That cost is real and argues for landing
 the capability change and the module together rather than in separate releases.
 
+### D4a: The reverse direction (`-s <zone> -d <mgmt>`) is NOT rendered
+
+Settled during implementation rather than left to be discovered. The renderer
+grants trusted → zone and not zone → trusted, and a test pins that so a later
+refactor cannot restore it by accident.
+
+Replies are covered by `ESTABLISHED,RELATED`, so nothing that works today
+depends on it. What rendering it would add is a standing inbound path from every
+managed zone into celilo's control plane, granted implicitly to zones that never
+asked for it — and it would break the byte-identical no-op property (D3), which
+is what makes composing `trustedSubnets` safe to ship ahead of any module.
+
+A zone that genuinely needs to initiate to a management service now has two
+explicit routes that did not exist before this change: expose that service
+through `exposeService`, or register the zone as a trusted source. Both are
+attributable; the implicit rule was not.
+
+**Open against the live fleet.** If `fw-keeper.sh --dry-run` still reports this
+direction missing at step 8.3, that is evidence something on the fleet *does*
+initiate zone → control-plane, and the right response is to name it and register
+or expose it — not to widen the renderer.
+
 ### D5: Adoption must not sever the tunnel
 
 The module takes over a *running* tunnel that is also the operator's recovery
