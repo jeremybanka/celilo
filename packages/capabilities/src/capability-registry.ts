@@ -18,6 +18,7 @@ import type { DnsRegistrarCapability } from './dns-registrar';
 import type { ExternalWebCapability } from './external-web';
 import type { FirewallCapability } from './firewall';
 import type { IdpCapability } from './idp';
+import type { NotificationCapability } from './notification';
 import type { PublicWebCapability } from './public-web';
 import type { RegistryPublishCapability } from './registry-publish';
 import type { SourceForgeCapability } from './source-forge';
@@ -38,6 +39,7 @@ export interface CapabilityRegistry {
   dhcp_server: DhcpServerCapability;
   dns_internal: DnsInternalCapability;
   external_web: ExternalWebCapability;
+  notification: NotificationCapability;
   /**
    * Framework-granted privilege, not a module-provided capability. Carries
    * an empty marker shape — the live cross-module data is delivered via
@@ -95,6 +97,7 @@ export const KNOWN_CAPABILITY_NAMES = [
   'dhcp_server',
   'dns_internal',
   'external_web',
+  'notification',
   'cross_module_read',
 ] as const satisfies readonly (keyof CapabilityRegistry)[];
 

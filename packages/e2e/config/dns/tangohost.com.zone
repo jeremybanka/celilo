@@ -10,5 +10,5 @@ $TTL 300
 ; firewall (100.100.0.100): this host lives out on the simulated internet.
 @       IN NS   ns1.tangohost.com.
 ns1     IN A    100.64.0.55
-@       IN A    100.64.0.62
-www     IN A    100.64.0.62
+@       IN A    100.64.0.63
+www     IN A    100.64.0.63

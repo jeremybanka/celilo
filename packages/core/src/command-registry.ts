@@ -429,17 +429,13 @@ export const COMMANDS: CommandDef[] = [
           {
             name: 'list',
             description: 'List the whole module-owner table',
-            flags: [
-              { name: 'registry', description: 'Registry URL', takesValue: true },
-            ],
+            flags: [{ name: 'registry', description: 'Registry URL', takesValue: true }],
           },
           {
             name: 'show',
             description: 'Show the owner of one module name',
             args: [{ name: 'module', description: 'Module name to look up' }],
-            flags: [
-              { name: 'registry', description: 'Registry URL', takesValue: true },
-            ],
+            flags: [{ name: 'registry', description: 'Registry URL', takesValue: true }],
           },
           {
             name: 'set',
@@ -448,9 +444,7 @@ export const COMMANDS: CommandDef[] = [
               { name: 'module', description: 'Module name to reassign' },
               { name: 'owner-sub', description: 'New owner subject (idp sub)' },
             ],
-            flags: [
-              { name: 'registry', description: 'Registry URL', takesValue: true },
-            ],
+            flags: [{ name: 'registry', description: 'Registry URL', takesValue: true }],
           },
         ],
       },
@@ -1406,6 +1400,176 @@ export const COMMANDS: CommandDef[] = [
         name: 'status',
         description:
           'Per-subscriber delivery history (success rate, last delivery, recent failures)',
+      },
+    ],
+  },
+  {
+    name: 'person',
+    description: 'Manage people celilo can reach',
+    subcommands: [
+      { name: 'list', description: 'List configured people' },
+      {
+        name: 'add',
+        description: 'Add a person',
+        args: [{ name: 'name', description: 'Human-readable name, kebab-case' }],
+        flags: [
+          {
+            name: 'timezone',
+            description: 'IANA timezone, e.g. America/Los_Angeles',
+            takesValue: true,
+          },
+          { name: 'quiet-hours', description: 'Local window, e.g. 22:00-07:00', takesValue: true },
+        ],
+      },
+      {
+        name: 'remove',
+        description: 'Remove a person and their routes',
+        args: [{ name: 'name', description: 'Person name' }],
+      },
+    ],
+  },
+  {
+    name: 'route',
+    description: 'Manage how each person is reached (transport + address)',
+    subcommands: [
+      { name: 'list', description: 'List configured routes' },
+      {
+        name: 'add',
+        description: 'Reach a person over a transport',
+        args: [
+          { name: 'person', description: 'Person name' },
+          { name: 'transport', description: 'Module providing the notification capability' },
+        ],
+        flags: [
+          { name: 'address', description: 'Transport-specific address', takesValue: true },
+          { name: 'severity-floor', description: 'warning | critical', takesValue: true },
+          {
+            name: 'can-ack',
+            description: 'Replies can arrive over this transport',
+            takesValue: false,
+          },
+        ],
+      },
+      {
+        name: 'remove',
+        description: 'Remove a route',
+        args: [
+          { name: 'person', description: 'Person name' },
+          { name: 'transport', description: 'Transport module id' },
+        ],
+      },
+    ],
+  },
+  {
+    name: 'escalation-policy',
+    description: 'Manage who gets paged, and in what order',
+    subcommands: [
+      { name: 'list', description: 'List policies and their steps' },
+      {
+        name: 'add',
+        description: 'Create a named policy',
+        args: [{ name: 'name', description: 'Policy name' }],
+      },
+      {
+        name: 'step',
+        description: 'Append a step to a policy',
+        args: [
+          { name: 'policy', description: 'Policy name' },
+          { name: 'person', description: 'Person name' },
+          { name: 'transport', description: 'Transport module id' },
+        ],
+        flags: [
+          {
+            name: 'after',
+            description: 'Delay in minutes from escalation start',
+            takesValue: true,
+          },
+        ],
+      },
+      {
+        name: 'assign',
+        description: 'Use a policy for a monitor',
+        args: [
+          { name: 'policy', description: 'Policy name' },
+          { name: 'monitor', description: 'Monitor target' },
+        ],
+      },
+      {
+        name: 'remove',
+        description: 'Remove a policy',
+        args: [{ name: 'name', description: 'Policy name' }],
+      },
+    ],
+  },
+  {
+    name: 'monitor',
+    description: 'Manage what celilo watches (health checks on a schedule)',
+    subcommands: [
+      { name: 'list', description: 'List configured monitors' },
+      {
+        name: 'add',
+        description: 'Watch a module or built-in check',
+        args: [{ name: 'target', description: 'Module id or built-in check name' }],
+        flags: [{ name: 'interval', description: 'Cadence, e.g. 15m, 1h, 1d', takesValue: true }],
+      },
+      {
+        name: 'run',
+        description: 'Run a monitor now',
+        args: [{ name: 'target', description: 'Module id or built-in check name' }],
+      },
+      {
+        name: 'enable',
+        description: 'Enable a monitor',
+        args: [{ name: 'target', description: 'Module id or built-in check name' }],
+      },
+      {
+        name: 'disable',
+        description: 'Disable a monitor and resolve its alerts',
+        args: [{ name: 'target', description: 'Module id or built-in check name' }],
+      },
+    ],
+  },
+  {
+    name: 'alerts',
+    description: 'View and manage alerts raised by monitors',
+    subcommands: [
+      {
+        name: 'list',
+        description: 'List current alerts',
+        flags: [{ name: 'json', description: 'Machine-readable output', takesValue: false }],
+      },
+      {
+        name: 'ack',
+        description: 'Acknowledge an alert — stops escalation, does not resolve it',
+        args: [{ name: 'key', description: 'Alert key from `celilo alerts list`' }],
+        flags: [{ name: 'as', description: 'Person acknowledging', takesValue: true }],
+      },
+      {
+        name: 'silence',
+        description: 'Silence an alert for a while — deliberate and expiring',
+        args: [{ name: 'key', description: 'Alert key' }],
+        flags: [{ name: 'for', description: 'Duration, e.g. 2h, 30m, 1d', takesValue: true }],
+      },
+      {
+        name: 'resolve',
+        description: 'Manually resolve an alert (it re-fires if the check still fails)',
+        args: [{ name: 'key', description: 'Alert key' }],
+      },
+      {
+        name: 'sweep',
+        description: 'Run one alerting pass (invoked by the dispatcher on timer.tick.5m)',
+      },
+      {
+        name: 'poll',
+        description: 'Read replies off every bidirectional transport once',
+        flags: [
+          {
+            name: 'ask-after',
+            description:
+              'Seconds a deploy question must go unanswered before it is sent to a phone (default 90). A responder attached to the deploy answers in seconds; this grace stops the two racing.',
+            takesValue: true,
+          },
+        ],
       },
     ],
   },

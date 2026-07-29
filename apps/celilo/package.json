@@ -13,6 +13,7 @@
     "schemas/",
     "tsconfig.json",
     "AGENTS.md",
+    "docs/",
     "CELILO_SUBSYSTEMS.md",
     "CELILO_CORE_MODULES.md",
     "MODULE_PRIMITIVES.md"

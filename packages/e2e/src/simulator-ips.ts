@@ -41,7 +41,9 @@ export const SIMULATOR_IPS = {
    * peer of namecheap-dns/pebble, NOT behind the customer firewall, so public
    * DNS pointing the domain here is a genuine public endpoint.
    */
-  CPANEL_HOST: '100.64.0.62',
+  CPANEL_HOST: '100.64.0.63',
+  /** signal-cli release host — serves the tarball the signal module downloads at deploy time. */
+  SIGNAL_RELEASE: '100.64.0.62',
   /** Pebble ACME server (replaces production Let's Encrypt). */
   PEBBLE: '100.64.0.100',
 } as const;

@@ -61,6 +61,12 @@ function detectTestDir(): { stateDir: string; testsPath: string } {
     }
   }
   if (existsSync(join(cwd, 'tests'))) return { stateDir: cwd, testsPath: join(cwd, 'tests') };
+  // The repo's own top-level suite lives at e2e/tests/, which is what `list`
+  // enumerates. Without this, `cele2e list` shows a test that `cele2e run
+  // <name>` then cannot find — the run/list disagreement in #412.
+  if (existsSync(join(cwd, 'e2e', 'tests'))) {
+    return { stateDir: join(cwd, 'e2e'), testsPath: join(cwd, 'e2e', 'tests') };
+  }
   return { stateDir: cwd, testsPath: join(cwd, 'tests') };
 }
 

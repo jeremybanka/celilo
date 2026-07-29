@@ -23,6 +23,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } fro
 import { basename, join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { stageAptRepo } from '../../scripts/stage-apt-repo';
+import { stageLibsignal } from '../../scripts/stage-libsignal';
 import { ensureRegistryServerBundle } from '../registry-bundle';
 
 /**
@@ -175,6 +176,12 @@ async function stageSimulatorInputs(pkgDir: string): Promise<void> {
   // Dockerfile.apt-repo-sim COPYs the staged .apt-repo-cache/pool at build
   // time, so this must run before buildDockerImages().
   stageAptRepo(repoRoot, pkgDir);
+
+  // (d) Build + stage the libsignal aarch64 native as a .deb, into the SAME
+  // pool stageAptRepo just populated (so it must run after it — that function
+  // recreates the pool empty). Compiled here on the host's own network rather
+  // than inside the sealed e2e network; see stage-libsignal.ts.
+  stageLibsignal(repoRoot, pkgDir);
 
   console.log('');
 }

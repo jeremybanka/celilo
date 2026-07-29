@@ -580,6 +580,44 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
     });
   }
 
+  // --- Optional real signal-cli daemon ---
+  // On `internal`, matching the signal module's declared zone — it is a local
+  // service celilo talks to, not an internet-facing one, so it does not belong
+  // on internet-external. Unlinked: the JSON-RPC surface needs no account.
+  if (config.signalCli) {
+    services['signal-cli'] = baseService({
+      build: { context: '.', dockerfile: 'docker/Dockerfile.signal-cli' },
+      networks: { internal: { ipv4_address: '192.168.0.90' } },
+      cap_add: ['NET_ADMIN'],
+    });
+  }
+
+  // --- Optional signal-cli release host ---
+  // On internet-external because that is what it models: an artifact the
+  // module downloads FROM the internet at deploy time.
+  if (config.signalRelease) {
+    services['signal-release'] = baseService({
+      build: { context: '.', dockerfile: 'docker/Dockerfile.signal-release' },
+      networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.SIGNAL_RELEASE } },
+      cap_add: ['NET_ADMIN'],
+    });
+  }
+
+  // --- Optional signal-cli simulator ---
+  // Same network placement as the real daemon so a test can swap one for the
+  // other without touching the module's configured endpoint.
+  if (config.signalSim) {
+    services['signal-sim'] = baseService({
+      build: { context: '.', dockerfile: 'docker/Dockerfile.signal-sim' },
+      networks: { internal: { ipv4_address: '192.168.0.91' } },
+      cap_add: ['NET_ADMIN'],
+      environment: {
+        SIGNAL_ACCOUNT: '+15551234567',
+        SIGNAL_KNOWN_RECIPIENTS: '+15550001,+15550002',
+      },
+    });
+  }
+
   // --- Observer vantages (passive spies; ISS-0117) ---
   // Each is the SAME image at a different network location with a routing profile that
   // mirrors a real device there — that routing profile is what makes it a faithful seat

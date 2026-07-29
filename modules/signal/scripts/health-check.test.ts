@@ -1,0 +1,90 @@
+/**
+ * Signal transport health.
+ *
+ * The distinction under test is the one that decides whether an operator's
+ * first deploy looks broken, and whether a dead channel stays quiet:
+ *
+ *   never linked  a fresh install waiting on the QR scan nobody can automate.
+ *                 Expected. Degraded, not unhealthy.
+ *   revoked       the transport used to work and can now send nothing.
+ *                 Silent from the outside — HTTP still answers perfectly.
+ *   unreachable   the daemon is not there at all.
+ */
+
+import { describe, expect, test } from 'bun:test';
+import type { JsonRpcTransport } from './signal-rpc';
+import { rpcEndpoint, runSignalHealthCheck } from './health-check';
+
+const ACCOUNT = '+15551234567';
+
+function rpcReturning(payload: unknown): { transport: JsonRpcTransport } & Record<string, unknown> {
+  return {
+    endpoint: 'http://signal.test:8080/api/v1/rpc',
+    account: ACCOUNT,
+    transport: (async () => ({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify(payload),
+    })) as JsonRpcTransport,
+  };
+}
+
+const itemNamed = (output: { checks: { name: string }[] }, name: string) =>
+  output.checks.find((c) => c.name === name);
+
+describe('signal health check', () => {
+  test('a linked account is healthy', async () => {
+    const output = await runSignalHealthCheck(
+      // biome-ignore lint/suspicious/noExplicitAny: test double for the RPC shape
+      rpcReturning({ result: [{ number: ACCOUNT }] }) as any,
+    );
+
+    expect(output.status).toBe('healthy');
+    expect(itemNamed(output, 'account_linked')?.status).toBe('pass');
+  });
+
+  // Failing this would mean every operator's first signal deploy reports a
+  // broken transport, which trains them to ignore the check that matters.
+  test('a never-linked device is DEGRADED, not unhealthy', async () => {
+    // biome-ignore lint/suspicious/noExplicitAny: test double for the RPC shape
+    const output = await runSignalHealthCheck(rpcReturning({ result: [] }) as any);
+
+    expect(output.status).toBe('degraded');
+    expect(itemNamed(output, 'account_linked')?.status).toBe('warn');
+    expect(itemNamed(output, 'account_linked')?.message).toContain('not linked yet');
+  });
+
+  // The case worth paging for: it answers HTTP and can send nothing.
+  test('a revoked link is UNHEALTHY', async () => {
+    const output = await runSignalHealthCheck(
+      // biome-ignore lint/suspicious/noExplicitAny: test double for the RPC shape
+      rpcReturning({ result: [{ number: '+19998887777' }] }) as any,
+    );
+
+    expect(output.status).toBe('unhealthy');
+    expect(itemNamed(output, 'account_linked')?.status).toBe('fail');
+    expect(itemNamed(output, 'account_linked')?.message).toContain('no longer valid');
+  });
+});
+
+describe('rpcEndpoint', () => {
+  const system = {
+    name: 'signal',
+    hostname: 'signal',
+    ipv4_address: '192.168.0.60',
+    zone: 'internal',
+    infrastructure: { type: 'machine' as const },
+  };
+
+  test('addresses the system the module deployed onto', () => {
+    // biome-ignore lint/suspicious/noExplicitAny: partial DeployedSystem is enough here
+    expect(rpcEndpoint([system] as any, 8080)).toBe('http://192.168.0.60:8080/api/v1/rpc');
+  });
+
+  // Reading the address from config yielded "http://undefined:8080" and every
+  // check reporting the daemon unreachable — a failure that looks like a
+  // broken transport and is really a missing deployment.
+  test('refuses to guess when nothing is deployed', () => {
+    expect(() => rpcEndpoint([], 8080)).toThrow(/no deployed system/);
+  });
+});

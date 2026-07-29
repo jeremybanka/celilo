@@ -1,0 +1,298 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { InboundMessage } from '@celilo/capabilities';
+import { eq } from 'drizzle-orm';
+import type { DbClient } from '../../db/client';
+import { type Route, alerts, modules, monitors, notificationDeliveries } from '../../db/schema';
+import { setupTestDatabase } from '../../test-utils/setup-test-db';
+import { type InboundPollDeps, pollInbound, transportsWithRoutes } from './inbound-poller';
+import { moduleCheckAlertKey } from './keys';
+import { createPerson, createRoute } from './people';
+import { mintDelivery } from './tokens';
+
+const NOW = new Date('2026-07-28T03:00:00Z');
+const KEY = moduleCheckAlertKey('caddy', 'disk-space');
+const PETER = '+15550001';
+const WIFE = '+15550002';
+const STRANGER = '+15559999';
+
+describe('pollInbound', () => {
+  let dir: string;
+  let db: DbClient;
+  let peterRoute: Route;
+  let wifeRoute: Route;
+  const cursors = new Map<string, string | null>();
+
+  function deps(messages: InboundMessage[], over: Partial<InboundPollDeps> = {}): InboundPollDeps {
+    return {
+      receiveFrom: async () => ({ messages, cursor: 'cursor-1' }),
+      readCursor: (t) => cursors.get(t) ?? null,
+      writeCursor: (t, c) => {
+        cursors.set(t, c);
+      },
+      now: () => NOW,
+      ...over,
+    };
+  }
+
+  const inbound = (from: string, body: string): InboundMessage => ({
+    senderAddress: from,
+    body,
+    receivedAt: NOW.getTime(),
+    messageId: `${from}:${NOW.getTime()}`,
+  });
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'inbound-poll-'));
+    const dbPath = join(dir, 'celilo.db');
+    process.env.CELILO_DB_PATH = dbPath;
+    db = await setupTestDatabase(dbPath);
+    cursors.clear();
+
+    db.insert(modules)
+      .values({
+        id: 'signal',
+        name: 'Signal',
+        version: '0.1.0',
+        manifestData: {},
+        sourcePath: '/tmp/signal',
+      })
+      .run();
+    db.insert(monitors)
+      .values({
+        id: 'mon-1',
+        kind: 'module_hook',
+        target: 'caddy',
+        intervalMinutes: 15,
+        severity: 'critical',
+      })
+      .run();
+    db.insert(alerts)
+      .values({
+        id: 'alert-1',
+        key: KEY,
+        activeKey: KEY,
+        monitorId: 'mon-1',
+        state: 'firing',
+        severity: 'critical',
+        graceUntil: NOW,
+        message: '/var 94% used',
+      })
+      .run();
+
+    const peter = createPerson(db, { name: 'peter', timezone: 'UTC' });
+    const wife = createPerson(db, { name: 'wife', timezone: 'UTC' });
+    peterRoute = createRoute(db, {
+      personId: peter.id,
+      transportModuleId: 'signal',
+      address: PETER,
+      canAck: true,
+    });
+    wifeRoute = createRoute(db, {
+      personId: wife.id,
+      transportModuleId: 'signal',
+      address: WIFE,
+      canAck: true,
+    });
+  });
+
+  afterEach(() => {
+    db.$client.close();
+    process.env.CELILO_DB_PATH = undefined;
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
+  });
+
+  const page = (routeId: string) =>
+    mintDelivery(db, {
+      kind: 'alert',
+      targetId: 'alert-1',
+      routeId,
+      now: NOW,
+      ttlMs: 86_400_000,
+    });
+
+  const alertState = () => db.select().from(alerts).where(eq(alerts.id, 'alert-1')).get()?.state;
+
+  test('only transports with routes are polled', () => {
+    expect(transportsWithRoutes(db)).toEqual(['signal']);
+  });
+
+  test('a valid token from the right sender acknowledges the alert', async () => {
+    const delivery = page(peterRoute.id);
+    const report = await pollInbound(db, deps([inbound(PETER, delivery.token)]));
+
+    expect(report.acked).toBe(1);
+    expect(alertState()).toBe('acked');
+  });
+
+  // 7.5 — the secondary acks, and the primary is told so they can stand down.
+  test('an ack is broadcast to everyone else who was paged', async () => {
+    const sent: { address: string; body: string }[] = [];
+    page(peterRoute.id);
+    const wifeDelivery = page(wifeRoute.id);
+
+    const report = await pollInbound(
+      db,
+      deps([inbound(WIFE, wifeDelivery.token)], {
+        transportFor: () => ({
+          send: async (request: { address: string; body: string }) => {
+            sent.push(request);
+            return { messageId: 'm-1' };
+          },
+        }),
+      }),
+    );
+
+    expect(report.acked).toBe(1);
+    expect(report.broadcast).toBe(1);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].address).toBe(PETER);
+    expect(sent[0].body).toContain('wife');
+  });
+
+  test('the acknowledger is not told about their own ack', async () => {
+    const sent: string[] = [];
+    const delivery = page(peterRoute.id);
+
+    await pollInbound(
+      db,
+      deps([inbound(PETER, delivery.token)], {
+        transportFor: () => ({
+          send: async (request: { address: string; body: string }) => {
+            sent.push(request.address);
+            return { messageId: 'm-1' };
+          },
+        }),
+      }),
+    );
+
+    expect(sent).toEqual([]);
+  });
+
+  // An installation with no send path still acks — it just cannot tell anyone.
+  test('a missing transport does not stop the ack', async () => {
+    page(peterRoute.id);
+    const wifeDelivery = page(wifeRoute.id);
+    const report = await pollInbound(db, deps([inbound(WIFE, wifeDelivery.token)]));
+
+    expect(report.acked).toBe(1);
+    expect(report.broadcast).toBe(0);
+    expect(alertState()).toBe('acked');
+  });
+
+  test('a token from the wrong sender is rejected and changes nothing', async () => {
+    const delivery = page(peterRoute.id);
+    const report = await pollInbound(db, deps([inbound(WIFE, delivery.token)]));
+
+    expect(report.rejected).toBe(1);
+    expect(report.acked).toBe(0);
+    expect(alertState()).toBe('firing');
+  });
+
+  // Silence, not a reply — answering confirms the number is live.
+  test('an unknown sender is ignored', async () => {
+    const delivery = page(peterRoute.id);
+    const report = await pollInbound(db, deps([inbound(STRANGER, delivery.token)]));
+
+    expect(report.ignored).toBe(1);
+    expect(alertState()).toBe('firing');
+  });
+
+  test('the token is consumed so it cannot be replayed', async () => {
+    const delivery = page(peterRoute.id);
+    await pollInbound(db, deps([inbound(PETER, delivery.token)]));
+
+    const row = db
+      .select()
+      .from(notificationDeliveries)
+      .where(eq(notificationDeliveries.id, delivery.id))
+      .get();
+    expect(row?.consumedAt).not.toBeNull();
+  });
+
+  // At-least-once is the contract: the same batch replayed after a crash must
+  // not do anything twice that matters.
+  test('replaying the same message is harmless', async () => {
+    const delivery = page(peterRoute.id);
+    const message = inbound(PETER, delivery.token);
+
+    const first = await pollInbound(db, deps([message]));
+    const second = await pollInbound(db, deps([message]));
+
+    expect(first.acked).toBe(1);
+    // The token is spent, so the replay is refused rather than acking again.
+    expect(second.acked).toBe(0);
+    expect(second.rejected).toBe(1);
+    expect(alertState()).toBe('acked');
+  });
+
+  test('a bare ack works when exactly one delivery is outstanding', async () => {
+    page(peterRoute.id);
+    const report = await pollInbound(db, deps([inbound(PETER, 'ack')]));
+    expect(report.acked).toBe(1);
+    expect(alertState()).toBe('acked');
+  });
+
+  test('a bare ack is refused when several are outstanding', async () => {
+    page(peterRoute.id);
+    db.insert(alerts)
+      .values({
+        id: 'alert-2',
+        key: 'module:caddy/check:cert',
+        activeKey: 'module:caddy/check:cert',
+        monitorId: 'mon-1',
+        state: 'firing',
+        severity: 'critical',
+        graceUntil: NOW,
+        message: 'expiring',
+      })
+      .run();
+    mintDelivery(db, {
+      kind: 'alert',
+      targetId: 'alert-2',
+      routeId: peterRoute.id,
+      now: NOW,
+      ttlMs: 86_400_000,
+    });
+
+    const report = await pollInbound(db, deps([inbound(PETER, 'ack')]));
+    expect(report.rejected).toBe(1);
+    expect(alertState()).toBe('firing');
+  });
+
+  // One dead transport must not stop the others being read.
+  test('an unreachable transport is skipped without throwing', async () => {
+    const report = await pollInbound(db, deps([], { receiveFrom: async () => null }));
+    expect(report.transportsPolled).toBe(1);
+    expect(report.messagesRead).toBe(0);
+  });
+
+  test('the cursor is persisted after a successful poll', async () => {
+    await pollInbound(db, deps([]));
+    expect(cursors.get('signal')).toBe('cursor-1');
+  });
+
+  test('the cursor is NOT advanced when the transport could not be reached', async () => {
+    await pollInbound(db, deps([], { receiveFrom: async () => null }));
+    expect(cursors.get('signal')).toBeUndefined();
+  });
+
+  test('gibberish is rejected without touching the alert', async () => {
+    page(peterRoute.id);
+    const report = await pollInbound(db, deps([inbound(PETER, 'what is going on')]));
+    expect(report.rejected).toBe(1);
+    expect(alertState()).toBe('firing');
+  });
+
+  test('a route pointing at a transport nobody uses is not polled', () => {
+    db.delete(alerts).run();
+    expect(transportsWithRoutes(db)).toEqual(['signal']);
+    expect(wifeRoute.transportModuleId).toBe('signal');
+  });
+});
