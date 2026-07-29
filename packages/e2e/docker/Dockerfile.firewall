@@ -12,7 +12,19 @@ RUN apt-get update && apt-get install -y \
     dnsutils \
     procps \
     python3 \
+    wireguard-tools \
+    wireguard-go \
     && rm -rf /var/lib/apt/lists/*
+
+# Containers have no wireguard kernel module to load, and a test must not depend
+# on whether the Docker host happens to have one. wg-quick falls back to this
+# userspace implementation when `ip link add type wireguard` fails, so the tunnel
+# behaves the same on any host — it just needs /dev/net/tun + NET_ADMIN.
+# NOTE the value: Ubuntu's `wireguard-go` package installs its binary as
+# /usr/bin/wireguard, NOT `wireguard-go`. Naming the binary wrong here fails
+# only on a host WITHOUT the kernel module — i.e. it passes locally and
+# breaks in CI, which is the worst possible way for this to be wrong.
+ENV WG_QUICK_USERSPACE_IMPLEMENTATION=wireguard
 
 RUN mkdir -p /run/sshd && \
     sed -i 's/#PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config && \

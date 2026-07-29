@@ -103,10 +103,63 @@ export interface PortForwardStore {
 }
 
 /**
+ * A network permitted to INITIATE into every managed zone — an origin, not a
+ * destination. Not expressible as a port forward: `exposeService` publishes one
+ * backend on specific ports, whereas a trusted source is a whole subnet allowed
+ * to reach the segmented tiers. The motivating case is an admin VPN, whose need
+ * is reach rather than exposure.
+ *
+ * Trust is by SUBNET, never by interface — the same way every other zone
+ * relationship in celilo is expressed, and the shape the renderer already emits
+ * (`-s <subnet> -d <tier> -j ACCEPT`).
+ */
+export interface TrustedSource {
+  /** Subnet CIDR permitted to reach every managed zone. */
+  subnet: string;
+  description: string;
+  /**
+   * Module id that registered it. Reach into every tier is a significant
+   * privilege, so who holds it must be enumerable, not anonymous.
+   */
+  registeredBy: string;
+}
+
+export interface RegisterTrustedSourceRequest {
+  subnet: string;
+  description: string;
+}
+
+/**
+ * The desired-state trusted-source store, injected framework-side into a
+ * firewall provider — the sibling of `PortForwardStore`, and for the same
+ * reason: a registration that lives only in the applied ruleset is erased by
+ * the next converge. Keyed by `firewallIp` (the converge target).
+ */
+export interface TrustedSourceStore {
+  /** All trusted sources for one firewall — a converge render input. */
+  list(firewallIp: string): TrustedSource[];
+  /**
+   * Idempotent upsert of one source, keyed by subnet. `registeredBy` is stamped
+   * by the store (the framework knows the calling module); the provider never
+   * supplies it, so a registration cannot be attributed to the wrong module.
+   */
+  add(firewallIp: string, source: RegisterTrustedSourceRequest): void;
+  /** Remove one source by subnet. */
+  remove(firewallIp: string, subnet: string): void;
+}
+
+/**
  * Public interface exposed by the `firewall` capability to consuming
  * modules.
  */
 export interface FirewallCapability {
+  /**
+   * The provider module implementing this capability (e.g. `iptables`,
+   * `greenwave`), stamped by the capability-loader. Present so a consumer that
+   * cannot get what it needs can name WHICH firewall could not provide it.
+   */
+  readonly providerModuleId?: string;
+
   /**
    * Open an external-to-internal port forward for a service. Handles
    * DNAT, FORWARD, and upstream delegation transparently. Idempotent.
@@ -122,4 +175,70 @@ export interface FirewallCapability {
 
   /** List currently active port forwards, across all modules. */
   listExposedServices(): Promise<ExposedService[]>;
+
+  /**
+   * Register a subnet as a trusted source — permitted to reach every managed
+   * zone. Idempotent.
+   *
+   * OPTIONAL, because providers differ in what they can control: a provider
+   * that renders its own ruleset (`iptables`) can grant zone-wide reach, while
+   * one driving a consumer router through a vendor web UI (`greenwave`) cannot.
+   *
+   * A provider that cannot grant it MUST leave this method undefined. Accepting
+   * a registration and doing nothing is PROHIBITED — unlike `unexposeService`,
+   * where a no-op leaves one rule too many, a discarded trusted-source
+   * registration yields infrastructure that believes it has reach it does not
+   * have, with no error at the point of failure. Consumers detect support with
+   * `supportsTrustedSources()` and fail loudly via `requireTrustedSources()`.
+   */
+  registerTrustedSource?(request: RegisterTrustedSourceRequest): Promise<void>;
+
+  /** Withdraw a registration made by `registerTrustedSource`. Idempotent. */
+  withdrawTrustedSource?(subnet: string): Promise<void>;
+
+  /** List the registered trusted sources and what registered each. */
+  listTrustedSources?(): Promise<TrustedSource[]>;
+}
+
+/** A firewall provider that implements the optional trusted-source trio. */
+export interface TrustedSourceCapableFirewall extends FirewallCapability {
+  registerTrustedSource(request: RegisterTrustedSourceRequest): Promise<void>;
+  withdrawTrustedSource(subnet: string): Promise<void>;
+  listTrustedSources(): Promise<TrustedSource[]>;
+}
+
+/**
+ * Whether the active provider can grant zone-wide reach — checkable BEFORE
+ * relying on it, so a consumer never discovers the gap by silence.
+ */
+export function supportsTrustedSources(
+  firewall: FirewallCapability,
+): firewall is TrustedSourceCapableFirewall {
+  return (
+    typeof firewall.registerTrustedSource === 'function' &&
+    typeof firewall.withdrawTrustedSource === 'function' &&
+    typeof firewall.listTrustedSources === 'function'
+  );
+}
+
+/**
+ * Narrow to a trusted-source-capable firewall or THROW, naming the provider and
+ * the subnet whose reach could not be granted.
+ *
+ * The alternative — proceeding as though the registration succeeded — is the
+ * failure mode this contract exists to forbid: a VPN with no route and no
+ * error.
+ */
+export function requireTrustedSources(
+  firewall: FirewallCapability,
+  context: { subnet: string; consumer: string },
+): TrustedSourceCapableFirewall {
+  if (supportsTrustedSources(firewall)) return firewall;
+  const provider = firewall.providerModuleId ?? 'unknown';
+  throw new Error(
+    `Firewall provider '${provider}' does not support trusted-source registration, ` +
+      `so ${context.subnet} cannot be granted reach into the managed zones ` +
+      `(required by '${context.consumer}'). Deploy a firewall module that renders ` +
+      'its own ruleset (e.g. iptables) for the zones this network must reach.',
+  );
 }

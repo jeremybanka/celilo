@@ -82,6 +82,7 @@ const cleanAudit: AuditDeps = {
   secretsDecryptable: { results: [] },
   servicesReachable: { results: [] },
   machinesReachable: { results: [] },
+  trustedSources: { firewalls: [] },
 };
 
 describe('consumerSkipReason', () => {

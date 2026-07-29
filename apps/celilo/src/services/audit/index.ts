@@ -25,6 +25,7 @@ import {
 } from './services-credentials';
 import { type ServicesReachableAuditDeps, auditServicesReachable } from './services-reachable';
 import { type TerraformPlanAuditDeps, auditTerraformPlan } from './terraform-plan';
+import { type TrustedSourcesAuditDeps, auditTrustedSources } from './trusted-sources';
 import {
   type DriftCategory,
   type DriftFinding,
@@ -52,6 +53,7 @@ export interface AuditDeps {
   secretsDecryptable: SecretsDecryptableAuditDeps;
   servicesReachable: ServicesReachableAuditDeps;
   machinesReachable: MachinesReachableAuditDeps;
+  trustedSources: TrustedSourcesAuditDeps;
   /** Defaults to `Date.now()`-based ISO string. */
   now?: () => Date;
 }
@@ -101,6 +103,7 @@ export async function runAudit(
     wrap('secrets_decryptable', auditSecretsDecryptable(deps.secretsDecryptable)),
     wrap('services_reachable', auditServicesReachable(deps.servicesReachable)),
     wrap('machines_reachable', auditMachinesReachable(deps.machinesReachable)),
+    wrap('trusted_sources', auditTrustedSources(deps.trustedSources)),
   ]);
 
   const findings: DriftFinding[] = groups.flat();

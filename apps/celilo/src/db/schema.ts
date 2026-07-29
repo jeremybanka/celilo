@@ -504,6 +504,39 @@ export const portForwards = sqliteTable(
 );
 
 /**
+ * Trusted-source registry — the desired-state store for "this subnet may reach
+ * every managed zone", the sibling of `port_forwards` and for the same reason: a
+ * rule that lives only in the applied ruleset belongs to no module, so the next
+ * converge correctly removes it. The admin VPN sat in exactly that position and
+ * needed a shell script re-adding its rules every second.
+ *
+ * Distinct from a port forward: that publishes one backend on specific ports;
+ * this is a whole origin subnet permitted to initiate into the segmented tiers.
+ */
+export const trustedSources = sqliteTable(
+  'trusted_sources',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    /** The firewall host that renders this trust (config.firewallIp). */
+    firewallIp: text('firewall_ip').notNull(),
+    /** Subnet CIDR permitted to reach every managed zone. */
+    subnet: text('subnet').notNull(),
+    description: text('description').notNull().default(''),
+    /** Module that registered it — reach into every tier must never be anonymous. */
+    registeredBy: text('registered_by').notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+  },
+  (table) => ({
+    // One row per (firewall, subnet) — the store delete-then-inserts on this
+    // tuple so re-registering the same subnet is an idempotent upsert.
+    trustedSourceUnique: uniqueIndex('trusted_sources_unique_idx').on(
+      table.firewallIp,
+      table.subnet,
+    ),
+  }),
+);
+
+/**
  * DNS registration ledger — one row per (provider, fqdn) the framework
  * has successfully registered via dns_registrar.registerHost. Written
  * framework-side by the capability loader (the only layer that knows
