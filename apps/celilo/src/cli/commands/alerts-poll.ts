@@ -54,6 +54,7 @@ function writeCursor(
 
 export async function handleAlertsPoll(): Promise<CommandResult> {
   const db = getDb();
+  const askErrors: string[] = [];
 
   // The responder both DELIVERS unanswered questions and publishes the
   // answers. Both halves belong here: a question delivered by a process that
@@ -69,11 +70,12 @@ export async function handleAlertsPoll(): Promise<CommandResult> {
     hasTty: () => false,
     now: () => new Date(),
     ttlMs: INTERVIEW_TTL_MS,
+    onSendFailed: (eventType, error) => askErrors.push(`${eventType}: ${error}`),
   });
 
-  let questionsDelivered = 0;
+  let ask = { asked: 0, failed: 0 };
   try {
-    questionsDelivered = await responder.poll();
+    ask = await responder.poll();
   } catch {
     // A bus that cannot be opened must not stop alert replies being read —
     // those are the 3am path.
@@ -102,7 +104,14 @@ export async function handleAlertsPoll(): Promise<CommandResult> {
   if (report.ignored > 0) parts.push(`${report.ignored} from unknown senders`);
   if (report.broadcast > 0) parts.push(`${report.broadcast} told someone has it`);
   if (report.answered > 0) parts.push(`${report.answered} deploy question(s) answered`);
-  if (questionsDelivered > 0) parts.push(`${questionsDelivered} question(s) asked`);
+  if (ask.asked > 0) parts.push(`${ask.asked} question(s) asked`);
+  // Never silent: a deploy blocked on a question nobody received is
+  // indistinguishable from a deploy that is merely slow.
+  if (ask.failed > 0) parts.push(`${ask.failed} question(s) COULD NOT BE DELIVERED`);
 
-  return { success: true, message: `inbound poll: ${parts.join(', ')}` };
+  const message = `inbound poll: ${parts.join(', ')}`;
+  return {
+    success: true,
+    message: askErrors.length > 0 ? `${message}\n  ${askErrors.join('\n  ')}` : message,
+  };
 }

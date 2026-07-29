@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: signal
 name: Signal Notification Transport
-version: 0.1.0
+version: 0.2.0
 description: >-
   Bidirectional Signal transport for celilo alerts and interview questions.
   Runs signal-cli in daemon mode with its JSON-RPC socket bound to localhost,
@@ -82,8 +82,33 @@ variables:
     - name: signal_cli_version
       type: string
       required: false
-      default: "0.13.9"
-      description: signal-cli release to install
+      default: "0.14.6"
+      description: >-
+        signal-cli release to install. Paired with libsignal_deb_url below —
+        signal-cli refuses to load a native from a different libsignal version,
+        and the failure looks like the native being missing entirely. The build
+        recipe verifies the pairing (modules/signal/build/build.sh).
+      source: user
+
+    - name: java_runtime_package
+      type: string
+      required: false
+      default: "openjdk-25-jre-headless"
+      description: >-
+        JRE package for the signal-cli release above. signal-cli 0.14.6 ships
+        class-file version 69 and needs Java 25; an older JRE dies at startup
+        with UnsupportedClassVersionError.
+      source: user
+
+    - name: libsignal_deb_url
+      type: string
+      required: false
+      default: "https://apt.celilo.computer/pool/libsignal-jni_0.96.3_arm64.deb"
+      description: >-
+        The libsignal JNI native for linux-aarch64, which upstream does not
+        publish — we build it (modules/signal/build/) and serve it from our own
+        apt repo. Installed only on aarch64 hosts; x86_64 uses the native
+        already bundled in the libsignal-client JAR.
       source: user
 
     - name: signal_data_dir

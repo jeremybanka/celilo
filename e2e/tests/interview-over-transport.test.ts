@@ -20,9 +20,14 @@
  *   4. A `secret.*` question is REFUSED before any transport call, on a
  *      headless box with a perfectly good route. That is a security property,
  *      so it gets an e2e assertion rather than only a unit one.
- *   5. An unlinked account is REPORTED failing. The transport's own health
- *      check is how an operator learns their alerting channel is dead — the
- *      one thing that cannot be discovered by waiting for an alert.
+ *   5. A never-linked account is REPORTED degraded — reachable but unable to
+ *      send. The transport's own health check is how an operator learns their
+ *      alerting channel is dead, the one thing that cannot be discovered by
+ *      waiting for an alert.
+ *   6. signal-cli runs on AARCH64, using the libsignal native we build
+ *      ourselves (upstream publishes no linux-aarch64 build). Without it the
+ *      daemon dies at startup, so a passing stage 2 is proof the native
+ *      loaded.
  *
  * Cannot prove: that a message reaches a phone. That needs a LINKED Signal
  * account, and CDSI/SVR2 remote attestation makes a local substitute
@@ -33,42 +38,14 @@
  */
 
 import { afterAll, describe, expect, test } from 'bun:test';
-import { arch } from 'node:os';
 import { network, progress } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
-
-/**
- * signal-cli needs `libsignal-client`, which upstream ships for x86_64 only —
- * on arm64 the daemon dies at startup with "no signal_jni in
- * java.library.path" regardless of which tarball is installed. That is an
- * upstream binary constraint, not something the simulation can route around,
- * so this test states it and skips rather than failing misleadingly on an
- * Apple-silicon workstation. The x86_64 contract test
- * (`signal-contract.test.ts`) pins `--platform=linux/amd64` and runs anywhere.
- */
-const CAN_RUN_SIGNAL_CLI = arch() === 'x64';
 
 const PETER = '+15550001';
 /** Where celilo deploys the signal module — an ordinary `internal` system. */
 const SIGNAL_HOST_IP = '192.168.0.60';
 
-// A skipped suite otherwise reports a 0s green tick, which reads as "covered"
-// when nothing ran. Say so out loud instead.
-describe('signal host architecture', () => {
-  test('reports when the deploy suite cannot run here', () => {
-    if (!CAN_RUN_SIGNAL_CLI) {
-      progress.done(
-        `SKIPPED on ${arch()}: signal-cli needs libsignal-client, which upstream ships ` +
-          'for x86_64 only. The deploy stages below did not run.',
-      );
-    }
-    expect(typeof CAN_RUN_SIGNAL_CLI).toBe('boolean');
-  });
-});
-
-describe.skipIf(!CAN_RUN_SIGNAL_CLI)(
-  'deploy interviews over a notification transport',
-  () => {
+describe('deploy interviews over a notification transport', () => {
   let net: NetworkHandle;
   let stageError: string | null = null;
 
@@ -93,15 +70,25 @@ describe.skipIf(!CAN_RUN_SIGNAL_CLI)(
       // fetches an artifact from the internet must still be deployable inside
       // a sealed network, and the honest way to test that is to serve it.
       await net.celilo('module config set signal release_base_url http://signal-release.lab');
+      // The libsignal aarch64 native, built from the module's own recipe at
+      // build-infra time and served from our apt repo — the same mechanism
+      // production uses, just a different host.
+      await net.celilo(
+        'module config set signal libsignal_deb_url ' +
+          'http://apt.celilo.lab/pool/libsignal-jni_0.96.3_arm64.deb',
+      );
       await net.celilo('module secret set signal account_number +15551234567');
 
       progress('deploying signal', 'signal deployed');
-      await net.celilo('module deploy signal', 280_000);
+      const deploy = await net.celilo('module deploy signal', 280_000);
 
-      // Derived from the infrastructure the module landed on — not settable,
-      // which is exactly why this has to be a real deploy.
-      const config = await net.celilo('module config list signal');
-      expect(config.stdout).toContain(SIGNAL_HOST_IP);
+      // The deploy records the system it landed on. That record is where hooks
+      // read the daemon's address from (`systems[]`), and it exists only
+      // because this was a real deploy — which is the point of doing one.
+      expect(deploy.stdout).toContain(SIGNAL_HOST_IP);
+
+      const modules = await net.celilo('module list');
+      expect(modules.stdout).toContain('signal');
 
       progress.done('signal deployed from the sim internet');
     } catch (error) {
@@ -110,17 +97,40 @@ describe.skipIf(!CAN_RUN_SIGNAL_CLI)(
     }
   }, 300_000);
 
-  test('stage 2: an unlinked account is reported failing, not healthy', async () => {
+  test('stage 2: a never-linked account is reported degraded, not healthy', async () => {
     requireStage('stage 2');
     try {
-      progress('monitoring the transport', 'monitor created');
-      await net.celilo('monitor add signal --interval 15m');
+      // No `monitor add` here on purpose: a module declaring
+      // hooks.health_check.interval gets a monitor on first deploy, so
+      // watching a transport is the default rather than something to
+      // remember. Asserting that is more valuable than creating one.
+      progress('checking the monitor was created by the deploy', 'monitor found');
+      const monitors = await net.celilo('monitor list');
+      expect(monitors.stdout).toContain('signal');
 
       progress('running the health check', 'health check complete');
       const run = await net.celilo('monitor run signal', 120_000);
 
-      expect(run.stdout).toContain('account_linked');
-      expect(run.stdout).not.toContain('0 failing');
+      // `monitor run` prints a summary; the alert it produced is the real
+      // surface, and carries the key, severity and message.
+      const alerts = JSON.parse(
+        (await net.celilo('alerts list --json')).stdout.trim() || '[]',
+      ) as { key: string; severity: string; message: string }[];
+
+      const link = alerts.find((a) => a.key === 'module:signal/check:account_linked');
+      expect(link).toBeDefined();
+      // A fresh install has not been through the QR scan: reachable but unable
+      // to send. That is a WARNING — never paged for, never silently healthy.
+      // Treating it as a failure would make every first deploy look broken.
+      expect(link?.severity).toBe('warning');
+      expect(link?.message).toContain('not linked yet');
+
+      // The daemon itself is fine — which is only true because the libsignal
+      // native we built loaded. Without it there is no daemon to talk to.
+      expect(alerts.some((a) => a.key === 'module:signal/check:daemon_responding')).toBe(
+        false,
+      );
+      expect(run.stdout).toContain('signal');
 
       progress.done('unlinked account reported');
     } catch (error) {
@@ -148,13 +158,14 @@ describe.skipIf(!CAN_RUN_SIGNAL_CLI)(
       progress('running the responder', 'poll complete');
       const poll = await net.celilo('alerts poll', 120_000);
 
-      // The send fails (unlinked account) and that failure is reported rather
-      // than swallowed. What matters here is that the question was FOUND: a
-      // responder that never saw it would report nothing at all.
-      expect(poll.stdout).toContain('transport');
-
-      const pending = await net.celilo('events list-pending');
-      expect(pending.stdout).toContain('admin_email');
+      // The account is never linked here, so the send genuinely fails. Two
+      // things must hold, and the second is the one worth an e2e:
+      //   1. the responder FOUND the question — raised by another process, so
+      //      a watch-based responder would have seen nothing at all;
+      //   2. the failure is REPORTED, not swallowed. A deploy blocked on a
+      //      question nobody received looks exactly like a slow deploy.
+      expect(poll.stdout).toContain('COULD NOT BE DELIVERED');
+      expect(poll.stdout).toContain('config.required.demo.admin_email');
 
       progress.done('question picked up across processes');
     } catch (error) {
@@ -179,10 +190,10 @@ describe.skipIf(!CAN_RUN_SIGNAL_CLI)(
       // before the responder ever sees it — the out-of-band write the
       // interview protocol requires is meaningless when the inbound channel is
       // itself the leak.
+      // Refused before any transport call, so it is not even counted as a
+      // failed delivery — nothing about it left celilo at all.
       expect(poll.stdout).not.toContain('api_token');
-
-      const pending = await net.celilo('events list-pending');
-      expect(pending.stdout).toContain('api_token');
+      expect(poll.stdout).not.toContain('secret.required');
 
       progress.done('secret question refused');
     } catch (error) {
@@ -190,5 +201,4 @@ describe.skipIf(!CAN_RUN_SIGNAL_CLI)(
       throw error;
     }
   }, 300_000);
-  },
-);
+});

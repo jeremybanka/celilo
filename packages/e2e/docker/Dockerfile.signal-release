@@ -11,21 +11,25 @@
 # e2e network is sealed at run time, and extracting under qemu on an arm64 host
 # fails — see Dockerfile.signal-cli for the full account).
 
-ARG SIGNAL_CLI_VERSION=0.13.9
+ARG SIGNAL_CLI_VERSION=0.14.6
 
 FROM --platform=$BUILDPLATFORM debian:bookworm-slim AS fetch
 ARG SIGNAL_CLI_VERSION
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
+# The portable JVM distribution, NOT the "-Linux-native" build: that one is a
+# compiled x86_64 binary and cannot run on aarch64 at all. The JAR plus a JRE
+# plus our own libsignal native works on both architectures.
+#
 # Served at the path BELOW the base URL, not GitHub's full path: the
 # production default (`.../AsamK/signal-cli/releases/download`) already carries
 # that prefix, so the module appends only `/v<version>/<file>`. Mirroring
 # GitHub's full layout here would 404 for exactly that reason.
 RUN mkdir -p "/out/v${SIGNAL_CLI_VERSION}" \
     && curl -fsSL \
-      "https://github.com/AsamK/signal-cli/releases/download/v${SIGNAL_CLI_VERSION}/signal-cli-${SIGNAL_CLI_VERSION}-Linux-native.tar.gz" \
-      -o "/out/v${SIGNAL_CLI_VERSION}/signal-cli-${SIGNAL_CLI_VERSION}-Linux-native.tar.gz"
+      "https://github.com/AsamK/signal-cli/releases/download/v${SIGNAL_CLI_VERSION}/signal-cli-${SIGNAL_CLI_VERSION}.tar.gz" \
+      -o "/out/v${SIGNAL_CLI_VERSION}/signal-cli-${SIGNAL_CLI_VERSION}.tar.gz"
 
 FROM nginx:alpine
 COPY --from=fetch /out /usr/share/nginx/html

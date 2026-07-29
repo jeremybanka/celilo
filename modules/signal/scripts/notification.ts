@@ -82,10 +82,10 @@ export function createSignalNotifier(deps: CreateSignalNotifierDeps): Notificati
 
 export default defineCapabilityFunction<'notification', SignalConfig, SignalSecrets>({
   capability: 'notification',
-  handler: ({ config, secrets, logger }) =>
+  handler: ({ config, secrets, logger, systems }) =>
     createSignalNotifier({
       rpc: {
-        endpoint: `http://${config.target_ip}:${config.rpc_port}/api/v1/rpc`,
+        endpoint: rpcEndpoint(systems, config.rpc_port),
         account: secrets.account_number,
         transport: (url, init) => fetch(url, init),
       },

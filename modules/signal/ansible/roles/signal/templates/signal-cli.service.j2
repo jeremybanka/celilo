@@ -8,6 +8,10 @@ Type=simple
 User=signal-cli
 Group=signal-cli
 Environment=SIGNAL_CLI_DATA={{ signal_data_dir }}
+# Where the libsignal JNI native lives on aarch64. Harmless on x86_64, where
+# the JAR's own bundled native is found first. Set here rather than by patching
+# the JAR so a signal-cli upgrade does not silently drop the native.
+Environment=JAVA_OPTS=-Djava.library.path=/usr/lib
 # Bound to this host's own address: reachable from celilo-mgr over the
 # management network, never from the public internet.
 ExecStart=/opt/signal-cli/bin/signal-cli \

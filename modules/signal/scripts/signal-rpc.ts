@@ -186,12 +186,27 @@ export async function receiveMessages(
  * Verified: `listAccounts` returns a bare array (`{"result":[]}` when nothing
  * is linked), so an empty result IS the revoked case.
  */
-export async function checkLinked(options: SignalRpcOptions): Promise<boolean> {
+/**
+ * Link state, with "never linked" kept distinct from "link revoked".
+ *
+ * They look identical to a boolean and mean opposite things operationally. A
+ * fresh install has no accounts at all and is WAITING on a documented manual
+ * step — the QR scan nobody can automate. A device whose link was revoked from
+ * the primary phone had a working transport that has silently stopped being
+ * able to send, which is the thing worth waking someone for.
+ *
+ * Collapsing them means either failing every first deploy or staying quiet
+ * when the channel dies.
+ */
+export type LinkState = 'linked' | 'never_linked' | 'revoked';
+
+export async function checkLinked(options: SignalRpcOptions): Promise<LinkState> {
   const accounts = (await call(options, 'listAccounts', {})) as
     | { accounts?: { number?: string }[] }
     | { number?: string }[]
     | undefined;
 
   const list = Array.isArray(accounts) ? accounts : (accounts?.accounts ?? []);
-  return list.some((entry) => entry?.number === options.account);
+  if (list.some((entry) => entry?.number === options.account)) return 'linked';
+  return list.length === 0 ? 'never_linked' : 'revoked';
 }

@@ -5,10 +5,26 @@
 # not tell you the ingress was broken.
 
 - name: Install Java runtime (signal-cli is a JVM application)
+  # signal-cli {{ signal_cli_version }} ships class-file version 69, which needs
+  # a Java 25 runtime. An older JRE dies at startup with
+  # UnsupportedClassVersionError rather than anything self-explanatory.
   ansible.builtin.apt:
-    name: openjdk-21-jre-headless
+    name: "{{ java_runtime_package }}"
     state: present
     update_cache: true
+
+- name: Install the libsignal JNI native (aarch64 only)
+  # signal-cli depends on libsignal-client, whose published JAR bundles natives
+  # for linux-x86_64, macOS and Windows — but NOT linux-aarch64. Without this,
+  # the daemon dies with "Missing required native library dependency". We build
+  # the missing native ourselves; see modules/signal/build/.
+  #
+  # x86_64 hosts need nothing: the JAR's own native is used.
+  ansible.builtin.apt:
+    deb: "{{ libsignal_deb_url }}"
+    state: present
+  when: ansible_architecture == 'aarch64'
+  notify: restart signal-cli
 
 - name: Create signal-cli service user
   ansible.builtin.user:
@@ -25,8 +41,11 @@
   failed_when: false
 
 - name: Download signal-cli
+  # The JVM distribution, deliberately NOT the "-Linux-native" build: that one
+  # is a compiled x86_64 binary and cannot run on aarch64 at all. The portable
+  # JAR plus a JRE plus the native above works on both architectures.
   ansible.builtin.unarchive:
-    src: "{{ release_base_url }}/v{{ signal_cli_version }}/signal-cli-{{ signal_cli_version }}-Linux-native.tar.gz"
+    src: "{{ release_base_url }}/v{{ signal_cli_version }}/signal-cli-{{ signal_cli_version }}.tar.gz"
     dest: /opt
     remote_src: true
     owner: root
@@ -63,3 +82,22 @@
     enabled: true
     state: started
     daemon_reload: true
+
+- name: Apply any pending restarts before waiting
+  # Handlers normally run at the very END of the play — after the wait below.
+  # Without this flush the wait succeeds against the daemon that is about to be
+  # restarted, the restart then takes the port away, and the health check that
+  # runs moments later finds nothing listening.
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for the daemon to accept connections
+  # systemctl returns as soon as the unit is started, but a JVM takes tens of
+  # seconds to come up. Without this the deploy reports success and the
+  # health_check that runs moments later finds nothing listening — a failure
+  # that looks like a broken transport and is really just a race.
+  #
+  # Polls the actual condition rather than sleeping a guessed interval.
+  ansible.builtin.wait_for:
+    host: "{{ target_ip }}"
+    port: "{{ rpc_port }}"
+    timeout: 120

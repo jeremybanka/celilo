@@ -23,6 +23,8 @@ describe('notification responder', () => {
   let route: Route;
   let sent: { address: string; body: string }[];
   let declined: { type: string; reason: string }[];
+  let sendFailures: string[];
+  let sendFails: boolean;
   let handle: NotificationResponderHandle | undefined;
 
   function start(hasTty = false, routes?: Route[]) {
@@ -32,6 +34,7 @@ describe('notification responder', () => {
       routes: routes ?? [route],
       transportFor: () => ({
         send: async (r) => {
+          if (sendFails) throw new Error('unlinked account cannot send');
           sent.push({ address: r.address, body: r.body });
           return { messageId: 'm1' };
         },
@@ -40,6 +43,7 @@ describe('notification responder', () => {
       now: () => NOW,
       ttlMs: 86_400_000,
       onDeclined: (type, reason) => declined.push({ type, reason }),
+      onSendFailed: (type, error) => sendFailures.push(`${type}: ${error}`),
     });
     return handle;
   }
@@ -52,6 +56,8 @@ describe('notification responder', () => {
     db = await setupTestDatabase(dbPath);
     sent = [];
     declined = [];
+    sendFailures = [];
+    sendFails = false;
 
     db.insert(modules)
       .values({
@@ -179,12 +185,31 @@ describe('notification responder', () => {
   test('a question is not re-asked by a fresh responder process', async () => {
     const first = start();
     emit('config.required.caddy.hostname', { scope: 'caddy', key: 'hostname' });
-    expect(await first.poll()).toBe(1);
+    expect((await first.poll()).asked).toBe(1);
     first.stop();
 
     const second = start();
-    expect(await second.poll()).toBe(0);
+    expect((await second.poll()).asked).toBe(0);
     expect(sent).toHaveLength(1);
+  });
+
+  // Found by the e2e: the delivery row is minted BEFORE the send (the token has
+  // to be in the body), so a failed send would otherwise leave a record saying
+  // the question was asked — suppressing every retry while the deploy waits
+  // forever on a question nobody received.
+  test('a failed send is reported and does NOT count as asked', async () => {
+    sendFails = true;
+    const responder = start();
+    emit('config.required.caddy.hostname', { scope: 'caddy', key: 'hostname' });
+
+    const first = await responder.poll();
+    expect(first.asked).toBe(0);
+    expect(first.failed).toBe(1);
+    expect(sendFailures[0]).toContain('config.required.caddy.hostname');
+
+    // The question is still outstanding, so a later poll retries it.
+    sendFails = false;
+    expect((await responder.poll()).asked).toBe(1);
   });
 
   test('a token nobody issued resolves to nothing', async () => {

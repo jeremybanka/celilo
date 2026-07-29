@@ -28,7 +28,7 @@ import type { DbClient } from '../../db/client';
 import { type Route, notificationDeliveries } from '../../db/schema';
 import { composeInterviewBody, decideInterviewDelivery } from './interview-responder';
 import type { NotificationTransport } from './notifier';
-import { mintDelivery } from './tokens';
+import { consumeDelivery, mintDelivery } from './tokens';
 
 const NO_SCHEMAS = defineEvents({});
 
@@ -53,12 +53,25 @@ export interface NotificationResponderOptions {
   ttlMs: number;
   /** Called when a question is declined, so the reason is not lost. */
   onDeclined?(eventType: string, reason: string): void;
+  /** Called when a question could not be DELIVERED — never silent. */
+  onSendFailed?(eventType: string, error: string): void;
+}
+
+export interface AskReport {
+  /** Questions delivered to someone who can answer them. */
+  asked: number;
+  /**
+   * Questions whose delivery FAILED. Counted separately and never silently:
+   * a deploy blocked on a question nobody received looks identical to a deploy
+   * that is merely slow.
+   */
+  failed: number;
 }
 
 export interface NotificationResponderHandle {
   stop(): void;
-  /** Deliver any unanswered questions. Returns how many were sent. */
-  poll(): Promise<number>;
+  /** Deliver any unanswered questions. */
+  poll(): Promise<AskReport>;
   /**
    * Publish an answer against a waiting question.
    *
@@ -139,10 +152,10 @@ export function startNotificationResponder(
       bus.close();
     },
 
-    async poll(): Promise<number> {
+    async poll(): Promise<AskReport> {
       const now = opts.now();
       const asked = alreadyAsked(now);
-      let count = 0;
+      const report: AskReport = { asked: 0, failed: 0 };
       for (const row of unanswered()) {
         if (asked.has(String(row.id))) continue;
 
@@ -177,18 +190,29 @@ export function startNotificationResponder(
           ttlMs: opts.ttlMs,
         });
 
-        await opts.transportFor(route).send({
-          address: route.address,
-          body: composeInterviewBody({
-            scope: payload.scope ?? row.type,
-            key: payload.key ?? 'value',
-            description: payload.description,
-            token: delivery.token,
-          }),
-        });
-        count++;
+        try {
+          await opts.transportFor(route).send({
+            address: route.address,
+            body: composeInterviewBody({
+              scope: payload.scope ?? row.type,
+              key: payload.key ?? 'value',
+              description: payload.description,
+              token: delivery.token,
+            }),
+          });
+          report.asked++;
+        } catch (error) {
+          // The delivery row is what records "this was asked", and it was
+          // minted BEFORE the send because the token has to be in the body.
+          // A send that failed must not leave that record behind: it would
+          // suppress every retry, and the deploy would wait forever on a
+          // question nobody ever received.
+          consumeDelivery(opts.db, delivery.id, now);
+          report.failed++;
+          opts.onSendFailed?.(row.type, error instanceof Error ? error.message : String(error));
+        }
       }
-      return count;
+      return report;
     },
 
     answer(eventId: string, value: string): void {

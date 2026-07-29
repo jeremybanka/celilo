@@ -139,24 +139,29 @@ describe('receiveMessages', () => {
 describe('checkLinked', () => {
   // Reachability is not health: a device whose link was revoked from the
   // primary phone answers HTTP perfectly and can send nothing.
-  test('true when the account is present', async () => {
+  test('linked when the account is present', async () => {
     const transport = transportReturning({ result: [{ number: ACCOUNT }] });
-    expect(await checkLinked(options(transport))).toBe(true);
+    expect(await checkLinked(options(transport))).toBe('linked');
   });
 
-  test('false when the link has been revoked', async () => {
+  // No accounts at all is a FRESH install waiting on the QR scan — an
+  // expected state, not a broken transport. Reporting it as revoked would
+  // fail every first deploy of this module.
+  test('never_linked when no account has been set up', async () => {
     const transport = transportReturning({ result: [] });
-    expect(await checkLinked(options(transport))).toBe(false);
+    expect(await checkLinked(options(transport))).toBe('never_linked');
   });
 
-  test('false when a different account is linked', async () => {
+  // An account exists but is not ours: the link was revoked from the primary
+  // phone. This is the case worth waking someone for.
+  test('revoked when a different account is linked', async () => {
     const transport = transportReturning({ result: [{ number: '+19998887777' }] });
-    expect(await checkLinked(options(transport))).toBe(false);
+    expect(await checkLinked(options(transport))).toBe('revoked');
   });
 
   test('handles the wrapped accounts shape', async () => {
     const transport = transportReturning({ result: { accounts: [{ number: ACCOUNT }] } });
-    expect(await checkLinked(options(transport))).toBe(true);
+    expect(await checkLinked(options(transport))).toBe('linked');
   });
 });
 
