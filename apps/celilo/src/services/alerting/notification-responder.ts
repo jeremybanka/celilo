@@ -5,12 +5,19 @@
  * the question to a route, and publishes the operator's reply back to the
  * waiting deploy via `bus.reply`.
  *
- * POLLS rather than watching, and that is not a style choice.
- * `bus.watch` only fires for in-process emissions — `remote-responder.ts` can
- * use it because it runs inside the process doing the deploy. This responder
- * lives in the long-running daemon and must see questions raised by ANY
- * process, so it queries the events table for questions that have no reply
- * yet. Same reason the inbound path polls.
+ * QUERIES the events table rather than using `bus.watch`, for two reasons —
+ * neither of which is that watch cannot see other processes. (It can: each
+ * watch runs a 250ms polling loop alongside its in-process callback.)
+ *
+ *   1. A watch seeds its high-water mark to MAX(id) at registration, so it
+ *      only ever sees events emitted AFTER it starts. A deploy that raised its
+ *      question thirty seconds before this poll fires would be invisible —
+ *      and that is the normal case, not the edge one.
+ *   2. `celilo alerts poll` is a one-shot process. A watch needs the process
+ *      to stay alive to be worth anything; this one exits immediately.
+ *
+ * So "what is still unanswered" has to be a question asked of the table, not a
+ * subscription to the future.
  *
  * The "ask" takes minutes on someone's phone rather than milliseconds on a
  * TTY. That is fine: the interview flow has no timeout by design ("the deploy
@@ -32,6 +39,20 @@ import { consumeDelivery, mintDelivery } from './tokens';
 
 const NO_SCHEMAS = defineEvents({});
 
+/**
+ * How long a question must go unanswered before it is worth someone's phone.
+ *
+ * An attached responder — a terminal, or the wire bridge in `api-serve` —
+ * answers within seconds. Paging a phone about a question somebody is already
+ * looking at is noise, and worse, both responders would reply to the same
+ * question. Waiting lets the responder that is actually present win, and only
+ * escalates to a messaging transport when nobody is there.
+ *
+ * This is the same rule as "a terminal wins when stdin is a TTY" (D12), applied
+ * to responders this process cannot see.
+ */
+const ASK_AFTER_MS = 90_000;
+
 /** Families a deploy can block on. `secret.*` is watched so it can be REFUSED. */
 const INTERVIEW_PATTERNS = [
   'interview.required.*.*',
@@ -51,6 +72,11 @@ export interface NotificationResponderOptions {
   hasTty(): boolean;
   now(): Date;
   ttlMs: number;
+  /**
+   * Grace before a question is escalated to a messaging transport, so a
+   * responder that is actually attached answers first. Defaults to 90s.
+   */
+  askAfterMs?: number;
   /** Called when a question is declined, so the reason is not lost. */
   onDeclined?(eventType: string, reason: string): void;
   /** Called when a question could not be DELIVERED — never silent. */
@@ -101,6 +127,7 @@ export function startNotificationResponder(
   opts: NotificationResponderOptions,
 ): NotificationResponderHandle {
   const bus: Bus = openBus({ dbPath: opts.busDbPath, events: NO_SCHEMAS });
+  const askAfterMs = opts.askAfterMs ?? ASK_AFTER_MS;
 
   /**
    * Bus events already asked about, and still awaiting a reply.
@@ -135,16 +162,20 @@ export function startNotificationResponder(
    * simply the absence of such a row. Matching on the family prefixes keeps
    * this from picking up unrelated traffic.
    */
-  function unanswered(): PendingRow[] {
+  function unanswered(now: Date): PendingRow[] {
     return bus.db
       .query(
         `SELECT id, type, payload FROM events
           WHERE reply_for IS NULL
+            AND emitted_at <= ?
             AND (${INTERVIEW_PATTERNS.map(() => 'type LIKE ?').join(' OR ')})
             AND NOT EXISTS (SELECT 1 FROM events r WHERE r.reply_for = events.id)
           ORDER BY id ASC`,
       )
-      .all(...INTERVIEW_PATTERNS.map((p) => `${p.replace(/\*\.\*$/, '')}%`)) as PendingRow[];
+      .all(
+        now.getTime() - askAfterMs,
+        ...INTERVIEW_PATTERNS.map((p) => `${p.replace(/\*\.\*$/, '')}%`),
+      ) as PendingRow[];
   }
 
   return {
@@ -156,7 +187,7 @@ export function startNotificationResponder(
       const now = opts.now();
       const asked = alreadyAsked(now);
       const report: AskReport = { asked: 0, failed: 0 };
-      for (const row of unanswered()) {
+      for (const row of unanswered(now)) {
         if (asked.has(String(row.id))) continue;
 
         const decision = decideInterviewDelivery({

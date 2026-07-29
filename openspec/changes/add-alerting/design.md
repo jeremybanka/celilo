@@ -618,28 +618,48 @@ Three alternatives were considered and rejected:
   not — on an emulation layer. A dependency you would not choose for the thing
   that tells you the lab is broken.
 
-### D17 — The interview responder POLLS the events table; it cannot watch.
+### D17 — The interview responder QUERIES for unanswered questions.
 
-Discovered during implementation, and it is a correctness constraint rather
-than a preference. `bus.watch` fires only for **in-process** emissions —
-`remote-responder.ts` gets away with it because it runs inside the process
-doing the deploy. The notification responder does not: the question is raised
-by whatever process is deploying, and the responder lives in the daemon (or,
-in the CLI's case, in a `celilo alerts poll` invocation that starts after the
-question was asked).
+**Correction.** An earlier draft of this decision claimed `bus.watch` only
+fires for in-process emissions. That is false, and the claim is retracted:
+every watch runs a 250ms polling loop alongside its in-process callback,
+sharing a `seenIds` set so nothing fires twice (`packages/event-bus/src/bus.ts`).
+That is exactly how `remote-responder.ts` — which runs in the `api-serve`
+parent while the command runs in a child — sees anything at all. The original
+test failure had a different cause and was misdiagnosed.
 
-So "what is unanswered" is a query, not a subscription:
+The implementation stands, for two reasons that are actually true:
+
+1. **A watch only sees the future.** It seeds its high-water mark to `MAX(id)`
+   at registration, so a question raised thirty seconds before the responder
+   starts is invisible to it. On a five-minute poll that is the normal case,
+   not an edge one.
+2. **`celilo alerts poll` is a one-shot process.** A 250ms watch loop needs the
+   process to stay alive to be worth anything; this one does its work and exits.
+
+So "what is still unanswered" has to be a question asked of the table:
 
 ```sql
 SELECT id, type, payload FROM events
  WHERE reply_for IS NULL
+   AND emitted_at <= ?                    -- see D17a
    AND (type LIKE 'interview.required.%' OR type LIKE 'config.required.%' OR …)
    AND NOT EXISTS (SELECT 1 FROM events r WHERE r.reply_for = events.id)
 ```
 
-Same reason the inbound path polls. A watch-based responder would have looked
-correct in a unit test that emitted from the same connection and delivered
-nothing in production.
+### D17a — A question is left alone for 90s before it reaches a phone.
+
+`remote-responder.ts` watches `interview.required.*` and answers over the wire;
+this responder polls an overlapping set of families. Both could answer the same
+question, and a phone would be paged about something the operator is already
+looking at.
+
+Rather than coordinate, wait. A responder that is actually attached — a
+terminal, or the wire bridge in `api-serve` — answers within seconds. Only a
+question nobody has touched for 90 seconds is worth someone's phone.
+
+This is D12's "a terminal wins when stdin is a TTY" extended to responders this
+process cannot see: it cannot detect them, but it can decline to race them.
 
 ### D18 — "Already asked" is the delivery row, not memory.
 

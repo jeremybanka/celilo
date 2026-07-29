@@ -40,8 +40,15 @@ describe('notification responder', () => {
         },
       }),
       hasTty: () => hasTty,
-      now: () => NOW,
+      // Real time, not the fixed NOW: the bus stamps `emitted_at` with the
+      // wall clock, so a fake clock in the past makes every question look
+      // like it has not been emitted yet.
+      now: () => new Date(),
       ttlMs: 86_400_000,
+      // Most tests are about the delivery decision, not the grace — a
+      // question emitted microseconds ago is otherwise always too fresh.
+      // The grace itself gets its own test below.
+      askAfterMs: 0,
       onDeclined: (type, reason) => declined.push({ type, reason }),
       onSendFailed: (type, error) => sendFailures.push(`${type}: ${error}`),
     });
@@ -176,6 +183,35 @@ describe('notification responder', () => {
     expect(replies).toHaveLength(1);
     expect(replies[0].type).toBe('config.required.caddy.hostname.reply');
     expect(JSON.parse(replies[0].payload).value).toBe('www.example.com');
+  });
+
+  /**
+   * A responder that is actually attached — a terminal, or the wire bridge in
+   * api-serve — answers within seconds. Paging a phone about a question
+   * somebody is already looking at is noise, and both responders would reply
+   * to the same question.
+   */
+  test('a fresh question is left for whatever responder is attached', async () => {
+    const responder = startNotificationResponder({
+      db,
+      busDbPath: busPath,
+      routes: [route],
+      transportFor: () => ({
+        send: async (r) => {
+          sent.push({ address: r.address, body: r.body });
+          return { messageId: 'm1' };
+        },
+      }),
+      hasTty: () => false,
+      now: () => new Date(),
+      ttlMs: 86_400_000,
+      askAfterMs: 90_000,
+    });
+    handle = responder;
+
+    emit('config.required.caddy.hostname', { scope: 'caddy', key: 'hostname' });
+    expect((await responder.poll()).asked).toBe(0);
+    expect(sent).toEqual([]);
   });
 
   /**
