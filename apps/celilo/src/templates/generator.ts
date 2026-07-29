@@ -916,35 +916,12 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
     };
   }
 
-  // Execution: Store derived variables in module_configs
-  // Variables with derive_from are resolved in the context but not stored in module_configs.
-  // Store them so hooks and host_vars can access them.
-  if (manifest.variables?.owns) {
-    for (const variable of manifest.variables.owns) {
-      if (!variable.derive_from) continue;
-      const derivedValue = context.selfConfig[variable.name];
-      if (derivedValue === undefined) continue;
-
-      const existing = db
-        .select()
-        .from(moduleConfigs)
-        .where(and(eq(moduleConfigs.moduleId, moduleId), eq(moduleConfigs.key, variable.name)))
-        .get();
-
-      if (!existing) {
-        // Insert-only (not upsert) — derived values only seed on first
-        // generate; subsequent runs preserve whatever the user has set.
-        // Routes through upsertModuleConfig anyway because the helper
-        // is the only path that maintains the valueJson invariant.
-        upsertModuleConfig(
-          db,
-          moduleId,
-          variable.name,
-          derivedValue as string | number | boolean | unknown[] | Record<string, unknown>,
-        );
-      }
-    }
-  }
+  // NOTE: derived variables are NOT persisted here. `buildResolutionContext`
+  // (called above) already wrote them at variables/context.ts, so the
+  // insert-only block that used to live here could never fire — it read as a
+  // second, competing persistence policy while being unreachable. The single
+  // write lives in context.ts; see openspec/changes/derived-value-recomputation
+  // for the plan to remove it there too.
 
   // Execution: Resolve capability 'imports' variables into module_configs
   // This makes capability-derived values available in host_vars for Ansible
