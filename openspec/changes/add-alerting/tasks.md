@@ -145,8 +145,8 @@ locally first.
 
 ## 14. Documentation and follow-ups
 
-- [ ] 14.1 Operator guide: setting up people, routes, an escalation policy, and linking Signal
-- [ ] 14.2 Update `apps/celilo/CELILO_SUBSYSTEMS.md` with monitors, alerts, and the receive poller
+- [x] 14.1 Operator guide: setting up people, routes, an escalation policy, and linking Signal
+- [x] 14.2 Update `apps/celilo/CELILO_SUBSYSTEMS.md` with monitors, alerts, and the receive poller
 - [x] 14.3 File a Forgejo issue: audit `on_install` hooks for verification logic that belongs in `health_check` (D3)
 - [x] 14.4 File a Forgejo issue: dead-man's switch and periodic alert-path self-test (R8, deferred from MVP)
 - [x] 14.5 File a Forgejo issue: `drizzle-kit generate` is unusable — `meta/0001_snapshot.json` and `0002_snapshot.json` both name `0000` as parent, and the journal has 16 entries against 3 snapshots, so generate errors on the collision and would emit migrations 0003–0015 as new. Migrations are hand-written today; nothing warns you of that.
