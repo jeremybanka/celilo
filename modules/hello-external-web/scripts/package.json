@@ -1,0 +1,7 @@
+{
+  "name": "hello-external-web-celilo-hooks",
+  "private": true,
+  "dependencies": {
+    "@celilo/capabilities": "^0.8.0"
+  }
+}

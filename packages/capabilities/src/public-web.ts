@@ -122,6 +122,15 @@ export interface PublishStaticSiteRequest {
    * when omitted.
    */
   hostname?: string;
+  /**
+   * Accepted and IGNORED by Caddy. It exists here so a consumer written as
+   * `(capabilities.external_web ?? capabilities.public_web).publishStaticSite({…})`
+   * type-checks against an object literal — `external_web` honours it by
+   * writing a route-scoped SPA fallback (see `external-web.ts`), and caddy's
+   * generated `try_files` already falls back to `/index.html`. A future Caddy
+   * change could make the flag switch that fallback off.
+   */
+  spaFallback?: boolean;
 }
 
 export interface PublishStaticSiteResult {
@@ -270,6 +279,7 @@ const PUBLISH_STATIC_SITE_REQUEST_FIELDS = [
   'sourceDir',
   'clientConfig',
   'hostname',
+  'spaFallback',
 ] as const;
 
 const REGISTER_REVERSE_PROXY_REQUEST_FIELDS = [

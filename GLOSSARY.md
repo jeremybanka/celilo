@@ -16,6 +16,28 @@ Project-specific terminology for the Celilo home lab orchestration system.
 **Management Server**
 : Physical or virtual server that runs Celilo, module API services, and orchestrates deployments to other infrastructure. Typically resides in the `internal` zone with routes to all zones (which is why it can reach segmented zones directly, unlike an unmanaged device).
 
+**In-fleet** / **off-fleet**
+: A *governance* boundary, not a deploy boundary. A system is **in-fleet** when
+celilo governs it — celilo can run a managed daemon there, bind a port, drive the
+firewall, and put the box on the admin VPN. It is **off-fleet** when celilo can
+*place files on it and control nothing else*: a third-party web host (a cPanel/SSH
+shared account, say) that owns its own domain, DNS, TLS certificate, web server,
+runtime, network and uptime. celilo deploys TO an off-fleet host but does not
+govern it — it is a leaf, not a fleet citizen, with no `DeployedSystem`, no zone,
+no IPAM and no Ansible. The test is not "is it ours?" but "can celilo run a daemon,
+bind a port, control the firewall, or join it to the VPN there?"
+
+**external_web**
+: The capability for publishing a built static site to an **off-fleet** host — a
+subfolder route under a domain the host already serves (`publishStaticSite`). The
+counterpart to `public_web` (caddy), which owns TLS, public and split-horizon DNS,
+and firewall ingress for the routes it serves. `external_web` allocates none of
+that (the host already owns it, and an unprivileged jailed account couldn't
+anyway) and rejects publishing to `/`, where the host's own site lives. The two
+share a call signature so a content module can target
+`capabilities.external_web ?? capabilities.public_web`. Provider:
+`generic-cpanel-hosting-provider`.
+
 **Timer Event**
 : A `timer.tick.<interval>` event the standing event-bus dispatcher emits on a fixed menu of intervals (`5m`, `15m`, `1h`, `1d`). Only emitted when a subscriber's pattern matches (no junk events) and the interval has elapsed since the last emission; missed ticks are never backfilled. Modules consume them through ordinary manifest `subscriptions:` — e.g. namecheap's `refresh_registrations` hook subscribes to `timer.tick.15m` to re-assert its DDNS records. See `apps/celilo/designs/DISPATCHER_DAEMON_AND_TIMER_EVENTS.md`.
 

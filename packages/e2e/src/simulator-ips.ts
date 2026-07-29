@@ -35,6 +35,13 @@ export const SIMULATOR_IPS = {
   APT_REPO: '100.64.0.60',
   /** MinIO S3-compatible object storage — backup/restore target (replaces AWS S3 in tests). Reachable at http://minio.lab. */
   MINIO: '100.64.0.61',
+  /**
+   * OFF-FLEET cPanel/SSH web host simulator (`tangohost.com`) — a third-party
+   * host celilo publishes to via `external_web` but does NOT govern. A public
+   * peer of namecheap-dns/pebble, NOT behind the customer firewall, so public
+   * DNS pointing the domain here is a genuine public endpoint.
+   */
+  CPANEL_HOST: '100.64.0.62',
   /** Pebble ACME server (replaces production Let's Encrypt). */
   PEBBLE: '100.64.0.100',
 } as const;

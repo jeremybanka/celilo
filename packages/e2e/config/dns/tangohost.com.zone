@@ -1,0 +1,14 @@
+$ORIGIN tangohost.com.
+$TTL 300
+
+@ IN SOA ns1.tangohost.com. admin.tangohost.com. (
+    2026072901 300 60 604800 300
+)
+
+; The OFF-FLEET host's own public DNS — it owns this zone, celilo does not.
+; Both names point at the host's own public address, NOT the customer
+; firewall (100.100.0.100): this host lives out on the simulated internet.
+@       IN NS   ns1.tangohost.com.
+ns1     IN A    100.64.0.55
+@       IN A    100.64.0.62
+www     IN A    100.64.0.62

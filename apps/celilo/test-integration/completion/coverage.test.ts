@@ -6,7 +6,6 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { COMMANDS } from '@celilo/core';
 import { CommandTreeParser } from '@/cli/command-tree-parser';
 import { getDb } from '@/db/client';
 import { containerServices } from '@/db/schema';
@@ -16,6 +15,7 @@ import { CLIContext } from '@/test-utils/cli-context';
 import { CompletionHarness } from '@/test-utils/completion-harness';
 import type { IntegrationTestContext } from '@/test-utils/integration';
 import { setupIntegrationTest } from '@/test-utils/integration';
+import { COMMANDS } from '@celilo/core';
 
 describe('Command Completion Coverage', () => {
   let ctx: IntegrationTestContext;

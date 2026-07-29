@@ -15,6 +15,7 @@ import type { CrossModuleReadCapability } from './cross-module-read';
 import type { DhcpServerCapability } from './dhcp-server';
 import type { DnsInternalCapability } from './dns-internal';
 import type { DnsRegistrarCapability } from './dns-registrar';
+import type { ExternalWebCapability } from './external-web';
 import type { FirewallCapability } from './firewall';
 import type { IdpCapability } from './idp';
 import type { PublicWebCapability } from './public-web';
@@ -36,6 +37,7 @@ export interface CapabilityRegistry {
   registry_publish: RegistryPublishCapability;
   dhcp_server: DhcpServerCapability;
   dns_internal: DnsInternalCapability;
+  external_web: ExternalWebCapability;
   /**
    * Framework-granted privilege, not a module-provided capability. Carries
    * an empty marker shape — the live cross-module data is delivered via
@@ -92,6 +94,7 @@ export const KNOWN_CAPABILITY_NAMES = [
   'registry_publish',
   'dhcp_server',
   'dns_internal',
+  'external_web',
   'cross_module_read',
 ] as const satisfies readonly (keyof CapabilityRegistry)[];
 

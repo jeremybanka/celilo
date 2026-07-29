@@ -22,6 +22,17 @@ import { shellEscape } from './utils';
  */
 export interface RemoteTarget {
   ipv4_address: string;
+  /**
+   * SSH login user. Defaults to `root` — every fleet system celilo
+   * provisions is reached as root. An OFF-FLEET target (a cPanel/shared
+   * host celilo deploys to but does not govern) is an unprivileged account,
+   * so `external_web` providers pass the account user here.
+   */
+  user?: string;
+  /** SSH port. Defaults to 22; shared hosts often move it (e.g. 7822). */
+  port?: number;
+  /** Private key to authenticate with. Defaults to the agent/system key. */
+  identityFile?: string;
 }
 
 /**
@@ -40,9 +51,15 @@ const SSH_OPTS =
  * failure as data). This is the one place in the codebase that builds an
  * `ssh root@…` invocation; every other primitive routes through it.
  */
-/** Build the `ssh root@<host> <escaped-cmd>` invocation shared by every primitive. */
+/**
+ * Build the `ssh <user>@<host> <escaped-cmd>` invocation shared by every
+ * primitive. With `user`/`port`/`identityFile` omitted (the fleet case) the
+ * string is byte-identical to the original `root@<ip>` form.
+ */
 function sshInvocation(target: RemoteTarget, command: string): string {
-  return `ssh ${SSH_OPTS} root@${target.ipv4_address} ${shellEscape(command)}`;
+  const port = target.port === undefined ? '' : ` -p ${target.port}`;
+  const identity = target.identityFile ? ` -i ${shellEscape(target.identityFile)}` : '';
+  return `ssh ${SSH_OPTS}${port}${identity} ${target.user ?? 'root'}@${target.ipv4_address} ${shellEscape(command)}`;
 }
 
 export function remoteExec(
@@ -110,6 +127,53 @@ export function pushFile(
   opts: RunOptions = {},
 ): RunResult {
   return streamRestore(target, localPath, `cat > ${shellEscape(remotePath)}`, runner, opts);
+}
+
+/**
+ * ONE-TIME credential bootstrap for an OFF-FLEET target: log in with the
+ * account password and install celilo's public key in the remote
+ * `~/.ssh/authorized_keys`, so every later operation authenticates with the
+ * key and the password can be discarded (`external_web`, D3).
+ *
+ * The work itself is `ssh-copy-id` — part of OpenSSH, so no extra dependency,
+ * and it already does the whole job idempotently: pick the default identity
+ * (or `identityFile`), create `~/.ssh` with the right modes, and skip a key
+ * that is already present. Using it also guarantees the key we INSTALL is the
+ * key our later `ssh` calls OFFER, which hand-plumbing a configured public key
+ * cannot promise.
+ *
+ * Password auth without `sshpass`: OpenSSH ≥8.4's `SSH_ASKPASS_REQUIRE=force`
+ * makes ssh take the password from a helper program even with a tty attached.
+ * The helper is a two-line script at a mktemp path that echoes
+ * `$CELILO_SSH_PASSWORD`, and the password reaches it through the child
+ * process ENV — never the command string, so it stays out of logs, shell
+ * history, and the recorded runner call.
+ */
+export function installAuthorizedKey(
+  target: RemoteTarget,
+  password: string,
+  runner: Runner = execRunner,
+  opts: RunOptions = {},
+): RunResult {
+  // Force PASSWORD auth: if the key were already offered and accepted we'd
+  // never exercise the password, so a wrong one would silently "succeed".
+  const port = target.port === undefined ? '' : ` -p ${target.port}`;
+  const identity = target.identityFile ? ` -i ${shellEscape(target.identityFile)}` : '';
+  const copyId =
+    `ssh-copy-id${identity}${port} ${SSH_OPTS} ` +
+    '-o PreferredAuthentications=password -o PubkeyAuthentication=no ' +
+    `-o NumberOfPasswordPrompts=1 ${target.user ?? 'root'}@${target.ipv4_address}`;
+
+  const askpassBody = '#!/bin/sh\\necho "$CELILO_SSH_PASSWORD"\\n';
+  const cmd =
+    `A=$(mktemp) && printf '${askpassBody}' > "$A" && chmod 700 "$A" && ` +
+    `SSH_ASKPASS="$A" SSH_ASKPASS_REQUIRE=force DISPLAY=:0 ${copyId}; ` +
+    'rc=$?; rm -f "$A"; exit $rc';
+
+  return runner(cmd, {
+    ...opts,
+    env: { ...opts.env, CELILO_SSH_PASSWORD: password },
+  });
 }
 
 export interface WaitForOptions {

@@ -84,6 +84,10 @@ const CAPABILITY_MODULE_MAP: Record<string, { script: string; legacyFactoryName:
     script: 'scripts/dns-internal-functions.ts',
     legacyFactoryName: 'default',
   },
+  external_web: {
+    script: 'scripts/publish-functions.ts',
+    legacyFactoryName: 'default',
+  },
 };
 
 /**

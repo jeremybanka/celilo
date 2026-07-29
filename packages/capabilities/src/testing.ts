@@ -27,6 +27,12 @@ export interface RunResult {
 export interface RunOptions {
   timeoutMs?: number;
   input?: string;
+  /**
+   * Extra environment for the child process, merged over `process.env`. The
+   * one thing a command string can't carry safely: a secret placed here never
+   * appears in the command (and so never in logs or the recorded mock call).
+   */
+  env?: Record<string, string>;
 }
 
 export type Runner = (cmd: string, opts?: RunOptions) => RunResult;
@@ -42,6 +48,7 @@ export const execRunner: Runner = (cmd, opts = {}) => {
       timeout: opts.timeoutMs ?? 10_000,
       stdio: ['pipe', 'pipe', 'pipe'],
       input: opts.input,
+      env: opts.env ? { ...process.env, ...opts.env } : undefined,
     }).trim();
     return { ok: true, stdout, stderr: '' };
   } catch (e) {
@@ -65,6 +72,7 @@ export interface MockRunnerCall {
   cmd: string;
   input?: string;
   timeoutMs?: number;
+  env?: Record<string, string>;
 }
 
 export interface MockRunner {
@@ -82,7 +90,7 @@ export function createMockRunner(responses: MockRunnerResponse[]): MockRunner {
   const calls: MockRunnerCall[] = [];
   const consumed = new Set<number>();
   const run: Runner = (cmd, opts) => {
-    calls.push({ cmd, input: opts?.input, timeoutMs: opts?.timeoutMs });
+    calls.push({ cmd, input: opts?.input, timeoutMs: opts?.timeoutMs, env: opts?.env });
     for (let i = 0; i < responses.length; i++) {
       if (consumed.has(i)) continue;
       const { match, result, once } = responses[i];

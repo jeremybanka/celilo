@@ -242,6 +242,7 @@ export function generateSharedInfraYaml(): string {
       './config/dns/celilo.computer.zone:/seed/celilo.computer.zone:ro',
       './config/dns/example.net.zone:/seed/example.net.zone:ro',
       './config/dns/park-your-domain.com.zone:/seed/park-your-domain.com.zone:ro',
+      './config/dns/tangohost.com.zone:/seed/tangohost.com.zone:ro',
     ],
   });
 
@@ -302,6 +303,17 @@ export function generateSharedInfraYaml(): string {
   // packages/e2e/scripts/pack-celilo-packages.ts (cli, capabilities,
   // cli-display, e2e, event-bus). Reachable at http://npm-registry.lab from
   // any container that uses the internal resolver.
+  // OFF-FLEET web host (external_web). A PUBLIC PEER on internet-external, not
+  // a fleet member and not behind the customer firewall: celilo reaches it by
+  // SSH egress the way it would reach any host on the real internet, and public
+  // DNS resolves tangohost.com straight to this address. It runs its own Apache
+  // and its own pre-installed TLS — celilo governs none of it.
+  services['cpanel-host'] = baseService({
+    build: { context: '.', dockerfile: 'docker/Dockerfile.cpanel-host-sim' },
+    networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.CPANEL_HOST } },
+    cap_add: ['NET_ADMIN'],
+  });
+
   services['npm-registry'] = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.npm-registry-sim' },
     networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.NPM_REGISTRY } },
@@ -696,6 +708,7 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
       './config/dns/celilo.computer.zone:/seed/celilo.computer.zone:ro',
       './config/dns/example.net.zone:/seed/example.net.zone:ro',
       './config/dns/park-your-domain.com.zone:/seed/park-your-domain.com.zone:ro',
+      './config/dns/tangohost.com.zone:/seed/tangohost.com.zone:ro',
     ],
   });
 

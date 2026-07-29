@@ -1,0 +1,7 @@
+{
+  "name": "generic-cpanel-hosting-provider-celilo-hooks",
+  "private": true,
+  "dependencies": {
+    "@celilo/capabilities": "^0.8.0"
+  }
+}

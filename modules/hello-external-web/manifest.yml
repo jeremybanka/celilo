@@ -1,0 +1,53 @@
+# yaml-language-server: $schema=../../schemas/module-manifest.schema.json
+#
+# TEST FIXTURE — not a production module.
+#
+# The smallest possible external_web consumer: a 2-file static site published
+# to a subfolder of a domain served by an OFF-FLEET host. It exists so e2e can
+# exercise the whole off-fleet chain (SSH egress → password bootstrap → key
+# install → tar publish → the host's own Apache serving it) without dragging in
+# tango-nexus, whose real build lives in another repo.
+#
+# Hostless: no terraform, no ansible, no requires.system — a deploy is exactly
+# one hook call, like hello-bar.
+celilo_contract: "1.0"
+id: hello-external-web
+name: Hello External Web
+version: 0.1.0
+description: >-
+  Throwaway two-file site used by the external_web e2e test. Publishes to a
+  subfolder route on an off-fleet cPanel/SSH host. Not a production module.
+
+requires:
+  capabilities:
+    - name: external_web
+      version: 1.0.0
+
+variables:
+  owns:
+    - name: domain
+      type: string
+      required: false
+      default: "tangohost.com"
+      source: user
+      description: "Domain the off-fleet host already serves this site under"
+
+    - name: route
+      type: string
+      required: false
+      default: "/nexus"
+      source: user
+      description: "Subfolder route to publish at (no trailing slash; never '/')"
+
+  imports: []
+
+secrets:
+  declares: []
+
+hooks:
+  on_install:
+    script: ./scripts/publish.ts
+    timeout: 120000
+  health_check:
+    script: ./scripts/health-check.ts
+    timeout: 60000
