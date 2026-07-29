@@ -23,13 +23,10 @@
  */
 
 import { type Bus, defineEvents, openBus } from '@celilo/event-bus';
+import { and, eq, gt, isNull } from 'drizzle-orm';
 import type { DbClient } from '../../db/client';
-import type { Route } from '../../db/schema';
-import {
-  composeInterviewBody,
-  decideInterviewDelivery,
-  parseInterviewAnswer,
-} from './interview-responder';
+import { type Route, notificationDeliveries } from '../../db/schema';
+import { composeInterviewBody, decideInterviewDelivery } from './interview-responder';
 import type { NotificationTransport } from './notifier';
 import { mintDelivery } from './tokens';
 
@@ -62,8 +59,15 @@ export interface NotificationResponderHandle {
   stop(): void;
   /** Deliver any unanswered questions. Returns how many were sent. */
   poll(): Promise<number>;
-  /** Answer a pending interview from an inbound reply. Returns true if matched. */
-  answer(body: string): boolean;
+  /**
+   * Publish an answer against a waiting question.
+   *
+   * Takes the bus event id from the DELIVERY rather than from memory, so a
+   * reply that arrives in a later process still lands — the CLI runs one
+   * command per invocation, and an in-memory pending list would not survive
+   * the gap between asking and being answered.
+   */
+  answer(eventId: string, value: string): void;
 }
 
 interface PendingRow {
@@ -72,26 +76,44 @@ interface PendingRow {
   payload: string;
 }
 
-interface PendingQuestion {
-  eventId: number;
-  eventType: string;
-  token: string;
-}
-
 /**
  * Attach the responder to the bus.
  *
- * Pending questions are held in memory rather than persisted: if this process
- * dies the deploy is still blocked and the question is still on the bus, so a
- * restarted responder re-delivers it. Persisting would risk answering a
- * question whose deploy has since been abandoned.
+ * Holds no state of its own. What has been asked is recorded as a delivery row
+ * (`kind: 'interview'`, `targetId` = the bus event id), which is also what the
+ * inbound path looks a reply up by — so asking and answering can happen in
+ * different processes, minutes apart, which is the normal case.
  */
 export function startNotificationResponder(
   opts: NotificationResponderOptions,
 ): NotificationResponderHandle {
   const bus: Bus = openBus({ dbPath: opts.busDbPath, events: NO_SCHEMAS });
-  const pending: PendingQuestion[] = [];
-  const delivered = new Set<number>();
+
+  /**
+   * Bus events already asked about, and still awaiting a reply.
+   *
+   * Read from the deliveries table rather than kept in memory. The CLI runs
+   * one command per invocation and the poll runs every few seconds, so an
+   * in-memory guard would re-send the same question forever. A delivery that
+   * has EXPIRED is deliberately absent here — nobody answered in a day, so
+   * asking again is the right move.
+   */
+  function alreadyAsked(now: Date): Set<string> {
+    return new Set(
+      opts.db
+        .select({ targetId: notificationDeliveries.targetId })
+        .from(notificationDeliveries)
+        .where(
+          and(
+            eq(notificationDeliveries.kind, 'interview'),
+            isNull(notificationDeliveries.consumedAt),
+            gt(notificationDeliveries.expiresAt, now),
+          ),
+        )
+        .all()
+        .map((row) => row.targetId),
+    );
+  }
 
   /**
    * Questions with no reply yet.
@@ -118,12 +140,11 @@ export function startNotificationResponder(
     },
 
     async poll(): Promise<number> {
+      const now = opts.now();
+      const asked = alreadyAsked(now);
       let count = 0;
       for (const row of unanswered()) {
-        // Deliver a given question once. A restart re-delivers, which is the
-        // right trade: the deploy is still blocked either way, and a duplicate
-        // question is recoverable while a silently-dropped one is not.
-        if (delivered.has(row.id)) continue;
+        if (asked.has(String(row.id))) continue;
 
         const decision = decideInterviewDelivery({
           eventType: row.type,
@@ -132,7 +153,9 @@ export function startNotificationResponder(
         });
 
         if (!decision.deliver) {
-          delivered.add(row.id);
+          // No delivery row is written for a declined question, so this fires
+          // once per poll. That is intentional for `secret.*`: the operator
+          // needs to keep seeing why their deploy is stuck.
           opts.onDeclined?.(row.type, decision.reason ?? 'declined');
           continue;
         }
@@ -150,12 +173,9 @@ export function startNotificationResponder(
           // differ only in what targetId points at.
           targetId: String(row.id),
           routeId: route.id,
-          now: opts.now(),
+          now,
           ttlMs: opts.ttlMs,
         });
-
-        pending.push({ eventId: row.id, eventType: row.type, token: delivery.token });
-        delivered.add(row.id);
 
         await opts.transportFor(route).send({
           address: route.address,
@@ -171,21 +191,17 @@ export function startNotificationResponder(
       return count;
     },
 
-    answer(body: string): boolean {
-      for (let i = 0; i < pending.length; i++) {
-        const question = pending[i];
-        const value = parseInterviewAnswer(body, question.token);
-        if (value === null) continue;
+    answer(eventId: string, value: string): void {
+      const question = bus.db
+        .query('SELECT type FROM events WHERE id = ?')
+        .get(Number(eventId)) as { type: string } | null;
+      if (!question) return;
 
-        bus.emitRaw(
-          `${question.eventType}.reply`,
-          { value },
-          { replyFor: question.eventId, emittedBy: 'celilo-notification-responder' },
-        );
-        pending.splice(i, 1);
-        return true;
-      }
-      return false;
+      bus.emitRaw(
+        `${question.type}.reply`,
+        { value },
+        { replyFor: Number(eventId), emittedBy: 'celilo-notification-responder' },
+      );
     },
   };
 }

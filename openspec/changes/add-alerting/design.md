@@ -540,6 +540,74 @@ not an exploration, and a table is greppable, pipeable, and trivially rendered
 over the Remote API to the MCP surface. A TUI is a later addition that changes
 nothing structural.
 
+### D17 — The interview responder POLLS the events table; it cannot watch.
+
+Discovered during implementation, and it is a correctness constraint rather
+than a preference. `bus.watch` fires only for **in-process** emissions —
+`remote-responder.ts` gets away with it because it runs inside the process
+doing the deploy. The notification responder does not: the question is raised
+by whatever process is deploying, and the responder lives in the daemon (or,
+in the CLI's case, in a `celilo alerts poll` invocation that starts after the
+question was asked).
+
+So "what is unanswered" is a query, not a subscription:
+
+```sql
+SELECT id, type, payload FROM events
+ WHERE reply_for IS NULL
+   AND (type LIKE 'interview.required.%' OR type LIKE 'config.required.%' OR …)
+   AND NOT EXISTS (SELECT 1 FROM events r WHERE r.reply_for = events.id)
+```
+
+Same reason the inbound path polls. A watch-based responder would have looked
+correct in a unit test that emitted from the same connection and delivered
+nothing in production.
+
+### D18 — "Already asked" is the delivery row, not memory.
+
+The corollary, and the reason it matters: the CLI runs **one process per
+invocation** and the poll runs every few seconds. An in-memory "already
+delivered" set would re-send every outstanding question on every poll.
+
+The record of what has been asked is the `notification_deliveries` row itself
+(`kind: 'interview'`, `targetId` = the bus event id) — the same row the inbound
+path looks a reply up by. Asking and answering are therefore free to happen in
+different processes minutes apart, which is the normal case, not the edge one.
+
+An **expired** delivery is deliberately not counted as asked: if nobody
+answered in a day, asking again is right.
+
+### D19 — An interview reply is routed by delivery KIND, not by parsing.
+
+`interpretInbound` authenticates a reply (valid token + matching sender) and
+returns the delivery. The poller then branches on `delivery.kind`:
+
+| kind | targetId | what the body means |
+|------|----------|--------------------|
+| `alert` | `alerts.id` | the reply acknowledges |
+| `interview` | a bus event id | the reply IS the answer |
+
+Nothing about the message text decides this. An earlier cut let the poller
+call `acknowledgeAlert` for every authenticated reply, which for an interview
+delivery looked up an alert by a bus event id, found nothing, and silently
+swallowed the answer.
+
+### D20 — Quiet hours defer the MESSAGE by writing it down.
+
+D13 says steps advance while delivery waits. Making that true needed two
+columns on `alerts` (`deferred_until`, `deferred_route_id`) and an explicit
+flush step in the sweep, ordered BEFORE new notifications so an overnight page
+arrives ahead of whatever the morning's sweep decides.
+
+The flush re-checks state at window end rather than scheduling a send in
+advance — that is the entire point of doing it this way. An alert that
+resolved at 03:00 must not arrive at 07:00 announcing a problem that no longer
+exists, and one that someone acked overnight must not be re-announced.
+
+Only the earliest pending deferral is kept: if a second step defers behind a
+longer window, the operator still hears about it as soon as anyone is
+reachable.
+
 ## Risks / Trade-offs
 
 **[R1 — RETRACTED: secrets on the bus are already handled]** → An earlier draft

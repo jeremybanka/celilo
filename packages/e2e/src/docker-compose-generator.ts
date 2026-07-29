@@ -566,6 +566,21 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
     });
   }
 
+  // --- Optional signal-cli simulator ---
+  // Same network placement as the real daemon so a test can swap one for the
+  // other without touching the module's configured endpoint.
+  if (config.signalSim) {
+    services['signal-sim'] = baseService({
+      build: { context: '.', dockerfile: 'docker/Dockerfile.signal-sim' },
+      networks: { internal: { ipv4_address: '192.168.0.91' } },
+      cap_add: ['NET_ADMIN'],
+      environment: {
+        SIGNAL_ACCOUNT: '+15551234567',
+        SIGNAL_KNOWN_RECIPIENTS: '+15550001,+15550002',
+      },
+    });
+  }
+
   // --- Observer vantages (passive spies; ISS-0117) ---
   // Each is the SAME image at a different network location with a routing profile that
   // mirrors a real device there — that routing profile is what makes it a faithful seat

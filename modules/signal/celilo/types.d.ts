@@ -1,13 +1,34 @@
+// Generated from manifest.yml by `celilo module types generate`.
+// Do not edit by hand. Run the command again after changing `variables.owns`.
+// CI enforces this file stays in sync via `celilo module types check`.
+
 /**
- * Config shape for the signal module.
+ * Configuration shape for the Signal Notification Transport module.
  *
- * Hand-written rather than generated: the module is new and its manifest is
- * the source of truth until `module import` regenerates this.
+ * Bidirectional Signal transport for celilo alerts and interview questions. Runs signal-cli in daemon mode with its JSON-RPC socket bound to localhost, and provides the `notification` capability: `send` pages a person, `receive` collects their reply.
+ * Enrolled as a SECONDARY DEVICE of an existing Signal account (`signal-cli link`) rather than registering its own phone number. Signal blocks most VOIP ranges and bans bot-ish registrations, so a fresh number is the least reliable path; linking costs nothing and cannot be revoked by a carrier. The trade-off is that messages appear to come from the operator's own account. See openspec/changes/add-alerting/design.md R2.
+ *
+ * Fields are derived from `variables.owns` and `variables.imports` in the
+ * module manifest. Optional fields (marked with `?`) correspond to variables
+ * that are neither `required: true` nor have a `default:` value.
+ *
+ * Emitted as a `type` alias rather than an `interface` so it satisfies the
+ * `Record<string, unknown>` constraint on `defineHook<Config>`: TypeScript
+ * gives type aliases an implicit index signature but withholds one from
+ * interfaces (which can be declaration-merged). See v2/issues.
  */
-export interface SignalConfig {
+export type SignalConfig = {
+  // Module-owned variables (from variables.owns)
+  /** Proxmox node for LXC deployment (auto-derived from container service) */
+  target_node?: string;
+  /** LXC template path (auto-derived from container service) */
+  lxc_template?: string;
+  /** Deployed system address (auto-derived from infrastructure) */
+  target_ip?: string;
+  /** Hostname for the signal-cli host */
   hostname: string;
-  target_ip: string;
+  /** Port signal-cli's JSON-RPC daemon listens on. Bound to the host's own address and reachable from celilo-mgr only — never exposed publicly. */
   rpc_port: number;
+  /** signal-cli release to install */
   signal_cli_version: string;
-  [key: string]: unknown;
-}
+};

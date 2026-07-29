@@ -20,6 +20,7 @@ import { loadCapabilityFunctions } from '../../hooks/capability-loader';
 import { createCapturingLogger } from '../../hooks/logger';
 import { type AckResult, acknowledgeAlert } from './ack';
 import { interpretInbound } from './inbound';
+import { parseInterviewAnswer } from './interview-responder';
 import type { NotificationTransport } from './notifier';
 import { composeAckBroadcastBody } from './notifier';
 import { consumeDelivery } from './tokens';
@@ -40,6 +41,12 @@ export interface InboundPollDeps {
    * cannot tell the others.
    */
   transportFor?(route: Route): NotificationTransport;
+  /**
+   * Publish an interview answer against the waiting bus question. Optional:
+   * an installation with no responder attached still acks alerts, it just
+   * cannot answer deploy questions.
+   */
+  answerInterview?(eventId: string, value: string): void;
 }
 
 export interface InboundPollReport {
@@ -50,6 +57,8 @@ export interface InboundPollReport {
   rejected: number;
   /** Routes told that someone else took the alert. */
   broadcast: number;
+  /** Deploy questions answered from a phone. */
+  answered: number;
 }
 
 /** Transports that have at least one route pointing at them. */
@@ -83,6 +92,7 @@ export async function pollInbound(db: DbClient, deps: InboundPollDeps): Promise<
     ignored: 0,
     rejected: 0,
     broadcast: 0,
+    answered: 0,
   };
 
   for (const transportId of transportsWithRoutes(db)) {
@@ -109,6 +119,20 @@ export async function pollInbound(db: DbClient, deps: InboundPollDeps): Promise<
       }
       if (outcome.action === 'rejected') {
         report.rejected++;
+        continue;
+      }
+
+      // An interview reply IS the answer rather than an acknowledgement —
+      // same token table, same sender check, different meaning for the body.
+      if (outcome.delivery.kind === 'interview') {
+        const value = parseInterviewAnswer(message.body, outcome.delivery.token);
+        if (!value || !deps.answerInterview) {
+          report.rejected++;
+          continue;
+        }
+        consumeDelivery(db, outcome.delivery.id, deps.now());
+        deps.answerInterview(outcome.delivery.targetId, value);
+        report.answered++;
         continue;
       }
 

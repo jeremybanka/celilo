@@ -55,6 +55,15 @@ export interface NetworkConfig {
    */
   signalCli: boolean;
   /**
+   * Include the signal-cli SIMULATOR on the internal network.
+   *
+   * The drivable counterpart to `signalCli`: it can queue an inbound reply,
+   * fail a recipient inside a JSON-RPC success, and revoke the device link on
+   * command, which is what a test of the delivery/ack loop needs and what an
+   * unlinked real daemon cannot be made to do.
+   */
+  signalSim: boolean;
+  /**
    * Which zone the celilo management container sits in. Defaults to `internal`
    * — the single-network topology every existing test uses.
    *

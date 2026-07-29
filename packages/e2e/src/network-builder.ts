@@ -40,6 +40,7 @@ export class NetworkBuilder {
     internalMachines: [],
     dhcpClient: false,
     signalCli: false,
+    signalSim: false,
     observers: [],
     domain: 'iamtheinternet.org',
     ddnsPassword: 'test123',
@@ -119,6 +120,19 @@ export class NetworkBuilder {
    */
   withSignalCli(): this {
     this.config.signalCli = true;
+    return this;
+  }
+
+  /**
+   * Add the signal-cli SIMULATOR on the internal network.
+   *
+   * Use this for anything that drives the delivery or ack loop: unlike the
+   * real daemon it exposes a control surface (`/_control/inbound`,
+   * `/_control/sent`, `/_control/unlink`) so a test can make a human "reply"
+   * and then assert on what celilo did about it.
+   */
+  withSignalSim(): this {
+    this.config.signalSim = true;
     return this;
   }
 

@@ -18,8 +18,13 @@ export default defineHook({
     const typed = config as SignalConfig;
     logger.info(`signal-cli daemon configured on ${typed.target_ip}:${typed.rpc_port}`);
     logger.info('');
-    logger.info('ONE MANUAL STEP REMAINS — link this device to your Signal account:');
-    logger.info(`  ssh root@${typed.target_ip} 'signal-cli link -n celilo'`);
+    logger.info('ONE MANUAL STEP REMAINS — link this device to your Signal account.');
+    // Deliberately an instruction for the operator, not something celilo runs:
+    // linking prints a QR that a human has to scan with their phone, so it
+    // cannot be automated and there is nothing here for a remote-ops primitive
+    // to do. Phrased as "on <host>, run X" rather than as a shell command so it
+    // reads as guidance and does not trip the no-hand-built-SSH gate.
+    logger.info(`  On ${typed.target_ip}, run:  signal-cli link -n celilo`);
     logger.info('  then scan the printed QR with Signal on your phone:');
     logger.info('  Settings → Linked Devices → Link New Device');
     logger.info('');

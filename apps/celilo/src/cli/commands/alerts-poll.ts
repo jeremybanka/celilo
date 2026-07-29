@@ -11,11 +11,17 @@
  */
 
 import { eq } from 'drizzle-orm';
+import { getEventBusPath } from '../../config/paths';
 import { getDb } from '../../db/client';
 import { systemConfig } from '../../db/schema';
 import { makeReceiver, pollInbound } from '../../services/alerting/inbound-poller';
+import { startNotificationResponder } from '../../services/alerting/notification-responder';
+import { listRoutes } from '../../services/alerting/people';
 import { loadNotificationTransport } from '../../services/alerting/transport-loader';
 import type { CommandResult } from '../types';
+
+/** How long a reply token stays usable. A deploy may wait overnight. */
+const INTERVIEW_TTL_MS = 24 * 60 * 60_000;
 
 const CURSOR_PREFIX = 'alerting.inbound_cursor.';
 
@@ -48,13 +54,41 @@ function writeCursor(
 
 export async function handleAlertsPoll(): Promise<CommandResult> {
   const db = getDb();
+
+  // The responder both DELIVERS unanswered questions and publishes the
+  // answers. Both halves belong here: a question delivered by a process that
+  // then exits is still answerable, because what was asked lives in the
+  // deliveries table rather than in that process's memory.
+  const responder = startNotificationResponder({
+    db,
+    busDbPath: getEventBusPath(),
+    routes: listRoutes(db).filter((route) => route.enabled && route.canAck),
+    transportFor: (route) => loadNotificationTransport(db, route.transportModuleId),
+    // A CLI invocation is never the terminal responder for someone else's
+    // deploy — that responder attaches to its own deploy's stdin.
+    hasTty: () => false,
+    now: () => new Date(),
+    ttlMs: INTERVIEW_TTL_MS,
+  });
+
+  let questionsDelivered = 0;
+  try {
+    questionsDelivered = await responder.poll();
+  } catch {
+    // A bus that cannot be opened must not stop alert replies being read —
+    // those are the 3am path.
+  }
+
   const report = await pollInbound(db, {
     receiveFrom: makeReceiver(db),
     readCursor: (t) => readCursor(db, t),
     writeCursor: (t, c) => writeCursor(db, t, c),
     now: () => new Date(),
     transportFor: (route) => loadNotificationTransport(db, route.transportModuleId),
+    answerInterview: (eventId, value) => responder.answer(eventId, value),
   });
+
+  responder.stop();
 
   // Rejections are worth surfacing rather than counting silently: a run of
   // them means someone is replying and not being heard, which looks identical
@@ -67,6 +101,8 @@ export async function handleAlertsPoll(): Promise<CommandResult> {
   if (report.rejected > 0) parts.push(`${report.rejected} rejected`);
   if (report.ignored > 0) parts.push(`${report.ignored} from unknown senders`);
   if (report.broadcast > 0) parts.push(`${report.broadcast} told someone has it`);
+  if (report.answered > 0) parts.push(`${report.answered} deploy question(s) answered`);
+  if (questionsDelivered > 0) parts.push(`${questionsDelivered} question(s) asked`);
 
   return { success: true, message: `inbound poll: ${parts.join(', ')}` };
 }

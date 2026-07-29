@@ -11,6 +11,7 @@ import {
   startNotificationResponder,
 } from './notification-responder';
 import { createPerson, createRoute } from './people';
+import { consumeDelivery, findLiveDelivery } from './tokens';
 
 const NO_SCHEMAS = defineEvents({});
 const NOW = new Date('2026-07-28T12:00:00Z');
@@ -143,14 +144,27 @@ describe('notification responder', () => {
     expect(declined[0].reason).toContain('never be answered');
   });
 
+  /**
+   * Resolve a token the way the inbound poller does — through the DELIVERY
+   * row, not through anything the responder remembers. That is what lets a
+   * reply arriving minutes later, in a different process, still land.
+   */
+  function eventIdForToken(token: string): string | null {
+    const delivery = findLiveDelivery(db, token, NOW);
+    return delivery?.kind === 'interview' ? delivery.targetId : null;
+  }
+
+  const tokenIn = (body: string) => /reply ([0-9A-Z]{6})/.exec(body)?.[1] as string;
+
   // The unification: a reply from a phone unblocks a waiting deploy.
   test('an inbound reply publishes the answer against the waiting question', async () => {
     const responder = start();
     const eventId = emit('config.required.caddy.hostname', { scope: 'caddy', key: 'hostname' });
     await responder.poll();
 
-    const token = /reply ([0-9A-Z]{6})/.exec(sent[0].body)?.[1] as string;
-    expect(responder.answer(`${token} www.example.com`)).toBe(true);
+    const resolved = eventIdForToken(tokenIn(sent[0].body)) as string;
+    expect(resolved).toBe(String(eventId));
+    responder.answer(resolved, 'www.example.com');
 
     const replies = repliesFor(eventId);
     expect(replies).toHaveLength(1);
@@ -158,12 +172,27 @@ describe('notification responder', () => {
     expect(JSON.parse(replies[0].payload).value).toBe('www.example.com');
   });
 
-  test('an unrelated reply matches nothing and publishes nothing', async () => {
+  /**
+   * The CLI runs one process per invocation and polls every few seconds, so
+   * "asked already" cannot live in memory — it has to be the delivery row.
+   */
+  test('a question is not re-asked by a fresh responder process', async () => {
+    const first = start();
+    emit('config.required.caddy.hostname', { scope: 'caddy', key: 'hostname' });
+    expect(await first.poll()).toBe(1);
+    first.stop();
+
+    const second = start();
+    expect(await second.poll()).toBe(0);
+    expect(sent).toHaveLength(1);
+  });
+
+  test('a token nobody issued resolves to nothing', async () => {
     const responder = start();
     const eventId = emit('config.required.caddy.hostname', { scope: 'caddy', key: 'hostname' });
     await responder.poll();
 
-    expect(responder.answer('ZZZZZZ something')).toBe(false);
+    expect(eventIdForToken('ZZZZZZ')).toBeNull();
     expect(repliesFor(eventId)).toEqual([]);
   });
 
@@ -176,21 +205,25 @@ describe('notification responder', () => {
     await responder.poll();
 
     expect(sent).toHaveLength(2);
-    const secondToken = /reply ([0-9A-Z]{6})/.exec(sent[1].body)?.[1] as string;
-    responder.answer(`${secondToken} git.example.com`);
+    responder.answer(eventIdForToken(tokenIn(sent[1].body)) as string, 'git.example.com');
 
     expect(repliesFor(first)).toEqual([]);
     expect(JSON.parse(repliesFor(second)[0].payload).value).toBe('git.example.com');
   });
 
-  test('a token is single-use — answering twice publishes once', async () => {
+  // Single-use lives in the token layer, which is where the alert path
+  // enforces it too — one mechanism, not two.
+  test('a consumed token cannot be replayed', async () => {
     const responder = start();
-    const eventId = emit('config.required.caddy.hostname', { scope: 'caddy', key: 'hostname' });
+    emit('config.required.caddy.hostname', { scope: 'caddy', key: 'hostname' });
     await responder.poll();
 
-    const token = /reply ([0-9A-Z]{6})/.exec(sent[0].body)?.[1] as string;
-    expect(responder.answer(`${token} first`)).toBe(true);
-    expect(responder.answer(`${token} second`)).toBe(false);
-    expect(repliesFor(eventId)).toHaveLength(1);
+    const token = tokenIn(sent[0].body);
+    const delivery = findLiveDelivery(db, token, NOW);
+    expect(delivery).toBeDefined();
+    consumeDelivery(db, (delivery as { id: string }).id, NOW);
+
+    expect(eventIdForToken(token)).toBeNull();
+    expect(responder).toBeDefined();
   });
 });
