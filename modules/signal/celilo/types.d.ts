@@ -31,6 +31,8 @@ export type SignalConfig = {
   rpc_port: number;
   /** signal-cli release to install */
   signal_cli_version: string;
+  /** Where signal-cli keeps its state. This directory IS the device identity — losing it un-links the device and every route on this transport goes silent, which is why scripts/backup.ts captures it. Must match SIGNAL_DATA_DIR in scripts/backup.ts. */
+  signal_data_dir: string;
   /** Where the signal-cli release tarball is fetched from. Overridable so a sealed network can serve the artifact itself rather than skipping the download — the same reason the ACME directory URL is configurable. The path below the base is fixed, so an override only changes the host. */
   release_base_url: string;
 };

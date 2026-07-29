@@ -86,6 +86,17 @@ variables:
       description: signal-cli release to install
       source: user
 
+    - name: signal_data_dir
+      type: string
+      required: false
+      default: "/var/lib/signal-cli"
+      description: >-
+        Where signal-cli keeps its state. This directory IS the device
+        identity — losing it un-links the device and every route on this
+        transport goes silent, which is why scripts/backup.ts captures it.
+        Must match SIGNAL_DATA_DIR in scripts/backup.ts.
+      source: user
+
     - name: release_base_url
       type: string
       required: false
