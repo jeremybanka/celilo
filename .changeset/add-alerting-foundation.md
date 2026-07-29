@@ -15,7 +15,7 @@ Purely additive: no existing capability interface changed.
 
 `@celilo/cli` — nine new tables (`people`, `routes`, `escalation_policies`,
 `escalation_steps`, `monitors`, `monitor_runs`, `suppression_windows`,
-`alerts`, `notification_deliveries`) plus migration `0016_alerting.sql`, and
+`alerts`, `notification_deliveries`) plus migration `0017_alerting.sql`, and
 an optional `hooks.health_check.interval` in the module manifest (the
 module's suggested monitoring cadence; the operator's monitor row wins).
 

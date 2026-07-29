@@ -89,6 +89,27 @@ runner seam (`execRunner` real / `createMockRunner` for tests) lives in
   `exposeService`/`unexposeService` register into the store, then render + apply
   atomically via `applyRenderedConfig` (`iptables-restore`). Replaces the old
   per-rule `iptables -A`; the registry (not `iptables -L`) is the source of truth.
+- **Trusted-source registry (desired state)** — `trusted_sources` DB table
+  (migration `0016`) + `apps/celilo/src/services/trusted-sources.ts`
+  (`buildTrustedSourceStore`, `composeTrustedSubnets`). The sibling primitive to
+  port forwards, for the case a port forward cannot express: an ORIGIN subnet
+  permitted to initiate into every managed zone. Registered through the OPTIONAL
+  `registerTrustedSource` / `withdrawTrustedSource` / `listTrustedSources` trio on
+  `packages/capabilities/src/firewall.ts`; `iptables` implements it, `greenwave`
+  deliberately does not. A consumer detects support with `supportsTrustedSources`
+  and fails loudly via `requireTrustedSources` — a silent no-op is prohibited by
+  the contract, because a discarded registration yields a network that believes
+  it has reach it does not have.
+- **Composed trusted subnets** — `apps/celilo/src/hooks/capability-loader.ts`
+  (`loadTrustedSubnets`): derived control plane + module registrations + the
+  `firewall.trusted_subnets` operator override, deduped and origin-tagged. With
+  no contributors it equals the derived subnet alone, so the rendered ruleset is
+  byte-identical to the pre-composition output.
+- **Unowned-trusted-network audit** — `apps/celilo/src/services/audit/trusted-sources.ts`
+  + `apps/celilo/src/services/firewall-reach.ts`: reads each firewall's LIVE table
+  (`iptables-save`) and reports reach granted to a network celilo does not
+  recognise, instead of removing it silently at the next converge. Surfaces under
+  `celilo system audit` as the `trusted_sources` category.
 
 ## Hooks & deploy
 
@@ -132,7 +153,7 @@ is currently wrong, and routes carry the message to a person's phone. Design:
 - **Ack / silence / resolve** — `ack.ts` — three deliberately distinct operations. An ack is broadcast to every other paged route.
 - **Interviews over a transport** — `interview-responder.ts` (delivery policy; `secret.*` families are REFUSED) + `notification-responder.ts` (queries the bus's events table for unanswered questions: a watch only sees events emitted after it registers, and `alerts poll` is one-shot. Leaves a question alone for 90s so an attached responder — terminal, or the `api-serve` wire bridge — answers first). Alerts and interviews share the send path, the token table, and the inbound path; only `targetId` differs.
 - **People, routes, policies** — `people.ts` — `createPerson`/`createRoute`/`createPolicy`/`addPolicyStep`.
-- **Persistence** — `apps/celilo/src/services/alerting/store.ts`; tables `people`, `routes`, `escalation_policies`, `escalation_steps`, `monitors`, `monitor_runs`, `suppression_windows`, `alerts`, `notification_deliveries` (`apps/celilo/src/db/schema.ts`, migration `drizzle/0016_alerting.sql`).
+- **Persistence** — `apps/celilo/src/services/alerting/store.ts`; tables `people`, `routes`, `escalation_policies`, `escalation_steps`, `monitors`, `monitor_runs`, `suppression_windows`, `alerts`, `notification_deliveries` (`apps/celilo/src/db/schema.ts`, migration `drizzle/0017_alerting.sql`).
 - **CLI** — `apps/celilo/src/cli/commands/` — `alerts-list.ts`, `alerts-act.ts` (ack/silence/resolve), `alerts-sweep.ts`, `alerts-poll.ts`, `monitor.ts`, `notify-config.ts` (`person`/`route`/`escalation-policy`).
 
 ## Persistence

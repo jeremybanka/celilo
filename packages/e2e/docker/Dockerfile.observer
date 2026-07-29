@@ -18,7 +18,18 @@ RUN apt-get update && apt-get install -y \
     iputils-ping \
     iproute2 \
     ca-certificates \
+    wireguard-tools \
+    wireguard-go \
     && rm -rf /var/lib/apt/lists/*
+
+# A vantage may need to dial a VPN and probe from INSIDE the tunnel — the only
+# way to assert VPN reach by real signal rather than by reading a rule string.
+# Userspace implementation so the test doesn't depend on the Docker host's kernel.
+# NOTE the value: Ubuntu's `wireguard-go` package installs its binary as
+# /usr/bin/wireguard, NOT `wireguard-go`. Naming the binary wrong here fails
+# only on a host WITHOUT the kernel module — i.e. it passes locally and
+# breaks in CI, which is the worst possible way for this to be wrong.
+ENV WG_QUICK_USERSPACE_IMPLEMENTATION=wireguard
 
 COPY config/routing/observer-setup.sh /startup.sh
 RUN chmod +x /startup.sh

@@ -1,0 +1,7 @@
+{
+  "name": "wireguard-celilo-hooks",
+  "private": true,
+  "dependencies": {
+    "@celilo/capabilities": "^0.7.1"
+  }
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { SystemConfigProperty, SystemConfigSchema } from './system-config-schema-types';
 import { validateKey, validateValue } from './system-config-validator';
@@ -180,6 +180,36 @@ describe('shipped system_config.json covers every placement zone', () => {
     it(`accepts network.${zone}.subnet and .gateway`, () => {
       expect(validateKey(`network.${zone}.subnet`, shipped).valid).toBe(true);
       expect(validateKey(`network.${zone}.gateway`, shipped).valid).toBe(true);
+    });
+  }
+
+  // The same defect one step further out: a module can declare
+  // `derive_from: "$system:<key>"` for a key the shipped schema never accepts.
+  // technitium's `vpn_subnet` derived from `$system:network.vpn.subnet` for
+  // months while `system config set network.vpn.subnet` rejected the key — the
+  // derive had no source and DNS silently lost its VPN split-horizon view.
+  // Enumerating the manifests keeps this from needing a hand-maintained list.
+  const MODULES_DIR = join(import.meta.dir, '../../../../modules');
+  const derivedSystemKeys = new Set<string>();
+  for (const entry of readdirSync(MODULES_DIR, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const manifest = join(MODULES_DIR, entry.name, 'manifest.yml');
+    if (!existsSync(manifest)) continue;
+    // `derive_from:` only — a bare `$system:` also appears in prose descriptions.
+    for (const m of readFileSync(manifest, 'utf-8').matchAll(
+      /derive_from:\s*["']?\$system:([\w.-]+)/g,
+    )) {
+      derivedSystemKeys.add(m[1]);
+    }
+  }
+
+  it('found system-derived keys to check (the scan itself must not silently pass)', () => {
+    expect(derivedSystemKeys.size).toBeGreaterThan(0);
+  });
+
+  for (const key of [...derivedSystemKeys].sort()) {
+    it(`accepts ${key}, which a module derives from`, () => {
+      expect(validateKey(key, shipped).valid).toBe(true);
     });
   }
 });

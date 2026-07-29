@@ -73,7 +73,16 @@ RUN apt-get update && apt-get install -y \
     debian-keyring \
     debian-archive-keyring \
     apt-transport-https \
+    wireguard-tools \
+    wireguard-go \
     && rm -rf /var/lib/apt/lists/*
+
+# A provisioned box may host the `wireguard` module (the VPN does not have to
+# terminate on the firewall). The module's validate_config requires wg to be
+# present and fails loudly when it is not — so the stand-in for an operator's
+# box carries it, exactly as a real one would. Userspace implementation named
+# for the binary Ubuntu actually installs (/usr/bin/wireguard), not the package.
+ENV WG_QUICK_USERSPACE_IMPLEMENTATION=wireguard
 RUN curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | \
     gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
 RUN curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | \

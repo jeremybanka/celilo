@@ -51,7 +51,7 @@ import { executeAnsible } from './deploy-ansible';
 import { getContainerSystemsInZones } from './deployed-systems';
 import { getSystemsByZone } from './machine-pool';
 import { executeProxmoxReconcile, planProxmoxReconcile } from './proxmox-reconcile';
-import { writeTemporarySshKey } from './ssh-key-manager';
+import { LOCAL_MACHINE_IP, writeTemporarySshKey } from './ssh-key-manager';
 
 type DbClient = ReturnType<typeof getDb>;
 
@@ -231,7 +231,7 @@ export async function materializeAspectAnsible(args: {
     // (ansible/inventory.ts). Without this the fan-out tried `ssh root@127.0.0.1`
     // with an empty key file and the host failed UNREACHABLE with an opaque
     // "error in libcrypto", so celilo could not configure its own resolv.conf.
-    const isLocal = t.ipAddress === '127.0.0.1';
+    const isLocal = t.ipAddress === LOCAL_MACHINE_IP;
     const keyPath = t.machineId && !isLocal ? await writeTemporarySshKey(t.machineId) : undefined;
     inventoryHosts.push({
       hostname: t.hostname,

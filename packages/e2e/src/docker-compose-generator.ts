@@ -79,6 +79,8 @@ function baseService(opts: {
   tmpfs?: string[];
   privileged?: boolean;
   dns?: string[];
+  /** Host devices to expose, e.g. `/dev/net/tun` for a userspace WireGuard tunnel. */
+  devices?: string[];
 }) {
   // Auto-assign an image tag from the Dockerfile name so Docker can
   // skip builds when pre-built images exist.
@@ -130,6 +132,10 @@ function defaultTopologyServices(): Record<string, unknown> {
         secure: { ipv4_address: '10.0.30.1' },
       },
       cap_add: ['NET_ADMIN', 'SYS_ADMIN'],
+      // A firewall may also terminate a VPN (the admin tunnel the `wireguard`
+      // module owns). wireguard-go needs the tun device; the kernel module is
+      // deliberately not relied on — see Dockerfile.firewall.
+      devices: ['/dev/net/tun'],
       sysctls: ROUTER_SYSCTLS,
       volumes: ['ssh-keys:/ssh-keys:ro'],
     }),
@@ -140,6 +146,10 @@ function defaultTopologyServices(): Record<string, unknown> {
         'isp-external': { ipv4_address: '100.100.0.100' },
       },
       cap_add: ['NET_ADMIN', 'SYS_ADMIN'],
+      // A firewall may also terminate a VPN (the admin tunnel the `wireguard`
+      // module owns). wireguard-go needs the tun device; the kernel module is
+      // deliberately not relied on — see Dockerfile.firewall.
+      devices: ['/dev/net/tun'],
       sysctls: ROUTER_SYSCTLS,
       volumes: ['ssh-keys:/ssh-keys:ro'],
     }),
@@ -163,6 +173,10 @@ function directInternetTopologyServices(): Record<string, unknown> {
         'isp-external': { ipv4_address: '100.100.0.100' },
       },
       cap_add: ['NET_ADMIN', 'SYS_ADMIN'],
+      // A firewall may also terminate a VPN (the admin tunnel the `wireguard`
+      // module owns). wireguard-go needs the tun device; the kernel module is
+      // deliberately not relied on — see Dockerfile.firewall.
+      devices: ['/dev/net/tun'],
       sysctls: ROUTER_SYSCTLS,
       volumes: ['ssh-keys:/ssh-keys:ro'],
     }),
@@ -602,6 +616,9 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
       build: { context: '.', dockerfile: 'docker/Dockerfile.observer' },
       networks: { [p.network]: { ipv4_address: p.ip } },
       cap_add: ['NET_ADMIN'],
+      // A vantage may dial a VPN and probe from INSIDE the tunnel — the only way
+      // to assert VPN reach by real signal instead of by reading a rule string.
+      devices: ['/dev/net/tun'],
       environment: observerEnv(p),
     });
   }

@@ -83,6 +83,18 @@ export default defineCapabilityFunction<'firewall', GreenwaveConfig, GreenwaveFi
             description: f.description,
           }));
       },
+
+      // registerTrustedSource / withdrawTrustedSource / listTrustedSources are
+      // DELIBERATELY ABSENT. Greenwave drives a consumer ISP router through its
+      // web UI, which exposes port forwards and nothing that grants a subnet
+      // reach into segmented zones — it has no ruleset to render.
+      //
+      // Do NOT add a no-op implementation to "satisfy the interface". The
+      // capability contract prohibits it: accepting a registration and
+      // discarding it yields infrastructure that believes it has reach it does
+      // not have, with no error anywhere. Their absence is the honest signal —
+      // `supportsTrustedSources()` returns false and the consumer fails loudly
+      // naming this provider.
     };
   },
 });

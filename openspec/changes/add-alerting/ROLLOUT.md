@@ -13,7 +13,7 @@ reason this document exists.
 | `@celilo/capabilities` | publish → **republish every consuming module** (a module runs the capability code it *bundles* — ISS-0104) |
 | the `signal` module | publish the module → `module update` + `module deploy` |
 | the libsignal native | `bun run publish:libsignal` → apt repo → installed by the role at deploy |
-| DB migration `0016_alerting.sql` | rides the cli `.deb`, but apt does **not** apply it (ISS-0100) |
+| DB migration `0017_alerting.sql` | rides the cli `.deb`, but apt does **not** apply it (ISS-0100) |
 
 `/celilo-release` drives most of this chain; this document is the alerting-
 specific ordering and the checks that matter.
@@ -72,7 +72,7 @@ Then on celilo-mgr:
 celilo apt-upgrade
 ```
 
-⚠️ **Apply the migration.** `0016_alerting.sql` creates nine tables and rides
+⚠️ **Apply the migration.** `0017_alerting.sql` creates nine tables and rides
 the `.deb`, but apt will not run it (ISS-0100). Nothing in alerting works
 without it, and the failure is an opaque "no such table".
 
@@ -164,10 +164,10 @@ failure, because that is a transport that used to work and silently cannot send.
 ## Stage 5 — Configure who gets told
 
 ```bash
-celilo person add peter --timezone America/Los_Angeles --quiet-hours 22:00-07:00
-celilo route add peter signal --address '+1...' --can-ack
+celilo person add peba --timezone America/Los_Angeles --quiet-hours 22:00-07:00
+celilo route add peba signal --address '+1...' --can-ack
 celilo escalation-policy add oncall
-celilo escalation-policy step oncall peter signal --after 0
+celilo escalation-policy step oncall peba signal --after 0
 ```
 
 Full guide: `apps/celilo/docs/ALERTING.md`.
