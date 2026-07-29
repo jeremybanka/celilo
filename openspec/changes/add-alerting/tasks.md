@@ -97,9 +97,9 @@ locally first.
 - [x] 9.4 `celilo monitor list|enable|disable|set-interval|run`
 - [x] 9.5 `celilo alerts list|ack|silence|resolve` (flat table + `--json`, D14)
 - [x] 9.5a Add the observed-health column to `celilo module list`, derived from live alert state: healthy / failing(n) / suppressed / not observed (D15)
-- [ ] 9.6 Raise any missing required value as an event-bus interview question — no new direct stdin prompts (CLAUDE.md)
-- [ ] 9.7 Add every new command to `apps/celilo/src/cli/completion.ts`; `bun run test:completion` green
-- [ ] 9.8 Regenerate and install the zsh completion via `completions/install-zsh-completion.sh`
+- [x] 9.6 Raise any missing required value as an event-bus interview question — no new direct stdin prompts (CLAUDE.md)
+- [x] 9.7 Add every new command to `apps/celilo/src/cli/completion.ts`; `bun run test:completion` green
+- [x] 9.8 Regenerate and install the zsh completion via `completions/install-zsh-completion.sh`
 - [x] 9.9 Confirm the MCP tool surface picks the new commands up from `celilo commands --json` and its coverage test passes
 
 ## 10. Notification delivery
@@ -135,9 +135,9 @@ locally first.
 
 ## 13. Verification
 
-- [ ] 13.1 Golden-file check: confirm no generator output changed (`UPDATE_GOLDEN=true` only if a change is intended and reviewed)
-- [ ] 13.2 Integration test: monitor → alert → suppression → escalation → ack → resolve, against an isolated test DB
-- [ ] 13.3 Integration test: errored run freezes item alerts and fires the module-level alert; recovery resolves correctly
+- [x] 13.1 Golden-file check: confirm no generator output changed (`UPDATE_GOLDEN=true` only if a change is intended and reviewed)
+- [x] 13.2 Integration test: monitor → alert → suppression → escalation → ack → resolve, against an isolated test DB
+- [x] 13.3 Integration test: errored run freezes item alerts and fires the module-level alert; recovery resolves correctly
 - [x] 13.4 cele2e test: `e2e/tests/alerting.test.ts` — healthy module raises nothing; broken service names the failing check; degrading system resolves nothing; repair clears it. (One-page-per-machine collapse still needs a machines_reachable monitor in the topology — see D5 e2e note.)
 - [ ] 13.5 cele2e test: answer a non-secret deploy interview over the transport headlessly
 - [ ] 13.5a Run `e2e/tests/signal-contract.test.ts` under cele2e (written + harness wired via `network().withSignalCli()`; needs `cele2e build-infra` to bake the image, and #412 blocks running a top-level test by name from the repo root)
