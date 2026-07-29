@@ -24,6 +24,7 @@ import type {
   PortForwardStore,
   RouteOps,
   RouteReadView,
+  TrustedSourceStore,
 } from '@celilo/capabilities';
 import { and, eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
@@ -35,6 +36,14 @@ import { getModuleSystems } from '../services/deployed-systems';
 import { withDnsInternalLedger } from '../services/dns-internal-records';
 import { withDnsRegistrationLedger } from '../services/dns-registrations';
 import { buildPortForwardStore } from '../services/port-forwards';
+import {
+  TRUSTED_SUBNETS_CONFIG_KEY,
+  type TrustedSubnetEntry,
+  buildTrustedSourceStore,
+  composeTrustedSubnets,
+  listTrustedSourcesFor,
+  parseOperatorTrustedSubnets,
+} from '../services/trusted-sources';
 import { resolveComputedFields } from '../variables/computed/evaluate';
 import { containsComputedMarker } from '../variables/computed/marker';
 import { buildProviderLookup } from '../variables/computed/provider-lookup';
@@ -203,6 +212,7 @@ export async function loadCapabilityFunctions(
         db,
         logger,
         debugLog,
+        consumingModuleId,
       );
       if (firewallInterface) {
         result[capName] = firewallInterface;
@@ -281,7 +291,13 @@ export async function loadCapabilityFunctions(
           systems: getModuleSystems(capability.moduleId, db),
           logger,
         });
-        result[capName] = withLedger(capabilityInterface);
+        // Stamp here too, not only on the legacy path: a consumer that cannot
+        // get what it needs must be able to name WHICH provider could not give
+        // it. Missing this made the wireguard module report "Firewall provider
+        // 'unknown' does not support trusted-source registration" against
+        // greenwave — true, useless, and a violation of the contract's
+        // requirement to name the provider.
+        result[capName] = withLedger(stampProvider(capabilityInterface, capability.moduleId));
         debugLog(`${capName}: loaded via defineCapabilityFunction`);
         continue;
       }
@@ -298,6 +314,10 @@ export async function loadCapabilityFunctions(
         // port-forward store — the chain path isn't taken when there's one provider.
         capName === 'firewall' ? buildPortForwardStore(db) : undefined,
         capName === 'firewall' ? loadFirewallZones(db) : undefined,
+        // Bound to the CONSUMING module so a trusted-source registration is
+        // attributable — reach into every tier must never be anonymous.
+        capName === 'firewall' ? buildTrustedSourceStore(db, consumingModuleId) : undefined,
+        capability.moduleId,
       );
 
       if (capabilityInterface) {
@@ -543,6 +563,16 @@ export async function loadCapabilityFunctions(
  * factories are now branded `defineCapabilityFunction` outputs that the
  * caller invokes directly with the new context.
  */
+/**
+ * Stamp the provider module id onto a capability interface, so a consumer that
+ * cannot get what it needs can name WHICH provider could not supply it (see
+ * `requireTrustedSources`). Non-function properties survive `wrapWithLogging`.
+ */
+function stampProvider(iface: unknown, providerModuleId?: string): unknown {
+  if (!iface || typeof iface !== 'object' || !providerModuleId) return iface;
+  return Object.assign(iface, { providerModuleId });
+}
+
 function buildCapabilityInterface(
   capabilityName: string,
   factory: (...args: unknown[]) => unknown,
@@ -550,6 +580,8 @@ function buildCapabilityInterface(
   _secrets: Record<string, string>,
   store?: PortForwardStore,
   zones?: FirewallZones,
+  trustedSourceStore?: TrustedSourceStore,
+  providerModuleId?: string,
 ): unknown {
   if (capabilityName === 'firewall') {
     // iptables firewall factory: NAT config + the injected port-forward store
@@ -561,15 +593,20 @@ function buildCapabilityInterface(
       if (!store) {
         throw new Error('firewall capability requires an injected port-forward store');
       }
-      return factory(
+      const iface = factory(
         {
           firewallIp: config.firewall_ip as string,
           natIp: config.nat_ip as string,
           zoneTiers: zones?.zoneTiers ?? [],
           trustedSubnets: zones?.trustedSubnets ?? [],
+          controlPlaneSubnet: zones?.controlPlaneSubnet,
         },
         store,
+        undefined, // no upstream — the chain path handles that
+        undefined, // logger is applied by wrapWithLogging at the loader site
+        trustedSourceStore,
       );
+      return stampProvider(iface, providerModuleId);
     }
     return null;
   }
@@ -665,8 +702,10 @@ const ZONE_TIER_ORDER = ['dmz', 'app', 'secure'] as const;
 interface FirewallZones {
   /** Ordered segmented tiers (dmz→app→secure adjacency) for the data-plane matrix. */
   zoneTiers: Array<{ name: string; subnet: string }>;
-  /** Subnets that reach EVERY tier — celilo's control plane (see loadControlPlaneSubnet). */
+  /** Subnets that reach EVERY tier — the composed set (see loadTrustedSubnets). */
   trustedSubnets: string[];
+  /** celilo's control-plane network, as a DESTINATION for trusted sources. */
+  controlPlaneSubnet?: string;
 }
 
 /** The module that IS celilo's control plane; its network is what we trust. */
@@ -704,9 +743,50 @@ export function loadControlPlaneSubnet(db: DbClient): string | undefined {
 }
 
 /**
+ * The composed trusted-subnet set for one firewall, with each subnet's ORIGIN —
+ * celilo's derived control plane, the sources modules registered, and any
+ * explicit operator override.
+ *
+ * This used to be the derived control-plane subnet and nothing else, with no
+ * contribution point: infrastructure whose need was zone-wide REACH rather than
+ * port exposure had no way into the registry, so a converge — correctly
+ * rebuilding the ruleset from what it knew — removed rules nothing had claimed.
+ *
+ * With nothing registered and no override the result is the derived subnet
+ * alone, so a fleet without such infrastructure renders exactly as before.
+ *
+ * `firewallIp` includes that firewall's REGISTRATIONS — the full composed view,
+ * for REPORTING (which networks hold zone-wide reach, and who claimed each).
+ * Omit it for the render input: there the provider unions the live registry at
+ * converge time, and folding a snapshot in here as well would give one value two
+ * sources of truth, one of which cannot shrink.
+ */
+export function loadTrustedSubnets(db: DbClient, firewallIp?: string): TrustedSubnetEntry[] {
+  // Fall back to the internal subnet when celilo-mgmt's location can't be
+  // determined (e.g. installs predating celilo-mgmt-as-a-module). Losing control-
+  // plane trust outright would brick celilo's own fleet management, so absent
+  // information preserves today's behaviour; the gap is REPORTED separately.
+  const controlPlaneSubnet = loadControlPlaneSubnet(db) ?? readZoneSubnet(db, 'internal');
+  // Registrations are keyed by firewall. With no firewall named, contribute
+  // NONE rather than unioning every firewall's registrations — trust registered
+  // against one firewall is not trust granted by another.
+  const registered = firewallIp ? listTrustedSourcesFor(db, firewallIp) : [];
+  const overrideRow = db
+    .select()
+    .from(systemConfig)
+    .where(eq(systemConfig.key, TRUSTED_SUBNETS_CONFIG_KEY))
+    .get();
+  return composeTrustedSubnets({
+    controlPlaneSubnet,
+    registered,
+    operatorOverride: parseOperatorTrustedSubnets(overrideRow?.value ?? undefined),
+  });
+}
+
+/**
  * Read the firewall zone matrix inputs from system config (network.<zone>.subnet):
- * the segmented tiers [dmz, app, secure] and the control-plane subnet that reaches
- * all of them. Zones with no configured subnet are omitted — their traffic stays
+ * the segmented tiers [dmz, app, secure] and the trusted subnets that reach all
+ * of them. Zones with no configured subnet are omitted — their traffic stays
  * denied (fail-closed).
  */
 function loadFirewallZones(db: DbClient): FirewallZones {
@@ -715,12 +795,21 @@ function loadFirewallZones(db: DbClient): FirewallZones {
     const subnet = readZoneSubnet(db, zone);
     if (subnet) zoneTiers.push({ name: zone, subnet });
   }
-  // Fall back to the internal subnet when celilo-mgmt's location can't be
-  // determined (e.g. installs predating celilo-mgmt-as-a-module). Losing control-
-  // plane trust outright would brick celilo's own fleet management, so absent
-  // information preserves today's behaviour; the gap is REPORTED separately.
-  const controlPlane = loadControlPlaneSubnet(db) ?? readZoneSubnet(db, 'internal');
-  return { zoneTiers, trustedSubnets: controlPlane ? [controlPlane] : [] };
+  // The BASE set only — derived control plane + operator override. Module
+  // registrations are DELIBERATELY excluded: the provider unions them at
+  // converge time from the live store.
+  //
+  // Injecting them here too would give one value two sources of truth, and the
+  // snapshot is taken when the capability is built — before any hook runs. A
+  // hook that WITHDRAWS a registration then converges would have the stale
+  // snapshot put the subnet straight back, so the set could grow but never
+  // shrink. That is exactly what happened: `on_uninstall` withdrew the VPN's
+  // trusted source, logged success, and the reach rules were re-rendered anyway.
+  return {
+    zoneTiers,
+    trustedSubnets: loadTrustedSubnets(db).map((e) => e.subnet),
+    controlPlaneSubnet: loadControlPlaneSubnet(db) ?? readZoneSubnet(db, 'internal'),
+  };
 }
 
 async function buildFirewallChain(
@@ -736,13 +825,15 @@ async function buildFirewallChain(
   db: DbClient,
   logger: HookLogger,
   debugLog: (msg: string) => void,
+  consumingModuleId: string,
 ): Promise<unknown> {
   // The shared-core port-forward registry, injected into every firewall provider
   // in the chain so exposeService/converge reconcile against the one canonical
   // store (openspec/changes/unified-management-no-ssh/proposal.md).
   const store = buildPortForwardStore(db);
-  // Zone matrix for the default-DROP posture — same set for every layer in the chain.
-  const zones = loadFirewallZones(db);
+  // Trusted-source registry, bound to the CONSUMING module so a registration is
+  // attributable. Only the layers that render their own ruleset receive it.
+  const trustedSourceStore = buildTrustedSourceStore(db, consumingModuleId);
 
   // Find the provider with has_external (the leaf — has direct internet access)
   const hasExternal = allProviders.find((p) => {
@@ -787,6 +878,7 @@ async function buildFirewallChain(
       systems: getModuleSystems(hasExternal.moduleId, db),
       logger,
     });
+    leafFirewall = stampProvider(leafFirewall, hasExternal.moduleId);
     debugLog(
       `firewall chain: built leaf via defineCapabilityFunction from ${hasExternal.moduleId}`,
     );
@@ -798,7 +890,9 @@ async function buildFirewallChain(
       leafConfig,
       leafSecrets,
       store,
-      zones,
+      loadFirewallZones(db),
+      trustedSourceStore,
+      hasExternal.moduleId,
     );
     if (leafFirewall) {
       leafFirewall = wrapWithLogging(leafFirewall as object, logger, 'firewall');
@@ -854,6 +948,10 @@ async function buildFirewallChain(
     // celilo's ProgressDisplay instead of dumping to stderr. Older
     // iptables modules ignore it — the factory's signature is
     // backward-compatible.
+    // Zone matrix for the default-DROP posture. The same BASE set for every
+    // layer; each layer's own registrations are unioned in by its provider at
+    // converge time, from the live store.
+    const zones = loadFirewallZones(db);
     const downstreamFirewall = provFactory(
       {
         firewallIp,
@@ -861,15 +959,20 @@ async function buildFirewallChain(
         dryRun,
         zoneTiers: zones.zoneTiers,
         trustedSubnets: zones.trustedSubnets,
+        controlPlaneSubnet: zones.controlPlaneSubnet,
       },
       store,
       currentUpstream,
       logger,
+      trustedSourceStore,
     );
 
     debugLog(`firewall chain: wired ${provider.moduleId} → ${hasExternal.moduleId}`);
     // Wrap each downstream layer with auto-logging.
-    currentUpstream = wrapWithLogging(downstreamFirewall as object, logger, 'firewall');
+    currentUpstream = stampProvider(
+      wrapWithLogging(downstreamFirewall as object, logger, 'firewall'),
+      provider.moduleId,
+    );
   }
 
   return currentUpstream;

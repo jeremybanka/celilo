@@ -153,7 +153,12 @@ export type {
   PortOrRange,
   PortForward,
   PortForwardStore,
+  TrustedSource,
+  TrustedSourceStore,
+  TrustedSourceCapableFirewall,
+  RegisterTrustedSourceRequest,
 } from './firewall';
+export { supportsTrustedSources, requireTrustedSources } from './firewall';
 export type { DhcpServerCapability } from './dhcp-server';
 export type {
   DnsInternalCapability,

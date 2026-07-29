@@ -129,5 +129,31 @@ Its §1.3 / §3.3 / §3.4 findings — "no rule permits the control plane to rea
 managed zone", "the control-plane network is unknown" — were written before that
 derivation existed and now describe checks rather than fixes.
 
-Recommendation: carry (1) and (2) forward rather than archiving them with the
-rest.
+#### Recommendation to that change's owner
+
+`propose/firewall-converge-safety` is held in a separate worktree, so what
+follows is a recommendation, not a unilateral change. Nothing in it has been
+edited or archived by this change.
+
+1. **Carry forward its §2 (downstream MASQUERADE).** A firewall with
+   `externalIface: null` emits no egress translation, so its zones lose the
+   internet. A genuine renderer defect, independent of the VPN, and untouched
+   here — `ruleset-renderer.ts` still emits `POSTROUTING` only when
+   `externalIface` is set.
+2. **Carry forward its §4 (diff before apply).** This change makes the VPN's
+   rules attributable; it says nothing about the *next* unowned thing. The audit
+   check added here (`trusted_sources` / `unowned_trusted_network`) reports an
+   unrecognised trusted network when an operator runs `celilo system audit` —
+   which is strictly weaker than refusing a converge that would remove it. The
+   two are complementary: this one makes the condition visible, §4 makes it
+   blocking.
+3. **Re-scope its §1.3 / §3.3 / §3.4 from fixes to checks.** The control-plane
+   derivation they describe as missing now exists (`loadControlPlaneSubnet`, and
+   `loadTrustedSubnets` on top of it). Written as *assertions* they are useful
+   regression guards; written as *fixes* they would re-implement what is there.
+4. **Archive the remainder.** Its framing — "the renderer will emit these once
+   converge-safety ships" — is the wrong place for the fix, and is superseded by
+   module ownership. If `/tmp/fw-keeper.sh` outlives this change on any host, its
+   header comment should be corrected: it currently promises an exit condition
+   (converge-safety shipping) that will not arrive, and would mislead the next
+   person to read it into waiting for the wrong thing.

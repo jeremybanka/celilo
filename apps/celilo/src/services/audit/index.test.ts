@@ -32,6 +32,7 @@ const emptyDeps = {
   secretsDecryptable: { results: [] },
   servicesReachable: { results: [] },
   machinesReachable: { results: [] },
+  trustedSources: { firewalls: [] },
 };
 
 describe('runAudit', () => {
