@@ -83,6 +83,103 @@ describe('renderRuleset — zone-tier matrix (default-DROP)', () => {
     expect(out).toContain('-A FORWARD -s 192.168.0.0/24 -d 10.0.20.0/24 -j ACCEPT');
     expect(out).toContain('-A FORWARD -s 192.168.0.0/24 -d 10.0.30.0/24 -j ACCEPT');
   });
+
+  // `trustedSubnets` stopped being derived from one origin and became a COMPOSED
+  // set (control plane + module registrations + operator override). That change
+  // is only safe to ship ahead of the modules that contribute if a fleet with no
+  // contributors renders exactly what it rendered before — hence byte-identical,
+  // not "contains the expected lines".
+  test('a single trusted subnet renders byte-identically to the pre-composition output', () => {
+    const out = renderRuleset([], { ...tiered, trustedSubnets: ['192.168.0.0/24'] });
+    expect(out).toBe(
+      [
+        '# Managed by celilo — rendered from the port-forward registry. DO NOT EDIT BY HAND:',
+        '# the next converge (exposeService/unexposeService) overwrites this file.',
+        '*nat',
+        ':PREROUTING ACCEPT [0:0]',
+        ':INPUT ACCEPT [0:0]',
+        ':OUTPUT ACCEPT [0:0]',
+        ':POSTROUTING ACCEPT [0:0]',
+        '-A POSTROUTING -o eth0 -j MASQUERADE',
+        'COMMIT',
+        '*filter',
+        ':INPUT ACCEPT [0:0]',
+        ':FORWARD DROP [0:0]',
+        ':OUTPUT ACCEPT [0:0]',
+        '-A FORWARD -m state --state ESTABLISHED,RELATED -j ACCEPT',
+        '-A FORWARD -o eth0 -j ACCEPT',
+        '-A FORWARD -s 192.168.0.0/24 -d 10.0.10.0/24 -j ACCEPT',
+        '-A FORWARD -s 192.168.0.0/24 -d 10.0.20.0/24 -j ACCEPT',
+        '-A FORWARD -s 192.168.0.0/24 -d 10.0.30.0/24 -j ACCEPT',
+        '-A FORWARD -s 10.0.10.0/24 -d 10.0.20.0/24 -j ACCEPT',
+        '-A FORWARD -s 10.0.20.0/24 -d 10.0.30.0/24 -j ACCEPT',
+        'COMMIT',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  test('a subnet contributed twice renders once', () => {
+    const out = renderRuleset([], {
+      ...tiered,
+      trustedSubnets: ['192.168.0.0/24', '192.168.0.0/24'],
+    });
+    const dmzReach = out
+      .split('\n')
+      .filter((l) => l === '-A FORWARD -s 192.168.0.0/24 -d 10.0.10.0/24 -j ACCEPT');
+    expect(dmzReach).toHaveLength(1);
+  });
+
+  // Settled deliberately rather than discovered later: the renderer grants
+  // trusted → zone and NOT zone → trusted. Replies are covered by ESTABLISHED,
+  // so nothing that works today depends on the reverse; what it would add is a
+  // standing inbound path from every managed zone into celilo's control plane,
+  // granted implicitly to zones that never asked for it. A zone that genuinely
+  // needs to initiate to a management service now has two explicit routes:
+  // expose that service, or register the zone as a trusted source. Pinned so a
+  // later refactor cannot restore it by accident.
+  test('does NOT grant the reverse direction (zone → trusted subnet)', () => {
+    const out = renderRuleset([], { ...tiered, trustedSubnets: ['192.168.0.0/24'] });
+    expect(out).not.toContain('-d 192.168.0.0/24');
+  });
+
+  // `secure-mgmt` is deliberately not a tier — it is not part of the
+  // dmz→app→secure data-plane chain. But an admin VPN registered as a trusted
+  // source needs to reach celilo-mgr, and the tier matrix cannot express that:
+  // on the live firewall the keeper maintained `-i wg0 -d <mgmt subnet>`
+  // alongside the three zone rules, and rendering only the tiers would have
+  // dropped the VPN's reach to the control plane.
+  const mgmt = '10.0.120.0/24';
+
+  test('a trusted source also reaches the control-plane network', () => {
+    const out = renderRuleset([], {
+      ...tiered,
+      trustedSubnets: [mgmt, '10.255.255.0/24'],
+      controlPlaneSubnet: mgmt,
+    });
+    expect(out).toContain(`-A FORWARD -s 10.255.255.0/24 -d ${mgmt} -j ACCEPT`);
+  });
+
+  test('the control plane is never rendered as reaching itself', () => {
+    const out = renderRuleset([], {
+      ...tiered,
+      trustedSubnets: [mgmt],
+      controlPlaneSubnet: mgmt,
+    });
+    expect(out).not.toContain(`-s ${mgmt} -d ${mgmt}`);
+  });
+
+  test('with only the derived control plane trusted, the output is unchanged', () => {
+    // The no-op property again, now that the renderer has a second destination
+    // to consider: a fleet with nothing registered renders exactly as before.
+    const withControlPlane = renderRuleset([], {
+      ...tiered,
+      trustedSubnets: [mgmt],
+      controlPlaneSubnet: mgmt,
+    });
+    const without = renderRuleset([], { ...tiered, trustedSubnets: [mgmt] });
+    expect(withControlPlane).toBe(without);
+  });
 });
 
 describe('renderRuleset — direct-external path', () => {

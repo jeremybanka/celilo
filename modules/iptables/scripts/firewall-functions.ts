@@ -22,6 +22,9 @@ import {
   type PortForwardStore,
   type PortOrRange,
   type Protocol,
+  type RegisterTrustedSourceRequest,
+  type TrustedSource,
+  type TrustedSourceStore,
   applyRenderedConfig,
   execRunner,
   runAppCommand,
@@ -46,11 +49,19 @@ export interface FirewallConfig {
    */
   zoneTiers?: { name: string; subnet: string }[];
   /**
-   * Trusted source subnets (the internal LAN) that may reach every segmented
-   * tier — celilo's management control plane. Injected from
-   * network.internal.subnet.
+   * Trusted source subnets that may reach every segmented tier. Injected by the
+   * capability-loader as the COMPOSED set at load time: celilo's derived control
+   * plane, plus any module registrations and operator override. Sources
+   * registered later in the same hook run are unioned in at converge time from
+   * the injected `TrustedSourceStore`.
    */
   trustedSubnets?: string[];
+  /**
+   * celilo's control-plane network, as a DESTINATION for trusted sources — a
+   * VPN registered as trusted must be able to reach celilo-mgr, which is not a
+   * data-plane tier. Never rendered for a source that IS the control plane.
+   */
+  controlPlaneSubnet?: string;
 }
 
 export interface ExposeServiceOpts {
@@ -181,6 +192,7 @@ export function converge(
     egressIface,
     zoneTiers: config.zoneTiers,
     trustedSubnets: config.trustedSubnets,
+    controlPlaneSubnet: config.controlPlaneSubnet,
   });
 
   if (config.dryRun) {
@@ -236,6 +248,13 @@ export interface CreateFirewallDeps {
   config: FirewallConfig;
   /** The shared-core desired-state store, injected by the capability-loader. */
   store: PortForwardStore;
+  /**
+   * The shared-core trusted-source store. Injected by the capability-loader —
+   * ABSENT when the loader predates trusted-source support, in which case the
+   * three optional methods are left undefined so a consumer detects the gap
+   * (`supportsTrustedSources`) instead of registering into a void.
+   */
+  trustedSourceStore?: TrustedSourceStore;
   upstreamFirewall?: UpstreamFirewall;
   logger?: HookLogger;
 }
@@ -245,11 +264,27 @@ export interface CreateFirewallDeps {
  * DB-backed PortForwardStore injected by the capability-loader.
  */
 export function createFirewallWithDeps(deps: CreateFirewallDeps) {
-  const { run, config, store, upstreamFirewall, logger } = deps;
+  const { run, config, store, trustedSourceStore, upstreamFirewall, logger } = deps;
   const log = makeLog(logger);
   const fwIp = config.firewallIp;
 
-  return {
+  /**
+   * Converge with the trusted-source set read FRESH from the store, unioned with
+   * the set the loader composed. `config.trustedSubnets` was computed when the
+   * capability was built; a source registered since (the same hook run that
+   * registers then converges) would otherwise not be rendered until next load.
+   */
+  const convergeNow = (): void => {
+    const registered = trustedSourceStore?.list(fwIp).map((s) => s.subnet) ?? [];
+    converge(
+      run,
+      { ...config, trustedSubnets: [...(config.trustedSubnets ?? []), ...registered] },
+      store.list(fwIp),
+      log,
+    );
+  };
+
+  const base = {
     async exposeService(opts: ExposeServiceOpts): Promise<ExposeServiceResult> {
       if (!opts.ports || opts.ports.length === 0) {
         throw new Error(
@@ -278,7 +313,7 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
 
       // Internal-only ingress (ISS-0156): no external exposure; report the ingress IP.
       if (opts.ingressIp) {
-        converge(run, config, store.list(fwIp), log);
+        convergeNow();
         return { externalIp: opts.ingressIp, natIp: opts.ingressIp };
       }
 
@@ -305,7 +340,7 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
         log(`Direct external access on ${ext.name} (${externalIp})`);
       }
 
-      converge(run, config, store.list(fwIp), log);
+      convergeNow();
       return { externalIp, natIp: config.natIp };
     },
 
@@ -315,7 +350,7 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
       for (const port of opts.ports) {
         store.remove(fwIp, opts.internalIp, port, 'TCP');
       }
-      converge(run, config, store.list(fwIp), log);
+      convergeNow();
     },
 
     async listExposedServices(): Promise<ExposedService[]> {
@@ -328,18 +363,59 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
       }));
     },
   };
+
+  // No store injected → the three methods stay UNDEFINED. This is the whole
+  // point of the optional shape: a consumer's `supportsTrustedSources` check
+  // returns false and it fails loudly, rather than registering into a void.
+  if (!trustedSourceStore) return base;
+
+  return {
+    ...base,
+
+    async registerTrustedSource(request: RegisterTrustedSourceRequest): Promise<void> {
+      // Register into the desired-state store, then converge — the rendered set
+      // grows `-s <subnet> -d <tier> ACCEPT` for every tier. Idempotent (the
+      // store upserts by subnet), and it survives an unrelated converge because
+      // the registry, not the applied ruleset, is the source of truth.
+      trustedSourceStore.add(fwIp, request);
+      convergeNow();
+      log(`Trusted source ${request.subnet} registered (${request.description})`);
+    },
+
+    async withdrawTrustedSource(subnet: string): Promise<void> {
+      trustedSourceStore.remove(fwIp, subnet);
+      convergeNow();
+      log(`Trusted source ${subnet} withdrawn`);
+    },
+
+    async listTrustedSources(): Promise<TrustedSource[]> {
+      return trustedSourceStore.list(fwIp);
+    },
+  };
 }
 
 /**
  * Legacy factory signature kept for the capability-loader
- * (`createFirewall(config, store, upstream, logger)`). Defaults the runner to
- * execRunner.
+ * (`createFirewall(config, store, upstream, logger, trustedSourceStore)`).
+ * Defaults the runner to execRunner.
+ *
+ * `trustedSourceStore` is LAST on purpose: an older celilo core calls this with
+ * four arguments and simply gets a firewall without trusted-source support,
+ * which is a detectable, loud-failing state — not a silently broken one.
  */
 export function createFirewall(
   config: FirewallConfig,
   store: PortForwardStore,
   upstreamFirewall?: UpstreamFirewall,
   logger?: HookLogger,
+  trustedSourceStore?: TrustedSourceStore,
 ) {
-  return createFirewallWithDeps({ run: execRunner, config, store, upstreamFirewall, logger });
+  return createFirewallWithDeps({
+    run: execRunner,
+    config,
+    store,
+    trustedSourceStore,
+    upstreamFirewall,
+    logger,
+  });
 }

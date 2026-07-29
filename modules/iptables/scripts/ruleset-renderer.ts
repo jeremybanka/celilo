@@ -63,6 +63,20 @@ export interface FirewallRenderState {
    * celilo's own management. (network.internal.subnet.)
    */
   trustedSubnets?: string[];
+  /**
+   * celilo's control-plane network, as a DESTINATION for trusted sources.
+   *
+   * The tier matrix covers dmz/app/secure; `secure-mgmt` is deliberately not a
+   * tier (it reaches every tier by trust, and is not part of the data-plane
+   * chain). But a trusted source often needs to reach the control plane itself —
+   * an admin VPN's whole purpose includes reaching celilo-mgr — and nothing in
+   * the tier matrix expresses that.
+   *
+   * A trusted subnet is never rendered as reaching ITSELF, so with only the
+   * derived control plane trusted this emits nothing and the ruleset is
+   * unchanged.
+   */
+  controlPlaneSubnet?: string;
 }
 
 /** Strip the leading `-t nat ` that `buildDnatArgs` emits — inside an iptables-restore `*nat` section it's implicit. */
@@ -152,9 +166,18 @@ export function renderRuleset(forwards: PortForward[], state: FirewallRenderStat
   // hooks/converges/Ansible — without this, default-DROP blocks celilo's own
   // fleet management (the caddy-on_install Caddyfile converge fails to reach the
   // dmz box). Also gives LAN admins access to services.
-  for (const src of state.trustedSubnets ?? []) {
+  // Deduped: the same subnet can arrive from more than one source (derived
+  // control plane, a module registration, an operator override) and must render
+  // once. `new Set` preserves insertion order, so a single-source input renders
+  // byte-identically to before.
+  for (const src of new Set(state.trustedSubnets ?? [])) {
     for (const tier of tiers) {
       forwardLines.push(`-A FORWARD -s ${src} -d ${tier.subnet} -j ACCEPT`);
+    }
+    // ...and the control plane itself, which is not a tier. Skipped when the
+    // source IS the control plane (a subnet reaching itself is not forwarded).
+    if (state.controlPlaneSubnet && state.controlPlaneSubnet !== src) {
+      forwardLines.push(`-A FORWARD -s ${src} -d ${state.controlPlaneSubnet} -j ACCEPT`);
     }
   }
 

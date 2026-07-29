@@ -585,6 +585,7 @@ export async function handleSystemUpdate(
     secretsDecryptable: { results: [] },
     servicesReachable: { results: [] },
     machinesReachable: { results: [] },
+    trustedSources: { firewalls: [] },
   };
 
   if (dryRun) {

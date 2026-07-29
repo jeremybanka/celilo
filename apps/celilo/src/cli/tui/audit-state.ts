@@ -83,6 +83,7 @@ export const ALL_CATEGORIES: readonly DriftCategory[] = [
   'secrets_decryptable',
   'services_reachable',
   'machines_reachable',
+  'trusted_sources',
 ];
 
 export const CATEGORY_LABELS: Record<DriftCategory, string> = {
@@ -100,6 +101,7 @@ export const CATEGORY_LABELS: Record<DriftCategory, string> = {
   secrets_decryptable: 'Secrets',
   services_reachable: 'Service reachability',
   machines_reachable: 'Machine reachability',
+  trusted_sources: 'Trusted networks',
 };
 
 /** Total lines we keep across the command log before evicting oldest. */
