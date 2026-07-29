@@ -1,0 +1,119 @@
+# yaml-language-server: $schema=../../schemas/module-manifest.schema.json
+celilo_contract: "1.0"
+id: wireguard
+name: WireGuard Admin VPN
+version: 0.1.0
+description: >-
+  Owns the admin WireGuard tunnel — interface, listen port, peers, and client
+  subnet become module config instead of hand-maintained state on the firewall.
+  Registers the client subnet as a trusted source so the reach into managed
+  zones is in the firewall registry and survives every converge.
+
+provides:
+  capabilities: []
+
+requires:
+  # The VPN is only useful if its clients can reach the managed zones, and that
+  # reach is the firewall's to grant — so the dependency is real, not optional.
+  # on_install additionally checks that the PROVIDER can grant it: a firewall
+  # that renders no ruleset of its own cannot, and the module refuses rather
+  # than deploying a tunnel that can see nothing.
+  capabilities:
+    - name: firewall
+      version: 1.0.0
+
+variables:
+  owns:
+    - name: host_ip
+      type: string
+      required: true
+      description: "SSH management IP of the host running the tunnel (usually the firewall)"
+      source: user
+      derive_from: "$machine:ipAddress"
+
+    - name: interface
+      type: string
+      required: true
+      default: wg0
+      description: >-
+        The WireGuard interface this module manages. Declared EXPLICITLY and
+        never inferred: a host may run several interfaces serving unrelated
+        purposes (an inbound admin tunnel and an outbound upstream tunnel), and
+        the ones this module does not name are left untouched.
+      source: user
+
+    - name: listen_port
+      type: number
+      required: true
+      default: 51820
+      description: "UDP port the tunnel listens on (exposed through the firewall capability)"
+      source: user
+
+    - name: client_subnet
+      type: string
+      required: true
+      description: >-
+        VPN client subnet CIDR (e.g. 10.255.255.0/24). Recorded as
+        network.vpn.subnet so firewall trust and the internal resolver's
+        split-horizon view consume ONE declaration.
+      source: user
+
+    - name: server_address
+      type: string
+      required: false
+      description: "Server's own tunnel address; defaults to the client subnet's first host"
+      source: user
+
+    - name: post_up
+      type: array
+      required: false
+      default: []
+      description: >-
+        `PostUp` lines carried into the rendered config verbatim. A hand-built
+        tunnel usually has some (ip_forward, interface-scoped FORWARD accepts);
+        adoption must reproduce the running config rather than quietly shedding
+        them. Narrowing them once the rendered ruleset grants the same reach by
+        subnet is a deliberate later change.
+      source: user
+
+    - name: post_down
+      type: array
+      required: false
+      default: []
+      description: "`PostDown` lines carried into the rendered config verbatim"
+      source: user
+
+    - name: peers
+      type: array
+      required: false
+      default: []
+      description: >-
+        VPN peers as RECORDS — {name, public_key, allowed_ips, enabled} — not a
+        rendered config blob, so peers can later be added by something other
+        than an operator editing module config. Private keys are never listed
+        here: the server's key lives only on the host, and each client holds
+        its own. Leave empty on the first deploy of an existing tunnel and the
+        running peers are adopted in place.
+      source: user
+
+  imports: []
+
+secrets:
+  declares: []
+
+hooks:
+  validate_config:
+    script: ./scripts/validate-config.ts
+    timeout: 45000
+  on_install:
+    script: ./scripts/on_install.ts
+    timeout: 120000
+  on_uninstall:
+    script: ./scripts/on_uninstall.ts
+    timeout: 60000
+  health_check:
+    script: ./scripts/health-check.ts
+    timeout: 60000
+
+e2e:
+  tests_dir: e2e
