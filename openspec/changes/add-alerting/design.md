@@ -577,6 +577,26 @@ the `secret.*` refusal happening before any transport call. Delivery to a phone
 stays unprovable for the D16 reason (SGX attestation), and the
 delivered-and-answered loop is covered against the simulator in unit tests.
 
+### D16b — signal-cli is x86_64-only, so a signal host must be x86_64.
+
+Verified by running it, not by reading about it: on arm64 the daemon dies at
+startup with `no signal_jni in java.library.path` — `libsignal-client` ships
+x86_64 natives only, and this is true of BOTH the `-Linux-native` build and the
+plain JVM tarball. The JVM does not help; the missing piece is a native library.
+
+Consequences, all of them real rather than test artefacts:
+
+- A **deployed** signal host must be x86_64. An arm64 Pi cannot run this
+  transport. That belongs in the module README, not only here.
+- `signal-contract.test.ts` runs anywhere because its container pins
+  `--platform=linux/amd64` and runs under emulation — slow, but it only needs
+  the HTTP surface.
+- `interview-over-transport.test.ts` deploys onto a real machine container,
+  which takes the host's architecture, so it `skipIf`s off x86_64 rather than
+  failing misleadingly on an Apple-silicon workstation. A skip that names an
+  upstream binary constraint is a statement of fact; making the test pass by
+  faking the daemon would be the prohibited kind of shortcut.
+
 ### D17 — The interview responder POLLS the events table; it cannot watch.
 
 Discovered during implementation, and it is a correctness constraint rather

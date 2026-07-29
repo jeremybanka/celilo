@@ -33,14 +33,42 @@
  */
 
 import { afterAll, describe, expect, test } from 'bun:test';
+import { arch } from 'node:os';
 import { network, progress } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
+
+/**
+ * signal-cli needs `libsignal-client`, which upstream ships for x86_64 only —
+ * on arm64 the daemon dies at startup with "no signal_jni in
+ * java.library.path" regardless of which tarball is installed. That is an
+ * upstream binary constraint, not something the simulation can route around,
+ * so this test states it and skips rather than failing misleadingly on an
+ * Apple-silicon workstation. The x86_64 contract test
+ * (`signal-contract.test.ts`) pins `--platform=linux/amd64` and runs anywhere.
+ */
+const CAN_RUN_SIGNAL_CLI = arch() === 'x64';
 
 const PETER = '+15550001';
 /** Where celilo deploys the signal module — an ordinary `internal` system. */
 const SIGNAL_HOST_IP = '192.168.0.60';
 
-describe('deploy interviews over a notification transport', () => {
+// A skipped suite otherwise reports a 0s green tick, which reads as "covered"
+// when nothing ran. Say so out loud instead.
+describe('signal host architecture', () => {
+  test('reports when the deploy suite cannot run here', () => {
+    if (!CAN_RUN_SIGNAL_CLI) {
+      progress.done(
+        `SKIPPED on ${arch()}: signal-cli needs libsignal-client, which upstream ships ` +
+          'for x86_64 only. The deploy stages below did not run.',
+      );
+    }
+    expect(typeof CAN_RUN_SIGNAL_CLI).toBe('boolean');
+  });
+});
+
+describe.skipIf(!CAN_RUN_SIGNAL_CLI)(
+  'deploy interviews over a notification transport',
+  () => {
   let net: NetworkHandle;
   let stageError: string | null = null;
 
@@ -162,4 +190,5 @@ describe('deploy interviews over a notification transport', () => {
       throw error;
     }
   }, 300_000);
-});
+  },
+);

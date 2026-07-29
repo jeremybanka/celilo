@@ -18,12 +18,14 @@ ARG SIGNAL_CLI_VERSION
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
-# Laid out under the SAME path shape GitHub serves, so the module's URL
-# template is identical in e2e and in production — only the base host differs.
-RUN mkdir -p "/out/AsamK/signal-cli/releases/download/v${SIGNAL_CLI_VERSION}" \
+# Served at the path BELOW the base URL, not GitHub's full path: the
+# production default (`.../AsamK/signal-cli/releases/download`) already carries
+# that prefix, so the module appends only `/v<version>/<file>`. Mirroring
+# GitHub's full layout here would 404 for exactly that reason.
+RUN mkdir -p "/out/v${SIGNAL_CLI_VERSION}" \
     && curl -fsSL \
       "https://github.com/AsamK/signal-cli/releases/download/v${SIGNAL_CLI_VERSION}/signal-cli-${SIGNAL_CLI_VERSION}-Linux-native.tar.gz" \
-      -o "/out/AsamK/signal-cli/releases/download/v${SIGNAL_CLI_VERSION}/signal-cli-${SIGNAL_CLI_VERSION}-Linux-native.tar.gz"
+      -o "/out/v${SIGNAL_CLI_VERSION}/signal-cli-${SIGNAL_CLI_VERSION}-Linux-native.tar.gz"
 
 FROM nginx:alpine
 COPY --from=fetch /out /usr/share/nginx/html

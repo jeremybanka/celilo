@@ -139,7 +139,7 @@ locally first.
 - [x] 13.2 Integration test: monitor → alert → suppression → escalation → ack → resolve, against an isolated test DB
 - [x] 13.3 Integration test: errored run freezes item alerts and fires the module-level alert; recovery resolves correctly
 - [x] 13.4 cele2e test: `e2e/tests/alerting.test.ts` — healthy module raises nothing; broken service names the failing check; degrading system resolves nothing; repair clears it. (One-page-per-machine collapse still needs a machines_reachable monitor in the topology — see D5 e2e note.)
-- [ ] 13.5 cele2e test: answer a non-secret deploy interview over the transport headlessly
+- [x] 13.5 cele2e test: the deploy-interview path over a real transport (`e2e/tests/interview-over-transport.test.ts`) — deploys signal for real with the release tarball SERVED by the sim internet (never skipped), then asserts the derived `target_ip`, the unlinked account being reported failing, a question raised in one process being picked up by the responder in another, and the `secret.*` refusal. Requires an x86_64 host: `libsignal-client` ships x86_64 natives only, so the suite `skipIf`s on arm64 and logs the reason rather than showing a meaningless green (design D16b).
 - [x] 13.5a Run `e2e/tests/signal-contract.test.ts` under cele2e — PASSES (37s). #412 fixed (detectTestDir now finds e2e/tests/); the daemon is addressed as `signal-cli.lab`, since e2e containers resolve through the internal resolver rather than Docker's embedded DNS.
 - [x] 13.6 `bunx tsc --noEmit`, `bunx biome check`, full `bun test`, `bun run test:integration`, `bun run test:completion` all green
 
