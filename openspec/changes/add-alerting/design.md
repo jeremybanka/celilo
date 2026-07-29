@@ -597,6 +597,27 @@ Consequences, all of them real rather than test artefacts:
   upstream binary constraint is a statement of fact; making the test pass by
   faking the daemon would be the prohibited kind of shortcut.
 
+**The resolution: build the native ourselves.** Every system in this lab is
+aarch64, so "requires x86_64" means "cannot be deployed anywhere we own" —
+not an acceptable resting place for the alerting transport. The Rust source
+builds for aarch64 fine; upstream just does not publish that target. We have
+aarch64 hardware and a build pipeline, so a native build is straightforward and
+one-time, and the artifact ships through the same `release_base_url` path the
+signal-cli tarball already uses.
+
+Three alternatives were considered and rejected:
+
+- **An x86 VPS in the `external` zone** — declined. Not paying monthly for one
+  small host.
+- **Full-system x86 emulation on Proxmox** — qemu TCG with no KVM, 5–20×
+  slowdown, an entire OS booted to run one JVM.
+- **qemu-user + binfmt inside the container** — much lighter, and observed
+  working (the daemon came up in ~20s under `qemu-x86_64`). Rejected for the
+  same reason as the VM, which is the load-bearing one: it puts the alerting
+  transport — the component whose entire job is to work when other things do
+  not — on an emulation layer. A dependency you would not choose for the thing
+  that tells you the lab is broken.
+
 ### D17 — The interview responder POLLS the events table; it cannot watch.
 
 Discovered during implementation, and it is a correctness constraint rather
