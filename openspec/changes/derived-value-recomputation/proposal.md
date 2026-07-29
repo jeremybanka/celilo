@@ -53,3 +53,69 @@ of derivation are persisted.
 - `apps/celilo/src/db/schema.ts` — add `source` column to `module_configs` (nullable, defaults `user`).
 - `apps/celilo/src/cli/commands/module-config.ts` — labeled derived section in `get`; reject `set` on derived vars.
 - Migration: add the column; tag existing derived rows on next deploy.
+
+---
+
+## Field audit — 2026-07-29
+
+Recorded from a live audit of celilo-mgr (16 modules) done while designing
+`openspec/changes/hook-owned-state`. Kept here so the evidence isn't lost.
+
+**Zero drift today, and the migration is currently tiny.** Every persisted
+`source: system` derived row on the live install matches current system config
+exactly:
+
+| module | key | stored | system |
+|---|---|---|---|
+| technitium | `dmz_subnet` / `app_subnet` / `secure_subnet` | `10.0.10.0/24` / `10.0.20.0/24` / `10.0.30.0/24` | identical |
+| technitium | `internal_subnet` / `secure_mgmt_subnet` | `192.168.0.0/24` / `10.0.120.0/24` | identical |
+| technitium | `dmz_gateway` / `app_gateway` / `secure_gateway` | `.1` each | identical |
+| technitium | `vpn_subnet` | absent | absent (`network.vpn.subnet` unset — VPN zone still a proposal) |
+
+`technitium` is the ONLY deployed module holding frozen `source: system` rows —
+nine of them, all correct. So the destructive migration ("delete every
+`module_configs` row whose key matches a `derive_from` variable of a non-`user`
+source") is a no-op *today* and gets riskier the longer it waits: the bug is
+latent, not active, and the first person to renumber a subnet activates it
+silently.
+
+**The frozen-value mechanism, traced.** For `source: system`, the stored value is
+never refreshed: `declarative-derivation.ts:164` re-derives only `capability` and
+`infrastructure` sources, and `context.ts:661` upserts on change only for those
+same two. Once a row exists, `context.ts:217` seeds `selfConfig` from it and
+`declarative-derivation.ts:169` skips derivation entirely. Nothing clears it.
+
+**Dropping the write may not need the `source` column after all.** `selfConfig`
+is seeded from `module_configs` *before* derivation runs, so an operator-written
+row still wins without any schema help. The column's real job is
+disambiguating rows *already in the database* — which, per the audit above, is
+nine known-correct rows on one module. A destructive migration removes the
+ambiguity outright and makes "a row exists" mean operator intent by construction.
+Worth weighing against this proposal's schema-first sequencing. (If the column IS
+added, coordinate: `hook-owned-state` needs the same column for `source: hook` —
+see its design.md D7. One column, both changes.)
+
+**Two adjacent defects found in the same audit**, both independent of the
+persistence question:
+
+1. `generator.ts:919-946` was dead code — a second, competing insert-only
+   persistence block that could never fire because `buildResolutionContext`
+   (called at `generator.ts:848`) had already written the row at `context.ts:683`.
+   Removal is on branch `chore/remove-dead-derived-persistence` (separate PR, no
+   behavior change); once merged, the single write lives only in `context.ts`.
+2. `module-config.ts:82` rejects `celilo module config set` only for
+   `source: infrastructure`. Setting a `capability`- or `system`-sourced value
+   **reports success**, writes the row, and is then silently reverted on the next
+   deploy (`capability` re-derives unconditionally). ISS-0069 fixed this class for
+   `infrastructure` and stopped one source short. Concretely:
+   `celilo module config set authentik auth_url …` looks like it worked and does
+   not. This proposal's "reject `set` on derived vars" task covers it; noting the
+   live footgun so it isn't deferred.
+
+**Is there ever a good reason to let an operator pin a derived value?** No
+example survived review. A derived value computes the right answer from a single
+source of truth; if the answer is wrong, the source is wrong, and fixing the
+source fixes every consumer at once while pinning one module hides the
+divergence. celilo already agrees for half its sources — `capability` and
+`infrastructure` re-derive unconditionally. The `system`/`user` carve-out is an
+inconsistency, not a principle.
