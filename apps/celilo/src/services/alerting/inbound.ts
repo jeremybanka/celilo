@@ -32,20 +32,32 @@ export type InboundIntent =
   | { kind: 'bare_ack' }
   | { kind: 'unrecognised' };
 
-const BARE_ACK = /^(ack|ok|k|👍)$/i;
+const ACK_VERB = /^(ack|ok|k|👍)$/iu;
+const TOKEN_SHAPE = /^[0-9ABCDEFGHJKMNPQRSTVWXYZ]{6}$/;
 
 export function parseInbound(body: string): InboundIntent {
   const trimmed = body.trim();
   if (!trimmed) return { kind: 'unrecognised' };
 
-  if (BARE_ACK.test(trimmed)) return { kind: 'bare_ack' };
+  if (ACK_VERB.test(trimmed)) return { kind: 'bare_ack' };
 
-  // "K7QM2X" or "K7QM2X ack" — the verb is optional and ignored in v1.
-  const [first] = trimmed.split(/\s+/);
+  const [first, ...rest] = trimmed.split(/\s+/);
   const token = normaliseToken(first);
-  if (/^[0-9ABCDEFGHJKMNPQRSTVWXYZ]{6}$/.test(token)) return { kind: 'ack', token };
+  if (!TOKEN_SHAPE.test(token)) return { kind: 'unrecognised' };
 
-  return { kind: 'unrecognised' };
+  // A verb after the token must be an ack synonym or nothing. An earlier cut
+  // ignored the verb entirely, which meant `<token> resolve` silently
+  // ACKNOWLEDGED — the operator believes they cleared the alert and it is
+  // still firing. Doing nothing and saying so is strictly better than doing
+  // the wrong thing quietly.
+  //
+  // `resolve` and `silence` are terminal operations, not reply verbs (design
+  // D10): every extra verb is another thing to mistype at 3am.
+  if (rest.length > 0 && !ACK_VERB.test(rest.join(' '))) {
+    return { kind: 'unrecognised' };
+  }
+
+  return { kind: 'ack', token };
 }
 
 export type InboundOutcome =

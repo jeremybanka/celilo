@@ -169,3 +169,33 @@ describe('interpretInbound', () => {
     });
   });
 });
+
+/**
+ * An earlier cut ignored any verb after the token, so `<token> resolve`
+ * silently ACKNOWLEDGED — the operator believes they cleared the alert while it
+ * is still firing. Raised in review of #420.
+ */
+describe('reply verbs', () => {
+  test('a bare token acknowledges', () => {
+    expect(parseInbound('K7QM2X')).toEqual({ kind: 'ack', token: 'K7QM2X' });
+  });
+
+  test('an explicit ack synonym acknowledges', () => {
+    for (const verb of ['ack', 'ok', 'k', '👍']) {
+      expect(parseInbound(`K7QM2X ${verb}`)).toEqual({ kind: 'ack', token: 'K7QM2X' });
+    }
+  });
+
+  // Doing nothing and saying so beats doing the wrong thing quietly.
+  test('resolve is REJECTED rather than treated as an ack', () => {
+    expect(parseInbound('K7QM2X resolve')).toEqual({ kind: 'unrecognised' });
+  });
+
+  test('silence is REJECTED rather than treated as an ack', () => {
+    expect(parseInbound('K7QM2X silence 2h')).toEqual({ kind: 'unrecognised' });
+  });
+
+  test('a typo after the token is rejected, not guessed at', () => {
+    expect(parseInbound('K7QM2X akc')).toEqual({ kind: 'unrecognised' });
+  });
+});

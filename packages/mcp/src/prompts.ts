@@ -16,7 +16,7 @@ function userText(lines: string[]): GetPromptResult {
 
 const moduleArg = { module: z.string().optional().describe('Target module id (e.g. caddy)') };
 
-/** Register the five D5 guided prompts on `server`. */
+/** Register the guided prompts on `server` (D5, plus alerting setup). */
 export function registerPrompts(server: McpServer): void {
   server.registerPrompt(
     'deploy-a-module',
@@ -34,6 +34,28 @@ export function registerPrompts(server: McpServer): void {
         '2. Read `celilo://live/modules` and `celilo://live/capabilities` to see what is already deployed and which required capabilities are satisfied.',
         '3. If a required capability is missing, deploy its provider module first (dependency order matters).',
         '4. Run the deploy via the module deploy tool, then confirm with `celilo://live/status`.',
+      ]),
+  );
+
+  server.registerPrompt(
+    'set-up-alerting',
+    {
+      title: 'Set up alerting',
+      description:
+        'Walk an operator through alerting: who gets told, how, and in what order.',
+    },
+    (): GetPromptResult =>
+      userText([
+        'Help me set up celilo alerting so I find out when something breaks.',
+        '',
+        'Ground yourself first, then act:',
+        '1. Read `celilo://docs/alerting` — it covers people, routes, escalation policies, monitors, and what ack / silence / resolve each mean. Do not guess at the CLI shape; the guide has it.',
+        '2. Check what exists already: list people, routes, escalation policies and monitors before creating anything.',
+        '3. A transport module must be deployed before a route can use it — read `celilo://docs/core-modules` for what each provides. Signal needs a one-time manual device link (a QR scan) that CANNOT be automated; tell the operator when they have reached that step rather than trying to do it.',
+        '4. Create in dependency order: person → route → escalation policy → steps → assign to monitors.',
+        '5. Verify by running a monitor and reading the alert list. An unlinked transport reports DEGRADED, which is expected before the QR scan — not a failure to debug.',
+        '',
+        'Two things to tell the operator rather than decide for them: quiet hours (they defer the message, never the escalation clock) and which routes may page for warnings vs criticals only.',
       ]),
   );
 

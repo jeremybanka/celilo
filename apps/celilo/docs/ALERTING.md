@@ -35,7 +35,7 @@ does not become a hundred messages.
 ## 1. Add yourself
 
 ```bash
-celilo person add peter --timezone America/Los_Angeles
+celilo person add peba --timezone America/Los_Angeles
 ```
 
 Quiet hours are optional and per-person. They defer the *message*, never the
@@ -43,7 +43,7 @@ escalation clock — steps keep advancing while you sleep, so if nobody
 acknowledges by 03:00 the chain has already reached whoever is awake:
 
 ```bash
-celilo person add peter --timezone America/Los_Angeles \
+celilo person add peba --timezone America/Los_Angeles \
   --quiet-hours 22:00-07:00
 ```
 
@@ -58,7 +58,7 @@ A route needs a transport module. Deploy `signal` first (see
 [the signal module's README](../../../modules/signal/README.md)); then:
 
 ```bash
-celilo route add peter signal --address +15551234567 --can-ack
+celilo route add peba signal --address +15551234567 --can-ack
 ```
 
 `--can-ack` says replies from this address are trusted to acknowledge alerts.
@@ -66,7 +66,7 @@ A route without it is send-only — it still gets paged, it just gets no reply
 token, because a reply instruction nobody can follow is worse than none.
 
 `--severity-floor critical` keeps a route out of everything below critical.
-That is how "my wife's phone is for real emergencies only" is expressed.
+That is how "hazel's phone is for real emergencies only" is expressed.
 
 ```bash
 celilo route list
@@ -80,12 +80,12 @@ A step names a person and a transport, which together identify the route.
 
 ```bash
 celilo escalation-policy add oncall
-celilo escalation-policy step oncall peter signal --after 0
-celilo escalation-policy step oncall wife signal --after 15
+celilo escalation-policy step oncall peba signal --after 0
+celilo escalation-policy step oncall hazel signal --after 15
 ```
 
 That is: page me immediately; if nobody has acknowledged 15 minutes later,
-page my wife. A step whose route's severity floor excludes the alert is
+page hazel. A step whose route's severity floor excludes the alert is
 skipped *immediately* rather than costing its delay in silence.
 
 ## 4. Watch something
@@ -149,7 +149,7 @@ back to bed.
 From a terminal:
 
 ```bash
-celilo alerts ack module:caddy/check:cert-validity --as peter
+celilo alerts ack module:caddy/check:cert-validity --as peba
 ```
 
 ### ack vs silence vs resolve
@@ -171,9 +171,40 @@ celilo alerts resolve module:caddy/check:cert-validity
 `celilo monitor disable <target>` is the bigger hammer: it stops the check
 running at all, rather than silencing what it finds.
 
-Silence always expires — that is what makes it safe to offer. Resolve is your
-assertion, not the monitor's: if the next successful check disagrees, the alert
-comes straight back, which is correct.
+Silence always expires — that is what makes it safe to offer.
+
+### What `resolve` is actually for
+
+Reasonable question: if the check is still failing, what does resolving it
+achieve? Nothing — and that is the point. **Resolve does not override the
+monitor.** The next successful run is authoritative, so if the condition is
+still there the alert comes straight back on the next sweep.
+
+Its use is narrower than it looks: **you have just fixed something, and the
+monitor's interval is fifteen minutes.** Without resolve you stare at a stale
+`firing` row — and keep escalating against it — until the next run notices.
+Resolve says "I know this one is done, stop counting" and costs nothing if you
+are wrong, because the monitor corrects you.
+
+If you find yourself resolving the same key repeatedly, the check interval is
+too long or the check is wrong. That is the signal, not the resolve.
+
+### Replies can only acknowledge
+
+The reply grammar is deliberately one verb. A bare token acknowledges; so does
+`ack`, `ok`, `k`, or 👍:
+
+```
+K3M9QX            → acknowledged
+K3M9QX ack        → acknowledged
+K3M9QX resolve    → REJECTED, and nothing happens
+```
+
+`resolve` and `silence` are terminal operations, not reply verbs — every extra
+verb is another thing to mistype at 3am, and a reply that silently did the wrong
+thing would be worse than one that did nothing. An unrecognised verb is
+rejected and counted, so `celilo alerts poll` reports it rather than swallowing
+it.
 
 ### Why didn't I get paged?
 

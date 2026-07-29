@@ -147,9 +147,13 @@ test('RW principal is NOT denied the same write (D2)', async () => {
   expect(write.exitCode).not.toBe(126);
 }, 30_000);
 
-test('grounding resources: all three shipped docs resolve on disk and read (D5)', () => {
+// The set grows as docs are added. What must stay true is that EVERY declared
+// doc resolves on disk — a resource that 404s is worse than one that is absent,
+// because an agent grounds itself on the assumption it read something.
+test('grounding resources: every shipped doc resolves on disk and reads', () => {
   const docs = docResources();
   expect(docs.map((d) => d.name).sort()).toEqual([
+    'celilo-alerting',
     'celilo-core-modules',
     'celilo-glossary',
     'celilo-subsystems',
@@ -157,11 +161,14 @@ test('grounding resources: all three shipped docs resolve on disk and read (D5)'
   for (const d of docs) expect(readDoc(d).length).toBeGreaterThan(100);
 });
 
-test('guided prompts: the five D5 workflows register (D5)', () => {
+test('guided prompts: the workflows register', () => {
   const registered: string[] = [];
   const fake = { registerPrompt: (name: string) => registered.push(name) } as unknown as McpServer;
   registerPrompts(fake);
   expect(registered).toContain('deploy-a-module');
   expect(registered).toContain('troubleshoot-failed-deploy');
-  expect(registered.length).toBe(5);
+  expect(registered).toContain('set-up-alerting');
+  // Exact names are asserted in prompts.test.ts; this guards the count so a
+  // silently-dropped registration is caught.
+  expect(registered.length).toBeGreaterThanOrEqual(6);
 });

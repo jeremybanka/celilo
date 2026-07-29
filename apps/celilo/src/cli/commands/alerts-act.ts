@@ -94,8 +94,14 @@ export async function handleAlertsResolve(args: string[]): Promise<CommandResult
   resolveAlertManually(db, alert.id, new Date());
   return {
     success: true,
-    // Say this plainly: the monitor is still the authority, and an operator
-    // who resolves something that is still broken should expect it back.
-    message: `${alert.key} resolved. If the check still fails, it will fire again on the next sweep.`,
+    // Resolve does not override the monitor, and saying so is the whole point
+    // of the message — an operator who thinks it does will trust a cleared
+    // alert that is about to come back.
+    //
+    // What it IS for: you have just fixed something and the check runs every
+    // fifteen minutes. This stops the stale `firing` row escalating at you
+    // while you wait for the next run to agree.
+    message: `${alert.key} resolved.
+  The monitor is still the authority: if the check still fails, this fires again on the next sweep.`,
   };
 }
