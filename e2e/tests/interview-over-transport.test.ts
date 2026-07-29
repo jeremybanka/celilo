@@ -152,11 +152,17 @@ describe('deploy interviews over a notification transport', () => {
       // will pick it up. A watch-based responder would see nothing here.
       await net.celilo(
         'events emit config.required.demo.admin_email ' +
-          `'{"scope":"demo","key":"admin_email","description":"Address for ACME"}'`,
+          // The REAL ConfigRequiredPayload shape — `module`, not `scope`.
+          // A synthetic payload is rejected as malformed by the responders
+          // that consume this family, so getting it right is the test.
+          `'{"module":"demo","key":"admin_email","type":"string","required":true,` +
+          `"description":"Address for ACME"}'`,
       );
 
       progress('running the responder', 'poll complete');
-      const poll = await net.celilo('alerts poll', 120_000);
+      // `--ask-after 0` skips the grace: this stage is about what happens when
+      // NO responder is attached, and stage 5 covers the grace itself.
+      const poll = await net.celilo('alerts poll --ask-after 0', 120_000);
 
       // The account is never linked here, so the send genuinely fails. Two
       // things must hold, and the second is the one worth an e2e:
@@ -180,10 +186,11 @@ describe('deploy interviews over a notification transport', () => {
       progress('raising a secret question', 'secret question raised');
       await net.celilo(
         'events emit secret.required.demo.api_token ' +
-          `'{"scope":"demo","key":"api_token","description":"Provider API token"}'`,
+          `'{"module":"demo","key":"api_token","type":"string","required":true,` +
+          `"description":"Provider API token"}'`,
       );
 
-      const poll = await net.celilo('alerts poll', 120_000);
+      const poll = await net.celilo('alerts poll --ask-after 0', 120_000);
 
       // Nothing naming the secret leaves celilo. Typing a credential into a
       // chat puts it in the transport's message store and the device's history
@@ -198,6 +205,76 @@ describe('deploy interviews over a notification transport', () => {
       progress.done('secret question refused');
     } catch (error) {
       stageError = 'stage 4';
+      throw error;
+    }
+  }, 300_000);
+
+  /**
+   * Two responders can see the same question: the wire bridge in `api-serve`
+   * (or a terminal responder) watches the interview families, and this
+   * transport polls an overlapping set.
+   *
+   * The bus itself is fine with that — first reply wins, the rest are
+   * audit-only stale-replies. The problem is NOISE: a phone that buzzes about
+   * a question you are already answering at a terminal is a phone you learn to
+   * ignore, and then it fails to reach you when something is actually wrong.
+   *
+   * So a question is left alone for a grace period. This proves the transport
+   * declines to race a responder it cannot even see.
+   */
+  test('stage 5: a fresh question is left for an attached responder', async () => {
+    requireStage('stage 5');
+    try {
+      progress('attaching a responder', 'responder attached');
+      // base64 rather than a heredoc: dockerExec wraps the command in an outer
+      // host shell, where heredocs and nested quotes silently mangle.
+      const values = Buffer.from(
+        JSON.stringify({ config: { 'demo.smtp_host': 'mail.iamtheinternet.org' } }),
+      ).toString('base64');
+      await net.exec('management', `echo ${values} | base64 -d > /tmp/responder-values.json`);
+
+      // Attached FIRST, on purpose: a bus watch seeds its high-water mark to
+      // MAX(id) at registration, so a responder started after the question was
+      // raised never sees it. Durations need units — a bare number is
+      // milliseconds, and `--max-duration 30` exits in 30ms.
+      await net.exec(
+        'management',
+        'nohup celilo events respond --values /tmp/responder-values.json ' +
+          '--idle-timeout 8s --max-duration 60s > /tmp/responder.log 2>&1 & echo started',
+      );
+
+      progress('raising a question while it is attached', 'question raised');
+      await net.celilo(
+        'events emit config.required.demo.smtp_host ' +
+          `'{"module":"demo","key":"smtp_host","type":"string","required":true,` +
+          `"description":"Mail relay"}'`,
+      );
+
+      // Default grace — the question is seconds old, so the transport must
+      // NOT take it. This is the assertion the whole stage exists for.
+      const poll = await net.celilo('alerts poll', 120_000);
+      expect(poll.stdout).not.toContain('smtp_host');
+      expect(poll.stdout).not.toContain('question(s) asked');
+
+      progress('waiting for the attached responder to answer', 'answered');
+      await net.waitFor(
+        async () => {
+          const tail = await net.celilo('events tail --limit 30');
+          return tail.stdout.includes('mail.iamtheinternet.org');
+        },
+        60_000,
+        'attached responder answered',
+      );
+
+      progress('checking the attached responder won', 'verified');
+      // And the transport still never asked — the question was answered by
+      // whoever was actually present, which is the entire point.
+      const after = await net.celilo('alerts poll --ask-after 0', 120_000);
+      expect(after.stdout).not.toContain('smtp_host');
+
+      progress.done('attached responder won; transport stayed quiet');
+    } catch (error) {
+      stageError = 'stage 5';
       throw error;
     }
   }, 300_000);

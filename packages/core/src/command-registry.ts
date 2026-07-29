@@ -1562,6 +1562,14 @@ export const COMMANDS: CommandDef[] = [
       {
         name: 'poll',
         description: 'Read replies off every bidirectional transport once',
+        flags: [
+          {
+            name: 'ask-after',
+            description:
+              'Seconds a deploy question must go unanswered before it is sent to a phone (default 90). A responder attached to the deploy answers in seconds; this grace stops the two racing.',
+            takesValue: true,
+          },
+        ],
       },
     ],
   },

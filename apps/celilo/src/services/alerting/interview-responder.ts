@@ -84,6 +84,40 @@ export function decideInterviewDelivery(context: InterviewContext): InterviewDel
 }
 
 /**
+ * The interview families do not share a payload shape, and the differences
+ * matter for what a human sees on a phone:
+ *
+ *   interview.required.*   { scope, key, message, ... }   `message` IS the question
+ *   config.required.*      { module, key, type, ... }     no prose; compose from module+key
+ *
+ * Reading only `scope`/`key` drops the actual question text on the family that
+ * has it, and renders the raw event type on the family that does not. Neither
+ * is something you want to read at 3am.
+ */
+export function describeQuestion(
+  eventType: string,
+  payload: Record<string, unknown>,
+): { scope: string; key: string; description?: string } {
+  const key = typeof payload.key === 'string' ? payload.key : 'value';
+  const description = typeof payload.description === 'string' ? payload.description : undefined;
+
+  // The interview family's `message` is the operator-facing question — prefer
+  // it over anything we would compose ourselves.
+  if (typeof payload.message === 'string' && payload.message.length > 0) {
+    const scope = typeof payload.scope === 'string' ? payload.scope : eventType;
+    return { scope, key: payload.message, description };
+  }
+
+  const owner =
+    typeof payload.module === 'string'
+      ? payload.module
+      : typeof payload.scope === 'string'
+        ? payload.scope
+        : eventType;
+  return { scope: owner, key, description };
+}
+
+/**
  * Render an interview question for a phone.
  *
  * The question leads, because that is the notification preview. The token

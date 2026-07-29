@@ -52,9 +52,20 @@ function writeCursor(
   }
 }
 
-export async function handleAlertsPoll(): Promise<CommandResult> {
+export async function handleAlertsPoll(
+  flags: Record<string, string | boolean> = {},
+): Promise<CommandResult> {
   const db = getDb();
   const askErrors: string[] = [];
+
+  // `--ask-after 0` asks immediately. Useful for an operator who wants a
+  // question escalated now, and for tests that would otherwise wait out the
+  // grace.
+  const raw = flags['ask-after'];
+  const askAfterSeconds = typeof raw === 'string' ? Number.parseInt(raw, 10) : null;
+  if (raw !== undefined && (askAfterSeconds === null || Number.isNaN(askAfterSeconds))) {
+    return { success: false, error: '--ask-after expects a number of seconds' };
+  }
 
   // The responder both DELIVERS unanswered questions and publishes the
   // answers. Both halves belong here: a question delivered by a process that
@@ -70,6 +81,7 @@ export async function handleAlertsPoll(): Promise<CommandResult> {
     hasTty: () => false,
     now: () => new Date(),
     ttlMs: INTERVIEW_TTL_MS,
+    askAfterMs: askAfterSeconds === null ? undefined : askAfterSeconds * 1000,
     onSendFailed: (eventType, error) => askErrors.push(`${eventType}: ${error}`),
   });
 

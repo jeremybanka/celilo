@@ -1748,7 +1748,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     }
     if (parsed.subcommand === 'poll') {
       const { handleAlertsPoll } = await import('./commands/alerts-poll');
-      return handleAlertsPoll();
+      return handleAlertsPoll(parsed.flags);
     }
     if (parsed.subcommand === 'sweep') {
       const { handleAlertsSweep } = await import('./commands/alerts-sweep');

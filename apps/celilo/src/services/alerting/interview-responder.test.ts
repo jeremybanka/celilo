@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   composeInterviewBody,
   decideInterviewDelivery,
+  describeQuestion,
   isRefusedFamily,
   parseInterviewAnswer,
 } from './interview-responder';
@@ -125,5 +126,44 @@ describe('parseInterviewAnswer', () => {
 
   test('a different token does not match', () => {
     expect(parseInterviewAnswer('ZZZZZZ value', 'K7QM2X')).toBeNull();
+  });
+});
+
+/**
+ * The families disagree on payload shape, and reading the wrong field means an
+ * operator gets the raw event type instead of the question.
+ */
+describe('describeQuestion', () => {
+  test("uses the interview family's message — it IS the question", () => {
+    const q = describeQuestion('interview.required.service.node', {
+      scope: 'service:proxmox-home-lab',
+      key: 'default_target_node',
+      message: 'Which Proxmox node should new containers land on?',
+    });
+
+    expect(q.scope).toBe('service:proxmox-home-lab');
+    expect(q.key).toBe('Which Proxmox node should new containers land on?');
+  });
+
+  // config.required carries `module`, not `scope`, and has no prose at all.
+  test('composes from module + key when there is no message', () => {
+    const q = describeQuestion('config.required.caddy.acme_email', {
+      module: 'caddy',
+      key: 'acme_email',
+      description: 'Address ACME registers with',
+      type: 'string',
+      required: true,
+    });
+
+    expect(q.scope).toBe('caddy');
+    expect(q.key).toBe('acme_email');
+    expect(q.description).toBe('Address ACME registers with');
+  });
+
+  // Never render "undefined needs: value" at 3am.
+  test('falls back to the event type rather than undefined', () => {
+    const q = describeQuestion('ensure.required.forgejo.runner', {});
+    expect(q.scope).toBe('ensure.required.forgejo.runner');
+    expect(q.key).toBe('value');
   });
 });

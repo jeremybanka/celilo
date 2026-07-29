@@ -650,9 +650,15 @@ SELECT id, type, payload FROM events
 ### D17a — A question is left alone for 90s before it reaches a phone.
 
 `remote-responder.ts` watches `interview.required.*` and answers over the wire;
-this responder polls an overlapping set of families. Both could answer the same
-question, and a phone would be paged about something the operator is already
-looking at.
+this responder polls an overlapping set of families. Both can see the same
+question.
+
+This is **not** a correctness problem — the bus already handles racing
+responders: the first reply wins and the rest are recorded as audit-only
+`stale-reply` events. It is a NOISE problem, which for an alerting channel is
+its own kind of serious: a phone that buzzes about a question you are already
+answering at your terminal is a phone you learn to ignore, and then it fails to
+reach you when something is actually wrong.
 
 Rather than coordinate, wait. A responder that is actually attached — a
 terminal, or the wire bridge in `api-serve` — answers within seconds. Only a

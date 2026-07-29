@@ -33,7 +33,11 @@ import { type Bus, defineEvents, openBus } from '@celilo/event-bus';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import type { DbClient } from '../../db/client';
 import { type Route, notificationDeliveries } from '../../db/schema';
-import { composeInterviewBody, decideInterviewDelivery } from './interview-responder';
+import {
+  composeInterviewBody,
+  decideInterviewDelivery,
+  describeQuestion,
+} from './interview-responder';
 import type { NotificationTransport } from './notifier';
 import { consumeDelivery, mintDelivery } from './tokens';
 
@@ -205,11 +209,10 @@ export function startNotificationResponder(
         }
 
         const route = opts.routes[0];
-        const payload = JSON.parse(row.payload) as {
-          scope?: string;
-          key?: string;
-          description?: string;
-        };
+        const question = describeQuestion(
+          row.type,
+          JSON.parse(row.payload) as Record<string, unknown>,
+        );
 
         const delivery = mintDelivery(opts.db, {
           kind: 'interview',
@@ -224,12 +227,7 @@ export function startNotificationResponder(
         try {
           await opts.transportFor(route).send({
             address: route.address,
-            body: composeInterviewBody({
-              scope: payload.scope ?? row.type,
-              key: payload.key ?? 'value',
-              description: payload.description,
-              token: delivery.token,
-            }),
+            body: composeInterviewBody({ ...question, token: delivery.token }),
           });
           report.asked++;
         } catch (error) {
