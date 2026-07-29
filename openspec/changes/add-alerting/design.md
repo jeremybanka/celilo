@@ -540,6 +540,43 @@ not an exploration, and a table is greppable, pipeable, and trivially rendered
 over the Remote API to the MCP surface. A TUI is a later addition that changes
 nothing structural.
 
+### D16a — The sim internet SERVES signal-cli; the download is never skipped.
+
+The signal module's ansible role downloads signal-cli from GitHub at deploy
+time, and the e2e network is sealed. Skipping the download under a test flag
+would have been a prohibited cheat — it would prove nothing about the path an
+operator actually runs.
+
+Instead the artifact is served, the way npm-registry-sim and apt-repo-sim
+already serve theirs: `Dockerfile.signal-release` fetches the tarball at BUILD
+time (on the builder's own architecture) and serves it at the same path shape
+GitHub uses, reachable at `signal-release.lab`. The module gains a
+`release_base_url` config defaulting to the real GitHub releases URL — the
+identical shape as a configurable ACME directory URL pointing at pebble.
+Production behaviour is unchanged; only the base host differs in e2e.
+
+Two things this cost, both worth recording:
+
+- **`.lab` names, not container names.** e2e containers resolve through the
+  internal resolver rather than Docker's embedded DNS, so `http://signal-cli:8080`
+  never resolves and the wait simply times out with no useful error.
+- **The `notification` capability was unreachable.** `CAPABILITY_MODULE_MAP` is
+  a hand-maintained table and `notification` was not in it, so
+  `loadNotificationTransport` reported "does not provide the notification
+  capability" for a module that plainly did. A recurrence gate now asserts that
+  every capability shipping a `defineCapabilityFunction` is in the map;
+  data-only capabilities (`apt_publish`, `celilo_event_bus`) are correctly
+  excluded, since they are read through `$capability:` variables and have
+  nothing to load.
+
+The e2e therefore deploys the module for real — which is what makes `target_ip`
+derive honestly — and asserts everything short of delivery: the sealed-network
+deploy, the derived address, the unlinked account being REPORTED failing, a
+question raised in one process being picked up by the responder in another, and
+the `secret.*` refusal happening before any transport call. Delivery to a phone
+stays unprovable for the D16 reason (SGX attestation), and the
+delivered-and-answered loop is covered against the simulator in unit tests.
+
 ### D17 — The interview responder POLLS the events table; it cannot watch.
 
 Discovered during implementation, and it is a correctness constraint rather

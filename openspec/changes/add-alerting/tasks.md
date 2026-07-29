@@ -141,7 +141,7 @@ locally first.
 - [x] 13.4 cele2e test: `e2e/tests/alerting.test.ts` — healthy module raises nothing; broken service names the failing check; degrading system resolves nothing; repair clears it. (One-page-per-machine collapse still needs a machines_reachable monitor in the topology — see D5 e2e note.)
 - [ ] 13.5 cele2e test: answer a non-secret deploy interview over the transport headlessly
 - [ ] 13.5a Run `e2e/tests/signal-contract.test.ts` under cele2e (written + harness wired via `network().withSignalCli()`; needs `cele2e build-infra` to bake the image, and #412 blocks running a top-level test by name from the repo root)
-- [ ] 13.6 `bunx tsc --noEmit`, `bunx biome check`, full `bun test`, `bun run test:integration`, `bun run test:completion` all green
+- [x] 13.6 `bunx tsc --noEmit`, `bunx biome check`, full `bun test`, `bun run test:integration`, `bun run test:completion` all green
 
 ## 14. Documentation and follow-ups
 
