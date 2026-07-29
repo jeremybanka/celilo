@@ -26,7 +26,7 @@
 
 - name: Download signal-cli
   ansible.builtin.unarchive:
-    src: "https://github.com/AsamK/signal-cli/releases/download/v{{ signal_cli_version }}/signal-cli-{{ signal_cli_version }}-Linux-native.tar.gz"
+    src: "{{ release_base_url }}/v{{ signal_cli_version }}/signal-cli-{{ signal_cli_version }}-Linux-native.tar.gz"
     dest: /opt
     remote_src: true
     owner: root

@@ -31,4 +31,6 @@ export type SignalConfig = {
   rpc_port: number;
   /** signal-cli release to install */
   signal_cli_version: string;
+  /** Where the signal-cli release tarball is fetched from. Overridable so a sealed network can serve the artifact itself rather than skipping the download — the same reason the ACME directory URL is configurable. The path below the base is fixed, so an override only changes the host. */
+  release_base_url: string;
 };

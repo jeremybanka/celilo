@@ -41,6 +41,7 @@ export class NetworkBuilder {
     dhcpClient: false,
     signalCli: false,
     signalSim: false,
+    signalRelease: false,
     observers: [],
     domain: 'iamtheinternet.org',
     ddnsPassword: 'test123',
@@ -133,6 +134,18 @@ export class NetworkBuilder {
    */
   withSignalSim(): this {
     this.config.signalSim = true;
+    return this;
+  }
+
+  /**
+   * Serve the signal-cli release tarball from the simulated internet.
+   *
+   * Needed to DEPLOY the signal module: its ansible role downloads signal-cli
+   * at deploy time, and the e2e network is sealed. Point the module at it with
+   * `module config set signal release_base_url http://signal-release.lab`.
+   */
+  withSignalRelease(): this {
+    this.config.signalRelease = true;
     return this;
   }
 

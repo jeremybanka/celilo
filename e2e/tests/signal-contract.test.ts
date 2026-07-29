@@ -24,7 +24,10 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { network, progress } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
-const SIGNAL_HOST = 'signal-cli';
+// The `.lab` name, not the container name: e2e containers resolve through
+// the internal resolver, not Docker's embedded DNS, so a bare container name
+// does not resolve and the wait would simply time out.
+const SIGNAL_HOST = 'signal-cli.lab';
 const RPC = `http://${SIGNAL_HOST}:8080/api/v1/rpc`;
 const BASE = `http://${SIGNAL_HOST}:8080`;
 

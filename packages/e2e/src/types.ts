@@ -64,6 +64,11 @@ export interface NetworkConfig {
    */
   signalSim: boolean;
   /**
+   * Serve the signal-cli release tarball from the simulated internet, so the
+   * signal module's deploy-time download resolves inside the sealed network.
+   */
+  signalRelease: boolean;
+  /**
    * Which zone the celilo management container sits in. Defaults to `internal`
    * — the single-network topology every existing test uses.
    *

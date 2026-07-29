@@ -566,6 +566,17 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
     });
   }
 
+  // --- Optional signal-cli release host ---
+  // On internet-external because that is what it models: an artifact the
+  // module downloads FROM the internet at deploy time.
+  if (config.signalRelease) {
+    services['signal-release'] = baseService({
+      build: { context: '.', dockerfile: 'docker/Dockerfile.signal-release' },
+      networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.SIGNAL_RELEASE } },
+      cap_add: ['NET_ADMIN'],
+    });
+  }
+
   // --- Optional signal-cli simulator ---
   // Same network placement as the real daemon so a test can swap one for the
   // other without touching the module's configured endpoint.

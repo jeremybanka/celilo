@@ -86,6 +86,17 @@ variables:
       description: signal-cli release to install
       source: user
 
+    - name: release_base_url
+      type: string
+      required: false
+      default: "https://github.com/AsamK/signal-cli/releases/download"
+      description: >-
+        Where the signal-cli release tarball is fetched from. Overridable so a
+        sealed network can serve the artifact itself rather than skipping the
+        download — the same reason the ACME directory URL is configurable. The
+        path below the base is fixed, so an override only changes the host.
+      source: user
+
   imports: []
 
 secrets:

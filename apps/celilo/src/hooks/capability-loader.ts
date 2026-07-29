@@ -54,37 +54,42 @@ import { loadHookConfigMap } from './load-hook-config';
  * upstream-chain wiring takes a second factory argument (`upstreamFirewall`)
  * that doesn't fit the `defineCapabilityFunction` shape.
  */
-const CAPABILITY_MODULE_MAP: Record<string, { script: string; legacyFactoryName: string }> = {
-  dns_registrar: {
-    script: 'scripts/register-host.ts',
-    legacyFactoryName: 'default',
-  },
-  firewall: {
-    script: 'scripts/firewall-functions.ts',
-    legacyFactoryName: 'createFirewall',
-  },
-  // public_web: handled via framework implementation (createPublicWeb from @celilo/capabilities)
-  idp: {
-    script: 'scripts/idp-functions.ts',
-    legacyFactoryName: 'createIdp',
-  },
-  source_forge: {
-    script: 'scripts/source-forge-functions.ts',
-    legacyFactoryName: 'createForgejoSourceForge',
-  },
-  registry_publish: {
-    script: 'scripts/registry-publish-functions.ts',
-    legacyFactoryName: 'default',
-  },
-  dhcp_server: {
-    script: 'scripts/dhcp-server-functions.ts',
-    legacyFactoryName: 'default',
-  },
-  dns_internal: {
-    script: 'scripts/dns-internal-functions.ts',
-    legacyFactoryName: 'default',
-  },
-};
+export const CAPABILITY_MODULE_MAP: Record<string, { script: string; legacyFactoryName: string }> =
+  {
+    dns_registrar: {
+      script: 'scripts/register-host.ts',
+      legacyFactoryName: 'default',
+    },
+    firewall: {
+      script: 'scripts/firewall-functions.ts',
+      legacyFactoryName: 'createFirewall',
+    },
+    // public_web: handled via framework implementation (createPublicWeb from @celilo/capabilities)
+    idp: {
+      script: 'scripts/idp-functions.ts',
+      legacyFactoryName: 'createIdp',
+    },
+    source_forge: {
+      script: 'scripts/source-forge-functions.ts',
+      legacyFactoryName: 'createForgejoSourceForge',
+    },
+    registry_publish: {
+      script: 'scripts/registry-publish-functions.ts',
+      legacyFactoryName: 'default',
+    },
+    dhcp_server: {
+      script: 'scripts/dhcp-server-functions.ts',
+      legacyFactoryName: 'default',
+    },
+    dns_internal: {
+      script: 'scripts/dns-internal-functions.ts',
+      legacyFactoryName: 'default',
+    },
+    notification: {
+      script: 'scripts/notification.ts',
+      legacyFactoryName: 'default',
+    },
+  };
 
 /**
  * Load capability function interfaces for a consuming module

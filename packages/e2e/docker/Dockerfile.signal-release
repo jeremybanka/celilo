@@ -1,0 +1,30 @@
+# The signal-cli release host — the sim internet's stand-in for the GitHub
+# releases the signal module downloads at deploy time.
+#
+# Same reason npm-registry-sim and apt-repo-sim exist: a module that fetches an
+# artifact from the internet must still be deployable inside a sealed network,
+# and the honest way to test that is to SERVE the artifact rather than to skip
+# the download. The module points at this host through its `release_base_url`
+# config, exactly as caddy points at pebble through the ACME directory URL.
+#
+# The tarball is fetched at BUILD time on the builder's own architecture (the
+# e2e network is sealed at run time, and extracting under qemu on an arm64 host
+# fails — see Dockerfile.signal-cli for the full account).
+
+ARG SIGNAL_CLI_VERSION=0.13.9
+
+FROM --platform=$BUILDPLATFORM debian:bookworm-slim AS fetch
+ARG SIGNAL_CLI_VERSION
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+# Laid out under the SAME path shape GitHub serves, so the module's URL
+# template is identical in e2e and in production — only the base host differs.
+RUN mkdir -p "/out/AsamK/signal-cli/releases/download/v${SIGNAL_CLI_VERSION}" \
+    && curl -fsSL \
+      "https://github.com/AsamK/signal-cli/releases/download/v${SIGNAL_CLI_VERSION}/signal-cli-${SIGNAL_CLI_VERSION}-Linux-native.tar.gz" \
+      -o "/out/AsamK/signal-cli/releases/download/v${SIGNAL_CLI_VERSION}/signal-cli-${SIGNAL_CLI_VERSION}-Linux-native.tar.gz"
+
+FROM nginx:alpine
+COPY --from=fetch /out /usr/share/nginx/html
+EXPOSE 80
