@@ -17,7 +17,9 @@
     "check:modules": "tsc -p tsconfig.modules.json",
     "changeset": "changeset",
     "build:deb": "bash packaging/celilo/scripts/build-deb.sh arm64 && bash packaging/celilo/scripts/build-deb.sh amd64",
-    "build:deb:bootstrap": "bash packaging/celilo-bootstrap/scripts/build-deb.sh"
+    "build:deb:bootstrap": "bash packaging/celilo-bootstrap/scripts/build-deb.sh",
+    "build:libsignal": "bash scripts/build-libsignal-deb.sh",
+    "publish:libsignal": "bash scripts/build-libsignal-deb.sh --publish"
   },
   "devDependencies": {
     "@changesets/cli": "^2.31.0",

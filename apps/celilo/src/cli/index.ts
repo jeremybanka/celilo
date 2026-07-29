@@ -178,6 +178,11 @@ Usage:
 Commands:
   status                   Show system and module status
   audit                    Top-level alias for 'system audit'
+  alerts                   View alerts raised by monitors
+  monitor                  Manage what celilo watches (health checks on a schedule)
+  person                   Manage people celilo can reach
+  route                    Manage how each person is reached (transport + address)
+  escalation-policy        Manage who gets paged, and in what order
   events                   SQLite event-bus operations (status, tail, run dispatcher, etc.)
   capability               View registered module capabilities
   dns                      View DNS bookkeeping (registrations ledger)
@@ -1706,6 +1711,59 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
           error: `Unknown subscribers subcommand: ${parsed.subcommand}\n\nRun "celilo subscribers --help" for usage.`,
         };
     }
+  }
+
+  if (parsed.command === 'person') {
+    const { handlePerson } = await import('./commands/notify-config');
+    return handlePerson(parsed.subcommand, parsed.args, parsed.flags);
+  }
+
+  if (parsed.command === 'route') {
+    const { handleRoute } = await import('./commands/notify-config');
+    return handleRoute(parsed.subcommand, parsed.args, parsed.flags);
+  }
+
+  if (parsed.command === 'escalation-policy') {
+    const { handleEscalationPolicy } = await import('./commands/notify-config');
+    return handleEscalationPolicy(parsed.subcommand, parsed.args, parsed.flags);
+  }
+
+  if (parsed.command === 'monitor') {
+    const { handleMonitor } = await import('./commands/monitor');
+    return handleMonitor(parsed.subcommand, parsed.args, parsed.flags);
+  }
+
+  if (parsed.command === 'alerts') {
+    if (parsed.subcommand === 'ack') {
+      const { handleAlertsAck } = await import('./commands/alerts-act');
+      return handleAlertsAck(parsed.args, parsed.flags);
+    }
+    if (parsed.subcommand === 'silence') {
+      const { handleAlertsSilence } = await import('./commands/alerts-act');
+      return handleAlertsSilence(parsed.args, parsed.flags);
+    }
+    if (parsed.subcommand === 'resolve') {
+      const { handleAlertsResolve } = await import('./commands/alerts-act');
+      return handleAlertsResolve(parsed.args);
+    }
+    if (parsed.subcommand === 'poll') {
+      const { handleAlertsPoll } = await import('./commands/alerts-poll');
+      return handleAlertsPoll(parsed.flags);
+    }
+    if (parsed.subcommand === 'sweep') {
+      const { handleAlertsSweep } = await import('./commands/alerts-sweep');
+      return handleAlertsSweep();
+    }
+    if (!parsed.subcommand || parsed.subcommand === 'list') {
+      const alertsFlagError = checkFlags('alerts', 'list', parsed.flags, parsed.args);
+      if (alertsFlagError) return alertsFlagError;
+      const { handleAlertsList } = await import('./commands/alerts-list');
+      return handleAlertsList(parsed.args, parsed.flags);
+    }
+    return {
+      success: false,
+      error: `Unknown alerts subcommand: ${parsed.subcommand}\n\nUse: list, ack, silence, resolve, sweep, poll`,
+    };
   }
 
   if (parsed.command === 'storage') {

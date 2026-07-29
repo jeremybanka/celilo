@@ -268,14 +268,25 @@ export async function deployModule(
     await import('./celilo-events');
   const { startOperation, completeOperation, failOperation } = await import('./module-operations');
 
+  const { closeDeployWindows, ensureMonitorOnDeploy, openDeployWindow } = await import(
+    './alerting/deploy-hooks'
+  );
+
   const opId = startOperation(moduleId, 'deploy');
   emitDeployStarted({ module: moduleId, startedAt });
+
+  // A deploy restarts services, which fails their own health checks. Without
+  // this the operator is paged about the deploy they are personally running.
+  openDeployWindow(db, moduleId, new Date());
 
   let result: DeployResult;
   try {
     result = await deployModuleImpl(moduleId, db, options);
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
+    // Close on the failure path too: a window left open would silence this
+    // module forever, which is far worse than a few noisy alerts.
+    closeDeployWindows(db, moduleId, new Date());
     failOperation(opId, err);
     emitDeployFailed({
       module: moduleId,
@@ -287,7 +298,13 @@ export async function deployModule(
   }
 
   const durationMs = Math.max(0, Date.now() - startedAt);
+  closeDeployWindows(db, moduleId, new Date());
+
   if (result.success) {
+    // A module that declares a suggested interval starts being watched on its
+    // first successful deploy — watching is the default, not a thing to
+    // remember.
+    ensureMonitorOnDeploy(db, moduleId);
     completeOperation(opId);
     emitDeployCompleted({ module: moduleId, startedAt, durationMs });
   } else {

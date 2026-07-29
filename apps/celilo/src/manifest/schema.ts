@@ -273,6 +273,65 @@ export const LifecycleHookSchema = z.object({
 });
 
 /**
+ * Floor for a module's suggested `health_check` interval.
+ *
+ * The monitor sweep rides the event bus's fixed `timer.tick.5m`
+ * (packages/event-bus/src/timer.ts), so an interval below five minutes
+ * cannot be honoured — it would silently round up. Rejecting it at manifest
+ * validation is better than accepting a promise celilo can't keep.
+ */
+export const MONITOR_INTERVAL_FLOOR_MINUTES = 5;
+
+const DURATION_PATTERN = /^(\d+)(m|h|d)$/;
+
+/**
+ * Parse a duration string (`15m`, `1h`, `1d`) to whole minutes.
+ * Returns null when the string is not a well-formed duration.
+ */
+export function parseIntervalMinutes(value: string): number | null {
+  const match = DURATION_PATTERN.exec(value);
+  if (!match) return null;
+  const amount = Number.parseInt(match[1], 10);
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  const unit = match[2];
+  if (unit === 'm') return amount;
+  if (unit === 'h') return amount * 60;
+  return amount * 60 * 24;
+}
+
+/**
+ * `health_check` accepts everything a lifecycle hook does, plus an optional
+ * `interval` — the module author's SUGGESTED monitoring cadence.
+ *
+ * It is only a suggestion: the operator's `monitors` row is the effective
+ * schedule and survives module upgrades (openspec/changes/add-alerting
+ * design D3). A module that omits it is simply not monitored until an
+ * operator creates a monitor by hand.
+ */
+export const HealthCheckHookSchema = LifecycleHookSchema.extend({
+  interval: z
+    .string()
+    .optional()
+    .superRefine((value, ctx) => {
+      if (value === undefined) return;
+      const minutes = parseIntervalMinutes(value);
+      if (minutes === null) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Invalid health_check interval "${value}". Use a duration like "15m", "1h", or "1d".`,
+        });
+        return;
+      }
+      if (minutes < MONITOR_INTERVAL_FLOOR_MINUTES) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `health_check interval "${value}" is below the ${MONITOR_INTERVAL_FLOOR_MINUTES}m floor — the monitor sweep runs on a ${MONITOR_INTERVAL_FLOOR_MINUTES}-minute grid and cannot run it more often. Use "${MONITOR_INTERVAL_FLOOR_MINUTES}m" or longer.`,
+        });
+      }
+    }),
+});
+
+/**
  * Build-bus upstream-publish hook. Fires when a publish event lands
  * on the local event bus from the receiver daemon
  * ([[openspec/changes/build-bus-poll-cd/proposal.md]] Phase 4). Each module can declare multiple
@@ -535,7 +594,7 @@ export const ModuleManifestSchema = z
         container_created: LifecycleHookSchema.optional(),
         on_install: LifecycleHookSchema.optional(),
         on_uninstall: LifecycleHookSchema.optional(),
-        health_check: LifecycleHookSchema.optional(),
+        health_check: HealthCheckHookSchema.optional(),
         validate_config: LifecycleHookSchema.optional(),
         on_backup: LifecycleHookSchema.optional(),
         on_backup_analyze: LifecycleHookSchema.optional(),

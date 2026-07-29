@@ -35,6 +35,8 @@ export const SIMULATOR_IPS = {
   APT_REPO: '100.64.0.60',
   /** MinIO S3-compatible object storage — backup/restore target (replaces AWS S3 in tests). Reachable at http://minio.lab. */
   MINIO: '100.64.0.61',
+  /** signal-cli release host — serves the tarball the signal module downloads at deploy time. */
+  SIGNAL_RELEASE: '100.64.0.62',
   /** Pebble ACME server (replaces production Let's Encrypt). */
   PEBBLE: '100.64.0.100',
 } as const;

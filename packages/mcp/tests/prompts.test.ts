@@ -14,12 +14,15 @@ async function connect(config: Config): Promise<Client> {
 
 const CONFIG: Config = { server: 's', defaultUser: 'u', roKeyPath: '/keys/ro' };
 
-test('the five D5 prompts are registered', async () => {
+test('the guided prompts are registered', async () => {
   const client = await connect(CONFIG);
   const { prompts } = await client.listPrompts();
   expect(prompts.map((p) => p.name).sort()).toEqual([
     'assess-fleet-health',
     'deploy-a-module',
+    // Added with alerting: an agent should be able to walk an operator through
+    // setup rather than improvising the CLI shape.
+    'set-up-alerting',
     'troubleshoot-failed-deploy',
     'upgrade-apt-packages',
     'upgrade-npm-modules',

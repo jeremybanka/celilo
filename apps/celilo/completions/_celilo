@@ -18,14 +18,45 @@ _celilo() {
         status)
           # No additional arguments
           ;;
+        audit)
+          _arguments \
+            '--json[Output a stable JSON schema instead of the human-readable table]' \
+            '--tui[Force the interactive TUI (default when stdout is a terminal)]' \
+            '--no-tui[Force the static text report even when stdout is a terminal]' \
+            '--theme[TUI color theme (dark|light); defaults to dark]:theme:'
+          ;;
+        api)
+          _celilo_api
+          ;;
+        events)
+          _celilo_events
+          ;;
+        dns)
+          _celilo_dns
+          ;;
         capability)
           _celilo_capability
           ;;
-        plugin)
-          _celilo_plugin
+        publish)
+          _arguments \
+            '--dry-run[Preflight report only — no publishing, no file changes]' \
+            '--release-touch[Auto-touch drifted module manifests with a fresh release marker, then exit]' \
+            '--allow-stale[Bypass workspace and module stale-version safeguards]' \
+            '--yes[Auto-confirm every prompt (also -y). Does NOT bypass safety gates.]' \
+            '--alpha[Publish X.Y.Z-alpha.N to npm @alpha dist-tag (consumer-first iteration mode)]' \
+            '--track-alpha[Force-pin just-published alphas into the bun global install (requires --alpha)]' \
+            '--alpha-modules[Also publish module +N revisions in alpha mode (requires --alpha; default skips Phase 4)]' \
+            '--promote[Graduate a named alpha to its base X.Y.Z (e.g. --promote @celilo/e2e@0.7.14-alpha.3)]:promote:' \
+            '--skip-changesets[Skip the pending-changesets prompt; publish current package.json versions as-is]'
           ;;
-        secret)
-          _celilo_secret
+        registry)
+          _celilo_registry
+          ;;
+        token)
+          _celilo_token
+          ;;
+        module)
+          _celilo_module
           ;;
         service)
           _celilo_service
@@ -39,13 +70,52 @@ _celilo() {
         package)
           _arguments \
             '--output[Output file path]:output:_files' \
-            '1:Plugin source directory:_files -/'
+            '1:Module source directory:_files -/'
+          ;;
+        apt-upgrade)
+          # No additional arguments
           ;;
         ipam)
           _celilo_ipam
           ;;
+        proxmox)
+          _celilo_proxmox
+          ;;
+        subscribers)
+          _celilo_subscribers
+          ;;
+        person)
+          _celilo_person
+          ;;
+        route)
+          _celilo_route
+          ;;
+        escalation-policy)
+          _celilo_escalation-policy
+          ;;
+        monitor)
+          _celilo_monitor
+          ;;
+        alerts)
+          _celilo_alerts
+          ;;
+        storage)
+          _celilo_storage
+          ;;
+        backup)
+          _celilo_backup
+          ;;
+        restore)
+          _arguments \
+            '--from[Path to the .backup file]:from:' \
+            '--force[Override non-destructive pre-flight (clobbers existing state)]' \
+            '1:Path to the .backup file (also accepted via --from):_files'
+          ;;
         completion)
           _celilo_completion
+          ;;
+        commands)
+          _arguments '--json[Serialize the full command tree (COMMANDS) as JSON]'
           ;;
         help)
           # No additional arguments
@@ -57,17 +127,251 @@ _celilo() {
 
 _celilo_commands() {
   local commands=(
-    'status:Show system and plugin status'
-    'capability:View registered plugin capabilities'
-    'plugin:Manage plugins (import, generate, configure)'
-    'secret:Manage plugin secrets'
+    'status:Show system and module status'
+    'audit:Top-level alias for `system audit`'
+    'api:Manage remote-API access (principals, grants, authorized_keys)'
+    'events:SQLite event-bus operations (status, tail, run dispatcher, etc.)'
+    'dns:View DNS bookkeeping (registrations ledger)'
+    'capability:View registered module capabilities'
+    'publish:Publish workspace packages to npm, bump consumer pins, refresh global install, and ship modules to celilo.computer'
+    'registry:Administer the module registry (append-safe publish-token management)'
+    'token:Manage contributor identity tokens (idp-issued per-user publish tokens)'
+    'module:Manage modules (import, generate, configure)'
     'service:Manage container services (Proxmox, DigitalOcean)'
     'machine:Manage existing machines (Raspberry Pi, VPS, bare metal)'
     'system:System configuration and initialization'
-    'package:Create plugin packages (.netapp files)'
+    'package:Create module packages (.netapp files)'
+    'apt-upgrade:Upgrade the celilo apt packages (celilo, celilo-bootstrap) and apply pending DB migrations. For the deb-installed management server.'
     'ipam:IP address management (allocate, reserve, release)'
+    'proxmox:Proxmox cluster introspection (nodes, capacity, instance sizing)'
+    'subscribers:Manage build-bus subscribers (cross-machine publish-event delivery)'
+    'person:Manage people celilo can reach'
+    'route:Manage how each person is reached (transport + address)'
+    'escalation-policy:Manage who gets paged, and in what order'
+    'monitor:Manage what celilo watches (health checks on a schedule)'
+    'alerts:View and manage alerts raised by monitors'
+    'storage:Manage backup storage destinations'
+    'backup:Create and manage backups'
+    'restore:Restore a celilo-mgmt backup from a local artifact file (fresh-bootstrap path)'
     'completion:Generate shell completion scripts'
+    'commands:Print the CLI command registry (machine-readable; drives @celilo/mcp)'
     'help:Show help information'
+  )
+  _describe 'command' commands
+}
+
+_celilo_api() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_celilo_api_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        grant)
+          _arguments \
+            '--key[SSH public key, or path to a .pub file]:key:_files' \
+            '--can[Comma-separated grants (e.g. module\:deploy,service\:*)]:can:' \
+            '1:Principal name (kebab-case):_files'
+          ;;
+        list)
+          # No additional arguments
+          ;;
+        revoke)
+          _arguments '1:Principal name:_files'
+          ;;
+        authorized-keys)
+          # No additional arguments
+          ;;
+        key)
+          _celilo_api_key
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_celilo_api_commands() {
+  local commands=(
+    'grant:Grant or replace API access for a principal'
+    'list:List API principals and their grants'
+    'revoke:Revoke API access for a principal'
+    'authorized-keys:Print the API account'\''s authorized_keys (forced-command lines)'
+    'key:Client-side key management'
+  )
+  _describe 'command' commands
+}
+
+_celilo_api_key() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_celilo_api_key_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        new)
+          _arguments '1:Principal name for the key:_files'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_celilo_api_key_commands() {
+  local commands=(
+    'new:Generate a new API keypair and print enrollment steps'
+  )
+  _describe 'command' commands
+}
+
+_celilo_events() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_celilo_events_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        status)
+          # No additional arguments
+          ;;
+        tail)
+          _arguments \
+            '--type[Filter by event type]:type:' \
+            '--limit[Max events to return]:limit:'
+          ;;
+        list-subscribers)
+          # No additional arguments
+          ;;
+        resync-subscriptions)
+          # No additional arguments
+          ;;
+        list-pending)
+          _arguments \
+            '--subscriber[Restrict to a subscriber by name]:subscriber:' \
+            '--limit[Max rows to return]:limit:'
+          ;;
+        drain)
+          _arguments '--concurrency[Max parallel handlers]:concurrency:'
+          ;;
+        run)
+          _arguments \
+            '--poll-ms[Polling interval in ms]:poll-ms:' \
+            '--concurrency[Max parallel handlers]:concurrency:' \
+            '--halt-on-recovery[Refuse to start if a prior crash is detected]'
+          ;;
+        emit)
+          _arguments \
+            '--dedup-key[Idempotency key]:dedup-key:' \
+            '--emitted-by[Audit tag]:emitted-by:' \
+            '1:Event type:_files' \
+            '2:Payload as JSON (optional):_files'
+          ;;
+        reply)
+          _arguments \
+            '--emitted-by[Responder identity for the reply audit trail]:emitted-by:' \
+            '1:Query event id from `tail`:_files' \
+            '2:Answer as JSON (e.g. '\''"foo"'\'', '\''8080'\'', '\''["a"]'\''):_files'
+          ;;
+        ack)
+          _arguments \
+            '--subscriber[Subscriber id (auto-detected when running under the dispatcher)]:subscriber:' \
+            '1:Event id from `tail`:_files'
+          ;;
+        fail)
+          _arguments \
+            '--error[Failure message]:error:' \
+            '--no-retry[Abandon immediately instead of retrying]' \
+            '--subscriber[Subscriber id]:subscriber:' \
+            '1:Event id from `tail`:_files'
+          ;;
+        repair)
+          # No additional arguments
+          ;;
+        resume)
+          # No additional arguments
+          ;;
+        respond)
+          _arguments \
+            '--values[JSON file with config/secrets/ensures map; switches to non-interactive mode]:values:_files' \
+            '--idle-timeout[Exit when bus is quiet for this duration (e.g. 30s, 2m)]:idle-timeout:' \
+            '--max-duration[Hard ceiling on responder runtime (e.g. 10m)]:max-duration:' \
+            '--emittedBy[Identifier for the emittedBy audit field on replies]:emittedBy:'
+          ;;
+        install-daemon)
+          _arguments \
+            '--celilo-path[Override the celilo binary path (default\: Bun.which("celilo"))]:celilo-path:_files' \
+            '--poll-ms[Polling interval in ms]:poll-ms:' \
+            '--concurrency[Max parallel handlers]:concurrency:' \
+            '--system[System scope\: /etc/systemd/system unit or /Library/LaunchDaemons plist, run as the celilo state-dir owner (management-plane shape)]' \
+            '--print[Render the unit to stdout without writing it (used by the celilo-mgmt role)]'
+          ;;
+        uninstall-daemon)
+          _arguments '--system[Target the system-scope unit]'
+          ;;
+        show-daemon)
+          _arguments '--system[Target the system-scope unit]'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_celilo_events_commands() {
+  local commands=(
+    'status:Print bus health as JSON'
+    'tail:Recent events as JSON'
+    'list-subscribers:List persistent bus subscribers'
+    'resync-subscriptions:Rebuild subscribers from deployed modules'\'' manifests (after a restore/migration)'
+    'list-pending:List pending deliveries'
+    'drain:Process pending deliveries once and return'
+    'run:Run the long-running dispatcher in the foreground'
+    'emit:Emit an event (operator/test path; bypasses schema)'
+    'reply:Answer one pending interview query by event id (config/secret/ensure)'
+    'ack:Mark a running delivery succeeded'
+    'fail:Mark a running delivery failed'
+    'repair:Run the crash-recovery sweep without starting the dispatcher'
+    'resume:Acknowledge halt-on-recovery (alias for repair)'
+    'respond:Answer config/secret/ensure prompts for a deploy running in another shell'
+    'install-daemon:Write a systemd/launchd unit for the dispatcher'
+    'uninstall-daemon:Remove the installed supervisor unit'
+    'show-daemon:Print the currently installed unit file'
+  )
+  _describe 'command' commands
+}
+
+_celilo_dns() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_celilo_dns_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        registrations)
+          _arguments '--provider[Only show registrations owned by one provider module]:provider:(module_ids)'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_celilo_dns_commands() {
+  local commands=(
+    'registrations:List the DNS registration ledger'
   )
   _describe 'command' commands
 }
@@ -102,12 +406,153 @@ _celilo_capability_commands() {
   _describe 'command' commands
 }
 
-_celilo_plugin() {
+_celilo_registry() {
   local curcontext="$curcontext" state line
   typeset -A opt_args
 
   _arguments -C \
-    '1: :_celilo_plugin_commands' \
+    '1: :_celilo_registry_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        token)
+          _celilo_registry_token
+          ;;
+        owner)
+          _celilo_registry_owner
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_celilo_registry_commands() {
+  local commands=(
+    'token:Manage the celilo-registry publish_tokens list (append-safe)'
+    'owner:Administer the module-owner table (who may publish which module names)'
+  )
+  _describe 'command' commands
+}
+
+_celilo_registry_token() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_celilo_registry_token_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        add)
+          _arguments '1:Publish token to append:_files'
+          ;;
+        rm)
+          _arguments '1:Publish token to remove:_files'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_celilo_registry_token_commands() {
+  local commands=(
+    'add:Append a publish token without clobbering existing holders'
+    'rm:Remove one publish token, leaving the rest intact'
+  )
+  _describe 'command' commands
+}
+
+_celilo_registry_owner() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_celilo_registry_owner_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        list)
+          _arguments '--registry[Registry URL]:registry:'
+          ;;
+        show)
+          _arguments \
+            '--registry[Registry URL]:registry:' \
+            '1:Module name to look up:_files'
+          ;;
+        set)
+          _arguments \
+            '--registry[Registry URL]:registry:' \
+            '1:Module name to reassign:_files' \
+            '2:New owner subject (idp sub):_files'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_celilo_registry_owner_commands() {
+  local commands=(
+    'list:List the whole module-owner table'
+    'show:Show the owner of one module name'
+    'set:Reassign a module name to a new owner (admin)'
+  )
+  _describe 'command' commands
+}
+
+_celilo_token() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_celilo_token_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        obtain)
+          _arguments \
+            '--user[The idp user the token is bound to]:user:' \
+            '--identifier[Token identifier (default\: celilo-publish-<user>)]:identifier:' \
+            '--description[Human-readable description shown in the idp]:description:' \
+            '1:The idp user the token is bound to:_files'
+          ;;
+        list)
+          _arguments \
+            '--user[The idp user whose tokens to list]:user:' \
+            '1:The idp user whose tokens to list:_files'
+          ;;
+        revoke)
+          _arguments \
+            '--identifier[Token identifier to revoke]:identifier:' \
+            '1:Token identifier to revoke:_files'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_celilo_token_commands() {
+  local commands=(
+    'obtain:Mint (or return) a per-user API token bound to an idp identity'
+    'list:List a user'\''s API tokens (metadata only, never the secret)'
+    'revoke:Revoke a token by identifier; the next publish with it is denied'
+  )
+  _describe 'command' commands
+}
+
+_celilo_module() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_celilo_module_commands' \
     '*::arg:->args'
 
   case $state in
@@ -115,84 +560,158 @@ _celilo_plugin() {
       case $line[1] in
         import)
           _arguments \
+            '--registry[Registry URL (overrides default celilo.computer)]:registry:' \
             '--target[Target directory]:target:_directories' \
             '--auto-generate-secrets[Auto-generate capability secrets]' \
             '--skip-verify[Skip package signature verification]' \
-            '1:Plugin path:_files -/'
+            '--accept-aspects[Auto-approve any base-module aspect declared by the imported module (non-interactive contexts; CI; e2e)]' \
+            '1:Module name (registry) or filesystem path:_files -/'
           ;;
         list)
-          # No additional arguments
+          _arguments '--json[Output the module roster as stable JSON]'
           ;;
         remove)
           _arguments \
             '--force[Skip confirmation for infrastructure destruction]' \
-            '1:Plugin ID:_celilo_plugin_ids'
+            '1:Module ID:_celilo_module_ids'
+          ;;
+        update)
+          _arguments \
+            '--skip-verify[Skip package signature verification]' \
+            '*:Path to updated module source (omit to sweep registry):_files -/'
           ;;
         upgrade)
-          _arguments '*:Path to updated plugin source:_files -/'
+          _arguments \
+            '--registry[Registry URL (defaults to configured registry)]:registry:' \
+            '1:Module ID (omit to poll all auto_upgrade modules):_celilo_module_ids'
+          ;;
+        verify)
+          _arguments '1:Module ID:_celilo_module_ids'
           ;;
         audit)
-          _arguments '1:Plugin ID:_celilo_plugin_ids'
+          _arguments '1:Module ID:_celilo_module_ids'
           ;;
         config)
-          _celilo_plugin_config
+          _celilo_module_config
+          ;;
+        secret)
+          _celilo_module_secret
           ;;
         show-config)
-          _arguments '1:Plugin ID:_celilo_plugin_ids'
+          _arguments '1:Module ID:_celilo_module_ids'
           ;;
         show-zone)
-          _arguments '1:Plugin ID:_celilo_plugin_ids'
+          _arguments '1:Module ID:_celilo_module_ids'
           ;;
         build)
-          _arguments '1:Plugin ID:_celilo_plugin_ids'
+          _arguments '1:Module ID:_celilo_module_ids'
           ;;
         generate)
           _arguments \
             '--output[Output directory]:output:_directories' \
-            '1:Plugin ID:_celilo_plugin_ids'
+            '1:Module ID:_celilo_module_ids'
           ;;
         deploy)
-          _arguments '1:Plugin ID:_celilo_plugin_ids'
+          _arguments \
+            '--debug[Enable debug mode]' \
+            '--preflight[Run pre-flight validation only (no deployment)]' \
+            '--verbose[Keep all sub-events visible (no collapse-on-success); useful for debugging slow steps]' \
+            '--stop-after-interview[Exit cleanly after the initial config + secrets interview (no terraform/ansible/hooks). Manual validation of the bus-mediated interview path.]' \
+            '1:Module ID:_celilo_module_ids'
+          ;;
+        validate)
+          _arguments '1:Module ID:_celilo_module_ids'
           ;;
         status)
-          _arguments '1:Plugin ID:_celilo_plugin_ids'
+          _arguments '1:Module ID:_celilo_module_ids'
+          ;;
+        where)
+          _arguments \
+            '--json[Output host discovery as stable JSON]' \
+            '1:Module ID:_celilo_module_ids'
+          ;;
+        logs)
+          _arguments \
+            '--tail[Show last N lines]:tail:' \
+            '--last[Show only the most recent deploy run]' \
+            '1:Module ID:_celilo_module_ids'
           ;;
         health)
           _arguments \
             '--json[Machine-readable JSON output]' \
             '--debug[Show detailed check output]' \
-            '1:Plugin ID (optional):_celilo_plugin_ids'
+            '1:Module ID (optional):_celilo_module_ids'
+          ;;
+        run-hook)
+          _arguments \
+            '--debug[Run with visible browser (Playwright hooks)]' \
+            '1:Module ID:_celilo_module_ids' \
+            '2:Hook name (e.g., on_install, health_check):_files'
+          ;;
+        search)
+          _arguments \
+            '--registry[Registry URL]:registry:' \
+            '--limit[Max results]:limit:' \
+            '1:Search query (optional):_files'
+          ;;
+        publish)
+          _arguments \
+            '--token[Publish token]:token:' \
+            '--registry[Registry URL]:registry:' \
+            '--revision[Package revision number]:revision:' \
+            '--message[One-line release note stamped into release.json]:message:' \
+            '--allow-dirty[Bypass the clean-working-tree check (emergency publish)]' \
+            '--allow-stale[Skip the manifest-vs-src stale-check (use sparingly)]' \
+            '1:One or more module directories (shell-glob ./modules/* works):_files -/'
+          ;;
+        backup)
+          _arguments \
+            '--force[Ignore schedule, back up now]' \
+            '--now[Ignore schedule, back up now (alias for --force)]' \
+            '--storage[Storage destination ID]:storage:' \
+            '--no-interactive[Non-interactive mode (for cron)]' \
+            '1:Module ID (optional, backs up all if omitted):_celilo_module_ids'
           ;;
       esac
       ;;
   esac
 }
 
-_celilo_plugin_commands() {
+_celilo_module_commands() {
   local commands=(
-    'import:Import plugin from directory or package'
-    'list:List all installed plugins'
-    'remove:Remove a plugin and its data'
-    'upgrade:Update plugin code while preserving state'
-    'audit:Verify plugin integrity'
-    'config:Get or set plugin configuration'
+    'import:Import a module from the registry (bare name) or from a local path (./, /, ~, or *.netapp)'
+    'list:List all installed modules'
+    'remove:Remove a module and its data'
+    'update:Update modules. No args = sweep registry (auto-apply non-breaking, prompt for breaking). With args = update from local path(s).'
+    'upgrade:Upgrade a module to its latest registry version\: update → backup (posture-gated) → deploy → verify. No id = the CD poll\: upgrade every auto_upgrade module with a newer version.'
+    'verify:Verify module integrity (signature + checksums)'
+    'audit:DEPRECATED — use `module verify` instead'
+    'config:Get or set module configuration'
+    'secret:Manage module secrets'
     'show-config:Show all configuration including derived values'
-    'show-zone:Show plugin network zone and config'
-    'build:Execute plugin build scripts'
+    'show-zone:Show module network zone and config'
+    'build:Execute module build scripts'
     'generate:Generate infrastructure code'
-    'deploy:Deploy plugin to infrastructure'
-    'status:Show detailed plugin status'
-    'health:Run health checks on deployed plugins'
+    'deploy:Deploy module to infrastructure'
+    'validate:Pre-flight check\: validate module is ready for deployment'
+    'status:Show detailed module status'
+    'where:Show which host(s) serve a module (host discovery)'
+    'logs:Show deploy logs for a module'
+    'health:Run health checks on deployed modules'
+    'run-hook:Run a module hook (e.g., retry on_install after fixing an issue)'
+    'search:Search the module registry'
+    'publish:Build and publish one or more modules to the registry'
+    'backup:Create a backup of a module'\''s data (invokes its on_backup hook)'
   )
   _describe 'command' commands
 }
 
-_celilo_plugin_config() {
+_celilo_module_config() {
   local curcontext="$curcontext" state line
   typeset -A opt_args
 
   _arguments -C \
-    '1: :_celilo_plugin_config_commands' \
+    '1: :_celilo_module_config_commands' \
     '*::arg:->args'
 
   case $state in
@@ -200,13 +719,13 @@ _celilo_plugin_config() {
       case $line[1] in
         set)
           _arguments \
-            '1:Plugin ID:_celilo_plugin_ids' \
+            '1:Module ID:_celilo_module_ids' \
             '2:Config key:_celilo_config_keys' \
-            '3:Config value:'
+            '3:Config value:_files'
           ;;
         get)
           _arguments \
-            '1:Plugin ID:_celilo_plugin_ids' \
+            '1:Module ID:_celilo_module_ids' \
             '2:Config key:_celilo_config_keys'
           ;;
       esac
@@ -214,7 +733,7 @@ _celilo_plugin_config() {
   esac
 }
 
-_celilo_plugin_config_commands() {
+_celilo_module_config_commands() {
   local commands=(
     'set:Set configuration value'
     'get:Get configuration value'
@@ -222,35 +741,35 @@ _celilo_plugin_config_commands() {
   _describe 'command' commands
 }
 
-_celilo_secret() {
+_celilo_module_secret() {
   local curcontext="$curcontext" state line
   typeset -A opt_args
 
   _arguments -C \
-    '1: :_celilo_secret_commands' \
+    '1: :_celilo_module_secret_commands' \
     '*::arg:->args'
 
   case $state in
     args)
       case $line[1] in
-        list)
-          _arguments '1:Plugin ID:_celilo_plugin_ids'
-          ;;
         set)
           _arguments \
-            '1:Plugin ID:_celilo_plugin_ids' \
-            '2:Secret name:' \
-            '3:Secret value:'
+            '1:Module ID:_celilo_module_ids' \
+            '2:Secret name:_files' \
+            '3:Secret value:_files'
+          ;;
+        list)
+          _arguments '1:Module ID:_celilo_module_ids'
           ;;
       esac
       ;;
   esac
 }
 
-_celilo_secret_commands() {
+_celilo_module_secret_commands() {
   local commands=(
-    'list:List all secrets for a plugin'
-    'set:Set plugin secret'
+    'set:Set encrypted secret'
+    'list:List module secrets'
   )
   _describe 'command' commands
 }
@@ -270,7 +789,9 @@ _celilo_service() {
           _celilo_service_add
           ;;
         list)
-          _arguments '--zone[Filter by zone]:zone:(dmz app secure internal external)'
+          _arguments \
+            '--zone[Filter by zone]:zone:(dmz app secure internal external)' \
+            '--json[Output configured services as JSON (id, name, provider, zones)]'
           ;;
         verify)
           _arguments '1:Service ID:_celilo_service_ids'
@@ -279,6 +800,9 @@ _celilo_service() {
           _arguments \
             '--force[Skip confirmation]' \
             '1:Service ID:_celilo_service_ids'
+          ;;
+        reconfigure)
+          _arguments '1:Service ID:_celilo_service_ids'
           ;;
         config)
           _celilo_service_config
@@ -294,6 +818,7 @@ _celilo_service_commands() {
     'list:List all container services'
     'verify:Re-verify a container service connection'
     'remove:Remove a container service'
+    'reconfigure:Re-run configuration interview for a service'
     'config:Get or set service configuration'
   )
   _describe 'command' commands
@@ -313,15 +838,15 @@ _celilo_service_add() {
         proxmox)
           _arguments \
             '--api-url[Proxmox API URL]:api-url:' \
-            '--token-id[API token ID]:token-id:' \
-            '--token-secret[API token secret]:token-secret:' \
+            '--api-token-id[API token ID (or $PROXMOX_API_TOKEN_ID)]:api-token-id:' \
+            '--api-token-secret[API token secret (or $PROXMOX_API_TOKEN_SECRET)]:api-token-secret:' \
             '--node[Target node]:node:' \
             '--zone[Network zone]:zone:(dmz app secure internal)' \
             '--name[Service name]:name:'
           ;;
         digitalocean)
           _arguments \
-            '--api-token[DigitalOcean API token]:api-token:' \
+            '--api-token[DigitalOcean API token (or $DIGITALOCEAN_API_TOKEN)]:api-token:' \
             '--region[Region]:region:' \
             '--zone[Network zone]:zone:(dmz app secure external)' \
             '--name[Service name]:name:'
@@ -353,13 +878,13 @@ _celilo_service_config() {
         get)
           _arguments \
             '1:Service ID:_celilo_service_ids' \
-            '2:Config key:'
+            '2:Config key:_files'
           ;;
         set)
           _arguments \
             '1:Service ID:_celilo_service_ids' \
-            '2:Config key:' \
-            '3:Config value:'
+            '2:Config key:_files' \
+            '3:Config value:_files'
           ;;
       esac
       ;;
@@ -391,7 +916,9 @@ _celilo_machine() {
             '--ssh-user[SSH username]:ssh-user:' \
             '--ssh-key-file[SSH private key file]:ssh-key-file:_files' \
             '--zone[Network zone]:zone:(dmz app secure internal external)' \
-            '--name[Machine name]:name:'
+            '--name[Machine name]:name:' \
+            '--earmark[Earmark machine for a specific module]:earmark:' \
+            '--local[This box itself — deploy over Ansible local connection (no SSH/key). Implied by ip 127.0.0.1.]'
           ;;
         list)
           _arguments '--zone[Filter by zone]:zone:(dmz app secure internal external)'
@@ -404,6 +931,12 @@ _celilo_machine() {
             '--force[Skip confirmation]' \
             '1:Machine hostname:_celilo_machine_hostnames'
           ;;
+        earmark)
+          _arguments \
+            '--clear[Clear the earmark]' \
+            '1:Machine hostname or IP:_celilo_machine_hostnames' \
+            '2:Module ID to earmark for:_celilo_module_ids'
+          ;;
       esac
       ;;
   esac
@@ -413,8 +946,9 @@ _celilo_machine_commands() {
   local commands=(
     'add:Add an existing machine to the pool'
     'list:List all machines'
-    'status:Show machine status and assigned plugins'
+    'status:Show machine status and assigned modules'
     'remove:Remove a machine from the pool'
+    'earmark:Earmark a machine for a specific module'
   )
   _describe 'command' commands
 }
@@ -433,6 +967,11 @@ _celilo_system() {
         init)
           _arguments '--accept-defaults[Use default values without prompting]'
           ;;
+        apply-config)
+          _arguments \
+            '--from-stdin[Read a JSON map of overrides from stdin instead of positional args]' \
+            '*:Config overrides as <key=value> positionals:_files'
+          ;;
         config)
           _celilo_system_config
           ;;
@@ -442,6 +981,29 @@ _celilo_system() {
         vault-password)
           # No additional arguments
           ;;
+        audit)
+          _arguments \
+            '--json[Output a stable JSON schema instead of the human-readable table]' \
+            '--tui[Force the interactive TUI (default when stdout is a terminal)]' \
+            '--no-tui[Force the static text report even when stdout is a terminal]' \
+            '--theme[TUI color theme (dark|light); defaults to dark]:theme:'
+          ;;
+        update)
+          _arguments \
+            '--module[Restrict the run to a single module]:module:' \
+            '--dry-run[Print the plan without executing]' \
+            '--no-backup[Skip pre-update backups (requires explicit acknowledgement)]' \
+            '--allow-destructive[Allow destructive terraform plans through]' \
+            '--json[Output a stable JSON schema instead of the human-readable summary]'
+          ;;
+        migrate)
+          # No additional arguments
+          ;;
+        doctor)
+          _arguments \
+            '--fix[Repair the auto-fixable findings\: `bun link` drifted @celilo/* packages and resync bus subscribers]' \
+            '--fleet[Force the fleet-runtime section (dispatcher, subscribers, capability chains) even without a celilo DB]'
+          ;;
       esac
       ;;
   esac
@@ -450,9 +1012,14 @@ _celilo_system() {
 _celilo_system_commands() {
   local commands=(
     'init:Initialize system configuration'
+    'apply-config:Headless write of <key=value> overrides to systemConfig (for hooks / automation; no prompts, no guidance)'
     'config:Get or set system configuration'
     'secret:Get or set system secrets'
     'vault-password:Display Ansible vault password'
+    'audit:Report system-wide drift (no mutations)'
+    'update:Bring the system to the audit-determined READY state'
+    'migrate:Apply pending database migrations (idempotent; safe to re-run)'
+    'doctor:Diagnose system prerequisites, @celilo/* version drift, and (on a management plane) fleet-runtime drift'
   )
   _describe 'command' commands
 }
@@ -471,7 +1038,7 @@ _celilo_system_config() {
         set)
           _arguments \
             '1:Config key:_celilo_system_config_keys' \
-            '2:Config value:'
+            '2:Config value:_files'
           ;;
         get)
           _arguments '1:Config key:_celilo_system_config_keys'
@@ -503,7 +1070,7 @@ _celilo_system_secret() {
         set)
           _arguments \
             '1:Secret key:_celilo_system_secret_keys' \
-            '2:Secret value:'
+            '2:Secret value:_files'
           ;;
         get)
           _arguments '1:Secret key:_celilo_system_secret_keys'
@@ -552,9 +1119,9 @@ _celilo_ipam() {
 _celilo_ipam_commands() {
   local commands=(
     'show:Show comprehensive IPAM summary'
-    'list-allocations:Show all plugin IPAM allocations'
+    'list-allocations:Show all module IPAM allocations'
     'vmid:Manage VMID reservations'
-    'ip:Manage IP address reservations'
+    'ip:Manage IP address exclusions'
   )
   _describe 'command' commands
 }
@@ -573,10 +1140,10 @@ _celilo_ipam_vmid() {
         reserve)
           _arguments \
             '--reason[Reservation reason]:reason:' \
-            '1:VMID or range (e.g., 2100 or 2100-2110):'
+            '1:VMID or range (e.g., 2100 or 2100-2110):_files'
           ;;
         unreserve)
-          _arguments '1:VMID or range:'
+          _arguments '1:VMID or range:_files'
           ;;
         list-reservations)
           # No additional arguments
@@ -606,18 +1173,18 @@ _celilo_ipam_ip() {
   case $state in
     args)
       case $line[1] in
-        reserve)
+        exclude)
           _arguments \
-            '--zone[Network zone]:zone:(dmz app secure)' \
-            '--reason[Reservation reason]:reason:' \
-            '1:IP or range:'
+            '--zone[Network zone (auto-detected from IP)]:zone:(internal dmz app secure)' \
+            '--reason[Exclusion reason]:reason:' \
+            '1:IP or range:_files'
           ;;
-        unreserve)
+        include)
           _arguments \
-            '--zone[Network zone]:zone:(dmz app secure)' \
-            '1:IP or range:'
+            '--zone[Network zone (auto-detected from IP)]:zone:(internal dmz app secure)' \
+            '1:IP or range:_files'
           ;;
-        list-reservations)
+        list-exclusions)
           # No additional arguments
           ;;
       esac
@@ -627,9 +1194,579 @@ _celilo_ipam_ip() {
 
 _celilo_ipam_ip_commands() {
   local commands=(
-    'reserve:Reserve IP address or range'
-    'unreserve:Unreserve IP address or range'
-    'list-reservations:List all IP reservations'
+    'exclude:Exclude IP address or range from IPAM allocation'
+    'include:Remove IP exclusion (allow IPAM to allocate again)'
+    'list-exclusions:List all IP exclusions'
+  )
+  _describe 'command' commands
+}
+
+_celilo_proxmox() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_celilo_proxmox_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        node)
+          _celilo_proxmox_node
+          ;;
+        vm)
+          _celilo_proxmox_vm
+          ;;
+        ct)
+          _celilo_proxmox_ct
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_celilo_proxmox_commands() {
+  local commands=(
+    'node:Proxmox node operations'
+    'vm:celilo-provisioned VM sizing'
+    'ct:celilo-provisioned container (LXC) sizing'
+  )
+  _describe 'command' commands
+}
+
+_celilo_proxmox_node() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_celilo_proxmox_node_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        list)
+          _arguments '1:Proxmox service (optional if only one):_files'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_celilo_proxmox_node_commands() {
+  local commands=(
+    'list:List cluster nodes with live capacity (RAM/CPU/disk)'
+  )
+  _describe 'command' commands
+}
+
+_celilo_proxmox_vm() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_celilo_proxmox_vm_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        list)
+          _arguments '1:Proxmox service (optional if only one):_files'
+          ;;
+        resize)
+          _arguments \
+            '--memory[New RAM in MB]:memory:' \
+            '--cpu[New vCPU count]:cpu:' \
+            '--force[Override the node capacity check]' \
+            '--allow-reboot[Approve the stop/start a resize needs]' \
+            '--skip-backup[Skip the pre-resize backup]' \
+            '--yes[Auto-approve reboot + backup (headless)]' \
+            '1:Instance name (module/hostname):_files'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_celilo_proxmox_vm_commands() {
+  local commands=(
+    'list:List celilo VMs with desired vs actual size'
+    'resize:Resize a celilo VM (canonical size + reconcile)'
+  )
+  _describe 'command' commands
+}
+
+_celilo_proxmox_ct() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_celilo_proxmox_ct_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        list)
+          _arguments '1:Proxmox service (optional if only one):_files'
+          ;;
+        resize)
+          _arguments \
+            '--memory[New RAM in MB]:memory:' \
+            '--cpu[New vCPU count]:cpu:' \
+            '--force[Override the node capacity check]' \
+            '--allow-reboot[Approve the stop/start a resize needs]' \
+            '--skip-backup[Skip the pre-resize backup]' \
+            '--yes[Auto-approve reboot + backup (headless)]' \
+            '1:Instance name (module/hostname):_files'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_celilo_proxmox_ct_commands() {
+  local commands=(
+    'list:List celilo containers with desired vs actual size'
+    'resize:Resize a celilo container (canonical size + reconcile)'
+  )
+  _describe 'command' commands
+}
+
+_celilo_subscribers() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_celilo_subscribers_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        list)
+          # No additional arguments
+          ;;
+        add)
+          _arguments \
+            '--secret[Per-subscriber HMAC secret]:secret:' \
+            '--name[Human-readable label]:name:' \
+            '--registry[Filter\: deliver only events from this registry (e.g. npm, celilo-registry)]:registry:' \
+            '--tag[Filter\: deliver only events with this dist-tag (e.g. latest, alpha)]:tag:' \
+            '--package-pattern[Filter\: deliver only events whose package name matches this glob (e.g. @celilo/*)]:package-pattern:' \
+            '1:Subscriber webhook URL (https\://...):_files'
+          ;;
+        remove)
+          _arguments '1:Subscriber webhook URL to remove:_files'
+          ;;
+        test)
+          _arguments '1:Subscriber webhook URL to test:_files'
+          ;;
+        serve)
+          _arguments \
+            '--port[TCP port to listen on (default 8123)]:port:' \
+            '--secret[Shared HMAC secret incoming webhooks must sign with]:secret:' \
+            '--no-dispatch[Skip the in-process hook dispatcher (receiver-only mode)]'
+          ;;
+        status)
+          # No additional arguments
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_celilo_subscribers_commands() {
+  local commands=(
+    'list:Show registered build-bus subscribers'
+    'add:Add a build-bus subscriber'
+    'remove:Remove a subscriber by URL'
+    'test:Fire a synthetic event at a subscriber and report the delivery outcome'
+    'serve:Run the build-bus HTTP receiver daemon (verifies signed webhooks, emits to local bus, dispatches module hooks)'
+    'status:Per-subscriber delivery history (success rate, last delivery, recent failures)'
+  )
+  _describe 'command' commands
+}
+
+_celilo_person() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_celilo_person_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        list)
+          # No additional arguments
+          ;;
+        add)
+          _arguments \
+            '--timezone[IANA timezone, e.g. America/Los_Angeles]:timezone:' \
+            '--quiet-hours[Local window, e.g. 22\:00-07\:00]:quiet-hours:' \
+            '1:Human-readable name, kebab-case:_files'
+          ;;
+        remove)
+          _arguments '1:Person name:_files'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_celilo_person_commands() {
+  local commands=(
+    'list:List configured people'
+    'add:Add a person'
+    'remove:Remove a person and their routes'
+  )
+  _describe 'command' commands
+}
+
+_celilo_route() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_celilo_route_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        list)
+          # No additional arguments
+          ;;
+        add)
+          _arguments \
+            '--address[Transport-specific address]:address:' \
+            '--severity-floor[warning | critical]:severity-floor:' \
+            '--can-ack[Replies can arrive over this transport]' \
+            '1:Person name:_files' \
+            '2:Module providing the notification capability:_files'
+          ;;
+        remove)
+          _arguments \
+            '1:Person name:_files' \
+            '2:Transport module id:_files'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_celilo_route_commands() {
+  local commands=(
+    'list:List configured routes'
+    'add:Reach a person over a transport'
+    'remove:Remove a route'
+  )
+  _describe 'command' commands
+}
+
+_celilo_escalation-policy() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_celilo_escalation-policy_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        list)
+          # No additional arguments
+          ;;
+        add)
+          _arguments '1:Policy name:_files'
+          ;;
+        step)
+          _arguments \
+            '--after[Delay in minutes from escalation start]:after:' \
+            '1:Policy name:_files' \
+            '2:Person name:_files' \
+            '3:Transport module id:_files'
+          ;;
+        assign)
+          _arguments \
+            '1:Policy name:_files' \
+            '2:Monitor target:_files'
+          ;;
+        remove)
+          _arguments '1:Policy name:_files'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_celilo_escalation-policy_commands() {
+  local commands=(
+    'list:List policies and their steps'
+    'add:Create a named policy'
+    'step:Append a step to a policy'
+    'assign:Use a policy for a monitor'
+    'remove:Remove a policy'
+  )
+  _describe 'command' commands
+}
+
+_celilo_monitor() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_celilo_monitor_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        list)
+          # No additional arguments
+          ;;
+        add)
+          _arguments \
+            '--interval[Cadence, e.g. 15m, 1h, 1d]:interval:' \
+            '1:Module id or built-in check name:_files'
+          ;;
+        run)
+          _arguments '1:Module id or built-in check name:_files'
+          ;;
+        enable)
+          _arguments '1:Module id or built-in check name:_files'
+          ;;
+        disable)
+          _arguments '1:Module id or built-in check name:_files'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_celilo_monitor_commands() {
+  local commands=(
+    'list:List configured monitors'
+    'add:Watch a module or built-in check'
+    'run:Run a monitor now'
+    'enable:Enable a monitor'
+    'disable:Disable a monitor and resolve its alerts'
+  )
+  _describe 'command' commands
+}
+
+_celilo_alerts() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_celilo_alerts_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        list)
+          _arguments '--json[Machine-readable output]'
+          ;;
+        ack)
+          _arguments \
+            '--as[Person acknowledging]:as:' \
+            '1:Alert key from `celilo alerts list`:_files'
+          ;;
+        silence)
+          _arguments \
+            '--for[Duration, e.g. 2h, 30m, 1d]:for:' \
+            '1:Alert key:_files'
+          ;;
+        resolve)
+          _arguments '1:Alert key:_files'
+          ;;
+        sweep)
+          # No additional arguments
+          ;;
+        poll)
+          # No additional arguments
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_celilo_alerts_commands() {
+  local commands=(
+    'list:List current alerts'
+    'ack:Acknowledge an alert — stops escalation, does not resolve it'
+    'silence:Silence an alert for a while — deliberate and expiring'
+    'resolve:Manually resolve an alert (it re-fires if the check still fails)'
+    'sweep:Run one alerting pass (invoked by the dispatcher on timer.tick.5m)'
+    'poll:Read replies off every bidirectional transport once'
+  )
+  _describe 'command' commands
+}
+
+_celilo_storage() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_celilo_storage_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        add)
+          _celilo_storage_add
+          ;;
+        list)
+          # No additional arguments
+          ;;
+        remove)
+          _arguments \
+            '--force[Skip confirmation]' \
+            '1:Storage ID:_celilo_storage_ids'
+          ;;
+        verify)
+          _arguments '1:Storage ID:_celilo_storage_ids'
+          ;;
+        set-default)
+          _arguments '1:Storage ID:_celilo_storage_ids'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_celilo_storage_commands() {
+  local commands=(
+    'add:Add a backup storage destination'
+    'list:List configured storage destinations'
+    'remove:Remove a storage destination'
+    'verify:Verify storage destination connectivity'
+    'set-default:Set the default storage destination'
+  )
+  _describe 'command' commands
+}
+
+_celilo_storage_add() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_celilo_storage_add_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        local)
+          _arguments \
+            '--path[Storage directory path]:path:' \
+            '--name[Storage name]:name:'
+          ;;
+        s3)
+          _arguments \
+            '--bucket[S3 bucket name]:bucket:' \
+            '--region[AWS region]:region:' \
+            '--endpoint[Custom endpoint URL (MinIO, B2)]:endpoint:' \
+            '--name[Storage name]:name:' \
+            '--access-key-id[S3 access key ID (non-interactive)]:access-key-id:' \
+            '--secret-access-key[S3 secret access key (non-interactive)]:secret-access-key:'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_celilo_storage_add_commands() {
+  local commands=(
+    'local:Add local filesystem storage'
+    's3:Add S3-compatible storage'
+  )
+  _describe 'command' commands
+}
+
+_celilo_backup() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_celilo_backup_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        create)
+          _arguments \
+            '--force[Ignore schedule, back up now]' \
+            '--now[Ignore schedule, back up now (alias for --force)]' \
+            '--storage[Storage destination ID]:storage:' \
+            '--no-interactive[Non-interactive mode (for cron)]' \
+            '1:Module ID (optional, backs up all if omitted):_celilo_module_ids'
+          ;;
+        list)
+          _arguments \
+            '--limit[Number of backups to show]:limit:' \
+            '1:Filter by module ID:_celilo_module_ids'
+          ;;
+        restore)
+          _arguments \
+            '--yes[Skip confirmation]' \
+            '1:Backup ID:_celilo_backup_ids'
+          ;;
+        delete)
+          _arguments \
+            '--force[Skip confirmation]' \
+            '1:Backup ID:_celilo_backup_ids'
+          ;;
+        name)
+          _arguments \
+            '--clear[Remove the name]' \
+            '1:Backup ID:_celilo_backup_ids' \
+            '2:Name to assign (all remaining text):_files'
+          ;;
+        prune)
+          _arguments \
+            '--dry-run[Show what would be deleted]' \
+            '1:Module ID (optional):_celilo_module_ids'
+          ;;
+        import)
+          _arguments \
+            '--name[Human-readable name for the backup]:name:' \
+            '--schema-version[Schema version metadata]:schema-version:' \
+            '--storage[Storage destination ID]:storage:' \
+            '--yes[Skip confirmation]' \
+            '1:Path to the file to import:_files' \
+            '2:Module ID to associate the backup with:_celilo_module_ids'
+          ;;
+        pull)
+          _arguments \
+            '--storage[Storage destination name]:storage:' \
+            '--module[Module ID whose backup to pull (default\: system state)]:module:' \
+            '--output[Local path to write the artifact]:output:'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_celilo_backup_commands() {
+  local commands=(
+    'create:Create a backup'
+    'list:List available backups'
+    'restore:Restore from a backup'
+    'delete:Delete a specific backup'
+    'name:Get or set a human-readable name on a backup'
+    'prune:Remove old backups according to retention policies'
+    'import:Import a local file as a module backup'
+    'pull:Download another box'\''s backup artifact from a storage destination'
   )
   _describe 'command' commands
 }
@@ -664,26 +1801,26 @@ _celilo_completion_commands() {
   _describe 'command' commands
 }
 
-# Dynamic completions - plugin IDs
-_celilo_plugin_ids() {
-  local -a plugin_ids
-  local db_path="${CONDUCTOR_DB_PATH:-$HOME/Library/Application Support/celilo/celilo.db}"
+# Dynamic completions - module IDs
+_celilo_module_ids() {
+  local -a module_ids
+  local db_path="${CELILO_DB_PATH:-$HOME/Library/Application Support/celilo/celilo.db}"
 
   if [[ -f "$db_path" ]] && command -v sqlite3 >/dev/null 2>&1; then
-    plugin_ids=(${(f)"$(sqlite3 "$db_path" "SELECT id FROM plugins;" 2>/dev/null)"})
-    if [[ ${#plugin_ids[@]} -gt 0 ]]; then
-      _describe 'plugin id' plugin_ids
+    module_ids=(${(f)"$(sqlite3 "$db_path" "SELECT id FROM modules;" 2>/dev/null)"})
+    if [[ ${#module_ids[@]} -gt 0 ]]; then
+      _describe 'module id' module_ids
       return
     fi
   fi
 
-  _message 'plugin-id'
+  _message 'module-id'
 }
 
 # Dynamic completions - service IDs
 _celilo_service_ids() {
   local -a service_ids
-  local db_path="${CONDUCTOR_DB_PATH:-$HOME/Library/Application Support/celilo/celilo.db}"
+  local db_path="${CELILO_DB_PATH:-$HOME/Library/Application Support/celilo/celilo.db}"
 
   if [[ -f "$db_path" ]] && command -v sqlite3 >/dev/null 2>&1; then
     while IFS='|' read -r id name; do
@@ -701,7 +1838,7 @@ _celilo_service_ids() {
 # Dynamic completions - machine hostnames
 _celilo_machine_hostnames() {
   local -a hostnames
-  local db_path="${CONDUCTOR_DB_PATH:-$HOME/Library/Application Support/celilo/celilo.db}"
+  local db_path="${CELILO_DB_PATH:-$HOME/Library/Application Support/celilo/celilo.db}"
 
   if [[ -f "$db_path" ]] && command -v sqlite3 >/dev/null 2>&1; then
     hostnames=(${(f)"$(sqlite3 "$db_path" "SELECT hostname FROM machines;" 2>/dev/null)"})
@@ -717,12 +1854,12 @@ _celilo_machine_hostnames() {
 # Dynamic completions - capability names
 _celilo_capability_names() {
   local -a capability_names
-  local db_path="${CONDUCTOR_DB_PATH:-$HOME/Library/Application Support/celilo/celilo.db}"
+  local db_path="${CELILO_DB_PATH:-$HOME/Library/Application Support/celilo/celilo.db}"
 
   if [[ -f "$db_path" ]] && command -v sqlite3 >/dev/null 2>&1; then
-    while IFS='|' read -r name plugin_id; do
-      capability_names+=("$name:provided by $plugin_id")
-    done < <(sqlite3 "$db_path" "SELECT capability_name, plugin_id FROM capabilities;" 2>/dev/null)
+    while IFS='|' read -r name module_id; do
+      capability_names+=("$name:provided by $module_id")
+    done < <(sqlite3 "$db_path" "SELECT capability_name, module_id FROM capabilities;" 2>/dev/null)
     if [[ ${#capability_names[@]} -gt 0 ]]; then
       _describe 'capability name' capability_names
       return
@@ -732,13 +1869,13 @@ _celilo_capability_names() {
   _message 'capability-name'
 }
 
-# Dynamic completions - plugin config keys (from manifest)
+# Dynamic completions - module config keys (from manifest)
 _celilo_config_keys() {
-  local plugin_id=$line[1]
-  local db_path="${CONDUCTOR_DB_PATH:-$HOME/Library/Application Support/celilo/celilo.db}"
+  local module_id=$line[1]
+  local db_path="${CELILO_DB_PATH:-$HOME/Library/Application Support/celilo/celilo.db}"
 
-  if [[ -n "$plugin_id" ]] && [[ -f "$db_path" ]] && command -v sqlite3 >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
-    local manifest_json=$(sqlite3 "$db_path" "SELECT manifest_data FROM plugins WHERE id = '$plugin_id';" 2>/dev/null)
+  if [[ -n "$module_id" ]] && [[ -f "$db_path" ]] && command -v sqlite3 >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+    local manifest_json=$(sqlite3 "$db_path" "SELECT manifest_data FROM modules WHERE id = '$module_id';" 2>/dev/null)
     if [[ -n "$manifest_json" ]]; then
       local -a config_keys
       while IFS='|' read -r key desc required; do
@@ -747,7 +1884,7 @@ _celilo_config_keys() {
           desc_text="$desc (required)"
         fi
         config_keys+=("$key:$desc_text")
-      done < <(echo "$manifest_json" | jq -r '.variables.declares[]? | "\(.name)|\(.description // "No description")|\(.required // false)"' 2>/dev/null)
+      done < <(echo "$manifest_json" | jq -r '.variables.owns[]? | "\(.name)|\(.description // "No description")|\(.required // false)"' 2>/dev/null)
       if [[ ${#config_keys[@]} -gt 0 ]]; then
         _describe 'config key' config_keys
         return 0
@@ -776,12 +1913,12 @@ _celilo_system_config_keys() {
     'network.secure.gateway:Secure gateway IP'
     'network.internal.subnet:Internal subnet'
     'network.internal.gateway:Internal gateway IP'
+    'network.secure-mgmt.subnet:Control-plane subnet (celilo-mgr own network)'
+    'network.secure-mgmt.gateway:Control-plane gateway IP'
     'dns.primary:Primary DNS server'
     'dns.fallback:Fallback DNS servers'
     'routing.internal_gateway:Internal gateway IP'
     'ssh.public_key:SSH public key'
-    'primary_domain:Primary domain name'
-    'admin.email:Administrator email'
   )
   _describe 'config key' config_keys
 }
@@ -792,6 +1929,49 @@ _celilo_system_secret_keys() {
     'proxmox.root_password:Proxmox root password'
   )
   _describe 'secret key' secret_keys
+}
+
+# Dynamic completions - backup storage IDs
+_celilo_storage_ids() {
+  local -a storage_ids
+  local db_path="${CELILO_DB_PATH:-$HOME/Library/Application Support/celilo/celilo.db}"
+
+  if [[ -f "$db_path" ]] && command -v sqlite3 >/dev/null 2>&1; then
+    while IFS='|' read -r id name; do
+      storage_ids+=("$id:$name")
+    done < <(sqlite3 "$db_path" "SELECT storage_id, name FROM backup_storages;" 2>/dev/null)
+    if [[ ${#storage_ids[@]} -gt 0 ]]; then
+      _describe 'storage id' storage_ids
+      return
+    fi
+  fi
+
+  _message 'storage-id'
+}
+
+# Dynamic completions - backup IDs and names
+_celilo_backup_ids() {
+  local -a backup_ids
+  local db_path="${CELILO_DB_PATH:-$HOME/Library/Application Support/celilo/celilo.db}"
+
+  if [[ -f "$db_path" ]] && command -v sqlite3 >/dev/null 2>&1; then
+    while IFS='|' read -r id module_id backup_type started_at name; do
+      local short_id="${id:0:8}"
+      local label="${module_id:-system}"
+      if [[ "$backup_type" == "system_state" ]]; then label="system"; fi
+      local date="${started_at}"
+      backup_ids+=("$short_id:$label $date")
+      if [[ -n "$name" ]]; then
+        backup_ids+=("$name:$label $date")
+      fi
+    done < <(sqlite3 "$db_path" "SELECT id, module_id, backup_type, datetime(started_at, 'unixepoch'), name FROM backups ORDER BY started_at DESC LIMIT 50;" 2>/dev/null)
+    if [[ ${#backup_ids[@]} -gt 0 ]]; then
+      _describe 'backup id' backup_ids
+      return
+    fi
+  fi
+
+  _message 'backup-id or name'
 }
 
 _celilo "$@"

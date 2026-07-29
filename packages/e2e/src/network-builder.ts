@@ -39,6 +39,9 @@ export class NetworkBuilder {
     secureMachines: [],
     internalMachines: [],
     dhcpClient: false,
+    signalCli: false,
+    signalSim: false,
+    signalRelease: false,
     observers: [],
     domain: 'iamtheinternet.org',
     ddnsPassword: 'test123',
@@ -105,6 +108,44 @@ export class NetworkBuilder {
 
   withDhcpClient(): this {
     this.config.dhcpClient = true;
+    return this;
+  }
+
+  /**
+   * Add a real, UNLINKED signal-cli daemon on the internal network.
+   *
+   * For verifying the JSON-RPC contract against the actual binary. It cannot
+   * send to a phone (no account, and CDSI/SVR2 attestation makes a local
+   * Signal substitute impossible), but every endpoint, envelope and error
+   * shape celilo's client relies on is checkable without one.
+   */
+  withSignalCli(): this {
+    this.config.signalCli = true;
+    return this;
+  }
+
+  /**
+   * Add the signal-cli SIMULATOR on the internal network.
+   *
+   * Use this for anything that drives the delivery or ack loop: unlike the
+   * real daemon it exposes a control surface (`/_control/inbound`,
+   * `/_control/sent`, `/_control/unlink`) so a test can make a human "reply"
+   * and then assert on what celilo did about it.
+   */
+  withSignalSim(): this {
+    this.config.signalSim = true;
+    return this;
+  }
+
+  /**
+   * Serve the signal-cli release tarball from the simulated internet.
+   *
+   * Needed to DEPLOY the signal module: its ansible role downloads signal-cli
+   * at deploy time, and the e2e network is sealed. Point the module at it with
+   * `module config set signal release_base_url http://signal-release.lab`.
+   */
+  withSignalRelease(): this {
+    this.config.signalRelease = true;
     return this;
   }
 

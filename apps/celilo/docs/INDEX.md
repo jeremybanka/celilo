@@ -3,6 +3,11 @@
 Canonical user-facing docs live at https://celilo.computer/docs. This
 file is the offline-readable summary for engineers working in the repo.
 
+## Alerting
+
+See [ALERTING.md](./ALERTING.md) — people, routes, escalation policies,
+watching a module, and what to do when an alert arrives.
+
 ## System update runbook
 
 Canonical: https://celilo.computer/docs/system-update

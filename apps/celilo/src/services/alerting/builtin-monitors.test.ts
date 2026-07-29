@@ -1,0 +1,132 @@
+import { describe, expect, test } from 'bun:test';
+import type { DriftFinding } from '../audit/types';
+import {
+  failingKeysFromFindings,
+  severityForDriftSeverity,
+  targetKindForCategory,
+} from './builtin-monitors';
+import { healthCoverageFailingKeys } from './health-coverage';
+
+function finding(over: Partial<DriftFinding> = {}): DriftFinding {
+  return {
+    category: 'machines_reachable',
+    severity: 'drift',
+    code: 'machine_unreachable',
+    message: 'iot unreachable',
+    subject: 'iot',
+    ...over,
+  };
+}
+
+describe('targetKindForCategory', () => {
+  test('machine-scoped category', () => {
+    expect(targetKindForCategory('machines_reachable')).toBe('machine');
+  });
+
+  test('module-scoped category', () => {
+    expect(targetKindForCategory('backups')).toBe('module');
+  });
+
+  // Whole-system categories have no narrower subject to suppress against.
+  test('unmapped category falls back to system', () => {
+    expect(targetKindForCategory('cli_version')).toBe('system');
+    expect(targetKindForCategory('schema')).toBe('system');
+  });
+});
+
+describe('severityForDriftSeverity', () => {
+  test('todo never pages, whatever the monitor says', () => {
+    expect(severityForDriftSeverity('todo', 'critical')).toBe('warning');
+  });
+
+  test('drift and blocked take the monitor severity', () => {
+    expect(severityForDriftSeverity('drift', 'critical')).toBe('critical');
+    expect(severityForDriftSeverity('blocked', 'critical')).toBe('critical');
+  });
+});
+
+describe('failingKeysFromFindings', () => {
+  test('projects findings into builtin keys', () => {
+    const keys = failingKeysFromFindings('machines_reachable', [finding()], 'critical');
+    expect(keys).toEqual([
+      {
+        key: 'builtin:machines_reachable/machine:iot',
+        severity: 'critical',
+        message: 'iot unreachable',
+        details: undefined,
+      },
+    ]);
+  });
+
+  // A monitor owns exactly one category. Resolution is set-difference over the
+  // keys a monitor reports, so letting a stray category through would make some
+  // OTHER monitor's alerts resolve at random.
+  test('ignores findings from other categories', () => {
+    const mixed = [finding(), finding({ category: 'backups', subject: 'forgejo' })];
+    const keys = failingKeysFromFindings('machines_reachable', mixed, 'critical');
+    expect(keys).toHaveLength(1);
+    expect(keys[0].key).toBe('builtin:machines_reachable/machine:iot');
+  });
+
+  test('no findings produces an empty failing set', () => {
+    expect(failingKeysFromFindings('machines_reachable', [], 'critical')).toEqual([]);
+  });
+});
+
+describe('healthCoverageFailingKeys', () => {
+  const base = { hasHealthCheckHook: true, hasEnabledMonitor: true } as const;
+
+  test('a monitored module produces no finding', () => {
+    expect(healthCoverageFailingKeys([{ id: 'caddy', state: 'VERIFIED', ...base }])).toEqual([]);
+  });
+
+  test('a module with no health_check hook is surfaced', () => {
+    const keys = healthCoverageFailingKeys([
+      { id: 'signal', state: 'INSTALLED', hasHealthCheckHook: false, hasEnabledMonitor: false },
+    ]);
+    expect(keys).toHaveLength(1);
+    expect(keys[0].key).toBe('builtin:health_coverage/module:signal');
+    expect(keys[0].message).toContain('no health_check hook');
+  });
+
+  test('a module with a hook but no monitor is surfaced differently', () => {
+    const keys = healthCoverageFailingKeys([
+      { id: 'caddy', state: 'VERIFIED', hasHealthCheckHook: true, hasEnabledMonitor: false },
+    ]);
+    expect(keys).toHaveLength(1);
+    expect(keys[0].message).toContain('nothing schedules it');
+  });
+
+  // A coverage gap is real but is not an outage — it must never page.
+  test('findings are warning severity', () => {
+    const keys = healthCoverageFailingKeys([
+      { id: 'caddy', state: 'VERIFIED', hasHealthCheckHook: false, hasEnabledMonitor: false },
+    ]);
+    expect(keys[0].severity).toBe('warning');
+  });
+
+  // Not-yet-deployed modules have nothing to observe; an absent monitor there
+  // is expected, not a gap.
+  test.each(['IMPORTED', 'VALIDATED', 'CONFIGURED', 'DEPLOYING', 'ERROR'] as const)(
+    'ignores a module in state %s',
+    (state) => {
+      expect(
+        healthCoverageFailingKeys([
+          { id: 'x', state, hasHealthCheckHook: false, hasEnabledMonitor: false },
+        ]),
+      ).toEqual([]);
+    },
+  );
+
+  test('reports only the modules that are actually uncovered', () => {
+    const keys = healthCoverageFailingKeys([
+      { id: 'caddy', state: 'VERIFIED', ...base },
+      { id: 'signal', state: 'INSTALLED', hasHealthCheckHook: false, hasEnabledMonitor: false },
+      { id: 'forgejo', state: 'INSTALLED', hasHealthCheckHook: true, hasEnabledMonitor: false },
+    ]);
+    expect(keys.map((k) => k.key)).toEqual([
+      'builtin:health_coverage/module:signal',
+      'builtin:health_coverage/module:forgejo',
+    ]);
+  });
+});

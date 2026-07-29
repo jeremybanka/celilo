@@ -5,6 +5,7 @@
  *
  *  - CELILO_SUBSYSTEMS.md  — how modules deploy + the capability system (req 6, 7)
  *  - CELILO_CORE_MODULES.md — each module's provides/requires/role (req 7, 11)
+ *  - docs/ALERTING.md      — setting up and running alerting
  *  - GLOSSARY.md           — zones, the three `internal` senses, natIp
  *
  * Resolution (see `docsBaseDir`): `$CELILO_MCP_DOCS_DIR`, else a `docs/` dir
@@ -45,6 +46,14 @@ const DOC_SPECS: Array<Omit<DocResource, 'path'> & { relPath: string }> = [
     description:
       "Every shipped module's provides/requires/role — module interaction plus namecheap/DNS, IdP, and Proxmox understanding.",
     relPath: 'apps/celilo/CELILO_CORE_MODULES.md',
+  },
+  {
+    uri: 'celilo://docs/alerting',
+    name: 'celilo-alerting',
+    title: 'Celilo alerting — operator guide',
+    description:
+      'How to set up and run alerting: people, routes, escalation policies, monitors, and what ack / silence / resolve each mean. Read this before walking an operator through alerting setup or explaining why something did or did not page.',
+    relPath: 'apps/celilo/docs/ALERTING.md',
   },
   {
     uri: 'celilo://docs/glossary',

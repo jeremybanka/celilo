@@ -57,6 +57,16 @@ $(printf "${SPLIT_HORIZON_BLOCK}")
     # MinIO S3 simulator — backup/restore target for the migration e2e.
     # See SIMULATOR_IPS.MINIO.
     local-data: "minio.lab. IN A 100.64.0.61"
+    # signal-cli daemon (real, unlinked) and its simulator counterpart. Both
+    # sit on the `internal` network — celilo-mgr reaches a notification
+    # transport locally; a transport needing public ingress could not tell
+    # you the ingress was broken.
+    local-data: "signal-cli.lab. IN A 192.168.0.90"
+    local-data: "signal-sim.lab. IN A 192.168.0.91"
+    # signal-cli release host — the sim internet's stand-in for GitHub
+    # releases, so the signal module's deploy-time download resolves inside
+    # the sealed network. See SIMULATOR_IPS.SIGNAL_RELEASE.
+    local-data: "signal-release.lab. IN A 100.64.0.62"
 
 forward-zone:
     name: "."

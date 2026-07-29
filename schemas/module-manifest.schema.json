@@ -604,7 +604,26 @@
           "$ref": "#/properties/hooks/properties/container_created"
         },
         "health_check": {
-          "$ref": "#/properties/hooks/properties/container_created"
+          "type": "object",
+          "description": "Health check hook. `interval` is the module's SUGGESTED monitoring cadence; the operator's monitor row is the effective schedule and always wins.",
+          "properties": {
+            "script": {
+              "type": "string",
+              "minLength": 1
+            },
+            "timeout": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "interval": {
+              "type": "string",
+              "pattern": "^[0-9]+(m|h|d)$",
+              "description": "Suggested monitoring cadence, e.g. \"15m\", \"1h\", \"1d\". Must be 5m or longer — the monitor sweep runs on a 5-minute grid."
+            }
+          },
+          "required": [
+            "script"
+          ]
         },
         "validate_config": {
           "$ref": "#/properties/hooks/properties/container_created"
