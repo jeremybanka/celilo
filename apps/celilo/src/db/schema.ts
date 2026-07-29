@@ -993,6 +993,17 @@ export const alerts = sqliteTable(
     silencedUntil: integer('silenced_until', { mode: 'timestamp' }),
     escalationStep: integer('escalation_step').notNull().default(0),
     nextEscalationAt: integer('next_escalation_at', { mode: 'timestamp' }),
+    /**
+     * Quiet hours defer DELIVERY, never the escalation clock (D13). When a step
+     * falls due inside someone's window the step is still taken — the step
+     * index advances and the next one is scheduled — and only the message
+     * waits, held here until the window ends.
+     */
+    deferredUntil: integer('deferred_until', { mode: 'timestamp' }),
+    /** Route the deferred message is owed to. */
+    deferredRouteId: text('deferred_route_id').references(() => routes.id, {
+      onDelete: 'set null',
+    }),
     escalationPolicyId: text('escalation_policy_id').references(() => escalationPolicies.id, {
       onDelete: 'set null',
     }),

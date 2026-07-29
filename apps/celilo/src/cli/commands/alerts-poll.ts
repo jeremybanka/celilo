@@ -14,6 +14,7 @@ import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
 import { systemConfig } from '../../db/schema';
 import { makeReceiver, pollInbound } from '../../services/alerting/inbound-poller';
+import { loadNotificationTransport } from '../../services/alerting/transport-loader';
 import type { CommandResult } from '../types';
 
 const CURSOR_PREFIX = 'alerting.inbound_cursor.';
@@ -52,6 +53,7 @@ export async function handleAlertsPoll(): Promise<CommandResult> {
     readCursor: (t) => readCursor(db, t),
     writeCursor: (t, c) => writeCursor(db, t, c),
     now: () => new Date(),
+    transportFor: (route) => loadNotificationTransport(db, route.transportModuleId),
   });
 
   // Rejections are worth surfacing rather than counting silently: a run of
@@ -64,6 +66,7 @@ export async function handleAlertsPoll(): Promise<CommandResult> {
   ];
   if (report.rejected > 0) parts.push(`${report.rejected} rejected`);
   if (report.ignored > 0) parts.push(`${report.ignored} from unknown senders`);
+  if (report.broadcast > 0) parts.push(`${report.broadcast} told someone has it`);
 
   return { success: true, message: `inbound poll: ${parts.join(', ')}` };
 }

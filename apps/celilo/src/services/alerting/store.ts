@@ -194,6 +194,66 @@ export function promoteReadyAlerts(db: DbClient, now: Date): number {
   return ready.length;
 }
 
+/**
+ * Record that an escalation step was taken.
+ *
+ * Called for a delivered message AND for one deferred by quiet hours, because
+ * the step is what advances, not the message (D13). Without this the sweep
+ * would re-decide the same step every five minutes and never reach the
+ * secondary.
+ */
+export function recordStepTaken(
+  db: DbClient,
+  alertId: string,
+  taken: { stepIndex: number; nextStepDueAt: Date | null },
+): void {
+  db.update(alerts)
+    .set({ escalationStep: taken.stepIndex + 1, nextEscalationAt: taken.nextStepDueAt })
+    .where(eq(alerts.id, alertId))
+    .run();
+}
+
+/**
+ * Hold a message until someone's quiet hours end.
+ *
+ * Keeps the EARLIEST pending deferral rather than the latest: if a second step
+ * defers behind a longer window, the operator still hears about it as soon as
+ * anyone is reachable.
+ */
+export function deferNotification(
+  db: DbClient,
+  alertId: string,
+  deferral: { routeId: string; until: Date },
+): void {
+  const current = db
+    .select({ until: alerts.deferredUntil })
+    .from(alerts)
+    .where(eq(alerts.id, alertId))
+    .get();
+  if (current?.until && current.until <= deferral.until) return;
+
+  db.update(alerts)
+    .set({ deferredUntil: deferral.until, deferredRouteId: deferral.routeId })
+    .where(eq(alerts.id, alertId))
+    .run();
+}
+
+/** Alerts whose deferral window has ended and are owed a message. */
+export function dueDeferrals(db: DbClient, now: Date): Alert[] {
+  return db
+    .select()
+    .from(alerts)
+    .where(and(inArray(alerts.state, [...LIVE_STATES]), lte(alerts.deferredUntil, now)))
+    .all();
+}
+
+export function clearDeferral(db: DbClient, alertId: string): void {
+  db.update(alerts)
+    .set({ deferredUntil: null, deferredRouteId: null })
+    .where(eq(alerts.id, alertId))
+    .run();
+}
+
 /** Every live alert, for the notify sweep and the health column. */
 export function loadAllLiveAlerts(db: DbClient): Alert[] {
   return db

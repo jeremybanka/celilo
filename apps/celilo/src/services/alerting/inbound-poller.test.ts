@@ -131,6 +131,61 @@ describe('pollInbound', () => {
     expect(alertState()).toBe('acked');
   });
 
+  // 7.5 — the secondary acks, and the primary is told so they can stand down.
+  test('an ack is broadcast to everyone else who was paged', async () => {
+    const sent: { address: string; body: string }[] = [];
+    page(peterRoute.id);
+    const wifeDelivery = page(wifeRoute.id);
+
+    const report = await pollInbound(
+      db,
+      deps([inbound(WIFE, wifeDelivery.token)], {
+        transportFor: () => ({
+          send: async (request: { address: string; body: string }) => {
+            sent.push(request);
+            return { messageId: 'm-1' };
+          },
+        }),
+      }),
+    );
+
+    expect(report.acked).toBe(1);
+    expect(report.broadcast).toBe(1);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].address).toBe(PETER);
+    expect(sent[0].body).toContain('wife');
+  });
+
+  test('the acknowledger is not told about their own ack', async () => {
+    const sent: string[] = [];
+    const delivery = page(peterRoute.id);
+
+    await pollInbound(
+      db,
+      deps([inbound(PETER, delivery.token)], {
+        transportFor: () => ({
+          send: async (request: { address: string; body: string }) => {
+            sent.push(request.address);
+            return { messageId: 'm-1' };
+          },
+        }),
+      }),
+    );
+
+    expect(sent).toEqual([]);
+  });
+
+  // An installation with no send path still acks — it just cannot tell anyone.
+  test('a missing transport does not stop the ack', async () => {
+    page(peterRoute.id);
+    const wifeDelivery = page(wifeRoute.id);
+    const report = await pollInbound(db, deps([inbound(WIFE, wifeDelivery.token)]));
+
+    expect(report.acked).toBe(1);
+    expect(report.broadcast).toBe(0);
+    expect(alertState()).toBe('acked');
+  });
+
   test('a token from the wrong sender is rejected and changes nothing', async () => {
     const delivery = page(peterRoute.id);
     const report = await pollInbound(db, deps([inbound(WIFE, delivery.token)]));

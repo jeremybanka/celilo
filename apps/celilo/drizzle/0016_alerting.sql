@@ -97,6 +97,8 @@ CREATE TABLE `alerts` (
 	`silenced_until` integer,
 	`escalation_step` integer DEFAULT 0 NOT NULL,
 	`next_escalation_at` integer,
+	`deferred_until` integer,
+	`deferred_route_id` text,
 	`escalation_policy_id` text,
 	`message` text NOT NULL,
 	`details` text,
@@ -104,6 +106,7 @@ CREATE TABLE `alerts` (
 	FOREIGN KEY (`monitor_id`) REFERENCES `monitors`(`id`) ON UPDATE no action ON DELETE cascade,
 	FOREIGN KEY (`suppressed_by_window_id`) REFERENCES `suppression_windows`(`id`) ON UPDATE no action ON DELETE set null,
 	FOREIGN KEY (`acked_by`) REFERENCES `people`(`id`) ON UPDATE no action ON DELETE set null,
+	FOREIGN KEY (`deferred_route_id`) REFERENCES `routes`(`id`) ON UPDATE no action ON DELETE set null,
 	FOREIGN KEY (`escalation_policy_id`) REFERENCES `escalation_policies`(`id`) ON UPDATE no action ON DELETE set null
 );
 --> statement-breakpoint

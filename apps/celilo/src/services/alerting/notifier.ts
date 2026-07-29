@@ -65,6 +65,17 @@ export function composeResolvedBody(alert: Pick<Alert, 'key'>): string {
 }
 
 /**
+ * Tell the others that someone has it.
+ *
+ * Names the acknowledger rather than just saying "acknowledged": the question
+ * a woken secondary actually has is "do I still need to get up", and only a
+ * name answers it.
+ */
+export function composeAckBroadcastBody(alert: Pick<Alert, 'key'>, ackedBy: string): string {
+  return `👍 ${ackedBy} has ${alert.key} — no action needed.`;
+}
+
+/**
  * Notify for one alert, if it is due.
  *
  * Returns what happened rather than throwing, because "nobody was told, and
@@ -126,6 +137,49 @@ export async function notifyAlert(alert: Alert, deps: NotifyDeps): Promise<Notif
   } catch (error) {
     // A transport failure must not be silent: the operator believes they are
     // covered, and the only evidence otherwise is this record.
+    return {
+      result: 'failed',
+      routeId: route.id,
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+/**
+ * Deliver a message held over someone's quiet hours.
+ *
+ * The state re-check is the point of doing this at window end rather than
+ * scheduling the send in advance: an alert that resolved at 03:00 must not
+ * arrive at 07:00 announcing a problem that no longer exists. Ack and silence
+ * count too — someone who dealt with it overnight has already been told.
+ */
+export async function deliverDeferred(
+  alert: Alert,
+  route: Route,
+  deps: Pick<NotifyDeps, 'transportFor' | 'mintToken' | 'now'>,
+): Promise<NotifyOutcome> {
+  if (alert.state === 'resolved') return { result: 'skipped', reason: 'resolved' };
+  if (alert.state === 'acked') return { result: 'skipped', reason: 'acked' };
+  if (alert.state === 'suppressed') return { result: 'skipped', reason: 'suppressed' };
+  if (alert.silencedUntil && alert.silencedUntil > deps.now) {
+    return { result: 'skipped', reason: 'silenced' };
+  }
+
+  const token = route.canAck ? (deps.mintToken(alert.id, route.id) ?? undefined) : undefined;
+  try {
+    const { messageId } = await deps.transportFor(route).send({
+      address: route.address,
+      body: composeAlertBody(alert),
+      token,
+    });
+    return {
+      result: 'sent',
+      routeId: route.id,
+      stepIndex: alert.escalationStep,
+      messageId,
+      nextStepDueAt: alert.nextEscalationAt,
+    };
+  } catch (error) {
     return {
       result: 'failed',
       routeId: route.id,

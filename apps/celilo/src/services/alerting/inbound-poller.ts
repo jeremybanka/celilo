@@ -15,11 +15,13 @@
 import type { InboundMessage, NotificationCapability } from '@celilo/capabilities';
 import { and, eq, gt, isNull } from 'drizzle-orm';
 import type { DbClient } from '../../db/client';
-import { modules, notificationDeliveries, routes } from '../../db/schema';
+import { type Route, modules, notificationDeliveries, people, routes } from '../../db/schema';
 import { loadCapabilityFunctions } from '../../hooks/capability-loader';
 import { createCapturingLogger } from '../../hooks/logger';
-import { acknowledgeAlert } from './ack';
+import { type AckResult, acknowledgeAlert } from './ack';
 import { interpretInbound } from './inbound';
+import type { NotificationTransport } from './notifier';
+import { composeAckBroadcastBody } from './notifier';
 import { consumeDelivery } from './tokens';
 
 export interface InboundPollDeps {
@@ -32,6 +34,12 @@ export interface InboundPollDeps {
   readCursor(transportModuleId: string): string | null;
   writeCursor(transportModuleId: string, cursor: string | null): void;
   now(): Date;
+  /**
+   * Transport for a route, so an ack can be broadcast to everyone else paged.
+   * Optional: an installation with no send path still acks correctly, it just
+   * cannot tell the others.
+   */
+  transportFor?(route: Route): NotificationTransport;
 }
 
 export interface InboundPollReport {
@@ -40,6 +48,8 @@ export interface InboundPollReport {
   acked: number;
   ignored: number;
   rejected: number;
+  /** Routes told that someone else took the alert. */
+  broadcast: number;
 }
 
 /** Transports that have at least one route pointing at them. */
@@ -72,6 +82,7 @@ export async function pollInbound(db: DbClient, deps: InboundPollDeps): Promise<
     acked: 0,
     ignored: 0,
     rejected: 0,
+    broadcast: 0,
   };
 
   for (const transportId of transportsWithRoutes(db)) {
@@ -104,14 +115,54 @@ export async function pollInbound(db: DbClient, deps: InboundPollDeps): Promise<
       // Consume first: a token is single-use, and a crash after acking but
       // before consuming would let the same token act twice.
       consumeDelivery(db, outcome.delivery.id, deps.now());
-      acknowledgeAlert(db, outcome.delivery.targetId, outcome.route.personId, deps.now());
+      const ack = acknowledgeAlert(
+        db,
+        outcome.delivery.targetId,
+        outcome.route.personId,
+        deps.now(),
+      );
       report.acked++;
+
+      // Everyone else who was paged is still expecting to act. Telling them is
+      // the entire point of a per-delivery token — it is what makes the reply
+      // identify a PERSON rather than just an alert.
+      if (ack) report.broadcast += await broadcastAck(db, ack, deps);
     }
 
     deps.writeCursor(transportId, received.cursor);
   }
 
   return report;
+}
+
+/**
+ * Tell every other paged route who took the alert.
+ *
+ * Best-effort per route: one unreachable phone must not stop the others being
+ * told, and the ack itself has already been recorded either way.
+ */
+async function broadcastAck(db: DbClient, ack: AckResult, deps: InboundPollDeps): Promise<number> {
+  if (!deps.transportFor || ack.broadcastTo.length === 0) return 0;
+
+  const acknowledger = ack.alert.ackedBy
+    ? db.select().from(people).where(eq(people.id, ack.alert.ackedBy)).get()?.name
+    : undefined;
+
+  let sent = 0;
+  for (const routeId of ack.broadcastTo) {
+    const route = db.select().from(routes).where(eq(routes.id, routeId)).get();
+    if (!route) continue;
+    try {
+      await deps.transportFor(route).send({
+        address: route.address,
+        body: composeAckBroadcastBody(ack.alert, acknowledger ?? 'Someone'),
+      });
+      sent++;
+    } catch {
+      // See above: the ack stands regardless of who could be reached.
+    }
+  }
+  return sent;
 }
 
 /**

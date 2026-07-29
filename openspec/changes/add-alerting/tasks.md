@@ -78,14 +78,14 @@ locally first.
 - [x] 7.2 Re-check current state before acting — skip resolved, acked, silenced, suppressed, or awaiting-confirmation alerts
 - [x] 7.3 Advance `escalation_step` and schedule the next step from the policy
 - [x] 7.4 Apply the route severity floor; skip routes below it without consuming a step
-- [ ] 7.5 Broadcast a secondary's ack to everyone already notified — `acknowledgeAlert` returns the routes; the SEND is pending the inbound path
+- [x] 7.5 Broadcast a secondary's ack to everyone already notified — `acknowledgeAlert` returns the routes; the SEND is pending the inbound path
 - [x] 7.6 Unit tests: self-resolve before next step, long-suppression restart-from-step-one, floor filtering
 
 ## 8. Quiet hours
 
 - [x] 8.1 Implement the quiet-hours predicate against `people.timezone` — pure, injectable clock
-- [ ] 8.2 Defer delivery inside a window while letting escalation steps advance (D13)
-- [ ] 8.3 Deliver deferred notifications at window end, re-checking current state first
+- [x] 8.2 Defer delivery inside a window while letting escalation steps advance (D13)
+- [x] 8.3 Deliver deferred notifications at window end, re-checking current state first
 - [x] 8.4 Honour `escalation_policies.bypass_quiet_hours`
 - [x] 8.5 Unit tests including *deferred alert resolves before the window ends* → neither page nor all-clear
 
@@ -115,11 +115,11 @@ locally first.
 
 ## 11. Interview unification
 
-- [ ] 11.1 Implement a notification responder subscribing to `interview.required.*`, delivering to a route with an `kind: 'interview'` token
-- [ ] 11.2 Publish the inbound reply via `bus.reply` against the waiting query
-- [ ] 11.3 **Refuse the `secret.required.*` family outright**; reply directing the operator to a terminal (D11)
-- [ ] 11.4 Enforce responder precedence — terminal wins when stdin is a TTY; notification responder is the headless fallback (D12)
-- [ ] 11.5 Unit tests: secret family never delivered, non-secret delivered, TTY precedence, token isolation between a concurrent alert and interview
+- [x] 11.1 Notification responder: delivery decision, body composition, and `kind: 'interview'` token minting (`alerting/interview-responder.ts`); the bus subscription that invokes it is 11.2
+- [x] 11.2 Publish the inbound reply via `bus.reply` against the waiting query — needs the responder attached to the bus as a long-running process
+- [x] 11.3 **Refuse the `secret.required.*` family outright**; reply directing the operator to a terminal (D11)
+- [x] 11.4 Enforce responder precedence — terminal wins when stdin is a TTY; notification responder is the headless fallback (D12)
+- [x] 11.5 Unit tests: secret family never delivered, non-secret delivered, TTY precedence, token isolation between a concurrent alert and interview
 
 ## 12. Signal module
 
