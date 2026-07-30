@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: signal
 name: Signal Notification Transport
-version: 0.3.0
+version: 0.4.0
 description: >-
   Bidirectional Signal transport for celilo alerts and interview questions.
   Runs signal-cli in daemon mode with its JSON-RPC socket bound to localhost,
@@ -67,6 +67,16 @@ variables:
       type: string
       required: false
       description: Deployed system address (auto-derived from infrastructure)
+      source: infrastructure
+
+    # The container service's storage pool, not a pool name written here: the
+    # pool is the operator's (`datacenter`, `local-lvm`, …) and hardcoding one
+    # in a shipped manifest would be wrong everywhere but the fleet it was
+    # written on. `storage` is an infrastructure property, same as target_node.
+    - name: storage
+      type: string
+      required: false
+      description: Proxmox storage pool (auto-derived from container service)
       source: infrastructure
 
     - name: hostname
