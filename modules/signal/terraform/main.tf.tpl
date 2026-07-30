@@ -34,10 +34,13 @@ resource "proxmox_lxc" "signal" {
   network {
     name   = "eth0"
     bridge = "$system:network.bridge"
-    # Zone-aware: vlan and gateway are auto-derived from this module's
-    # requires.system.zone (secure-mgmt). Do NOT write $system:network.<zone>.*
-    # with a literal zone here — that breaks silently the moment the module
-    # moves zones, which is exactly how #260 happened.
+    # Zone-aware: vlan/gateway are auto-derived from this module's
+    # requires.system.zone. Hardcoding a literal zone's network keys breaks
+    # silently on a zone change (see #260).
+    #
+    # Do not name a system network key in a comment either: the resolver scans
+    # the whole file, comments included, so a token written here is resolved
+    # like any other and fails the generate.
     tag    = $self:vlan
     ip     = "$infra:main.cidr"
     gw     = "$self:gateway"
