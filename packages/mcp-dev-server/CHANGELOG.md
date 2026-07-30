@@ -1,5 +1,14 @@
 # @celilo/mcp-dev-server
 
+## 0.2.2
+
+### Patch Changes
+
+- Updated dependencies [9d70606]
+- Updated dependencies [2ea146f]
+- Updated dependencies [bb36bd3]
+  - @celilo/capabilities@0.9.0
+
 ## 0.2.1
 
 ### Patch Changes
