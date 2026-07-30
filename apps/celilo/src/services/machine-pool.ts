@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { getDb } from '../db/client';
 import {
+  type AllocatableZone,
   type NetworkZone,
   containerServices,
   ipAllocations,
@@ -355,7 +356,7 @@ export async function getContainerSystemsByZone(
         eq(moduleInfrastructure.infrastructureType, 'container_service'),
         // ip_allocations.zone is narrower than NetworkZone (no 'external');
         // safe to cast — any 'external' input would just match zero rows.
-        inArray(ipAllocations.zone, zones as Array<'dmz' | 'app' | 'secure' | 'internal'>),
+        inArray(ipAllocations.zone, zones as AllocatableZone[]),
       ),
     );
 

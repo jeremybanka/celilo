@@ -19,10 +19,20 @@
  *   instead. Modules placed here inherit that reach, so placement is a privilege
  *   decision. celilo-mgmt may equally run in `internal`.
  *
+ * Semi-trusted LAN:
+ * - internal: Behind the firewall (NAT outbound, port-forward inbound), shielded
+ *   from the uncontrolled outside internet. Not firewall-segmented.
+ *
  * External Zone (Cloud/VPS):
  * - external: Services hosted outside home network (no VLAN, e.g., VPS on internet)
+ *
+ * Re-exported from db/schema rather than redeclared: this file used to carry its
+ * own hand-written copy of the union, and a second hand-maintained copy is what
+ * let `secure-mgmt` go missing in other places (see NETWORK_ZONES' comment).
  */
-export type NetworkZone = 'internal' | 'dmz' | 'app' | 'secure' | 'secure-mgmt' | 'external';
+import type { NetworkZone } from '../db/schema';
+
+export type { NetworkZone };
 
 export interface WellKnownCapability {
   canonical_hostname: string;

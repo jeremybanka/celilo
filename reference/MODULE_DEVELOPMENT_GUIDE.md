@@ -853,7 +853,7 @@ The generator auto-discovers Terraform and Ansible templates by globbing
 `terraform/`, `ansible/`, `celilo/terraform/`, and `celilo/ansible/`
 under the module directory. There's no manifest field listing template files.
 
-Available zones: `internal`, `dmz`, `app`, `secure`, `external`. See the
+Available zones: `internal`, `dmz`, `app`, `secure`, `secure-mgmt`, `external`. See the
 "Zero-Configuration Modules" section below for what gets auto-derived from
 the zone.
 

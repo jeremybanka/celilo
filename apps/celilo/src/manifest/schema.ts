@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { NETWORK_ZONES } from '../db/schema';
 import { SUPPORTED_CONTRACT_VERSIONS } from './contracts';
 
 /**
@@ -309,9 +310,19 @@ export function parseIntervalMinutes(value: string): number | null {
  * operator creates a monitor by hand.
  */
 export const HealthCheckHookSchema = LifecycleHookSchema.extend({
+  // `.regex` duplicates the well-formedness half of the `superRefine` below on
+  // purpose: only `.regex` survives the export to JSON Schema, and that export is
+  // what validates `modules/*/manifest.yml` in the editor. The 5-minute floor
+  // cannot be expressed in JSON Schema at all, so it stays a refinement — which
+  // is why both exist rather than one. Keeping them in sync is the point of
+  // sharing DURATION_PATTERN.
   interval: z
     .string()
+    .regex(DURATION_PATTERN)
     .optional()
+    .describe(
+      'Suggested monitoring cadence, e.g. "15m", "1h", "1d". Must be 5m or longer — the monitor sweep runs on a 5-minute grid.',
+    )
     .superRefine((value, ctx) => {
       if (value === undefined) return;
       const minutes = parseIntervalMinutes(value);
@@ -379,9 +390,10 @@ export const SystemResourceSchema = z.object({
       'Proxmox provisioning type: lxc (default) or vm (qemu, for Docker / kernel-module workloads). ' +
         'Modules declare this explicitly; celilo never infers it. Moot for machine-pool / external infra.',
     ),
-  zone: z
-    .enum(['internal', 'dmz', 'app', 'secure', 'secure-mgmt', 'external'])
-    .describe('Required security zone for this module'),
+  // Derived from NETWORK_ZONES, not re-listed: a hand-written copy here would be
+  // a fourth place a new zone has to be remembered, and the copies in
+  // module-show and machine-pool had both already drifted.
+  zone: z.enum(NETWORK_ZONES).describe('Required security zone for this module'),
 });
 
 /**
@@ -594,7 +606,9 @@ export const ModuleManifestSchema = z
         container_created: LifecycleHookSchema.optional(),
         on_install: LifecycleHookSchema.optional(),
         on_uninstall: LifecycleHookSchema.optional(),
-        health_check: HealthCheckHookSchema.optional(),
+        health_check: HealthCheckHookSchema.optional().describe(
+          "Health check hook. `interval` is the module's SUGGESTED monitoring cadence; the operator's monitor row is the effective schedule and always wins.",
+        ),
         validate_config: LifecycleHookSchema.optional(),
         on_backup: LifecycleHookSchema.optional(),
         on_backup_analyze: LifecycleHookSchema.optional(),

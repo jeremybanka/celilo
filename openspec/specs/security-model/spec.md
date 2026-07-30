@@ -172,8 +172,9 @@ services and external services SHALL use HTTPS with TLS certificate validation.
 ### Requirement: Network segmentation by zone
 
 Celilo SHALL segment the network into zones (`internal` / `dmz` / `app` /
-`secure` / `external`). The management server resides in the `internal`
-placement zone and has routes to all zones, but containers SHALL NOT be able to
+`secure` / `secure-mgmt` / `external`). The management server resides in the
+`secure-mgmt` control-plane zone, or equally in the `internal` placement zone,
+and has routes to all zones, but containers SHALL NOT be able to
 initiate connections to the management server (only response traffic is allowed).
 Cross-zone traffic SHALL require an explicit firewall rule; hosts within the same
 zone MAY communicate. Concrete subnets for each zone are operator configuration

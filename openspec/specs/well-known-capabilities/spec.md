@@ -7,7 +7,7 @@ TBD - created by archiving change simplify-module-configuration. Update Purpose 
 
 Celilo SHALL maintain a registry of well-known capabilities. Each entry SHALL declare a
 `canonical_hostname`, a `required_zone` (one of the placement zones
-`internal`/`dmz`/`app`/`secure`/`external`), and a `zone_enforced` flag. When a module
+`internal`/`dmz`/`app`/`secure`/`secure-mgmt`/`external`), and a `zone_enforced` flag. When a module
 `provides` a well-known capability, Celilo SHALL assign that canonical hostname and
 required zone to the module without the user supplying them.
 

@@ -64,8 +64,12 @@ govern how to write about the network model:**
    deployment (co-locating management here is valid but not the most secure
    topology) — but neither *defines* the zone; the firewall posture does. The
    `dmz`/`app`/`secure` zones are the firewall-segmented zones that appear when a
-   firewall module is deployed; `external` (cloud/VPS) is a fifth `NetworkZone`,
-   deployable only once a VPS container-service (e.g. Digital Ocean) is configured.
+   firewall module is deployed; `secure-mgmt` is celilo's own control plane — the
+   management server and management-plane modules — sitting outside the
+   dmz→app→secure data-plane chain and reaching every tier by trust, so placement
+   there is a privilege decision; `external` (cloud/VPS) is the sixth
+   `NetworkZone`, deployable only once a VPS container-service (e.g. Digital
+   Ocean) is configured.
    Older docs call this the **"Home"** network — prefer `internal`; "home" wrongly
    implies a residence, but the same topology applies to a business or any
    environment.
@@ -77,8 +81,10 @@ govern how to write about the network model:**
    name the specific zone instead.
 
 **`zone`** (placement/security zone)
-: One of `internal` / `dmz` / `app` / `secure` / `external` (`NetworkZone` in
-`apps/celilo/src/capabilities/well-known.ts`). A celilo placement boundary — NOT
+: One of `internal` / `dmz` / `app` / `secure` / `secure-mgmt` / `external`. The
+canonical list is `NETWORK_ZONES` in `apps/celilo/src/db/schema.ts`, from which
+the `NetworkZone` type is derived; `capabilities/well-known.ts` re-exports it.
+Check the array rather than a prose copy. A celilo placement boundary — NOT
 a DNS zone, and not synonymous with a VLAN (a zone *maps to* a network the
 operator configures, but the zone is the role, the subnet is the config).
 

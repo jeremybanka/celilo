@@ -5,7 +5,7 @@
 
 import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
-import { modules } from '../../db/schema';
+import { type NetworkZone, modules } from '../../db/schema';
 import { type ModuleManifest, getSingularSystemSpec } from '../../manifest/schema';
 import { buildResolutionContext } from '../../variables/context';
 import { getArg, validateRequiredArgs } from '../parser';
@@ -161,14 +161,22 @@ export async function handleModuleShowZone(args: string[]): Promise<CommandResul
       };
     }
 
-    const zoneDescriptions: Record<string, string> = {
+    // Keyed by NetworkZone, not string: a new zone added to NETWORK_ZONES becomes a
+    // compile error here rather than silently rendering as "Unknown zone". Both
+    // `internal` and `secure-mgmt` were missing from the previous string-keyed map.
+    const zoneDescriptions: Record<NetworkZone, string> = {
+      internal: 'Internal (Semi-trusted network behind the firewall)',
       dmz: 'DMZ (Public-facing services)',
       app: 'Application (Internal services)',
       secure: 'Secure (Authentication/Database)',
+      'secure-mgmt': "Secure-Mgmt (celilo's own control plane)",
       external: 'External (VPS/Cloud)',
     };
 
-    const description = zoneDescriptions[zone] || 'Unknown zone';
+    // Cast at the lookup, not the declaration: `zone` comes from config and may be
+    // any string, so the runtime fallback stays — but the map above still has to
+    // cover every NetworkZone.
+    const description = zoneDescriptions[zone as NetworkZone] ?? 'Unknown zone';
 
     const lines = [`Module: ${moduleId}`, `Zone: ${zone} - ${description}`, ''];
 

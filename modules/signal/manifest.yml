@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: signal
 name: Signal Notification Transport
-version: 0.2.0
+version: 0.3.0
 description: >-
   Bidirectional Signal transport for celilo alerts and interview questions.
   Runs signal-cli in daemon mode with its JSON-RPC socket bound to localhost,
@@ -28,7 +28,13 @@ requires:
     # large receive batches.
     memory: 1024
     disk: 8
-    zone: internal
+    # The control plane, not the semi-trusted LAN. This module holds a linked
+    # Signal account — the operator's own messaging identity and its keys — and
+    # its job is to report on everything while depending on nothing, which is
+    # what `secure-mgmt` is for: outside the data-plane tier chain, reaching
+    # every tier by trust. `internal` would co-locate those keys with whatever
+    # else is on the LAN.
+    zone: secure-mgmt
 
 provides:
   capabilities:

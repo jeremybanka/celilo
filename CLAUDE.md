@@ -233,8 +233,11 @@ plausible-but-wrong specs and code. Full definitions in
      resolver and/or celilo-mgmt (co-locating mgmt here is valid but not
      the most secure topology) — but those don't *define* it; the
      firewall posture does. `dmz`/`app`/`secure` are the *firewall-
-     segmented* zones a firewall module adds; `external` (cloud/VPS) is a
-     fifth `NetworkZone`, deployable only once a VPS service (e.g. Digital
+     segmented* zones a firewall module adds; `secure-mgmt` is celilo's
+     own control plane (the management server and management-plane
+     modules), outside the data-plane tier chain and reaching every tier
+     by trust; `external` (cloud/VPS) is the sixth `NetworkZone`,
+     deployable only once a VPS service (e.g. Digital
      Ocean) is configured. (Older docs say "Home" for `internal`; prefer
      `internal` — "home" wrongly implies a residence, but the same
      topology applies to a business or any environment.)
@@ -245,7 +248,10 @@ plausible-but-wrong specs and code. Full definitions in
      Avoid this sense in normative text; say which zone you mean.
 
 - **`zone`** = a celilo placement/security zone (`internal`/`dmz`/`app`/
-  `secure`/`external`) — NOT a DNS zone and NOT a VLAN per se.
+  `secure`/`secure-mgmt`/`external`) — NOT a DNS zone and NOT a VLAN per
+  se. The canonical list is `NETWORK_ZONES` in
+  `apps/celilo/src/db/schema.ts`; check it rather than trusting a prose
+  copy — this one was missing `secure-mgmt` until 2026-07-30.
 
 - **`natIp`** = the firewall's LAN-side DNAT ingress address, the role
   by which internal/home devices reach a service that lives in a

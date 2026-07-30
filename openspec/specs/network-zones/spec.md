@@ -13,7 +13,12 @@ deployments that violate that requirement at import/generation time.
 ### Requirement: Zone taxonomy
 
 Celilo SHALL define a fixed set of placement/security zones. The `NetworkZone`
-type SHALL be exactly one of: `internal`, `dmz`, `app`, `secure`, `external`.
+type SHALL be exactly one of: `internal`, `dmz`, `app`, `secure`, `secure-mgmt`,
+`external`.
+
+The normative list is the `NETWORK_ZONES` array in `apps/celilo/src/db/schema.ts`,
+from which the `NetworkZone` type is derived. Any other enumeration — in code,
+spec, or prose — is a copy and SHALL be treated as subordinate to that array.
 
 - `internal` — a semi-trusted network behind the firewall (NAT outbound,
   port-forward inbound), shielded from the uncontrolled `outside` internet. It MAY
@@ -25,6 +30,12 @@ type SHALL be exactly one of: `internal`, `dmz`, `app`, `secure`, `external`.
   reachable by other internal services (e.g. the internal DNS resolver, monitoring).
 - `secure` — the most restrictive segmented zone, for credentials and sensitive
   data (e.g. auth, databases).
+- `secure-mgmt` — celilo's own control plane: the management server and
+  management-plane modules. Both a placement zone and the control-plane tier — it
+  sits outside the `dmz`→`app`→`secure` data-plane chain and reaches every
+  data-plane tier by trust instead. Modules placed here inherit that reach, so
+  placement in `secure-mgmt` is a privilege decision. celilo-mgmt MAY equally run
+  in `internal`.
 - `external` — cloud/VPS hosts outside the home/lab perimeter. Deployable only once
   an external (VPS) service is configured.
 

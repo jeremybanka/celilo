@@ -35,7 +35,7 @@ in `module_configs`, in `<Module>Config`, or in any manifest.
 
 A `DeployedSystem` SHALL carry: a `name` (the stable authoring-time handle, unique
 within the module), a `hostname`, an `ipv4_address` (CIDR-stripped), a `zone`
-(one of `internal`/`dmz`/`app`/`secure`/`external`), and an `infrastructure`
+(one of `internal`/`dmz`/`app`/`secure`/`secure-mgmt`/`external`), and an `infrastructure`
 descriptor of `type` `machine` or `container_service` with the relevant
 `machineId` (machine deploys), `serviceId` (container-service deploys, FK to the
 configured provider), and `vmid` (proxmox containers only). It SHALL NOT carry a

@@ -118,6 +118,7 @@
                       "dmz",
                       "app",
                       "secure",
+                      "secure-mgmt",
                       "external"
                     ],
                     "description": "Required security zone for this module"
@@ -605,25 +606,23 @@
         },
         "health_check": {
           "type": "object",
-          "description": "Health check hook. `interval` is the module's SUGGESTED monitoring cadence; the operator's monitor row is the effective schedule and always wins.",
           "properties": {
             "script": {
-              "type": "string",
-              "minLength": 1
+              "$ref": "#/properties/hooks/properties/container_created/properties/script"
             },
             "timeout": {
-              "type": "number",
-              "exclusiveMinimum": 0
+              "$ref": "#/properties/hooks/properties/container_created/properties/timeout"
             },
             "interval": {
               "type": "string",
-              "pattern": "^[0-9]+(m|h|d)$",
+              "pattern": "^(\\d+)(m|h|d)$",
               "description": "Suggested monitoring cadence, e.g. \"15m\", \"1h\", \"1d\". Must be 5m or longer — the monitor sweep runs on a 5-minute grid."
             }
           },
           "required": [
             "script"
-          ]
+          ],
+          "description": "Health check hook. `interval` is the module's SUGGESTED monitoring cadence; the operator's monitor row is the effective schedule and always wins."
         },
         "validate_config": {
           "$ref": "#/properties/hooks/properties/container_created"

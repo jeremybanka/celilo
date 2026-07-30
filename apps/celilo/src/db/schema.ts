@@ -198,7 +198,7 @@ export const ipAllocations = sqliteTable('ip_allocations', {
     .references(() => modules.id, { onDelete: 'cascade' }),
   vmid: integer('vmid').notNull().unique(),
   containerIp: text('container_ip').notNull().unique(), // CIDR format (e.g., "10.0.10.10/24")
-  zone: text('zone').$type<'dmz' | 'app' | 'secure' | 'secure-mgmt' | 'internal'>().notNull(),
+  zone: text('zone').$type<AllocatableZone>().notNull(),
   allocatedAt: integer('allocated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
 });
 
@@ -211,7 +211,7 @@ export const ipReservations = sqliteTable('ip_reservations', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   ipStart: text('ip_start').notNull(), // Single IP or range start
   ipEnd: text('ip_end'), // NULL for single IP, end IP for range
-  zone: text('zone').$type<'dmz' | 'app' | 'secure' | 'secure-mgmt' | 'internal'>().notNull(),
+  zone: text('zone').$type<AllocatableZone>().notNull(),
   reason: text('reason').notNull(),
   reservedAt: integer('reserved_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
 });
@@ -274,6 +274,17 @@ export const NETWORK_ZONES = [
  * single array means a new zone cannot be added to one and missed by the other.
  */
 export type NetworkZone = (typeof NETWORK_ZONES)[number];
+
+/**
+ * Zones an IP allocation or reservation can name: every NetworkZone except
+ * `external`, whose systems are addressed by the provider, not by our IPAM.
+ *
+ * Derived rather than hand-written for the same reason as NetworkZone above —
+ * the previous hand-written union was copied into two column definitions and a
+ * cast in machine-pool.ts, and the cast had already drifted (it was missing
+ * `secure-mgmt`, and its comment claimed the only difference was `external`).
+ */
+export type AllocatableZone = Exclude<NetworkZone, 'external'>;
 
 /**
  * Container services table
