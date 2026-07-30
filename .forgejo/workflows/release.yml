@@ -206,10 +206,48 @@ jobs:
           bun run publish --yes --allow-stale
           bunx changeset tag
 
+      # A MODULE-ONLY release has no workspace version bump: modules ship from
+      # `manifest.yml` via the celilo registry, so such a PR correctly carries an
+      # EMPTY changeset. "No non-empty changesets" is how `should_publish` is
+      # decided above, so a module-only release lands here in publish mode with
+      # `apps/celilo/package.json` still at the version already released.
+      #
+      # The steps that follow are keyed to that workspace version, and re-running
+      # them is not harmless: the apt publish and the release POST both use
+      # `curl -fsSL`, so an already-present .deb or an existing tag fails the step
+      # outright. That is #443 — and because the npm + module-registry publish
+      # above has already run by then, the failure lands AFTER modules shipped,
+      # leaving a red run that did half its job.
+      #
+      # The tag is the cheapest authority on "already released", so ask the forge.
+      - name: Check whether this version is already released
+        id: released
+        if: steps.changesets.outputs.should_publish == 'true'
+        env:
+          FORGEJO_TOKEN: ${{ secrets.RELEASE_PAT }}
+        run: |
+          set -eu
+          VERSION=$(node -p "require('./apps/celilo/package.json').version")
+          CODE=$(curl -s -o /dev/null -w '%{http_code}' \
+            -H "Authorization: token ${FORGEJO_TOKEN}" \
+            "${GITHUB_SERVER_URL}/api/v1/repos/${GITHUB_REPOSITORY}/tags/v${VERSION}")
+          if [ "${CODE}" = "200" ]; then
+            echo "v${VERSION} is already released — skipping .deb build, apt publish and release creation"
+            echo "already=true" >> "$GITHUB_OUTPUT"
+          elif [ "${CODE}" = "404" ]; then
+            echo "v${VERSION} not yet released — proceeding"
+            echo "already=false" >> "$GITHUB_OUTPUT"
+          else
+            # Anything else (auth, forge down) must NOT be read as "not released"
+            # — that would re-run exactly the steps this guard exists to skip.
+            echo "::error::unexpected HTTP ${CODE} querying tag v${VERSION}"
+            exit 1
+          fi
+
       # Build the .deb for arm64 (celilo-mgr is arm64).
       # ISS-0119 tracks multi-arch; single-arch ships first.
       - name: Build .deb (arm64)
-        if: steps.changesets.outputs.should_publish == 'true'
+        if: steps.changesets.outputs.should_publish == 'true' && steps.released.outputs.already != 'true'
         env:
           MISE_YES: "1"
         run: |
@@ -242,7 +280,7 @@ jobs:
 
       # Push the .deb to apt.celilo.computer via the apt_publish capability.
       - name: Publish .deb to apt repo
-        if: steps.changesets.outputs.should_publish == 'true'
+        if: steps.changesets.outputs.should_publish == 'true' && steps.released.outputs.already != 'true'
         # bash, not sh: SAFE_NAME uses ${var//x/y}, which dash doesn't support.
         # Under the default shell this died with "Bad substitution" on the first
         # run that ever reached it (release run 966).
@@ -268,7 +306,7 @@ jobs:
       # route the deploy (Phase 3 of FORGEJO_CI_PUBLISH.md). The release body
       # manifests exactly what shipped (generated from CHANGELOG).
       - name: Create Forgejo release
-        if: steps.changesets.outputs.should_publish == 'true'
+        if: steps.changesets.outputs.should_publish == 'true' && steps.released.outputs.already != 'true'
         env:
           FORGEJO_TOKEN: ${{ secrets.RELEASE_PAT }}
         run: |
