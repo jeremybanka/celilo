@@ -1,5 +1,84 @@
 # @celilo/capabilities
 
+## 0.9.0
+
+### Minor Changes
+
+- 9d70606: feat(alerting): schema, notification capability, and health_check interval
+
+  Foundation for the alerting system (openspec/changes/add-alerting), groups 1–3.
+
+  `@celilo/capabilities` — new `notification` capability contract
+  (`send` required, `receive` optional; the absence of `receive` is the
+  unidirectional flag). Registered in `CapabilityRegistry` /
+  `KNOWN_CAPABILITY_NAMES` and `CAPABILITY_CONTRACT_VERSIONS` at `1.0.0`.
+  Purely additive: no existing capability interface changed.
+
+  `@celilo/cli` — nine new tables (`people`, `routes`, `escalation_policies`,
+  `escalation_steps`, `monitors`, `monitor_runs`, `suppression_windows`,
+  `alerts`, `notification_deliveries`) plus migration `0017_alerting.sql`, and
+  an optional `hooks.health_check.interval` in the module manifest (the
+  module's suggested monitoring cadence; the operator's monitor row wins).
+
+  Additive and inert — with no monitors configured, nothing changes.
+
+- bb36bd3: Add trusted-source registration to the firewall capability, and compose
+  `trustedSubnets` instead of deriving it from a single origin.
+
+  A firewall provider may now implement an optional
+  `registerTrustedSource` / `withdrawTrustedSource` / `listTrustedSources` trio,
+  letting a module declare "my subnet reaches the managed zones" — a thing no port
+  forward can express. `iptables` implements it; `greenwave` deliberately does not,
+  and its absence is detectable (`supportsTrustedSources`) and loud
+  (`requireTrustedSources` throws, naming the provider and the subnet). A silent
+  no-op is prohibited by the contract: a discarded registration yields
+  infrastructure that believes it has reach it does not have.
+
+  celilo-side, registrations land in a new `trusted_sources` registry (migration
+  `0016`) and are merged with the derived control-plane subnet and a new
+  `firewall.trusted_subnets` operator override. With nothing registered and no
+  override, the rendered ruleset is byte-identical to before.
+
+  **Publishing note (ISS-0104).** This is a `@celilo/capabilities` API change, and a
+  module runs the capability code it BUNDLES, not the one the management install
+  has. So every consuming module must be republished against the new version, and
+  each `modules/*/scripts/package.json` pin bumped to match — `iptables` most of
+  all, since it is the provider that implements the new methods. The publish
+  preflight's bundled-dep gate will flag a mismatch; do not wave it through with
+  `--allow-stale`.
+
+  Also adds the `network.vpn.subnet` system-config key — which technitium has
+  derived from since #275 but which was not settable — and a `trusted_sources`
+  audit category reporting reach granted on a firewall to a network celilo does
+  not recognise, rather than removing it silently at the next converge.
+
+### Patch Changes
+
+- 2ea146f: Add the `external_web` capability — off-fleet static publishing — and the
+  `generic-cpanel-hosting-provider` module that implements it.
+
+  `public_web` (caddy) serves sites celilo GOVERNS: it obtains TLS, registers
+  public + split-horizon DNS, and opens firewall ingress. `external_web` is the
+  other end of that axis: the host — a cPanel/SSH shared account, say — already
+  owns its domain, DNS, TLS, and web server, and celilo can place FILES there and
+  nothing else. The capability name carries the warning; the site is a leaf, not a
+  fleet citizen.
+
+  - `publishStaticSite({ path, sourceDir, hostname, spaFallback? })` mirrors the
+    subset of `public_web` consumers actually call, so a content module targets
+    either provider with `capabilities.external_web ?? capabilities.public_web`
+    and no other change. Publishing to `/` is rejected — the document root holds
+    the host's own site. Authoritative like `public_web` (#328): the publish GETs
+    the route afterwards and throws unless it serves.
+  - `remote.ts` gains optional `user` / `port` / `identityFile` on `RemoteTarget`
+    (defaults keep every existing call byte-identical) plus
+    `installAuthorizedKey`, a one-time `ssh-copy-id` bootstrap that takes the
+    account password through the child ENV — never a command string — so no
+    `sshpass` dependency and no password in logs. `RunOptions` gains `env`.
+  - `@celilo/cli` registers `external_web` in `CAPABILITY_MODULE_MAP`; it loads
+    through the existing module-owned path like `dns_registrar`, with no
+    framework special-casing.
+
 ## 0.7.1
 
 ### Patch Changes

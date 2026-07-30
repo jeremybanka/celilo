@@ -1,5 +1,164 @@
 # @celilo/cli
 
+## 0.14.0
+
+### Minor Changes
+
+- 9d70606: feat(alerting): schema, notification capability, and health_check interval
+
+  Foundation for the alerting system (openspec/changes/add-alerting), groups 1–3.
+
+  `@celilo/capabilities` — new `notification` capability contract
+  (`send` required, `receive` optional; the absence of `receive` is the
+  unidirectional flag). Registered in `CapabilityRegistry` /
+  `KNOWN_CAPABILITY_NAMES` and `CAPABILITY_CONTRACT_VERSIONS` at `1.0.0`.
+  Purely additive: no existing capability interface changed.
+
+  `@celilo/cli` — nine new tables (`people`, `routes`, `escalation_policies`,
+  `escalation_steps`, `monitors`, `monitor_runs`, `suppression_windows`,
+  `alerts`, `notification_deliveries`) plus migration `0017_alerting.sql`, and
+  an optional `hooks.health_check.interval` in the module manifest (the
+  module's suggested monitoring cadence; the operator's monitor row wins).
+
+  Additive and inert — with no monitors configured, nothing changes.
+
+- e987a93: feat(alerting): monitors, escalation, delivery, and interviews over a transport
+
+  Completes the alerting system (openspec/changes/add-alerting), groups 4–14.
+
+  **Monitoring** — `celilo monitor add|list|run|enable|disable` watches a module's
+  `health_check` hook or a built-in audit category. `celilo alerts sweep` runs on
+  `timer.tick.5m` and is what makes alerting run by itself: run due monitors →
+  promote past-grace alerts → re-evaluate suppression → flush quiet-hours
+  deferrals → notify.
+
+  **Alerts** — `celilo alerts list|ack|silence|resolve`, plus an observed-health
+  column on `celilo module list` (healthy / failing(n) / suppressed / not
+  observed). Resolution is by set difference against a SUCCESSFUL run; a run that
+  could not _execute_ resolves nothing and raises a module-level alert instead.
+
+  **People and escalation** — `celilo person`, `celilo route`,
+  `celilo escalation-policy`. Quiet hours defer the message while the escalation
+  clock keeps running, so a deferred page arrives when someone is reachable
+  rather than being skipped. Suppression is derived from deployment topology and
+  never configured.
+
+  **Delivery** — `celilo alerts poll` reads replies off every bidirectional
+  transport. celilo-mgr polls; nothing calls in, so the ack path never depends on
+  the public HTTPS it may be paging about. An ack is broadcast to every other
+  paged route, naming who took it.
+
+  **Interviews over a transport** — the same send path, token table and inbound
+  path carry deploy questions; only what `targetId` points at differs. A terminal
+  responder wins when stdin is a TTY, and `secret.*` questions are refused
+  outright rather than typed into a chat.
+
+  Also registers the `notification` capability in the capability loader — without
+  it, a deployed transport module reported "does not provide the notification
+  capability" despite plainly providing it.
+
+  Additive: with no monitors and no routes configured, nothing changes.
+
+- 2ea146f: Add the `external_web` capability — off-fleet static publishing — and the
+  `generic-cpanel-hosting-provider` module that implements it.
+
+  `public_web` (caddy) serves sites celilo GOVERNS: it obtains TLS, registers
+  public + split-horizon DNS, and opens firewall ingress. `external_web` is the
+  other end of that axis: the host — a cPanel/SSH shared account, say — already
+  owns its domain, DNS, TLS, and web server, and celilo can place FILES there and
+  nothing else. The capability name carries the warning; the site is a leaf, not a
+  fleet citizen.
+
+  - `publishStaticSite({ path, sourceDir, hostname, spaFallback? })` mirrors the
+    subset of `public_web` consumers actually call, so a content module targets
+    either provider with `capabilities.external_web ?? capabilities.public_web`
+    and no other change. Publishing to `/` is rejected — the document root holds
+    the host's own site. Authoritative like `public_web` (#328): the publish GETs
+    the route afterwards and throws unless it serves.
+  - `remote.ts` gains optional `user` / `port` / `identityFile` on `RemoteTarget`
+    (defaults keep every existing call byte-identical) plus
+    `installAuthorizedKey`, a one-time `ssh-copy-id` bootstrap that takes the
+    account password through the child ENV — never a command string — so no
+    `sshpass` dependency and no password in logs. `RunOptions` gains `env`.
+  - `@celilo/cli` registers `external_web` in `CAPABILITY_MODULE_MAP`; it loads
+    through the existing module-owned path like `dns_registrar`, with no
+    framework special-casing.
+
+- bb36bd3: Add trusted-source registration to the firewall capability, and compose
+  `trustedSubnets` instead of deriving it from a single origin.
+
+  A firewall provider may now implement an optional
+  `registerTrustedSource` / `withdrawTrustedSource` / `listTrustedSources` trio,
+  letting a module declare "my subnet reaches the managed zones" — a thing no port
+  forward can express. `iptables` implements it; `greenwave` deliberately does not,
+  and its absence is detectable (`supportsTrustedSources`) and loud
+  (`requireTrustedSources` throws, naming the provider and the subnet). A silent
+  no-op is prohibited by the contract: a discarded registration yields
+  infrastructure that believes it has reach it does not have.
+
+  celilo-side, registrations land in a new `trusted_sources` registry (migration
+  `0016`) and are merged with the derived control-plane subnet and a new
+  `firewall.trusted_subnets` operator override. With nothing registered and no
+  override, the rendered ruleset is byte-identical to before.
+
+  **Publishing note (ISS-0104).** This is a `@celilo/capabilities` API change, and a
+  module runs the capability code it BUNDLES, not the one the management install
+  has. So every consuming module must be republished against the new version, and
+  each `modules/*/scripts/package.json` pin bumped to match — `iptables` most of
+  all, since it is the provider that implements the new methods. The publish
+  preflight's bundled-dep gate will flag a mismatch; do not wave it through with
+  `--allow-stale`.
+
+  Also adds the `network.vpn.subnet` system-config key — which technitium has
+  derived from since #275 but which was not settable — and a `trusted_sources`
+  audit category reporting reach granted on a firewall to a network celilo does
+  not recognise, rather than removing it silently at the next converge.
+
+### Patch Changes
+
+- ef65031: Remove the dead derived-value persistence block in `templates/generator.ts`.
+
+  `buildResolutionContext` runs first (`generator.ts:848`) and already writes
+  derived variables at `variables/context.ts:683`, so the insert-only block that
+  followed could never fire — its `if (!existing)` guard was always false. It read
+  as a second, competing persistence policy while being unreachable, which is the
+  kind of code that misleads the next reader into thinking there are two writers to
+  reason about. The single write now lives only in `context.ts`.
+
+  No behavior change. See `openspec/changes/derived-value-recomputation` for the
+  plan to remove that remaining write too.
+
+- 55d54b6: fix(alerting): the notification transport now deploys on aarch64
+
+  signal-cli depends on libsignal-client, whose published JAR bundles natives for
+  linux-x86_64, macOS and Windows — but not linux-aarch64. On an ARM host the
+  daemon died at startup with "Missing required native library dependency", so
+  the alerting transport had nowhere to run in an all-ARM fleet.
+
+  We now build that native ourselves. The recipe lives with the module
+  (`modules/signal/build/`), runs during `cele2e build-infra` and produces a
+  `libsignal-jni` .deb served from our own apt repo; the role installs it on
+  aarch64 hosts only, since x86_64 uses the JAR's own native. Upstream's build
+  script already supported the target — they simply do not publish the artifact.
+
+  Alongside it, three fixes the e2e surfaced:
+
+  - hooks read the daemon address from `systems[]`, not `config.target_ip` —
+    the latter is silently `undefined` in a hook, so every check dialled
+    "http://undefined:8080" and reported the transport unreachable;
+  - a never-linked device is DEGRADED, not unhealthy — it is the expected state
+    of a fresh install awaiting the QR scan, and failing it made every first
+    deploy look broken. A REVOKED link stays a failure, which is the case worth
+    paging for;
+  - an interview question whose delivery fails no longer leaves a record
+    claiming it was asked. That record suppressed every retry, so a deploy would
+    wait forever on a question nobody received, and nothing was reported.
+
+- Updated dependencies [9d70606]
+- Updated dependencies [2ea146f]
+- Updated dependencies [bb36bd3]
+  - @celilo/capabilities@0.9.0
+
 ## 0.13.3
 
 ### Patch Changes
