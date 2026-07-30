@@ -9,10 +9,10 @@ reason this document exists.
 
 | what changed | how it reaches the fleet |
 |---|---|
-| `@celilo/cli` (`apps/celilo/src/**`) | publish → `.deb` → apt → `apt upgrade` on celilo-mgr |
-| `@celilo/capabilities` | publish → **republish every consuming module** (a module runs the capability code it *bundles* — ISS-0104) |
-| the `signal` module | publish the module → `module update` + `module deploy` |
-| the libsignal native | `bun run publish:libsignal` → apt repo → installed by the role at deploy |
+| `@celilo/cli` (`apps/celilo/src/**`) | CI `release` workflow: npm + `.deb` + apt_publish → `apt-upgrade` on celilo-mgr |
+| `@celilo/capabilities` | CI publishes it, then **every consuming module must be republished** (a module runs the capability code it *bundles* — ISS-0104) |
+| the `signal` module | CI publishes to the registry → `module update` + `module deploy` on-server |
+| the libsignal native | **manual** `bun run publish:libsignal` on aarch64 → apt repo → installed by the role at deploy (#424) |
 | DB migration `0017_alerting.sql` | rides the cli `.deb`, but apt does **not** apply it (ISS-0100) |
 
 `/celilo-release` drives most of this chain; this document is the alerting-
@@ -22,7 +22,9 @@ specific ordering and the checks that matter.
 
 ## Preconditions
 
-- [ ] PR #420 merged to `main`.
+- [ ] PR #420 merged to `main` (done — merge commit `045d3c39`).
+- [ ] The VPN is up: `git.celilo.computer` and `apt.celilo.computer` are on the
+      internal network, and every stage below needs one or both.
 - [ ] An **aarch64** machine available to build the native (any of the fleet, or
       the workstation). x86_64 cannot produce it and does not need it.
 - [ ] `celilo-apt-repo` deployed and its `upload_token` retrievable.
@@ -35,39 +37,52 @@ that a transport can still tell you those are broken.
 
 ---
 
-## Stage 1 — Publish the workspace packages
+## Stage 1 — Release the packages (CI does this, not you)
 
-```bash
-bun run publish --dry-run     # survey; exits 1 if anything would block
-bun run publish
-```
+**Do not run `bun run publish`.** This repo releases through a two-phase
+changesets flow in `.forgejo/workflows/release.yml`, and that workflow also
+builds the `.deb` and pushes it to the apt repo. Publishing by hand puts npm out
+of sync with what changesets thinks it has released.
 
-`@celilo/capabilities` gained the `notification` contract and
-`@celilo/cli` gained the whole alerting subsystem, so both need a version bump
-before publish. The preflight will say so.
+The trigger is **manual** (`workflow_dispatch`) — the push-to-main trigger is
+deliberately disabled (ISS-0146).
+
+1. **Run the `release` workflow.** With changesets pending and no open Version
+   Packages PR, it creates/updates one: version bumps + CHANGELOG, nothing
+   published yet.
+2. **Merge the Version Packages PR.** Its checks run on their own merits (the
+   workflow authors those pushes with a real PAT precisely so they do).
+3. **Run the `release` workflow again.** Now it publishes:
+   - `@celilo/*` to npm,
+   - the modules to the celilo registry (so `celilo module update signal` finds
+     the new version),
+   - builds the **arm64** `.deb` (celilo-mgr is arm64),
+   - pushes it to `apt.celilo.computer` via `apt_publish`,
+   - cuts a Forgejo release.
+
+Alerting contributes four changesets (`add-alerting-foundation`,
+`alerting-delivery-and-interviews`, `signal-aarch64`, plus the module bump), so
+expect `@celilo/cli` and `@celilo/capabilities` to both move.
 
 ⚠️ **`@celilo/capabilities` changed, so every consuming module must be
-republished.** A module executes the capability code it *bundles*, not the
-copy in the main install — the trap ISS-0104 exists for. In practice that
-means the `signal` module (the only `notification` provider today), but check
-for others before assuming.
+republished.** A module executes the capability code it *bundles*, not the copy
+in the main install — the trap ISS-0104 exists for. The registry publish above
+covers modules in this repo; verify `signal` actually got a new version rather
+than assuming.
 
-**Verify:** the published versions are what you expect.
+**Verify** before moving on:
 ```bash
 npm view @celilo/cli version
 npm view @celilo/capabilities version
+curl -fsI https://apt.celilo.computer/pool/celilo_1:<version>_arm64.deb | head -1
 ```
 
 ---
 
-## Stage 2 — Ship the CLI to celilo-mgr
+## Stage 2 — Get it onto celilo-mgr
 
-```bash
-bun run build:deb && bun run build:deb:bootstrap
-# publish the debs to apt.celilo.computer (see modules/celilo-apt-repo/README.md)
-```
+CI published the `.deb`; nothing has installed it. On celilo-mgr:
 
-Then on celilo-mgr:
 ```bash
 celilo apt-upgrade
 ```
@@ -75,6 +90,9 @@ celilo apt-upgrade
 ⚠️ **Apply the migration.** `0017_alerting.sql` creates nine tables and rides
 the `.deb`, but apt will not run it (ISS-0100). Nothing in alerting works
 without it, and the failure is an opaque "no such table".
+
+Note the number: it was renumbered from `0016` during the merge with main,
+because main's `0016_trusted_sources` landed first and drizzle applies by index.
 
 ```bash
 celilo --remote celilo-api@celilo-mgr system migrate
