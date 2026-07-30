@@ -25,6 +25,8 @@ export type SignalConfig = {
   lxc_template?: string;
   /** Deployed system address (auto-derived from infrastructure) */
   target_ip?: string;
+  /** Proxmox storage pool (auto-derived from container service) */
+  storage?: string;
   /** Hostname for the signal-cli host */
   hostname: string;
   /** Port signal-cli's JSON-RPC daemon listens on. Bound to the host's own address and reachable from celilo-mgr only — never exposed publicly. */
