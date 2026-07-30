@@ -226,4 +226,52 @@ describe('runSweep', () => {
     expect(db.select().from(monitors).get()?.lastRunAt).toEqual(NOW);
     expect(monitor.lastRunAt).toBeNull();
   });
+
+  // A delivery that never happened must be distinguishable from one that was
+  // never needed. Both used to render as `notified: 0` and nothing else, which
+  // is how a firing-but-undelivered alert became undebuggable (#450).
+  describe('undelivered alerts are accounted for, not silently dropped', () => {
+    test('an alert with no escalation policy is counted, not skipped in silence', async () => {
+      // `notifyDepsFor` returning null IS "nobody is configured to be told" —
+      // the default in every other test here, which is why this went unnoticed.
+      const report = await runSweep(db, currentMonitors(), deps());
+
+      expect(liveAlerts()).toHaveLength(1);
+      expect(report.notified).toBe(0);
+      expect(report.noPolicy).toBe(1);
+    });
+
+    test('escalation declining to notify records WHICH reason', async () => {
+      // A fresh alert is inside its grace window, so escalation declines with
+      // `within_grace` — a real skip reason reached through the real code path
+      // rather than a stubbed outcome.
+      const notifyDeps = {
+        steps: [{ stepIndex: 0, routeId: 'route-1', delayMinutes: 0 }],
+        routes: new Map([['route-1', { id: 'route-1', severityFloor: 'warning', enabled: true }]]),
+        routeDetails: new Map([
+          [
+            'route-1',
+            { id: 'route-1', personId: 'p1', address: '+15550000000', canAck: false } as never,
+          ],
+        ]),
+        quietHoursByPerson: new Map(),
+        bypassQuietHours: false,
+        transportFor: () => {
+          throw new Error('transport must not be reached for a skipped delivery');
+        },
+        mintToken: () => 'tok',
+        now: NOW,
+      } as never;
+
+      const report = await runSweep(
+        db,
+        currentMonitors(),
+        deps({ notifyDepsFor: () => notifyDeps }),
+      );
+
+      expect(report.notified).toBe(0);
+      expect(report.noPolicy).toBe(0);
+      expect(report.skipped.within_grace).toBe(1);
+    });
+  });
 });

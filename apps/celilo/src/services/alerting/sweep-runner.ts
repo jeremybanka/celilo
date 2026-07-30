@@ -61,6 +61,24 @@ export interface SweepReport {
   /** Messages held over quiet hours and delivered now that the window ended. */
   deferredDelivered: number;
   failed: number;
+  /**
+   * Live alerts nobody is configured to be told about — no escalation policy on
+   * the monitor, so `notifyDepsFor` returns null.
+   *
+   * Counted rather than skipped in silence: "nothing needed sending" and "an
+   * alert is firing and no policy points at anyone" are opposite situations that
+   * previously rendered identically as `0 notified`.
+   */
+  noPolicy: number;
+  /**
+   * Deliveries escalation declined, keyed by its reason (`within_grace`,
+   * `no_eligible_route`, …).
+   *
+   * `notifyAlert` returns the reason precisely so the caller can record it — its
+   * own contract says a silent skip is indistinguishable from a bug. Dropping it
+   * here is what made a firing-but-undelivered alert undebuggable (#450).
+   */
+  skipped: Record<string, number>;
 }
 
 /**
@@ -85,6 +103,8 @@ export async function runSweep(
     deferred: 0,
     deferredDelivered: 0,
     failed: 0,
+    noPolicy: 0,
+    skipped: {},
   };
 
   // 1. Run due monitors.
@@ -171,7 +191,10 @@ export async function runSweep(
   // 5. Notify. Re-read: the steps above changed state under us.
   for (const alert of loadAllLiveAlerts(db)) {
     const notifyDeps = deps.notifyDepsFor(alert);
-    if (!notifyDeps) continue;
+    if (!notifyDeps) {
+      report.noPolicy++;
+      continue;
+    }
 
     let outcome: NotifyOutcome;
     try {
@@ -197,6 +220,8 @@ export async function runSweep(
       report.deferred++;
     } else if (outcome.result === 'failed') {
       report.failed++;
+    } else if (outcome.result === 'skipped') {
+      report.skipped[outcome.reason] = (report.skipped[outcome.reason] ?? 0) + 1;
     }
   }
 
