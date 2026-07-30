@@ -170,6 +170,12 @@ export async function handleAlertsSweep(): Promise<CommandResult> {
   if (skipped.length > 0) {
     lines.push(`  not delivered: ${skipped.map(([r, n]) => `${r}×${n}`).join(', ')}`);
   }
+  // The error itself, not just a count: the transport is loaded lazily inside
+  // the send, so a capability that will not load produces no other record
+  // anywhere — nothing ever reaches the transport's own logs.
+  for (const failure of report.failures) {
+    lines.push(`  FAILED ${failure}`);
+  }
   if (report.noPolicy > 0) {
     lines.push(
       `  ${report.noPolicy} live alert(s) have no escalation policy — assign one with:\n    celilo escalation-policy assign <policy> <monitor>`,

@@ -79,6 +79,16 @@ export interface SweepReport {
    * here is what made a firing-but-undelivered alert undebuggable (#450).
    */
   skipped: Record<string, number>;
+  /**
+   * Why each failed delivery failed, as `<alert key>: <error>`.
+   *
+   * A count alone does not answer the only question that matters after a page
+   * did not arrive. The transport is loaded lazily *inside* `notifyAlert`'s try
+   * block, so "the capability would not load" and "Signal rejected the message"
+   * both surface here and nowhere else — there is no daemon-side log for the
+   * former, because nothing ever reached the daemon.
+   */
+  failures: string[];
 }
 
 /**
@@ -105,6 +115,7 @@ export async function runSweep(
     failed: 0,
     noPolicy: 0,
     skipped: {},
+    failures: [],
   };
 
   // 1. Run due monitors.
@@ -182,9 +193,15 @@ export async function runSweep(
     try {
       const outcome = await deliverDeferred(alert, route, notifyDeps);
       if (outcome.result === 'sent') report.deferredDelivered++;
-      else if (outcome.result === 'failed') report.failed++;
-    } catch {
+      else if (outcome.result === 'failed') {
+        report.failed++;
+        report.failures.push(`${alert.key} (deferred): ${outcome.error}`);
+      }
+    } catch (error) {
       report.failed++;
+      report.failures.push(
+        `${alert.key} (deferred): ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   }
 
@@ -199,10 +216,13 @@ export async function runSweep(
     let outcome: NotifyOutcome;
     try {
       outcome = await notifyAlert(alert, notifyDeps);
-    } catch {
+    } catch (error) {
       // notifyAlert already converts transport errors into a `failed` outcome;
       // reaching here means something above the transport broke.
       report.failed++;
+      report.failures.push(
+        `${alert.key}: ${error instanceof Error ? error.message : String(error)}`,
+      );
       continue;
     }
 
@@ -220,6 +240,7 @@ export async function runSweep(
       report.deferred++;
     } else if (outcome.result === 'failed') {
       report.failed++;
+      report.failures.push(`${alert.key}: ${outcome.error}`);
     } else if (outcome.result === 'skipped') {
       report.skipped[outcome.reason] = (report.skipped[outcome.reason] ?? 0) + 1;
     }
