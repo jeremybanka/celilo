@@ -152,5 +152,29 @@ export async function handleAlertsSweep(): Promise<CommandResult> {
     `${report.unsuppressed} unsuppressed`,
     `${report.notified} notified`,
   ];
-  return { success: true, message: `alert sweep: ${parts.join(', ')}` };
+  // Only shown when non-zero: a quiet sweep should stay quiet. But a delivery
+  // that failed, was deferred, or was declined must never render as `0 notified`
+  // and nothing else — that is indistinguishable from "nothing needed sending",
+  // which is exactly how a transport that has stopped paging looks like a quiet
+  // night (#450).
+  if (report.deferred > 0) parts.push(`${report.deferred} deferred`);
+  if (report.deferredDelivered > 0) parts.push(`${report.deferredDelivered} deferred-delivered`);
+  if (report.failed > 0) parts.push(`${report.failed} FAILED`);
+  if (report.noPolicy > 0) parts.push(`${report.noPolicy} no-policy`);
+
+  const lines = [`alert sweep: ${parts.join(', ')}`];
+
+  // The reason escalation declined is the single most useful fact when someone
+  // asks "why was I not paged", so name it rather than aggregating it away.
+  const skipped = Object.entries(report.skipped).sort(([, a], [, b]) => b - a);
+  if (skipped.length > 0) {
+    lines.push(`  not delivered: ${skipped.map(([r, n]) => `${r}×${n}`).join(', ')}`);
+  }
+  if (report.noPolicy > 0) {
+    lines.push(
+      `  ${report.noPolicy} live alert(s) have no escalation policy — assign one with:\n    celilo escalation-policy assign <policy> <monitor>`,
+    );
+  }
+
+  return { success: true, message: lines.join('\n') };
 }
