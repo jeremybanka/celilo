@@ -49,8 +49,16 @@ RUN set -eux; \
       -o APT::FTPArchive::Release::Architectures="amd64 arm64" \
       release dists/stable > dists/stable/Release
 
+# Route the customer's public prefix via the ISP edge, like every other host
+# on internet-external. See config/routing/public-sim-entrypoint.sh.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends iproute2 \
+ && rm -rf /var/lib/apt/lists/*
+COPY config/routing/public-sim-entrypoint.sh /usr/local/bin/public-sim-entrypoint.sh
+
 EXPOSE 80
 
 # python3's http.server is enough for apt (GET + range requests over static
 # files). No special MIME/headers needed.
+ENTRYPOINT ["/bin/sh", "/usr/local/bin/public-sim-entrypoint.sh"]
 CMD ["python3", "-m", "http.server", "80", "--directory", "/repo"]

@@ -67,4 +67,9 @@ EXPOSE 7822 80 443
 # which is what we want from a fixture host. The runtime/lock dirs live under
 # /var/run, which the container wipes at start, so recreate them before apache
 # reads DefaultRuntimeDir.
+# Route the customer's public prefix via the ISP edge, like every other host
+# on internet-external. See config/routing/public-sim-entrypoint.sh.
+COPY config/routing/public-sim-entrypoint.sh /usr/local/bin/public-sim-entrypoint.sh
+
+ENTRYPOINT ["/bin/sh", "/usr/local/bin/public-sim-entrypoint.sh"]
 CMD ["/bin/sh", "-c", "mkdir -p /var/run/apache2 /var/lock/apache2 /run/sshd && /usr/sbin/sshd && . /etc/apache2/envvars && exec apache2 -D FOREGROUND"]

@@ -33,4 +33,12 @@ RUN mkdir -p "/out/v${SIGNAL_CLI_VERSION}" \
 
 FROM nginx:alpine
 COPY --from=fetch /out /usr/share/nginx/html
+
+# Route the customer's public prefix via the ISP edge, like every other host on
+# internet-external. See config/routing/public-sim-entrypoint.sh. (Alpine's
+# busybox already provides `ip`, so nothing to install.)
+COPY config/routing/public-sim-entrypoint.sh /usr/local/bin/public-sim-entrypoint.sh
+
 EXPOSE 80
+ENTRYPOINT ["/bin/sh", "/usr/local/bin/public-sim-entrypoint.sh"]
+CMD ["nginx", "-g", "daemon off;"]

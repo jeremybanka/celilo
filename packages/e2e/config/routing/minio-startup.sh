@@ -7,6 +7,15 @@
 # `mc mb --ignore-existing`.
 set -e
 
+# Route the customer's public prefix via the ISP edge (fw-ext), like every
+# other host on internet-external. Docker's default bridge gateway has no path
+# across networks, so without this a reply to the customer's WAN address is
+# dropped and `backup --storage` hangs. fw-ext is per-test, so this is
+# expected to fail while shared infra runs alone — hence the tolerance.
+# (`busybox ip` because the MinIO image ships no iproute2.)
+busybox ip route del default 2>/dev/null || true
+busybox ip route add default via 100.64.0.1 2>/dev/null || true
+
 # Serve the S3 API on :80 so the management box reaches it over the SAME
 # proven HTTP egress path as the other public sims (apt-repo, npm-registry):
 # fw-ext's Squid-bypass exception is scoped to dport 80/443 → 100.64.0.0/24, so

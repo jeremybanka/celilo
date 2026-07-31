@@ -19,7 +19,14 @@
 
 FROM minio/mc:latest AS mc
 
+# Static busybox purely for its `ip` applet: the MinIO image has no iproute2
+# and no package manager worth invoking, but it still needs the ISP route
+# every host on internet-external carries (see minio-startup.sh).
+FROM busybox:stable-musl AS busybox
+
 FROM minio/minio:latest
+
+COPY --from=busybox /bin/busybox /usr/local/bin/busybox
 
 # Bring the MinIO client in from the mc image so the entrypoint can create the
 # bucket once the server is up.
