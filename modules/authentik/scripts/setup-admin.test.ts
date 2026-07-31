@@ -256,7 +256,7 @@ describe('authentikSetupAdmin', () => {
     admin_password: 'pw',
   };
 
-  test('returns api_url, auth_url, public_ip', async () => {
+  test('returns api_url and auth_url — public_ip is no longer produced (#464)', async () => {
     const { fetch } = createMockFetcher(baseFetches);
 
     const result = await authentikSetupAdmin({
@@ -276,7 +276,6 @@ describe('authentikSetupAdmin', () => {
     expect(result).toEqual({
       api_url: 'http://10.0.20.5:9000',
       auth_url: 'https://auth.iamtheinternet.org',
-      public_ip: '203.0.113.7',
     });
   });
 
@@ -324,7 +323,10 @@ describe('authentikSetupAdmin', () => {
     ]);
   });
 
-  test('registers DNS with the firewall-provided public IP and the auth FQDN', async () => {
+  // The IP is deliberately absent: the registrar publishes the source address
+  // of the update request. Previously this passed the firewall's externalIp AND
+  // was gated on it being known — so an unknown external IP skipped DNS silently.
+  test('registers DNS for the auth FQDN without supplying an IP', async () => {
     const { fetch } = createMockFetcher(baseFetches);
     const dns = makeDnsRegistrar();
 
@@ -342,7 +344,7 @@ describe('authentikSetupAdmin', () => {
       ...fastWait,
     });
 
-    expect(dns.calls).toEqual([{ fqdn: 'auth.iamtheinternet.org', ip: '198.51.100.9' }]);
+    expect(dns.calls).toEqual([{ fqdn: 'auth.iamtheinternet.org' }]);
   });
 
   test('propagates MissingProviderInputError from register_route', async () => {

@@ -32,6 +32,29 @@ export interface RegisterHostRequest {
   /**
    * IP address to set. If omitted, the underlying provider uses the
    * source IP of the DDNS request (Namecheap-style auto-detection).
+   *
+   * OMIT IT when the name should point at the fleet's own public ingress.
+   * The update leaves through the same SNAT that inbound traffic returns
+   * to, so the observed source address IS the address the internet must
+   * dial — correct by construction, and correct again automatically when
+   * the WAN address changes. Nothing is stored, so nothing can go stale.
+   *
+   * PASS IT only when the name points somewhere the update does NOT come
+   * from — an external-zone VPS, a third-party host, any target outside
+   * our SNAT. There the source address is simply the wrong answer.
+   *
+   * "Always omit" is NOT the rule; "omit for our own ingress" is.
+   *
+   * The stakes are asymmetric, because `refresh_registrations` replays the
+   * ledger every 15 minutes with `ip: ip ?? undefined`:
+   *   - a row with `ip: null` re-detects each tick and SELF-HEALS;
+   *   - a row with a stored ip re-asserts THAT value each tick, so the
+   *     refresh PRESERVES staleness instead of repairing it.
+   * That is how git-ssh.git.celilo.computer stayed pinned to a dead
+   * 71.36.115.155 for 33 days after the WAN address moved to
+   * 71.36.112.98 — re-published ~3,100 times, each one "successful".
+   * See #464 / #466. A stored ip is a standing commitment to keep it
+   * accurate; only make it when the source address genuinely won't do.
    */
   ip?: string;
 }

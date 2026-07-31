@@ -516,7 +516,7 @@ describe('register_route — public DNS wiring (D1/M1 #328)', () => {
     };
   }
 
-  test('registers the public A record at externalIp for a NEW hostname', async () => {
+  test('registers the public A record for a NEW hostname without supplying an IP', async () => {
     const { ops } = makeRouteOps();
     const { registrar, calls } = makeRegistrar();
     const cap = createPublicWeb({
@@ -530,7 +530,6 @@ describe('register_route — public DNS wiring (D1/M1 #328)', () => {
       dnsManagedDomains: ['example.com'],
       // biome-ignore lint/suspicious/noExplicitAny: minimal registrar stub
       dnsRegistrar: registrar as any,
-      externalIp: '100.100.0.100',
     });
 
     await cap.register_route({
@@ -539,7 +538,9 @@ describe('register_route — public DNS wiring (D1/M1 #328)', () => {
       hostname: 'nexus.example.com',
     });
 
-    expect(calls).toEqual([{ fqdn: 'nexus.example.com', ip: '100.100.0.100' }]);
+    // No `ip` — the registrar publishes the source address of the update
+    // request, which is by construction the address the internet must dial.
+    expect(calls).toEqual([{ fqdn: 'nexus.example.com', ip: undefined }]);
   });
 
   test('skips the default hostname (caddy already registered it at install)', async () => {
@@ -556,7 +557,6 @@ describe('register_route — public DNS wiring (D1/M1 #328)', () => {
       dnsManagedDomains: ['example.com'],
       // biome-ignore lint/suspicious/noExplicitAny: minimal registrar stub
       dnsRegistrar: registrar as any,
-      externalIp: '100.100.0.100',
     });
 
     await cap.register_route({ type: 'static', path: '/', hostname: 'www.example.com' });
@@ -568,7 +568,13 @@ describe('register_route — public DNS wiring (D1/M1 #328)', () => {
   // hostname that can't be wired FAILS the deploy instead of silently
   // reporting success (the "served but unreachable" anti-pattern).
 
-  test('fails loudly when externalIp is unknown for a NEW hostname', async () => {
+  // The regression guard for #464. This case used to THROW "caddy has no known
+  // external IP" — and it threw on every real fleet, because the stored copy it
+  // demanded was never populated: caddy produced a `public_ip` hook output that
+  // its manifest never declared, so the framework discarded it. A correct fleet
+  // with correct public DNS could not register a new hostname. Registration must
+  // not depend on knowing the external IP at all.
+  test('registers a NEW hostname even though no external IP is known anywhere', async () => {
     const { ops } = makeRouteOps();
     const { registrar, calls } = makeRegistrar();
     const cap = createPublicWeb({
@@ -582,13 +588,11 @@ describe('register_route — public DNS wiring (D1/M1 #328)', () => {
       dnsManagedDomains: ['example.com'],
       // biome-ignore lint/suspicious/noExplicitAny: minimal registrar stub
       dnsRegistrar: registrar as any,
-      // externalIp omitted
     });
 
-    await expect(
-      cap.register_route({ type: 'static', path: '/', hostname: 'nexus.example.com' }),
-    ).rejects.toThrow('no known external IP');
-    expect(calls).toHaveLength(0);
+    await cap.register_route({ type: 'static', path: '/', hostname: 'nexus.example.com' });
+
+    expect(calls).toEqual([{ fqdn: 'nexus.example.com', ip: undefined }]);
   });
 
   test('fails loudly when no dns_registrar is available for a NEW hostname', async () => {
@@ -602,8 +606,7 @@ describe('register_route — public DNS wiring (D1/M1 #328)', () => {
       hostnames: ['www.example.com'],
       caddyModuleId: 'caddy',
       dnsManagedDomains: ['example.com'],
-      // dnsRegistrar + externalIp both omitted
-      externalIp: '100.100.0.100',
+      // dnsRegistrar omitted
     });
 
     await expect(
@@ -629,7 +632,6 @@ describe('register_route — public DNS wiring (D1/M1 #328)', () => {
       dnsManagedDomains: ['example.com'],
       // biome-ignore lint/suspicious/noExplicitAny: minimal registrar stub
       dnsRegistrar: registrar as any,
-      externalIp: '100.100.0.100',
     });
 
     await expect(
@@ -656,7 +658,6 @@ describe('register_route — public DNS wiring (D1/M1 #328)', () => {
       dnsManagedDomains: ['example.com'],
       // biome-ignore lint/suspicious/noExplicitAny: minimal registrar stub
       dnsRegistrar: registrar as any,
-      externalIp: '100.100.0.100',
       // biome-ignore lint/suspicious/noExplicitAny: minimal dns_internal stub
       dnsInternal: dnsInternal as any,
     });
@@ -687,7 +688,6 @@ describe('register_route — public DNS wiring (D1/M1 #328)', () => {
       dnsManagedDomains: ['example.com'],
       // biome-ignore lint/suspicious/noExplicitAny: minimal registrar stub
       dnsRegistrar: registrar as any,
-      externalIp: '100.100.0.100',
       firewallNatIp: '192.168.0.253',
       // biome-ignore lint/suspicious/noExplicitAny: minimal dns_internal stub
       dnsInternal: dnsInternal as any,

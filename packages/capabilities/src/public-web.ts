@@ -651,14 +651,6 @@ interface PublicWebCredentials {
    */
   dnsRegistrar?: DnsRegistrarCapability;
   /**
-   * The firewall's external (WAN) IP, published by caddy from its own
-   * `firewall.exposeService` at install (the `public_ip` hook output,
-   * persisted as a caddy secret). register_route points the public A
-   * record here — every hostname hits the same shared :443 ingress, so
-   * no new DNAT is needed (M1 / #328).
-   */
-  externalIp?: string;
-  /**
    * FQDNs caddy is configured to serve. A `register_route` whose
    * hostname isn't in this list throws `MissingProviderInputError`
    * targeting caddy's `managed_hostname` ensure block — the framework
@@ -710,7 +702,6 @@ export function createPublicWeb({
   dnsInternal,
   firewallNatIp,
   dnsRegistrar,
-  externalIp,
   hostnames,
   dnsManagedDomains = [],
   dnsRegistrarModuleId,
@@ -826,19 +817,22 @@ export function createPublicWeb({
               `Deploy a dns_registrar module (e.g. namecheap) so register_route can create the public A record.`,
           );
         }
-        if (!externalIp) {
-          throw new Error(
-            `Cannot make "${requestHostname}" publicly reachable: caddy has no known external IP.\n` +
-              `Caddy publishes its external IP (public_ip) from firewall.exposeService at install — redeploy caddy so it is available, then retry.`,
-          );
-        }
-        const result = await dnsRegistrar.registerHost({
-          fqdn: requestHostname,
-          ip: externalIp,
-        });
+        // Omitting `ip` means "use the source IP of this request". The registrar
+        // (Namecheap and every DDNS protocol modelled on it) reads the address
+        // the update arrives FROM and publishes that. Since the update leaves
+        // the fleet through the same SNAT the inbound traffic returns to, the
+        // observed source IP is BY CONSTRUCTION the address the internet must
+        // dial — so it is correct even when the external address changes, and
+        // there is nothing to store, refresh, or let go stale.
+        //
+        // This replaces a stored copy of caddy's external IP that was never
+        // populated (the `public_ip` hook output was produced, undeclared, and
+        // discarded — #464), which made this path throw "caddy has no known
+        // external IP" on a fleet whose public DNS was in fact correct.
+        const result = await dnsRegistrar.registerHost({ fqdn: requestHostname });
         if (!result.success) {
           throw new Error(
-            `Public DNS registration for ${requestHostname} → ${externalIp} failed: ${result.error ?? 'unknown error'}.\n` +
+            `Public DNS registration for ${requestHostname} failed: ${result.error ?? 'unknown error'}.\n` +
               `The hostname will not be publicly reachable and its TLS certificate cannot validate. Fix the dns_registrar and redeploy.`,
           );
         }

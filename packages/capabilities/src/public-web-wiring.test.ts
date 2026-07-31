@@ -51,7 +51,6 @@ function failResult(error: string): HookResult {
 const DOMAIN = 'iamtheinternet.org';
 const DEFAULT_HOST = `www.${DOMAIN}`;
 const NEW_HOST = `nexus.${DOMAIN}`;
-const EXTERNAL_IP = '100.100.0.100';
 
 /**
  * Build a public_web capability wired the way caddy wires it for a consumer,
@@ -59,7 +58,6 @@ const EXTERNAL_IP = '100.100.0.100';
  */
 function makePublicWeb(overrides: {
   dnsRegistrar?: DnsRegistrarCapability;
-  externalIp?: string;
   hostnames?: string[];
 }) {
   return createPublicWeb({
@@ -72,7 +70,6 @@ function makePublicWeb(overrides: {
     caddyModuleId: 'caddy',
     dnsManagedDomains: [DOMAIN],
     dnsRegistrarModuleId: 'namecheap',
-    externalIp: overrides.externalIp,
     dnsRegistrar: overrides.dnsRegistrar,
     onRoutesChanged: () => {},
   });
@@ -90,40 +87,47 @@ describe('register_route public wiring is loud (D2 / #328)', () => {
       },
     };
 
-    const pw = makePublicWeb({ dnsRegistrar, externalIp: EXTERNAL_IP });
+    const pw = makePublicWeb({ dnsRegistrar });
 
     await expect(pw.register_route(newHostRoute)).rejects.toThrow(
-      /Public DNS registration for nexus\.iamtheinternet\.org → 100\.100\.0\.100 failed/,
+      /Public DNS registration for nexus\.iamtheinternet\.org failed/,
     );
     expect(called).toBe(true);
   });
 
   test('throws when no dns_registrar capability is available', async () => {
-    const pw = makePublicWeb({ dnsRegistrar: undefined, externalIp: EXTERNAL_IP });
+    const pw = makePublicWeb({ dnsRegistrar: undefined });
 
     await expect(pw.register_route(newHostRoute)).rejects.toThrow(
       /no dns_registrar capability is available/,
     );
   });
 
-  test('throws when caddy has no known external IP', async () => {
+  // #464 regression guard. This used to throw "caddy has no known external IP",
+  // and it threw on every real fleet: caddy produced a `public_ip` hook output
+  // that its manifest never declared, so nothing stored it. Registration must
+  // not depend on a stored external IP — there no longer is one.
+  test('registers without any external IP, because none is needed', async () => {
     const dnsRegistrar: DnsRegistrarCapability = {
       registerHost: async () => okResult(),
     };
-    const pw = makePublicWeb({ dnsRegistrar, externalIp: undefined });
+    const pw = makePublicWeb({ dnsRegistrar });
 
-    await expect(pw.register_route(newHostRoute)).rejects.toThrow(/caddy has no known external IP/);
+    const result = await pw.register_route(newHostRoute);
+    expect(result.success).toBe(true);
   });
 
   test('positive control: succeeds (no throw) when the public write succeeds', async () => {
     const dnsRegistrar: DnsRegistrarCapability = {
       registerHost: async ({ fqdn, ip }) => {
         expect(fqdn).toBe(NEW_HOST);
-        expect(ip).toBe(EXTERNAL_IP);
+        // No IP is sent: the registrar publishes the update's SOURCE address,
+        // which is by construction the address the internet must dial.
+        expect(ip).toBeUndefined();
         return okResult();
       },
     };
-    const pw = makePublicWeb({ dnsRegistrar, externalIp: EXTERNAL_IP });
+    const pw = makePublicWeb({ dnsRegistrar });
 
     const result = await pw.register_route(newHostRoute);
     expect(result.success).toBe(true);
@@ -141,8 +145,8 @@ describe('a hostname caddy already serves is not treated as new', () => {
   const SECOND_HOST = `second.${DOMAIN}`;
   const configured = [DEFAULT_HOST, SECOND_HOST];
 
-  test('a non-first configured hostname needs no external IP', async () => {
-    const pw = makePublicWeb({ externalIp: undefined, hostnames: configured });
+  test('a non-first configured hostname registers nothing publicly', async () => {
+    const pw = makePublicWeb({ hostnames: configured });
 
     // Resolves: no public re-registration is attempted, so no external IP is needed.
     await expect(
@@ -158,17 +162,30 @@ describe('a hostname caddy already serves is not treated as new', () => {
         return okResult();
       },
     };
-    const pw = makePublicWeb({ dnsRegistrar, externalIp: EXTERNAL_IP, hostnames: configured });
+    const pw = makePublicWeb({ dnsRegistrar, hostnames: configured });
 
     await pw.register_route({ type: 'static', path: '/x', hostname: SECOND_HOST });
 
     expect(registered).toBe(false);
   });
 
-  test('a hostname OUTSIDE the configured set still fails loudly', async () => {
-    const dnsRegistrar: DnsRegistrarCapability = { registerHost: async () => okResult() };
-    const pw = makePublicWeb({ dnsRegistrar, externalIp: undefined, hostnames: configured });
+  // A hostname outside the configured set IS new, so it gets a public record —
+  // that is D1's entire purpose (reachable from a single deploy). It previously
+  // "failed loudly" only as a side effect of the missing-external-IP guard,
+  // which fired on a correct fleet. Genuine out-of-scope names are still caught,
+  // by the managed-DOMAIN check that raises MissingProviderInputError.
+  test('a hostname outside the configured set is registered as new', async () => {
+    let registeredFqdn: string | undefined;
+    const dnsRegistrar: DnsRegistrarCapability = {
+      registerHost: async ({ fqdn }) => {
+        registeredFqdn = fqdn;
+        return okResult();
+      },
+    };
+    const pw = makePublicWeb({ dnsRegistrar, hostnames: configured });
 
-    await expect(pw.register_route(newHostRoute)).rejects.toThrow(/no known external IP/);
+    await pw.register_route(newHostRoute);
+
+    expect(registeredFqdn).toBe(NEW_HOST);
   });
 });

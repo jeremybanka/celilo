@@ -171,7 +171,11 @@ describe('caddySetupNetwork', () => {
     expect(firewall.exposeCalls[0].protocol).toBe('TCP');
   });
 
-  test('returns publicIp from firewall as the captured secret', async () => {
+  // #464: this used to return `{ public_ip }`, which caddy's manifest never
+  // declared — so the framework discarded it and every consumer that expected
+  // a stored external IP found none. Public DNS now uses source-IP detection,
+  // so there is nothing to capture and nothing that can go stale.
+  test('captures no secrets — the external IP is deliberately not stored', async () => {
     const firewall = makeFirewall({ externalIp: '203.0.113.7', natIp: '10.0.0.1' });
 
     const result = await caddySetupNetwork({
@@ -182,7 +186,7 @@ describe('caddySetupNetwork', () => {
       ...setup(),
     });
 
-    expect(result).toEqual({ public_ip: '203.0.113.7' });
+    expect(result).toEqual({});
   });
 
   test('wraps firewall failure in a helpful error message', async () => {
@@ -300,10 +304,6 @@ describe('caddySetupNetwork', () => {
       ...setup(),
     });
 
-    if (typeof result !== 'object' || result === null) {
-      throw new Error('expected caddySetupNetwork to return an output object');
-    }
-    expect(result.public_ip).toBe('203.0.113.7');
     const warns = logger.messages.filter((m) => m.level === 'warn');
     expect(warns.length).toBeGreaterThanOrEqual(2);
   });
@@ -370,10 +370,6 @@ describe('caddySetupNetwork', () => {
       acmeTimeoutMs: 1,
     });
 
-    if (typeof result !== 'object' || result === null) {
-      throw new Error('expected caddySetupNetwork to return an output object');
-    }
-    expect(result.public_ip).toBe('203.0.113.7');
     const convergingWarn = logger.messages.find(
       (m) => m.level === 'warn' && m.message.includes('still converging'),
     );
