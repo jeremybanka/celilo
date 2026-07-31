@@ -20,6 +20,20 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+echo "==> Materializing the pinned toolchain (.mise.toml -> bun, node, nfpm)"
+# A pin nobody installs is not a pin. `bun run test:integration` shells out to
+# verdaccio, which needs the pinned node; without this the suite's result
+# depends on whatever node the host happens to carry.
+# Warn rather than fail when mise is absent: bun is on PATH for anyone who got
+# this far, so the rest of setup still works and only the integration suite is
+# affected.
+if command -v mise >/dev/null 2>&1; then
+  mise install --yes
+else
+  echo "  !! mise not found — skipping. Install it (https://mise.jdx.dev) so the"
+  echo "     toolchain matches CI; test-integration/publish/ needs the pinned node."
+fi
+
 echo "==> Installing workspace dependencies (apps/*, packages/*, modules/*/{e2e,site,server})"
 bun install
 

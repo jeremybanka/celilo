@@ -9,3 +9,12 @@ bun = "1.3.3"
 # the Docker builder VM; without it the cele2e apt-repo test fails (empty repo).
 # NOT in the .deb runtime template — celilo-mgr doesn't build packages.
 nfpm = "2.46.3"
+# verdaccio (the local registry the publish integration tests run against) is a
+# node program and refuses to start on anything below node 22 — it exits
+# immediately, so the harness's waitForUrl times out and all 9 tests die in
+# afterEach on `harness.dispose` of an undefined harness. Nothing in that error
+# mentions node, which is what made it expensive to diagnose.
+# Pinned rather than left to whatever node the host happens to carry: without a
+# pin the suite passes or fails based on an ambient toolchain the repo never
+# states. NOT in the .deb runtime template — celilo-mgr doesn't run tests.
+node = "24.18.1"
