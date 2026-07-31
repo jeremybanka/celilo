@@ -30,7 +30,6 @@ import {
   readSync,
   readdirSync,
   rmSync,
-  writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -42,9 +41,9 @@ import { modules } from '../db/schema';
 import { invokeHook } from '../hooks/executor';
 import { createConsoleLogger } from '../hooks/logger';
 import type { ModuleManifest } from '../manifest/schema';
-import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 import { shellEscape } from '../utils/shell';
+import { decryptFileToFile } from './backup-cipher';
 import { assertCompatibleSchema, parseManifest } from './backup-manifest';
 import { applyCrossModuleWriteRoot, moduleHasCrossModuleRead } from './cross-module-read';
 import { getModuleSystems } from './deployed-systems';
@@ -98,8 +97,8 @@ export async function restoreFromArtifactFile(
     return { success: false, error: `Artifact not found: ${filePath}` };
   }
 
-  // 1. Decrypt the encrypted envelope (JSON wrapper, identical to the
-  //    shape backup-create.ts writes).
+  // 1. Decrypt the artifact into the inner tar (see backup-cipher.ts —
+  //    handles both the streamed format and the legacy JSON envelope).
   let masterKey: Buffer;
   try {
     masterKey = await getOrCreateMasterKey();
@@ -110,37 +109,23 @@ export async function restoreFromArtifactFile(
     };
   }
 
-  let encryptedJson: unknown;
-  try {
-    encryptedJson = JSON.parse(readFileSync(filePath, 'utf-8'));
-  } catch (err) {
-    return {
-      success: false,
-      error: `Artifact is not valid JSON: ${err instanceof Error ? err.message : String(err)}. The file may be corrupted or not a celilo backup artifact.`,
-    };
-  }
-
   const tempDir = join(tmpdir(), `celilo-restore-from-file-${Date.now()}`);
   const envelopeDir = join(tempDir, 'envelope');
 
   try {
     mkdirSync(envelopeDir, { recursive: true });
 
-    // Decrypt the JSON wrapper into the inner tar bytes.
-    let tarData: Buffer;
+    const tarPath = join(tempDir, 'envelope.tar');
     try {
-      const base64 = decryptSecret(encryptedJson as Parameters<typeof decryptSecret>[0], masterKey);
-      tarData = Buffer.from(base64, 'base64');
+      await decryptFileToFile(filePath, tarPath, masterKey);
     } catch (err) {
       return {
         success: false,
-        error: `Decryption failed: ${err instanceof Error ? err.message : String(err)}. The master key may not match the one used at backup time.`,
+        error: `Decryption failed: ${err instanceof Error ? err.message : String(err)}. Either the master key does not match the one used at backup time, or the file is corrupted / not a celilo backup artifact.`,
       };
     }
 
     // Extract the envelope tar.
-    const tarPath = join(tempDir, 'envelope.tar');
-    writeFileSync(tarPath, tarData);
     execSync(`tar -xf ${shellEscape(tarPath)} -C ${shellEscape(envelopeDir)}`);
 
     // 2. Read + validate the envelope manifest.

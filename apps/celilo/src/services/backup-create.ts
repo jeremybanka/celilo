@@ -3,15 +3,7 @@
  * Orchestrates the backup workflow: create temp files, encrypt, upload to storage.
  */
 
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -21,9 +13,10 @@ import { moduleConfigs, modules, secrets as secretsTable } from '../db/schema';
 import { invokeHook } from '../hooks/executor';
 import { createConsoleLogger } from '../hooks/logger';
 import type { ModuleManifest } from '../manifest/schema';
-import { decryptSecret, encryptSecret } from '../secrets/encryption';
+import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 import { shellEscape } from '../utils/shell';
+import { encryptFileToFile } from './backup-cipher';
 import { buildManifest } from './backup-manifest';
 import { completeBackup, createBackupRecord, failBackup, listBackups } from './backup-metadata';
 import {
@@ -155,15 +148,13 @@ export async function createSystemStateBackup(
     const { execSync } = await import('node:child_process');
     execSync(`tar -cf ${shellEscape(tarPath)} -C ${shellEscape(envelopeDir)} .`);
 
-    // Encrypt the tar.
-    const tarData = readFileSync(tarPath);
+    // Encrypt the tar, streamed — see backup-cipher.ts. The plaintext is
+    // never held in memory, so a large fleet DB can't OOM the snapshot.
     const masterKey = await getOrCreateMasterKey();
-    const encrypted = encryptSecret(tarData.toString('base64'), masterKey);
-
-    // Write encrypted payload to temp file
     const encryptedPath = join(tempDir, 'system.enc');
-    writeFileSync(encryptedPath, JSON.stringify(encrypted));
+    await encryptFileToFile(tarPath, encryptedPath, masterKey);
 
+    const tarSize = statSync(tarPath).size;
     const encryptedSize = statSync(encryptedPath).size;
 
     // Upload to storage
@@ -173,7 +164,7 @@ export async function createSystemStateBackup(
     completeBackup(record.id, {
       sizeBytes: encryptedSize,
       metadata: {
-        originalSizeBytes: tarData.length,
+        originalSizeBytes: tarSize,
         dbPath,
         envelopeSchemaVersion: manifest.schemaVersion,
       },
@@ -411,14 +402,14 @@ export async function createModuleBackup(
     const { execSync } = await import('node:child_process');
     execSync(`tar -cf ${shellEscape(tarPath)} -C ${shellEscape(envelopeDir)} .`);
 
-    // Encrypt the tar
-    const tarData = readFileSync(tarPath);
+    // Encrypt the tar, streamed — see backup-cipher.ts. Module artifacts run
+    // to hundreds of MB (forgejo's are ~774 MB); holding one in memory is
+    // what OOM-killed that backup.
     const masterKey = await getOrCreateMasterKey();
-    const encrypted = encryptSecret(tarData.toString('base64'), masterKey);
-
     const encryptedPath = join(tempDir, 'backup.tar.enc');
-    writeFileSync(encryptedPath, JSON.stringify(encrypted));
+    await encryptFileToFile(tarPath, encryptedPath, masterKey);
 
+    const tarSize = statSync(tarPath).size;
     const encryptedSize = statSync(encryptedPath).size;
 
     // Upload to storage
@@ -429,7 +420,7 @@ export async function createModuleBackup(
       sizeBytes: encryptedSize,
       metadata: {
         artifactCount: hookResult.outputs.artifact_count,
-        originalSizeBytes: tarData.length,
+        originalSizeBytes: tarSize,
         envelopeSchemaVersion: backupManifest.schemaVersion,
       },
       schemaVersion: dataSchemaVersion,
@@ -566,14 +557,12 @@ export async function importModuleBackup(
     const { execSync } = await import('node:child_process');
     execSync(`tar -cf ${shellEscape(tarPath)} -C ${shellEscape(artifactDir)} .`);
 
-    // Encrypt the tar
-    const tarData = readFileSync(tarPath);
+    // Encrypt the tar, streamed — see backup-cipher.ts.
     const masterKey = await getOrCreateMasterKey();
-    const encrypted = encryptSecret(tarData.toString('base64'), masterKey);
-
     const encryptedPath = join(tempDir, 'backup.tar.enc');
-    writeFileSync(encryptedPath, JSON.stringify(encrypted));
+    await encryptFileToFile(tarPath, encryptedPath, masterKey);
 
+    const tarSize = statSync(tarPath).size;
     const encryptedSize = statSync(encryptedPath).size;
 
     // Upload to storage
@@ -584,7 +573,7 @@ export async function importModuleBackup(
       sizeBytes: encryptedSize,
       metadata: {
         ...analyzedMetadata,
-        originalSizeBytes: tarData.length,
+        originalSizeBytes: tarSize,
       },
       schemaVersion: analyzedSchemaVersion,
     });

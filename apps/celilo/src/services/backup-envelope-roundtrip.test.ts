@@ -22,8 +22,8 @@ import { join } from 'node:path';
 import { closeDb, getDb } from '../db/client';
 import { runMigrations } from '../db/migrate';
 import { backups, systemConfig } from '../db/schema';
-import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
+import { decryptFileToFile, encryptFileToFile } from './backup-cipher';
 import { createSystemStateBackup } from './backup-create';
 import { MANIFEST_SCHEMA_VERSION, parseManifest } from './backup-manifest';
 import { restoreSystemStateBackup } from './backup-restore';
@@ -77,15 +77,11 @@ describe('backup envelope round-trip', () => {
     const artifactPath = join(storageDir, 'celilo-backups', result.storagePath as string);
     expect(existsSync(artifactPath)).toBe(true);
 
-    const encrypted = JSON.parse(readFileSync(artifactPath, 'utf-8'));
     const masterKey = await getOrCreateMasterKey();
-    const base64 = decryptSecret(encrypted, masterKey);
-    const tarBytes = Buffer.from(base64, 'base64');
-
     const extractDir = join(dir, 'extract');
     mkdirSync(extractDir, { recursive: true });
     const tarPath = join(dir, 'envelope.tar');
-    writeFileSync(tarPath, tarBytes);
+    await decryptFileToFile(artifactPath, tarPath, masterKey);
     execSync(`tar -xf '${tarPath}' -C '${extractDir}'`);
 
     // manifest.json present at root, valid, matches expectations.
@@ -129,14 +125,11 @@ describe('backup envelope round-trip', () => {
     // Create a valid backup, then poison the manifest by re-packing.
     const result = await createSystemStateBackup();
     const artifactPath = join(storageDir, 'celilo-backups', result.storagePath as string);
-    const encrypted = JSON.parse(readFileSync(artifactPath, 'utf-8'));
     const masterKey = await getOrCreateMasterKey();
-    const tarBytes = Buffer.from(decryptSecret(encrypted, masterKey), 'base64');
-
     const repackDir = join(dir, 'repack');
     mkdirSync(repackDir, { recursive: true });
     const tarPath = join(dir, 'orig.tar');
-    writeFileSync(tarPath, tarBytes);
+    await decryptFileToFile(artifactPath, tarPath, masterKey);
     execSync(`tar -xf '${tarPath}' -C '${repackDir}'`);
 
     // Rewrite manifest to claim kind='module'.
@@ -148,12 +141,7 @@ describe('backup envelope round-trip', () => {
     // Re-tar + re-encrypt + overwrite the storage entry.
     const repackedTarPath = join(dir, 'repacked.tar');
     execSync(`tar -cf '${repackedTarPath}' -C '${repackDir}' .`);
-    const { encryptSecret } = await import('../secrets/encryption');
-    const repackedEncrypted = encryptSecret(
-      readFileSync(repackedTarPath).toString('base64'),
-      masterKey,
-    );
-    writeFileSync(artifactPath, JSON.stringify(repackedEncrypted));
+    await encryptFileToFile(repackedTarPath, artifactPath, masterKey);
 
     const db = getDb();
     const backupRow = db.select().from(backups).all()[0];
@@ -165,14 +153,11 @@ describe('backup envelope round-trip', () => {
   it('system restore refuses an incompatible schemaVersion', async () => {
     const result = await createSystemStateBackup();
     const artifactPath = join(storageDir, 'celilo-backups', result.storagePath as string);
-    const encrypted = JSON.parse(readFileSync(artifactPath, 'utf-8'));
     const masterKey = await getOrCreateMasterKey();
-    const tarBytes = Buffer.from(decryptSecret(encrypted, masterKey), 'base64');
-
     const repackDir = join(dir, 'repack-schema');
     mkdirSync(repackDir, { recursive: true });
     const tarPath = join(dir, 'orig-schema.tar');
-    writeFileSync(tarPath, tarBytes);
+    await decryptFileToFile(artifactPath, tarPath, masterKey);
     execSync(`tar -xf '${tarPath}' -C '${repackDir}'`);
 
     // Bump schemaVersion to a different MAJOR version.
@@ -183,12 +168,7 @@ describe('backup envelope round-trip', () => {
 
     const repackedTarPath = join(dir, 'repacked-schema.tar');
     execSync(`tar -cf '${repackedTarPath}' -C '${repackDir}' .`);
-    const { encryptSecret } = await import('../secrets/encryption');
-    const repackedEncrypted = encryptSecret(
-      readFileSync(repackedTarPath).toString('base64'),
-      masterKey,
-    );
-    writeFileSync(artifactPath, JSON.stringify(repackedEncrypted));
+    await encryptFileToFile(repackedTarPath, artifactPath, masterKey);
 
     const db = getDb();
     const backupRow = db.select().from(backups).all()[0];
