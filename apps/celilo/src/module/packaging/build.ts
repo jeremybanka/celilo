@@ -59,6 +59,10 @@ const EXCLUDE_PATTERNS = [
   '.DS_Store',
   '*.netapp',
   '*.test.ts',
+  // Dev-only, same bucket as the tests: scripts/tsconfig.json exists so tsc can
+  // check hooks in CI. Nothing on a target ever runs tsc, and shipping it would
+  // make every module's packaged content change whenever the shared base moves.
+  'tsconfig.json',
   'checksums.json',
   'signature.sig',
 ];

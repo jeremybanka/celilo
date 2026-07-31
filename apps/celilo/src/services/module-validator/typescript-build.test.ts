@@ -43,10 +43,29 @@ describe('checkTypeScriptBuild', () => {
     }
   });
 
+  // A tsconfig at the module ROOT is not the one we run: it lives in scripts/,
+  // next to the package.json and node_modules that make @celilo/capabilities
+  // resolve. Looking at the wrong level is why this check never fired.
+  test('ignores a tsconfig at the module root', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'celilo-tsc-'));
+    try {
+      mkdirSync(join(dir, 'scripts'));
+      writeFileSync(join(dir, 'scripts', 'install.ts'), 'export const x = 1;\n');
+      writeFileSync(join(dir, 'tsconfig.json'), '{}');
+      const r = await checkTypeScriptBuild(dir);
+      expect(r.status).toBe('warn');
+      expect(r.message).toContain('scripts/tsconfig.json');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('fail with helpful message when tsconfig present but no node_modules', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'celilo-tsc-'));
     try {
-      writeFileSync(join(dir, 'tsconfig.json'), '{}');
+      mkdirSync(join(dir, 'scripts'));
+      writeFileSync(join(dir, 'scripts', 'install.ts'), 'export const x = 1;\n');
+      writeFileSync(join(dir, 'scripts', 'tsconfig.json'), '{}');
       const r = await checkTypeScriptBuild(dir);
       expect(r.status).toBe('fail');
       expect(r.message).toContain('node_modules');

@@ -59,7 +59,11 @@ export async function checkTypeScriptBuild(
     };
   }
 
-  const hasTsConfig = existsSync(join(modulePath, 'tsconfig.json'));
+  // tsconfig.json, package.json and node_modules all live in scripts/, not at
+  // the module root: scripts/ is the standalone package that resolves
+  // @celilo/capabilities the way the deployed module does.
+  const scriptsDir = join(modulePath, 'scripts');
+  const hasTsConfig = existsSync(join(scriptsDir, 'tsconfig.json'));
   const hasTsFiles = await hasTypeScriptSources(modulePath);
 
   if (!hasTsConfig && !hasTsFiles) {
@@ -77,21 +81,21 @@ export async function checkTypeScriptBuild(
       name: 'tsc --noEmit',
       status: 'warn',
       message:
-        'module has .ts files but no tsconfig.json; add one so we can typecheck against current @celilo types',
+        'module has .ts files but no scripts/tsconfig.json; add one (extending modules/tsconfig.scripts.base.json) so we can typecheck against current @celilo types',
     };
   }
 
-  if (!existsSync(join(modulePath, 'node_modules'))) {
+  if (!existsSync(join(scriptsDir, 'node_modules'))) {
     return {
       category: 'typescript_build',
       name: 'tsc --noEmit',
       status: 'fail',
-      message: 'no node_modules — run `bun install` in the module directory first',
+      message: 'no node_modules — run `bun install` in the module scripts/ directory first',
     };
   }
 
   const r = spawnSync('bunx', ['tsc', '--noEmit'], {
-    cwd: modulePath,
+    cwd: scriptsDir,
     encoding: 'utf-8',
   });
 

@@ -1,0 +1,19 @@
+{
+  "//": "Shared base for modules/<id>/scripts/tsconfig.json. Deliberately does NOT define `paths` for @celilo/capabilities: modules must resolve it from their own scripts/package.json dependency, exactly as they do on the fleet. Mapping it back to the workspace would make the typecheck green against code the module never runs.",
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "lib": ["ESNext"],
+    "moduleResolution": "bundler",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "types": ["bun-types"]
+  },
+  "include": ["${configDir}/**/*.ts", "${configDir}/../celilo/**/*.ts"],
+  "exclude": ["${configDir}/node_modules"]
+}

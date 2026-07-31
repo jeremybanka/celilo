@@ -129,11 +129,15 @@ export function bootstrapIndexEntry(entry: BootstrapEntry): IndexEntry {
  * `walkDir`'s output conforms to the canonical rule. `walkDir` is exported for
  * that test.
  */
-export function walkDir(dir: string, base = dir): string[] {
+export function walkDir(dir: string, base = dir, inNodeModules = false): string[] {
   const results: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.name.startsWith('.')) continue;
     if (entry.name.endsWith('.test.ts')) continue;
+    // The module's own tsconfig.json is dev-only (CI typechecks hooks with it);
+    // build.ts drops it too. A dependency's tsconfig.json inside node_modules is
+    // that package's published content and stays — build.ts keeps those as well.
+    if (entry.name === 'tsconfig.json' && !inNodeModules) continue;
 
     const fullPath = join(dir, entry.name);
 
@@ -152,14 +156,14 @@ export function walkDir(dir: string, base = dir): string[] {
         // Other node_modules: collect only @celilo/capabilities.
         const capDir = join(fullPath, '@celilo', 'capabilities');
         if (existsSync(capDir)) {
-          results.push(...walkDir(capDir, base));
+          results.push(...walkDir(capDir, base, true));
         }
       }
       continue;
     }
 
     if (entry.isDirectory()) {
-      results.push(...walkDir(fullPath, base));
+      results.push(...walkDir(fullPath, base, inNodeModules));
     } else {
       results.push(relative(base, fullPath));
     }

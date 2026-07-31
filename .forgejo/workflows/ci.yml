@@ -49,6 +49,16 @@ jobs:
       # edge drifts the build.ts install-closure literal from the derivation —
       # the exact break that turned npm-consumer-smoke red for days, caught here
       # in milliseconds instead of days later in an unrelated PR.
+      # modules/*/scripts/ are standalone packages (own package.json, no
+      # committed node_modules), so they need a per-module install before tsc
+      # can see @celilo/capabilities — which is why they went unchecked until
+      # now. Three deploy-time crashes (authentik/forgejo `ReferenceError`, and
+      # signal's missing `rpcEndpoint` import surfacing as "does not provide the
+      # notification capability", #450) were all plain TS2304s no gate was
+      # looking for. Runs last: 22 installs is the slowest thing in this job.
+      - name: Module scripts (typecheck + tests)
+        run: mise exec -- bash scripts/check-modules.sh
+
       - name: Release-graph gates
         run: |
           mise exec -- bun test \
