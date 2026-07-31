@@ -200,7 +200,6 @@ export async function caddySetupNetwork(
     );
   }
 
-  let publicIp: string;
   let natIp: string;
   try {
     const result = await capabilities.firewall.exposeService({
@@ -209,7 +208,11 @@ export async function caddySetupNetwork(
       protocol: 'TCP',
       description: 'Caddy HTTPS reverse proxy',
     });
-    publicIp = result.externalIp;
+    // `result.externalIp` is deliberately NOT captured. Public DNS registration
+    // below omits `ip` so the registrar uses the update request's SOURCE
+    // address, which is by construction the address the internet must dial.
+    // Storing a copy only creates something that can go stale (#464, #466).
+    //
     // natIp is the firewall's internal NAT ingress — the address the shared
     // internal resolver must hand to the operator's LAN devices (see the
     // dns_internal block below). ISS-0094.
@@ -222,9 +225,11 @@ export async function caddySetupNetwork(
   if (capabilities.dns_registrar) {
     for (const fqdn of hostnames) {
       try {
-        const result = await capabilities.dns_registrar.registerHost({ fqdn, ip: publicIp });
+        const result = await capabilities.dns_registrar.registerHost({ fqdn });
         if (result.success) {
-          logger.success(`DNS registered: ${fqdn} → ${result.outputs.registered_ip || publicIp}`);
+          // The registrar reports the address it actually published — under
+          // source-IP detection that is the only place the value exists.
+          logger.success(`DNS registered: ${fqdn} → ${result.outputs.registered_ip || '(source IP)'}`);
         } else {
           throw new Error(
             `DNS registration failed for ${fqdn}: ${result.error}\n\nRecovery: fix the issue above, then run:\n  celilo module run-hook caddy on_install`,
@@ -393,7 +398,10 @@ export async function caddySetupNetwork(
     }
   }
 
-  return { public_ip: publicIp };
+  // No captured secrets. `public_ip` used to be returned here and was silently
+  // discarded — caddy's manifest declares no secrets, so nothing ever stored it
+  // (#464). Public DNS now uses source-IP detection and needs no stored copy.
+  return {};
 }
 
 export default defineHook<

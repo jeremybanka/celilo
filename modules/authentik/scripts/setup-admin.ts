@@ -126,7 +126,7 @@ export interface AuthentikSetupAdminDeps {
 
 export async function authentikSetupAdmin(
   deps: AuthentikSetupAdminDeps,
-): Promise<{ api_url: string; auth_url: string; public_ip: string }> {
+): Promise<{ api_url: string; auth_url: string }> {
   const { fetchImpl, config, secrets, systems, logger, capabilities, sleep } = deps;
 
   const containerIp = systems[0]?.ipv4_address ?? '';
@@ -166,16 +166,18 @@ export async function authentikSetupAdmin(
     throw new Error(`Admin setup failed: ${msg}.`);
   }
 
-  let publicIp = '';
   if (capabilities.firewall) {
     try {
-      const result = await capabilities.firewall.exposeService({
+      // The port forward is the point; `externalIp` is deliberately not
+      // captured. It was returned as a `public_ip` output that authentik's
+      // manifest never declared, so nothing stored it (#464) — a value that
+      // looked available and never was.
+      await capabilities.firewall.exposeService({
         internalIp: containerIp,
         ports: [9000],
         protocol: 'TCP',
         description: 'Authentik identity provider',
       });
-      publicIp = result.externalIp;
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       throw new Error(`Port exposure failed: ${msg}`);
@@ -217,16 +219,15 @@ export async function authentikSetupAdmin(
     logger.warn('public_web capability not available — skipping reverse proxy setup');
   }
 
-  if (capabilities.dns_registrar && publicIp && authFqdn) {
+  if (capabilities.dns_registrar && authFqdn) {
     try {
-      const result = await capabilities.dns_registrar.registerHost({
-        fqdn: authFqdn,
-        ip: publicIp,
-      });
+      // No `ip`: the registrar publishes the source address of this update,
+      // which is by construction the address the internet must dial. The old
+      // `&& publicIp` gate here silently skipped DNS entirely whenever the
+      // external IP was unknown — a missing record rather than a loud failure.
+      const result = await capabilities.dns_registrar.registerHost({ fqdn: authFqdn });
       if (result.success) {
-        logger.success(
-          `DNS registered: ${authFqdn} → ${result.outputs.registered_ip || publicIp}`,
-        );
+        logger.success(`DNS registered: ${authFqdn} → ${result.outputs.registered_ip || '(source IP)'}`);
       } else {
         logger.error(`DNS registration failed: ${result.error}`);
       }
@@ -246,7 +247,7 @@ export async function authentikSetupAdmin(
 
   const authUrl = authFqdn ? `https://${authFqdn}` : `http://${containerIp}:9000`;
 
-  return { api_url: apiUrl, auth_url: authUrl, public_ip: publicIp };
+  return { api_url: apiUrl, auth_url: authUrl };
 }
 
 export default defineHook<
