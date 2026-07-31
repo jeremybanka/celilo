@@ -36,7 +36,7 @@ resource "proxmox_lxc" "homebridge" {
   }
 
   rootfs {
-    storage = "$self:requires.system.storage"
+    storage = "$self:storage"
     size    = "${self:requires.system.disk}G"
   }
 
