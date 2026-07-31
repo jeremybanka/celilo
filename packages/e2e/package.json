@@ -1,6 +1,6 @@
 {
   "name": "@celilo/e2e",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "description": "E2E test infrastructure for Celilo-deployed applications. Provides a simulated internet with DNS hierarchy, ACME server, firewalls, and target machines in Docker.",
   "type": "module",
   "main": "./src/index.ts",

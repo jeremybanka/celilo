@@ -1,4 +1,13 @@
-export type Zone = 'dmz' | 'app' | 'secure' | 'internal';
+/**
+ * A placement zone a machine can be brought up in.
+ *
+ * `secure-mgmt` is celilo's own control plane, not a data-plane tier. It was
+ * expressible for the management box alone until a module declared
+ * `zone: secure-mgmt` (#436, the signal transport) and infrastructure
+ * selection had nowhere to put it — so a module that named the zone correctly
+ * could not be deployed by any test.
+ */
+export type Zone = 'dmz' | 'app' | 'secure' | 'internal' | 'secure-mgmt';
 
 /**
  * Where a network assertion is made FROM — named by the box's network location
@@ -38,6 +47,11 @@ export interface NetworkConfig {
   appMachines: MachineSpec[];
   secureMachines: MachineSpec[];
   internalMachines: MachineSpec[];
+  /**
+   * Machines on celilo's control-plane network. Bringing one up implies the
+   * `secure-mgmt` network exists, whether or not celilo-mgr itself sits there.
+   */
+  secureMgmtMachines: MachineSpec[];
   domain: string;
   ddnsPassword: string;
   verifyRouting: boolean;
@@ -398,6 +412,7 @@ export const ZONE_GATEWAYS: Record<Zone, string> = {
   app: '10.0.20.1',
   secure: '10.0.30.1',
   internal: '192.168.0.254',
+  'secure-mgmt': '10.0.120.1',
 };
 
 export const ZONE_SUBNETS: Record<Zone, string> = {
@@ -405,6 +420,7 @@ export const ZONE_SUBNETS: Record<Zone, string> = {
   app: '10.0.20.0/24',
   secure: '10.0.30.0/24',
   internal: '192.168.0.0/24',
+  'secure-mgmt': '10.0.120.0/24',
 };
 
 /**
@@ -426,6 +442,26 @@ export function internalNatIp(): string {
  */
 export function greenwaveRouterIp(): string {
   return '192.168.0.1';
+}
+
+/**
+ * The customer firewall's EXTERNAL (WAN) address — what the public internet
+ * sees, and the only address a public A record for a fronted service may hold
+ * (CLAUDE.md inviolable rule #1). Also the source address a DDNS update
+ * acquires on its way out, which is what makes source-IP registration correct
+ * by construction. Reference this instead of hardcoding it.
+ */
+export function externalWanIp(): string {
+  return '100.100.0.100';
+}
+
+/**
+ * The customer's public /24 on `isp-external`. The ISP ROUTES this prefix; it
+ * never re-NATs it, so a packet leaving the fleet still carries the firewall's
+ * WAN address when it reaches a public service.
+ */
+export function externalWanSubnet(): string {
+  return '100.100.0.0/24';
 }
 
 /** The internal split-horizon DNS resolver (dns-int) in the e2e topology. */

@@ -13,7 +13,22 @@ ip route add 10.0.30.0/24 via 100.100.0.100       # secure via fw-isp
 
 # IP forwarding is set via sysctls in docker-compose
 
-# NAT/forward between isp-external and internet-external
+# NAT/forward between isp-external and internet-external.
+#
+# The customer's public /24 is ROUTED, never re-NAT'd. An ISP does not NAT a
+# subscriber that already holds a public address — the whole point of
+# 100.100.0.100 is that it IS the customer's address on the internet. fw-ext
+# used to MASQUERADE it anyway, so every packet leaving the fleet reached the
+# public simulators bearing fw-ext's own 100.64.0.1.
+#
+# That is not cosmetic. Namecheap-style DDNS registers the SOURCE address of
+# the update when the caller omits `ip=` (which is now how celilo registers
+# public names — #464/#466), so the double NAT published 100.64.0.1 for every
+# public hostname: an address that DNATs to nothing, breaking ACME validation
+# and any inbound reach. It also silently clobbered seeded apex records.
+# Anything that reasons about "the address the internet sees us as" was
+# measuring the simulator's own artefact.
+iptables -t nat -A POSTROUTING -s 100.100.0.0/24 -j RETURN
 iptables -t nat -A POSTROUTING -j MASQUERADE
 iptables -P FORWARD ACCEPT
 

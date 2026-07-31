@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: signal
 name: Signal Notification Transport
-version: 0.4.2
+version: 0.4.3
 description: >-
   Bidirectional Signal transport for celilo alerts and interview questions.
   Runs signal-cli in daemon mode with its JSON-RPC socket bound to localhost,

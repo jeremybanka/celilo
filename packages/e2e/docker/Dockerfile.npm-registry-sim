@@ -22,5 +22,13 @@ ENV PACKUMENT_DIR=/var/lib/npm \
     PORT=80 \
     REGISTRY_URL=http://npm-registry.lab
 
+# Route the customer's public prefix via the ISP edge, like every other host
+# on internet-external. See config/routing/public-sim-entrypoint.sh.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends iproute2 \
+ && rm -rf /var/lib/apt/lists/*
+COPY config/routing/public-sim-entrypoint.sh /usr/local/bin/public-sim-entrypoint.sh
+
 EXPOSE 80
+ENTRYPOINT ["/bin/sh", "/usr/local/bin/public-sim-entrypoint.sh"]
 CMD ["bun", "run", "src/server.ts"]

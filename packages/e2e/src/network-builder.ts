@@ -38,6 +38,7 @@ export class NetworkBuilder {
     appMachines: [],
     secureMachines: [],
     internalMachines: [],
+    secureMgmtMachines: [],
     dhcpClient: false,
     signalCli: false,
     signalSim: false,
@@ -92,6 +93,19 @@ export class NetworkBuilder {
 
   internal(machines: Record<string, string>): this {
     return this.addMachines(this.config.internalMachines, 'internal', machines);
+  }
+
+  /**
+   * Add machines on celilo's control plane (`secure-mgmt`).
+   *
+   * For a module whose manifest declares `zone: secure-mgmt` — the signal
+   * transport does, because it holds the operator's Signal identity and must
+   * depend on nothing it reports about. Without this the module deploys onto
+   * whatever zone a test happened to add a machine in, which is the placement
+   * defect #435 is about, or fails selection outright.
+   */
+  secureMgmt(machines: Record<string, string>): this {
+    return this.addMachines(this.config.secureMgmtMachines, 'secure-mgmt', machines);
   }
 
   /** Add internal-zone machines that need the Docker-capable image (e.g., Technitium) */

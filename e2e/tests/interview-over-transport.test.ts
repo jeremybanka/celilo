@@ -42,8 +42,15 @@ import { network, progress } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
 const PETER = '+15550001';
-/** Where celilo deploys the signal module — an ordinary `internal` system. */
-const SIGNAL_HOST_IP = '192.168.0.60';
+/**
+ * Where celilo deploys the signal module — a system on celilo's CONTROL PLANE,
+ * which is the zone its manifest declares (#436): it holds the operator's
+ * Signal identity and its job is to report on everything while depending on
+ * nothing. It used to be placed on `internal`, which selection accepted only
+ * because the manifest then said `internal` too; once the manifest moved, every
+ * run failed with "No infrastructure available for zone 'secure-mgmt'".
+ */
+const SIGNAL_HOST_IP = '10.0.120.60';
 
 describe('deploy interviews over a notification transport', () => {
   let net: NetworkHandle;
@@ -59,10 +66,10 @@ describe('deploy interviews over a notification transport', () => {
 
   test('stage 1: the signal module deploys inside a sealed network', async () => {
     try {
-      net = await network().internal({ signal: SIGNAL_HOST_IP }).withSignalRelease().start();
+      net = await network().secureMgmt({ signal: SIGNAL_HOST_IP }).withSignalRelease().start();
 
       progress('adding the signal host', 'machine added');
-      await net.celilo(`machine add ${SIGNAL_HOST_IP} --ssh-user root`);
+      await net.celilo(`machine add ${SIGNAL_HOST_IP} --ssh-user root --zone secure-mgmt`);
 
       progress('importing and configuring the signal module', 'signal configured');
       await net.celilo('module import signal');
@@ -89,6 +96,26 @@ describe('deploy interviews over a notification transport', () => {
 
       const modules = await net.celilo('module list');
       expect(modules.stdout).toContain('signal');
+
+      // #435: the module landed in the zone its manifest declares. This is the
+      // assertion that was missing when signal shipped declaring a hosted
+      // system it had no terraform for — the machine path was forced by the
+      // test, so nobody found out until a real fleet chose a container.
+      const zone = await net.celilo('module show-zone signal');
+      expect(zone.stdout).toContain('secure-mgmt');
+      expect(deploy.stdout).not.toContain('192.168.0.');
+
+      // Who celilo can reach, and by which policy. Set up BEFORE any monitor
+      // runs: an alert captures its escalation policy when it FIRES and a
+      // later refresh does not adopt one, so assigning the policy afterwards
+      // would leave every alert here un-pageable and stage 2b would be
+      // asserting nothing.
+      progress('configuring who gets paged', 'escalation configured');
+      await net.celilo('person add peter --timezone UTC');
+      await net.celilo(`route add peter signal --address ${PETER} --can-ack`);
+      await net.celilo('escalation-policy add oncall');
+      await net.celilo('escalation-policy step oncall peter signal --after 0m');
+      await net.celilo('escalation-policy assign oncall signal');
 
       progress.done('signal deployed from the sim internet');
     } catch (error) {
@@ -139,13 +166,69 @@ describe('deploy interviews over a notification transport', () => {
     }
   }, 300_000);
 
+  /**
+   * The seam #450 lived in, and the reason it reached production.
+   *
+   * `notification.ts` called `rpcEndpoint(...)` without importing it. The
+   * capability factory threw `ReferenceError` the moment it was invoked, and
+   * the loader rendered that as "signal does not provide the notification
+   * capability" — pointing at deployment when the cause was a missing import.
+   * Every configuration surface checked out; alerts fired; nothing was ever
+   * delivered; and the sweep said `0 notified`, which is byte-identical to a
+   * night when there was nothing to send.
+   *
+   * So this asserts on DELIVERY, not on the alert row: that celilo got as far
+   * as calling into the transport. It cannot assert a message reached a phone
+   * — that needs a LINKED account and CDSI/SVR2 attestation makes a local
+   * substitute impossible (design D16) — but "the capability loaded and was
+   * invocable" is precisely what broke, and it is fully observable here.
+   */
+  test('stage 2b: a firing alert reaches the transport, and a failure names why', async () => {
+    requireStage('stage 2b');
+    try {
+      progress('sweeping until the alert is past its grace window', 'sweep delivered');
+      // The sweep holds a newly-fired alert for a grace period before paging.
+      // Poll the real condition rather than sleeping through it.
+      let sweepOut = '';
+      await net.waitFor(
+        async () => {
+          sweepOut = (await net.celilo('alerts sweep', 90_000)).stdout;
+          return sweepOut.includes('FAILED') || sweepOut.includes('1 notified');
+        },
+        210_000,
+        'the sweep attempts a delivery',
+        () => `last sweep output:\n${sweepOut}`,
+      );
+
+      // Accounted for, not dropped. `0 notified` and nothing else is the
+      // output that made #450 invisible for the length of the rollout.
+      expect(sweepOut).toContain('FAILED module:signal/check:account_linked');
+
+      // The load-bearing assertion. This exact sentence is what the capability
+      // loader emits when the module's factory cannot be constructed — the
+      // #450 signature. Its absence means the factory was built and
+      // `notification.send` was actually called; the send then failed at the
+      // daemon, because the account has never been through the QR scan.
+      expect(sweepOut).not.toContain('does not provide the notification capability');
+
+      const reason = (sweepOut.match(/FAILED module:signal\/check:account_linked: (.*)/) ?? [])[1];
+      expect(reason?.trim().length ?? 0).toBeGreaterThan(0);
+      // A capability-resolution failure is the one class of failure that
+      // leaves no other trace anywhere — nothing reaches signal-cli, so its
+      // journal is silent too. Anything mentioning the capability here means
+      // celilo never got to the transport.
+      expect(reason).not.toContain('capability');
+
+      progress.done(`delivery attempted through the transport; failed with: ${reason}`);
+    } catch (error) {
+      stageError = 'stage 2b';
+      throw error;
+    }
+  }, 300_000);
+
   test('stage 3: a non-secret question is picked up across processes', async () => {
     requireStage('stage 3');
     try {
-      progress('adding a person and an ack-capable route', 'route added');
-      await net.celilo('person add peter --timezone UTC');
-      await net.celilo(`route add peter signal --address ${PETER} --can-ack`);
-
       progress('raising a config question on the bus', 'question raised');
       // Raised through the CLI, so it lands in the bus database the way a
       // deploy's question does — a DIFFERENT process from the responder that

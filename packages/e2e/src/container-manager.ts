@@ -4,7 +4,11 @@ import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { startBrowser } from './browser';
 import { MIN_CLI_VERSION, checkCliVersion } from './cli-version-contract';
-import { SHARED_PROJECT_NAME, generateTestComposeYaml } from './docker-compose-generator';
+import {
+  SHARED_PROJECT_NAME,
+  generateTestComposeYaml,
+  getAllMachines,
+} from './docker-compose-generator';
 import { ensureSharedInfra } from './shared-infra';
 import { SIMULATOR_IPS } from './simulator-ips';
 import { startSocksProxy } from './socks-proxy';
@@ -829,13 +833,11 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
     );
   }
 
-  // Wait for all target machines to complete setup (systemd boot + routing)
-  const allMachines = [
-    ...config.dmzMachines,
-    ...config.appMachines,
-    ...config.secureMachines,
-    ...config.internalMachines,
-  ];
+  // Wait for all target machines to complete setup (systemd boot + routing).
+  // Via getAllMachines so a newly-supported zone cannot be silently skipped —
+  // this list was hand-maintained and omitted `secure-mgmt`, so the first
+  // machine placed there raced `machine add` and failed on SSH intermittently.
+  const allMachines = getAllMachines(config);
   if (allMachines.length > 0) {
     console.log('[progress:start] waiting for target machines | target machines ready');
   }
@@ -936,8 +938,12 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
         network.internal.subnet=${ZONE_SUBNETS.internal} \
         network.internal.gateway=${ZONE_GATEWAYS.internal} \
         ${
-          config.managementZone === 'secure-mgmt'
-            ? 'network.secure-mgmt.subnet=10.0.120.0/24 network.secure-mgmt.gateway=10.0.120.1 '
+          // The control plane needs its subnet declared if celilo-mgr lives
+          // there OR if a machine does — infrastructure selection for a module
+          // declaring `zone: secure-mgmt` reads it either way (#436).
+          config.managementZone === 'secure-mgmt' ||
+          (config.secureMgmtMachines ?? []).length > 0
+            ? `network.secure-mgmt.subnet=${ZONE_SUBNETS['secure-mgmt']} network.secure-mgmt.gateway=${ZONE_GATEWAYS['secure-mgmt']} `
             : ''
         }dns.primary=100.100.0.1 \
         dns.fallback=1.0.0.1,8.8.8.8`,
