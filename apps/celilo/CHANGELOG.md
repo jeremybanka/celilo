@@ -1,5 +1,23 @@
 # @celilo/cli
 
+## 0.14.2
+
+### Patch Changes
+
+- 9447961: fix(alerting): report WHY a delivery failed, not just that it did
+
+  `alerts sweep` counted failed deliveries without carrying the error. The
+  transport is resolved lazily inside the send, so a capability that will not load
+  leaves no record anywhere else — nothing reaches the transport's own logs. The
+  sweep now prints the message per alert.
+
+- 86b3547: fix(alerting): account for undelivered alerts instead of dropping them silently
+
+  `alerts sweep` reported `0 notified` whether nothing needed sending, escalation
+  declined, delivery failed, or no policy was assigned. The sweep now counts
+  skips by reason and prints `failed`, `deferred` and `no-policy`, so a page that
+  did not arrive can be diagnosed.
+
 ## 0.14.1
 
 ### Patch Changes
