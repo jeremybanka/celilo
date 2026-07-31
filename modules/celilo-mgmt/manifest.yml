@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: celilo-mgmt
 name: Celilo Management Server
-version: 0.2.1
+version: 0.2.2
 description: >-
   The celilo management server itself, deployed as a celilo module.
   Replaces install.sh + 'celilo system init' as the bootstrap path
@@ -194,10 +194,18 @@ hooks:
       timeout: 300
 
 # Build-bus Phase 2 (ISS-0139 / openspec/changes/build-bus-poll-cd/proposal.md): the registry-poll CD job.
-# Every 15m the dispatcher runs `celilo module upgrade` (no args = the poll),
-# which upgrades every INSTALLED module that opted into `auto_upgrade` and has a
-# newer registry version — update → (backup if safe) → deploy → verify, with
-# fast/safe posture derived from the semver delta (ISS-0138).
+# Every 15m the dispatcher runs `celilo module upgrade --poll`, which upgrades
+# every INSTALLED module the operator opted in with `celilo module config set
+# <module> auto_upgrade true` and that has a newer registry version — update →
+# (backup if safe) → deploy → verify, with fast/safe posture derived from the
+# semver delta (ISS-0138).
+#
+# `--poll` is REQUIRED, not decoration: the dispatcher spawns a subprocess
+# handler as `<handler> <event_id>` (openspec/specs/event-bus/spec.md), so a bare
+# `celilo module upgrade` arrives as `celilo module upgrade 5517` — the event id
+# lands in the optional module-name slot and every tick died with "Module not
+# found: <event_id>". Any celilo command wired as a literal `handler:` must
+# tolerate that trailing argument.
 #
 # A literal `handler:` command (not a `hook:`) — the poll is core CLI/backend
 # work (the deploy pipeline), not a module-scoped capability, and an explicit
@@ -212,7 +220,7 @@ hooks:
 subscriptions:
   - name: registry-poll
     pattern: timer.tick.15m
-    handler: celilo module upgrade
+    handler: celilo module upgrade --poll
     max_attempts: 1
     timeout_ms: 1800000
 

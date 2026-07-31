@@ -581,7 +581,7 @@ export const COMMANDS: CommandDef[] = [
       {
         name: 'upgrade',
         description:
-          'Upgrade a module to its latest registry version: update → backup (posture-gated) → deploy → verify. No id = the CD poll: upgrade every auto_upgrade module with a newer version.',
+          'Upgrade a module to its latest registry version: update → backup (posture-gated) → deploy → verify. No id (or --poll) = the CD poll: upgrade every auto_upgrade module with a newer version.',
         args: [
           {
             name: 'id',
@@ -590,6 +590,12 @@ export const COMMANDS: CommandDef[] = [
           },
         ],
         flags: [
+          {
+            name: 'poll',
+            description:
+              'Run the CD poll regardless of positional args — required when wired as an event-bus handler (the dispatcher appends the event id)',
+            takesValue: false,
+          },
           {
             name: 'registry',
             description: 'Registry URL (defaults to configured registry)',

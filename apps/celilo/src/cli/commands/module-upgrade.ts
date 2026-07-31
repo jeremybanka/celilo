@@ -37,33 +37,29 @@ import { classifyVersionChange, fetchAndUpdate } from './module-update';
 const VALID_POLICIES: readonly UpgradePolicy[] = ['by-semver', 'always-safe', 'always-fast'];
 
 /**
- * Pick the effective upgrade policy. Pure (Rule 10): operator config override
- * wins over the manifest default; an unknown/absent value falls back to
- * `by-semver`.
+ * Pick the effective upgrade policy. Pure (Rule 10): operator config decides;
+ * an unknown/absent value falls back to `by-semver`.
+ *
+ * Config-only by construction — the manifest schema is `.strict()` and declares
+ * no `upgrade_policy`, so a manifest that set one could never pass validation.
+ * (The old manifest-default branch read a key no valid manifest can carry —
+ * Rule 3.9 dead code, deleted rather than left as a corpse.)
  */
-export function pickUpgradePolicy(
-  fromConfig: string | undefined,
-  fromManifest: string | undefined,
-): UpgradePolicy {
-  const candidate = fromConfig ?? fromManifest;
-  return VALID_POLICIES.includes(candidate as UpgradePolicy)
-    ? (candidate as UpgradePolicy)
+export function pickUpgradePolicy(fromConfig: string | undefined): UpgradePolicy {
+  return VALID_POLICIES.includes(fromConfig as UpgradePolicy)
+    ? (fromConfig as UpgradePolicy)
     : 'by-semver';
 }
 
 /**
  * Resolve whether a module opts into auto-upgrade by the poll. Pure (Rule 10):
- * operator config override wins over the manifest default; the default is OFF
- * (opt-in — a production module isn't auto-upgraded unless chosen).
+ * operator config only (same `.strict()` reason as pickUpgradePolicy), default
+ * OFF — a production module isn't auto-upgraded unless the operator chose it:
+ * `celilo module config set <module> auto_upgrade true`.
  */
-export function pickAutoUpgrade(
-  fromConfig: string | boolean | undefined,
-  fromManifest: boolean | undefined,
-): boolean {
+export function pickAutoUpgrade(fromConfig: string | boolean | undefined): boolean {
   if (typeof fromConfig === 'boolean') return fromConfig;
-  if (fromConfig === 'true') return true;
-  if (fromConfig === 'false') return false;
-  return fromManifest ?? false;
+  return fromConfig === 'true';
 }
 
 /**
@@ -113,14 +109,11 @@ export function selectPollTargets(candidates: PollCandidate[]): PollTarget[] {
   return targets;
 }
 
-/** Resolve a module's auto_upgrade flag from config (override) + manifest (default). */
-function resolveAutoUpgrade(moduleId: string, manifest: ModuleManifest): boolean {
+/** Resolve a module's auto_upgrade opt-in from operator config. */
+function resolveAutoUpgrade(moduleId: string): boolean {
   const cfg = getModuleConfigValue(moduleId, 'auto_upgrade');
-  const fromConfig =
-    typeof cfg?.value === 'string' || typeof cfg?.value === 'boolean' ? cfg.value : undefined;
   return pickAutoUpgrade(
-    fromConfig,
-    (manifest as ModuleManifest & { auto_upgrade?: boolean }).auto_upgrade,
+    typeof cfg?.value === 'string' || typeof cfg?.value === 'boolean' ? cfg.value : undefined,
   );
 }
 
@@ -158,13 +151,11 @@ async function upgradeOneModule(
     (updatedRow?.manifestData as ModuleManifest | undefined) ??
     (mod.manifestData as ModuleManifest);
 
-  // Posture. Version delta is installed→target; the policy comes from the
-  // TARGET manifest (the version being installed declares its upgrade risk),
-  // with an operator config override still winning.
+  // Posture. Version delta is installed→target; the policy comes from operator
+  // config (`celilo module config set <m> upgrade_policy …`), else by-semver.
   const configPolicy = getModuleConfigValue(moduleId, 'upgrade_policy');
   const modulePolicy = pickUpgradePolicy(
     typeof configPolicy?.value === 'string' ? configPolicy.value : undefined,
-    (targetManifest as ModuleManifest & { upgrade_policy?: string }).upgrade_policy,
   );
   // Per-release deploy_posture override lives in the .netapp release metadata;
   // reading it requires fetching the package first. Deferred — the classifier
@@ -244,7 +235,7 @@ async function runRegistryPoll(
       moduleId: mod.id,
       installed: mod.version,
       latest: await latestRegistryVersion(client, mod.id),
-      autoUpgrade: resolveAutoUpgrade(mod.id, mod.manifestData as ModuleManifest),
+      autoUpgrade: resolveAutoUpgrade(mod.id),
     });
   }
 
@@ -278,6 +269,20 @@ async function runRegistryPoll(
   };
 }
 
+/**
+ * Pure (Rule 10.1): is this the CD poll rather than a single-module upgrade?
+ *
+ * `--poll` is what a bus subscription MUST use. The dispatcher spawns a
+ * subprocess handler as `<handler> <event_id>` (openspec/specs/event-bus/spec.md),
+ * so a bare `celilo module upgrade` handler arrives as `celilo module upgrade
+ * 5517` — the event id lands in the optional module-name slot and the poll dies
+ * with "Module not found: 5517" every tick. An explicit flag makes the poll
+ * invocation immune to the appended id instead of relying on argv position.
+ */
+export function isPollInvocation(args: string[], flags: Record<string, string | boolean>): boolean {
+  return Boolean(flags.poll) || !getArg(args, 0);
+}
+
 export async function handleModuleUpgrade(
   args: string[],
   flags: Record<string, string | boolean> = {},
@@ -285,8 +290,8 @@ export async function handleModuleUpgrade(
   const db = getDb();
   const moduleId = getArg(args, 0);
 
-  // No name → the CD poll over all auto_upgrade modules.
-  if (!moduleId) {
+  // `--poll` or no name → the CD poll over all auto_upgrade modules.
+  if (isPollInvocation(args, flags) || !moduleId) {
     return runRegistryPoll(db, flags);
   }
 
