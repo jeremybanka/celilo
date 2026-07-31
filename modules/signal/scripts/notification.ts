@@ -19,6 +19,12 @@ import type {
   SendNotificationResult,
 } from '@celilo/capabilities';
 import type { SignalConfig } from '../celilo/types';
+// The daemon address is derived from the deployed system, so it lives with the
+// health check that first needed it. Without this import the factory throws
+// `rpcEndpoint is not defined` the moment it is invoked — and the capability
+// loader turns that into "signal does not provide the notification capability",
+// which points at deployment rather than at the real cause.
+import { rpcEndpoint } from './health-check';
 import { type SignalRpcOptions, receiveMessages, sendMessage } from './signal-rpc';
 
 interface SignalSecrets {
