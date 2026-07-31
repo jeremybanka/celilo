@@ -833,6 +833,32 @@ bunx changeset --empty  # NO package release — CI, docs, tests, tooling
 `--empty` is not a formality to dodge the check; it is how you state on the
 record that this PR ships no package.
 
+### ⚠️ Stubbing another branch's work — mark it `PROVISIONAL`
+
+Sometimes you need a file that only exists on a peer's branch. Writing it
+yourself against their stated signature is the right call — it keeps you moving
+and the mismatch surfaces as a compile error. What is *not* safe is the rebase
+afterwards: if your copy survives the merge, `main` ships your guess of their
+code. It compiles, your tests pass against it, and nothing anywhere objects.
+
+So every stub carries a marker naming the PR that will replace it:
+
+```ts
+// PROVISIONAL: celilo#486 — delete this file, import from main
+```
+
+`.forgejo/workflows/provisional-check.yml` fails any PR whose diff still carries
+a marker whose referenced PR has already merged. While that PR is open the marker
+is fine — it is a note to your future self; once it merges the marker is a bug.
+
+This is not a hypothetical failure. Two branches recently shared
+`effectiveBackupSchedule()`: one decides whether to *alert* that a backup is
+stale, the other whether to *run* one. The real implementation defaults an
+absent `backup.schedule` to **daily**; a plausible stub defaults it to
+`'manual'`. Ship the stub and every module with no explicit schedule is alerted
+as stale forever and never backed up — strictly worse than the bug both branches
+were fixing, and present in neither branch alone.
+
 Which bucket you're in is decided by what you touched:
 
 | Changed | What it needs |
@@ -1242,6 +1268,21 @@ reference like `ISS-0143` resolves via Forgejo issue search.)
 - "file an issue for..."
 - "add an issue..."
 - "open an issue..."
+
+**Or — without being asked — when you discover a defect outside the scope of
+your current task.** File it before you continue, then carry on with what you
+were doing. Do not park it in a mail, a status message, or "I'll mention it at
+the end": your context ends and the finding ends with it. This trigger exists
+because everything below it was already complete and correct and still only
+fired on human request, so out-of-scope findings never reached it. Measured cost
+of that gap in one day: the `bun run setup` failure documented under *Testing on
+a fresh worktree* was independently rediscovered by four agents, each starting
+from the same misleading error, and was still unfiled at the end of it.
+
+Two calibrations, so this does not become noise:
+- **A defect, not a preference.** Something is wrong, not merely unlovely.
+- **Outside your scope, not inside it.** If it is yours to fix on this branch,
+  fix it. This is for what you would otherwise drop on the floor.
 
 **Then do exactly this — no need to ask how:**
 
@@ -1942,6 +1983,20 @@ Every error path should be observable.
 **Philosophy**: Tests should validate real behavior and run in CI. Stale tests
 are worse than no tests.
 
+**Testing on a fresh worktree — run `bun run setup`, not `bun install`.**
+`modules/*/scripts` are standalone packages, deliberately excluded from the root
+workspace globs, so a bare `bun install` leaves them empty and the suite fails
+with:
+
+```
+Cannot find module '@celilo/capabilities' from modules/<m>/scripts/<hook>.ts
+```
+
+That error names a test file, so it reads as "my change broke something" rather
+than "my checkout is incomplete" — four agents independently burned time on it in
+a single day. `scripts/setup-dev.sh` (wired as `bun run setup`) does the root
+install and then a per-module `bun install`, and has fixed this the whole time.
+
 **Rules**:
 
 - **Rule 7.1**: Classify tests accurately. If you mock external calls, it's a
@@ -2128,10 +2183,18 @@ Resolve review feedback before merging.
   - Anything touching release machinery: `.changeset/` semver levels, version
     fields, or publish config. Per `feedback_changesets_before_pr`, the semver
     call is the operator's.
-  - `git push`, opening a PR, or merging. Approval to commit is not approval to
-    publish; see Rule 9.1/9.2.
+  - **Merging.** Approval to commit is not approval to land; see Rule 9.1/9.2.
 
   Absent an approved change, the default stands: ask first.
+
+  **Pushing a branch and opening a PR do NOT need approval.** They were on the
+  ask-first list and should not have been: both are reversible, neither touches
+  `main`, and a PR is how work becomes reviewable in the first place. The cost of
+  holding them was real — agents finished work, correctly declined to publish it,
+  and their panes died with the branch unpushed and the reasoning unrecorded, so
+  the next person found a local branch and no PR explaining it. Push early and
+  open the PR; that is what makes the work visible. Merging is still the
+  operator's call, and Rule 9.4 (never push a red gate) is unchanged.
 
 ### 10. Functions
 

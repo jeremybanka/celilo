@@ -1,0 +1,114 @@
+# Two cheap invariants that CI can hold and review cannot. Both defend against
+# failures that MERGE CLEANLY and produce no error anywhere — the class you only
+# find weeks later, in production, from the symptom.
+#
+# Read-only, secret-free, host-mode `native` runner (same as changeset-check.yml).
+name: pr-guards
+on:
+  pull_request:
+
+jobs:
+  # A stub written against a peer branch's stated signature is the right call at
+  # the time — it keeps you moving and a wrong signature is a compile error. The
+  # danger is the rebase: if your copy survives the merge, main ships your GUESS
+  # of their code. It compiles, your tests pass against it, and nothing objects.
+  # See "Stubbing another branch's work" in CLAUDE.md.
+  provisional:
+    runs-on: native
+    steps:
+      - name: Checkout PR head (git-native, token auth)
+        env:
+          TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          host="${GITHUB_SERVER_URL#http*://}"
+          git init -q .
+          git remote add origin "https://token:${TOKEN}@${host}/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth 1 origin "${HEAD_SHA}"
+          git checkout -q "${HEAD_SHA}"
+
+      - name: No PROVISIONAL marker may name an already-merged PR
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          # Markers live in code. Prose about the convention (CLAUDE.md, this
+          # file) must not trip the gate it documents.
+          hits="$(git grep -hoE 'PROVISIONAL: celilo#[0-9]+' -- ':!*.md' ':!.forgejo' || true)"
+          if [ -z "${hits}" ]; then
+            echo "No PROVISIONAL markers in tree."
+            exit 0
+          fi
+          prs="$(echo "${hits}" | grep -oE '[0-9]+$' | sort -un)"
+          api="${GITHUB_SERVER_URL}/api/v1/repos/${GITHUB_REPOSITORY}/pulls"
+          fail=0
+          for n in ${prs}; do
+            body="$(mktemp)"
+            code="$(curl -sS -o "${body}" -w '%{http_code}' \
+              -H "Authorization: token ${TOKEN}" "${api}/${n}")"
+            if [ "${code}" != "200" ]; then
+              # A marker naming a PR we cannot read is a marker that will never
+              # fire. Never pass silently on a check that did not run.
+              echo "::error::PROVISIONAL marker names celilo#${n}, which returned HTTP ${code}."
+              fail=1
+              continue
+            fi
+            if tr -d ' \n' < "${body}" | grep -q '"merged":true'; then
+              echo "::error::A PROVISIONAL marker names celilo#${n}, which has already merged."
+              echo "::error::Rebase onto main, delete the stub, and import the real thing."
+              git grep -nE "PROVISIONAL: celilo#${n}\b" -- ':!*.md' ':!.forgejo' || true
+              fail=1
+            else
+              echo "celilo#${n} still open — marker OK."
+            fi
+          done
+          [ "${fail}" -eq 0 ] || exit 1
+
+  # Two branches can each add drizzle migration 0018 and MERGE WITHOUT CONFLICT:
+  # different filenames, and both journal entries append to the same JSON array.
+  # Drizzle records applied migrations by idx, so any database that already ran
+  # 18 never runs the second one — production and fresh databases silently
+  # diverge in schema and nothing errors. No rebase warns you about this.
+  migration-journal:
+    runs-on: native
+    steps:
+      - name: Checkout PR head (git-native, token auth)
+        env:
+          TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          host="${GITHUB_SERVER_URL#http*://}"
+          git init -q .
+          git remote add origin "https://token:${TOKEN}@${host}/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth 1 origin "${HEAD_SHA}"
+          git checkout -q "${HEAD_SHA}"
+
+      - name: Migration indices are unique, contiguous, and match the .sql files
+        run: |
+          set -eu
+          journal="apps/celilo/drizzle/meta/_journal.json"
+          idx="$(grep -oE '"idx"[[:space:]]*:[[:space:]]*[0-9]+' "${journal}" \
+                 | grep -oE '[0-9]+$' | sort -n)"
+          count="$(echo "${idx}" | wc -l | tr -d ' ')"
+          max="$(echo "${idx}" | tail -1)"
+          sql="$(find apps/celilo/drizzle -maxdepth 1 -name '*.sql' | wc -l | tr -d ' ')"
+          dupes="$(echo "${idx}" | uniq -d | tr '\n' ' ')"
+          fail=0
+
+          if [ -n "${dupes}" ]; then
+            echo "::error::Duplicate migration idx in ${journal}: ${dupes}"
+            echo "::error::Two branches claimed the same number. Renumber yours and rebase."
+            fail=1
+          fi
+          if [ "${max}" -ne "$((count - 1))" ]; then
+            echo "::error::Migration indices are not contiguous: ${count} entries, max idx ${max}."
+            fail=1
+          fi
+          if [ "${count}" -ne "${sql}" ]; then
+            echo "::error::${count} journal entries but ${sql} .sql files — one migration will not run."
+            fail=1
+          fi
+          [ "${fail}" -eq 0 ] || exit 1
+          echo "Migration journal OK: ${count} entries, idx 0..${max}, ${sql} .sql files."
