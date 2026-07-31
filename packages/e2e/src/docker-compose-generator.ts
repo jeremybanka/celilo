@@ -613,6 +613,11 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
       environment: {
         SIGNAL_ACCOUNT: '+15551234567',
         SIGNAL_KNOWN_RECIPIENTS: '+15550001,+15550002',
+        // Mirrors the flag the module's systemd unit must pass. Without it the
+        // simulator refuses `receive`, exactly as the real daemon does — which
+        // is the point: a test may only read replies from a daemon started the
+        // way celilo has to deploy it.
+        SIGNAL_RECEIVE_MODE: 'manual',
       },
     });
   }

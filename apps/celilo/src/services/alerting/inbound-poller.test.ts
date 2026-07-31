@@ -27,7 +27,7 @@ describe('pollInbound', () => {
 
   function deps(messages: InboundMessage[], over: Partial<InboundPollDeps> = {}): InboundPollDeps {
     return {
-      receiveFrom: async () => ({ messages, cursor: 'cursor-1' }),
+      receiveFrom: async () => ({ status: 'received', messages, cursor: 'cursor-1' }),
       readCursor: (t) => cursors.get(t) ?? null,
       writeCursor: (t, c) => {
         cursors.set(t, c);
@@ -190,7 +190,7 @@ describe('pollInbound', () => {
     const delivery = page(peterRoute.id);
     const report = await pollInbound(db, deps([inbound(WIFE, delivery.token)]));
 
-    expect(report.rejected).toBe(1);
+    expect(report.unheard).toEqual([{ senderAddress: WIFE, reason: 'wrong_sender' }]);
     expect(report.acked).toBe(0);
     expect(alertState()).toBe('firing');
   });
@@ -200,7 +200,7 @@ describe('pollInbound', () => {
     const delivery = page(peterRoute.id);
     const report = await pollInbound(db, deps([inbound(STRANGER, delivery.token)]));
 
-    expect(report.ignored).toBe(1);
+    expect(report.unheard).toEqual([{ senderAddress: STRANGER, reason: 'unknown_sender' }]);
     expect(alertState()).toBe('firing');
   });
 
@@ -228,7 +228,7 @@ describe('pollInbound', () => {
     expect(first.acked).toBe(1);
     // The token is spent, so the replay is refused rather than acking again.
     expect(second.acked).toBe(0);
-    expect(second.rejected).toBe(1);
+    expect(second.unheard).toEqual([{ senderAddress: PETER, reason: 'unknown_token' }]);
     expect(alertState()).toBe('acked');
   });
 
@@ -262,15 +262,48 @@ describe('pollInbound', () => {
     });
 
     const report = await pollInbound(db, deps([inbound(PETER, 'ack')]));
-    expect(report.rejected).toBe(1);
+    expect(report.unheard).toEqual([{ senderAddress: PETER, reason: 'ambiguous' }]);
     expect(alertState()).toBe('firing');
   });
 
   // One dead transport must not stop the others being read.
   test('an unreachable transport is skipped without throwing', async () => {
-    const report = await pollInbound(db, deps([], { receiveFrom: async () => null }));
+    const report = await pollInbound(
+      db,
+      deps([], { receiveFrom: async () => ({ status: 'failed', error: 'connection refused' }) }),
+    );
     expect(report.transportsPolled).toBe(1);
     expect(report.messagesRead).toBe(0);
+  });
+
+  /**
+   * The regression that cost a week. signal-cli's daemon refused celilo's read
+   * call outright ("Receive command cannot be used if messages are already
+   * being received") and the poller reported the same "0 message(s)" it
+   * reports when nobody has replied. The reason must reach the report, or the
+   * two are indistinguishable from outside.
+   */
+  test('a transport that REFUSES the read says so instead of looking quiet', async () => {
+    const refusal = 'Receive command cannot be used if messages are already being received.';
+    const report = await pollInbound(
+      db,
+      deps([], { receiveFrom: async () => ({ status: 'failed', error: refusal }) }),
+    );
+
+    expect(report.failures).toEqual([{ transportModuleId: 'signal', error: refusal }]);
+    // ...and a genuinely quiet transport must NOT look like a failure.
+    const quiet = await pollInbound(db, deps([]));
+    expect(quiet.failures).toEqual([]);
+    expect(quiet.messagesRead).toBe(0);
+  });
+
+  test('a unidirectional transport is not reported as a failure', async () => {
+    const report = await pollInbound(
+      db,
+      deps([], { receiveFrom: async () => ({ status: 'unidirectional' }) }),
+    );
+    expect(report.failures).toEqual([]);
+    expect(report.transportsPolled).toBe(1);
   });
 
   test('the cursor is persisted after a successful poll', async () => {
@@ -279,14 +312,17 @@ describe('pollInbound', () => {
   });
 
   test('the cursor is NOT advanced when the transport could not be reached', async () => {
-    await pollInbound(db, deps([], { receiveFrom: async () => null }));
+    await pollInbound(
+      db,
+      deps([], { receiveFrom: async () => ({ status: 'failed', error: 'connection refused' }) }),
+    );
     expect(cursors.get('signal')).toBeUndefined();
   });
 
   test('gibberish is rejected without touching the alert', async () => {
     page(peterRoute.id);
     const report = await pollInbound(db, deps([inbound(PETER, 'what is going on')]));
-    expect(report.rejected).toBe(1);
+    expect(report.unheard).toEqual([{ senderAddress: PETER, reason: 'unrecognised' }]);
     expect(alertState()).toBe('firing');
   });
 

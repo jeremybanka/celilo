@@ -78,9 +78,26 @@ describe('signal-cli JSON-RPC contract', () => {
     expect(unknown.error?.code).toBe(-32601);
     expect(unknown.result).toBeUndefined();
 
-    // 5. `receive` IS a real method — an earlier draft concluded from the docs
-    //    that it was notification-only and rebuilt the client around SSE.
-    //    -32602 (bad params) not -32601 (no such method) is the proof.
+    // 5. `receive` RESOLVES as a method name — -32602 (bad params: no such
+    //    account) rather than -32601 (no such method). An earlier draft
+    //    concluded from the docs that it was notification-only and rebuilt the
+    //    client around SSE, so this is worth pinning.
+    //
+    //    STATE THE LIMIT, because a previous version of this comment did not
+    //    and the overclaim cost a week: -32602 is returned during ACCOUNT
+    //    RESOLUTION, before any receive logic runs. It says nothing about
+    //    whether a call with a VALID account succeeds. It does not, on a
+    //    daemon started the way this container starts it — `daemon --http`
+    //    defaults to `--receive-mode=on-start`, which leaves the manager
+    //    permanently receiving, so a real `receive` is refused with "Receive
+    //    command cannot be used if messages are already being received."
+    //    (ManagerImpl.java:1605 → ReceiveCommand.java:125).
+    //
+    //    Reaching that branch needs a linked account, which needs Signal's real
+    //    network — the same limit as delivery, described above. The deployed
+    //    module therefore passes `--receive-mode=manual`, and that flag is
+    //    pinned by modules/signal/scripts/systemd-unit.test.ts and exercised
+    //    against the simulator in simulator.test.ts.
     const receive = await rpc('receive', { account: '+15550000000' });
     expect(receive.error?.code).toBe(-32602);
 

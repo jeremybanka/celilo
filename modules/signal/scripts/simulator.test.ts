@@ -44,7 +44,15 @@ beforeAll(async () => {
     '../../../packages/e2e/simulators/signal-cli/server.ts',
   );
   simulator = Bun.spawn(['bun', simulatorPath], {
-    env: { ...process.env, SIGNAL_RPC_PORT: String(PORT), SIGNAL_KNOWN_RECIPIENTS: PETER },
+    env: {
+      ...process.env,
+      SIGNAL_RPC_PORT: String(PORT),
+      SIGNAL_KNOWN_RECIPIENTS: PETER,
+      // The deployed unit's flag. The simulator defaults to signal-cli's real
+      // default (`on-start`), where `receive` is refused — see the
+      // receive-mode test at the bottom of this file.
+      SIGNAL_RECEIVE_MODE: 'manual',
+    },
     stdout: 'pipe',
     stderr: 'pipe',
   });
@@ -133,5 +141,58 @@ describe('signal client against a realistic daemon', () => {
   test('the cursor is preserved when nothing arrived', async () => {
     const received = await notifier.receive?.('previous-cursor');
     expect(received?.cursor).toBe('previous-cursor');
+  });
+});
+
+/**
+ * The bug this module shipped with, reproduced against a daemon started the
+ * way the module USED to start it.
+ *
+ * signal-cli's `--receive-mode` defaults to `on-start`, which drains every
+ * inbound message into the daemon's own SSE stream and refuses the `receive`
+ * JSON-RPC call. Replies arrived, were consumed, and were unreadable — while
+ * `send` and every health check kept working, so nothing looked wrong.
+ *
+ * The client must SURFACE that refusal. Reporting an empty queue instead is
+ * what made a broken ack path indistinguishable from a quiet one.
+ */
+describe('a daemon started with the default receive-mode', () => {
+  const DEFAULT_PORT = 18103;
+  const defaultModeNotifier = createSignalNotifier({
+    rpc: {
+      endpoint: `http://127.0.0.1:${DEFAULT_PORT}/api/v1/rpc`,
+      account: ACCOUNT,
+      transport: (u, i) => fetch(u, i),
+    },
+    logger: { info: () => {}, warn: () => {}, error: () => {}, success: () => {} },
+  });
+  let onStart: ReturnType<typeof Bun.spawn>;
+
+  beforeAll(async () => {
+    const simulatorPath = join(
+      import.meta.dir,
+      '../../../packages/e2e/simulators/signal-cli/server.ts',
+    );
+    // No SIGNAL_RECEIVE_MODE — the simulator takes signal-cli's own default.
+    onStart = Bun.spawn(['bun', simulatorPath], {
+      env: { ...process.env, SIGNAL_RPC_PORT: String(DEFAULT_PORT) },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    for (let i = 0; i < 100; i++) {
+      try {
+        await fetch(`http://127.0.0.1:${DEFAULT_PORT}/_control/sent`);
+        return;
+      } catch {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+    }
+    throw new Error('signal simulator did not start');
+  });
+
+  afterAll(() => onStart?.kill());
+
+  test('refuses the read, and the client says so rather than reporting silence', async () => {
+    await expect(defaultModeNotifier.receive?.(null)).rejects.toThrow(/already being received/);
   });
 });

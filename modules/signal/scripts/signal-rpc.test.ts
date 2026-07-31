@@ -207,6 +207,30 @@ describe('receiveMessages', () => {
   test('a non-array result yields no messages rather than throwing', async () => {
     expect(await receiveMessages(options(transportReturning({ result: null })))).toEqual([]);
   });
+
+  /**
+   * The live failure this module shipped with. A daemon started WITHOUT
+   * `--receive-mode=manual` is already receiving continuously, so it refuses
+   * the read call entirely — as a JSON-RPC error inside an HTTP 200, like
+   * every other signal-cli failure.
+   *
+   * This must THROW, never resolve to an empty list: a refusal that looks like
+   * an empty queue is indistinguishable from nobody having replied, which is
+   * exactly how the broken ack path stayed invisible through a week of polls
+   * reporting "0 message(s)".
+   */
+  test('a daemon that refuses the read throws instead of reporting an empty queue', async () => {
+    const transport = transportReturning({
+      jsonrpc: '2.0',
+      error: {
+        code: -32001,
+        message: 'Receive command cannot be used if messages are already being received.',
+      },
+    });
+
+    await expect(receiveMessages(options(transport))).rejects.toThrow(SignalRpcError);
+    await expect(receiveMessages(options(transport))).rejects.toThrow(/already being received/);
+  });
 });
 
 describe('checkLinked', () => {

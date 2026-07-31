@@ -14,9 +14,26 @@ Environment=SIGNAL_CLI_DATA={{ signal_data_dir }}
 Environment=JAVA_OPTS=-Djava.library.path=/usr/lib
 # Bound to this host's own address: reachable from celilo-mgr over the
 # management network, never from the public internet.
+#
+# --receive-mode=manual is LOAD-BEARING, not a tuning knob. The default
+# (on-start) registers a strong receive handler, which both starts a continuous
+# receive thread AND makes Manager.isReceiving() permanently true. The daemon
+# then drains every inbound message off the Signal server into an SSE stream on
+# /api/v1/events that nothing is connected to, and celilo's `receive` JSON-RPC
+# call is refused with "Receive command cannot be used if messages are already
+# being received." Replies arrive, are consumed, and are unreadable — the ack
+# path cannot work in this mode at all.
+#
+# Verified in signal-cli 0.14.6: DaemonCommand.java:78 (default ON_START),
+# :114 (isWeakListener = receiveMode != ON_START), ManagerImpl.java:1494-1501
+# (strong handler starts the receive thread), :1605 (throws
+# AlreadyReceivingException), ReceiveCommand.java:125 (maps it to the error
+# above). manual registers the handler as WEAK, so no receive thread runs and
+# `receive` drains the server-side queue on demand — which is exactly celilo's
+# polling model.
 ExecStart=/opt/signal-cli/bin/signal-cli \
   --config {{ signal_data_dir }} \
-  daemon --http {{ target_ip }}:{{ rpc_port }}
+  daemon --http {{ target_ip }}:{{ rpc_port }} --receive-mode=manual
 Restart=always
 RestartSec=10
 

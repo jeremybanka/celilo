@@ -68,6 +68,11 @@ beforeAll(async () => {
       ...process.env,
       SIGNAL_RPC_PORT: String(PORT),
       SIGNAL_KNOWN_RECIPIENTS: `${PETER},${WIFE}`,
+      // The flag the module's systemd unit must pass. The simulator defaults
+      // to signal-cli's real default (`on-start`), where the daemon drains
+      // replies into its own SSE stream and REFUSES `receive` — so a loop test
+      // may only read replies from a daemon started the way celilo deploys it.
+      SIGNAL_RECEIVE_MODE: 'manual',
     },
     stdout: 'pipe',
     stderr: 'pipe',
