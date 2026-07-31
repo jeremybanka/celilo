@@ -132,6 +132,19 @@ export interface ReceivedEnvelope {
     sourceNumber?: string;
     timestamp?: number;
     dataMessage?: { message?: string };
+    /**
+     * Transcript of a message sent from ANOTHER device on the same account.
+     * A note-to-self — which is what every reply is when the route points at
+     * the number the transport is linked to — arrives only in this shape.
+     */
+    syncMessage?: {
+      sentMessage?: {
+        destination?: string;
+        destinationNumber?: string;
+        timestamp?: number;
+        message?: string;
+      };
+    };
   };
 }
 
@@ -146,10 +159,18 @@ export interface InboundSignalMessage {
  * Drain pending messages.
  *
  * signal-cli's `receive` returns everything queued since it was last called;
- * the server holds the cursor, so celilo does not pass one. Envelopes without
- * a data message (delivery receipts, typing indicators, sync messages) are
+ * the server holds the cursor, so celilo does not pass one. Envelopes carrying
+ * neither a data message nor a note-to-self transcript (delivery receipts,
+ * typing indicators, transcripts of messages sent to third parties) are
  * dropped — they are not replies and would otherwise be interpreted as
  * unrecognised inbound.
+ *
+ * The note-to-self case is not an edge case: the transport enrols as a
+ * SECONDARY DEVICE of the operator's own account (design R2), and a solo
+ * operator's route points at their own number, so every page is a
+ * note-to-self and so is every reply. Those arrive as
+ * `syncMessage.sentMessage`, never as `dataMessage` — dropping them meant
+ * acks could never work for the person who set the transport up (#460).
  */
 export async function receiveMessages(
   options: SignalRpcOptions,
@@ -161,21 +182,53 @@ export async function receiveMessages(
   if (!Array.isArray(result)) return [];
 
   const messages: InboundSignalMessage[] = [];
+  const seen = new Set<string>();
   for (const item of result) {
     const envelope = item.envelope;
-    const body = envelope?.dataMessage?.message;
-    const sender = envelope?.sourceNumber ?? envelope?.source;
-    if (!envelope || !body || !sender) continue;
+    if (!envelope) continue;
 
-    const timestamp = envelope.timestamp ?? 0;
+    const extracted = extractReply(envelope, options.account);
+    if (!extracted) continue;
+
+    const messageId = `${extracted.sender}:${extracted.timestamp}`;
+    // The same logical reply can arrive both as a sync transcript and as a
+    // normal envelope; the id keys on the message's own timestamp, so the
+    // duplicate collapses here rather than acking twice.
+    if (seen.has(messageId)) continue;
+    seen.add(messageId);
+
     messages.push({
-      senderAddress: sender,
-      body,
-      receivedAt: timestamp,
-      messageId: `${sender}:${timestamp}`,
+      senderAddress: extracted.sender,
+      body: extracted.body,
+      receivedAt: extracted.timestamp,
+      messageId,
     });
   }
   return messages;
+}
+
+/**
+ * The {sender, body, timestamp} of a reply, or null when the envelope is not
+ * one. Split out because "is this a reply?" is the whole bug: a transcript of
+ * a message sent to a THIRD PARTY is also a `syncMessage.sentMessage` and must
+ * stay ignored — only a transcript addressed back to the linked account is a
+ * note-to-self, and therefore a reply.
+ */
+function extractReply(
+  envelope: NonNullable<ReceivedEnvelope['envelope']>,
+  account: string,
+): { sender: string; body: string; timestamp: number } | null {
+  const body = envelope.dataMessage?.message;
+  const sender = envelope.sourceNumber ?? envelope.source;
+  if (body && sender) {
+    return { sender, body, timestamp: envelope.timestamp ?? 0 };
+  }
+
+  const sent = envelope.syncMessage?.sentMessage;
+  if (!sent?.message) return null;
+  const destination = sent.destinationNumber ?? sent.destination;
+  if (destination !== account) return null;
+  return { sender: account, body: sent.message, timestamp: sent.timestamp ?? envelope.timestamp ?? 0 };
 }
 
 /**

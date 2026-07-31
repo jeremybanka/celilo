@@ -127,6 +127,79 @@ describe('receiveMessages', () => {
     expect((await receiveMessages(options(transport)))[0].senderAddress).toBe('+15558888888');
   });
 
+  // #460: the transport enrols as a secondary device of the operator's OWN
+  // account, so a solo operator's route points at their own number and every
+  // reply is a note-to-self. Those never arrive as a dataMessage.
+  test('accepts a note-to-self reply, which arrives only as a sync transcript', async () => {
+    const transport = transportReturning({
+      result: [
+        {
+          envelope: {
+            sourceNumber: ACCOUNT,
+            timestamp: 1722200000001,
+            syncMessage: {
+              sentMessage: {
+                destinationNumber: ACCOUNT,
+                timestamp: 1722200000000,
+                message: 'K7QM2X',
+              },
+            },
+          },
+        },
+      ],
+    });
+    expect(await receiveMessages(options(transport))).toEqual([
+      {
+        senderAddress: ACCOUNT,
+        body: 'K7QM2X',
+        receivedAt: 1722200000000,
+        messageId: `${ACCOUNT}:1722200000000`,
+      },
+    ]);
+  });
+
+  // The exclusion this widening must not undo: a message the operator sent
+  // from their phone to somebody else is also a sync transcript, and is not a
+  // reply to anything celilo asked.
+  test('still ignores a transcript of a message sent to a third party', async () => {
+    const transport = transportReturning({
+      result: [
+        {
+          envelope: {
+            sourceNumber: ACCOUNT,
+            timestamp: 2,
+            syncMessage: {
+              sentMessage: {
+                destinationNumber: '+15559999999',
+                timestamp: 1,
+                message: 'dinner at 8',
+              },
+            },
+          },
+        },
+      ],
+    });
+    expect(await receiveMessages(options(transport))).toEqual([]);
+  });
+
+  test('de-duplicates a reply that arrives as both a transcript and an envelope', async () => {
+    const transport = transportReturning({
+      result: [
+        {
+          envelope: {
+            sourceNumber: ACCOUNT,
+            timestamp: 99,
+            syncMessage: {
+              sentMessage: { destinationNumber: ACCOUNT, timestamp: 42, message: 'K7QM2X' },
+            },
+          },
+        },
+        { envelope: { sourceNumber: ACCOUNT, timestamp: 42, dataMessage: { message: 'K7QM2X' } } },
+      ],
+    });
+    expect(await receiveMessages(options(transport))).toHaveLength(1);
+  });
+
   test('an empty queue yields no messages', async () => {
     expect(await receiveMessages(options(transportReturning({ result: [] })))).toEqual([]);
   });

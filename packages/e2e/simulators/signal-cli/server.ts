@@ -142,13 +142,35 @@ function handleReceive(id: unknown): Response {
 
   while (inboundQueue.length > 0) {
     const item = inboundQueue.shift() as QueuedInbound;
-    envelopes.push({
-      envelope: {
-        sourceNumber: item.from,
-        timestamp: item.timestamp,
-        dataMessage: { message: item.body },
-      },
-    });
+    // A reply from the linked account itself — the default single-operator
+    // setup, where the route points at the number the transport is a
+    // secondary device of — is a NOTE-TO-SELF, and the real daemon delivers
+    // it as a sync transcript, never as a dataMessage. Emitting it as a
+    // dataMessage would let a client that only reads dataMessage look
+    // correct here while dropping every reply in production (#460).
+    envelopes.push(
+      item.from === ACCOUNT
+        ? {
+            envelope: {
+              sourceNumber: ACCOUNT,
+              timestamp: nextTimestamp(),
+              syncMessage: {
+                sentMessage: {
+                  destinationNumber: ACCOUNT,
+                  timestamp: item.timestamp,
+                  message: item.body,
+                },
+              },
+            },
+          }
+        : {
+            envelope: {
+              sourceNumber: item.from,
+              timestamp: item.timestamp,
+              dataMessage: { message: item.body },
+            },
+          },
+    );
     console.log(`[signal-sim] <- ${item.from}: ${item.body}`);
   }
 
