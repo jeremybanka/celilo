@@ -728,6 +728,32 @@ export const COMMANDS: CommandDef[] = [
         ],
       },
       {
+        name: 'operations',
+        description: 'Show or release in-flight module operations (the backup/restore lock)',
+        args: [{ name: 'action', description: 'list (default) or clear' }],
+        flags: [
+          {
+            name: 'all',
+            description: 'With clear: also release operations that still look alive',
+            takesValue: false,
+          },
+        ],
+        subcommands: [
+          { name: 'list', description: 'Show operations currently holding the lock' },
+          {
+            name: 'clear',
+            description: 'Release abandoned operations so backups can run again',
+            flags: [
+              {
+                name: 'all',
+                description: 'Also release operations that still look alive',
+                takesValue: false,
+              },
+            ],
+          },
+        ],
+      },
+      {
         name: 'logs',
         description: 'Show deploy logs for a module',
         args: [{ name: 'id', description: 'Module ID', completion: 'module_ids' }],

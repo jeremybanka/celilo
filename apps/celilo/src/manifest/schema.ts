@@ -694,7 +694,10 @@ export const ModuleManifestSchema = z
 
     backup: z
       .object({
-        schedule: z.enum(['hourly', 'daily', 'weekly', 'monthly', 'manual']).default('manual'),
+        // Absent means `daily`. Opting out of backups entirely is a real
+        // decision and takes an explicit `manual` — see
+        // [[services/backup-schedule.ts]].
+        schedule: z.enum(['hourly', 'daily', 'weekly', 'monthly', 'manual']).default('daily'),
         retention: z
           .object({
             count: z.number().int().positive().default(7),

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,10 +7,11 @@ import { closeDb } from '../db/client';
 import { runMigrations } from '../db/migrate';
 import {
   InFlightError,
+  OPERATION_TTL_MS,
   checkInFlight,
   completeOperation,
   failOperation,
-  isPidAlive,
+  isPidRunnable,
   refuseIfInFlight,
   startOperation,
 } from './module-operations';
@@ -95,7 +96,7 @@ describe('module-operations', () => {
       const child = spawnSync('node', ['-e', 'process.exit(0)']);
       const deadPid = child.pid;
       expect(deadPid).toBeGreaterThan(0);
-      expect(isPidAlive(deadPid)).toBe(false);
+      expect(isPidRunnable(deadPid)).toBe(false);
 
       // Insert a fake row with the dead pid via raw SQL (bypasses pid=process.pid in startOperation).
       const { getDb } = require('../db/client');
@@ -141,14 +142,74 @@ describe('module-operations', () => {
     });
   });
 
-  describe('isPidAlive', () => {
+  describe('isPidRunnable', () => {
     it('returns true for the current process', () => {
-      expect(isPidAlive(process.pid)).toBe(true);
+      expect(isPidRunnable(process.pid)).toBe(true);
     });
 
     it('returns false for a dead pid', () => {
       const child = spawnSync('node', ['-e', 'process.exit(0)']);
-      expect(isPidAlive(child.pid as number)).toBe(false);
+      expect(isPidRunnable(child.pid as number)).toBe(false);
+    });
+
+    // The bug this whole module exists to prevent: a Ctrl-Z'd `module deploy`
+    // is still "alive" by kill(pid, 0) and held the backup lock for 20 days.
+    it('returns false for a STOPPED process, which kill(pid, 0) calls alive', () => {
+      const child = spawn('sleep', ['60'], { stdio: 'ignore' });
+      const pid = child.pid as number;
+      try {
+        expect(isPidRunnable(pid)).toBe(true);
+
+        child.kill('SIGSTOP');
+        // Wait for the state change to land in the process table.
+        for (let i = 0; i < 100 && isPidRunnable(pid); i++) spawnSync('sleep', ['0.01']);
+
+        // Still passes the old liveness test...
+        let existsByKill = true;
+        try {
+          process.kill(pid, 0);
+        } catch {
+          existsByKill = false;
+        }
+        expect(existsByKill).toBe(true);
+
+        // ...but is correctly reported as unable to make progress.
+        expect(isPidRunnable(pid)).toBe(false);
+      } finally {
+        child.kill('SIGCONT');
+        child.kill('SIGKILL');
+      }
+    });
+  });
+
+  describe('abandonment by age', () => {
+    function insertRow(id: string, pid: number, startedAt: Date): void {
+      const { getDb } = require('../db/client');
+      const { moduleOperations } = require('../db/schema');
+      getDb()
+        .insert(moduleOperations)
+        .values({
+          id,
+          moduleId: 'ancient',
+          operation: 'deploy',
+          status: 'in_progress',
+          pid,
+          startedAt,
+        })
+        .run();
+    }
+
+    it('ignores a row older than the TTL even though its process is alive', () => {
+      // process.pid is unquestionably running, so age is the only thing that
+      // can release this row. This is the pid-reuse case: an old row whose
+      // number now belongs to some unrelated healthy process.
+      insertRow('ancient-row', process.pid, new Date(Date.now() - OPERATION_TTL_MS - 60_000));
+      expect(checkInFlight()).toHaveLength(0);
+    });
+
+    it('still blocks on a young row whose process is alive', () => {
+      insertRow('fresh-row', process.pid, new Date(Date.now() - 60_000));
+      expect(checkInFlight()).toHaveLength(1);
     });
   });
 });

@@ -12,20 +12,35 @@
  * as "nothing is wrong".
  */
 
+import type { DbClient } from '../../db/client';
+import { loadBackupAuditInfo } from '../audit/backup-source';
+import { auditBackups } from '../audit/backups';
 import { auditMachinesReachable } from '../audit/machines-reachable';
 import type { DriftCategory, DriftFinding } from '../audit/types';
 import { probeMachines } from '../machine-probe';
 
 /** Categories a monitor can currently schedule. */
-export const SCHEDULABLE_BUILTIN_CHECKS: readonly DriftCategory[] = ['machines_reachable'];
+export const SCHEDULABLE_BUILTIN_CHECKS: readonly DriftCategory[] = [
+  'machines_reachable',
+  'backups',
+];
 
 export function isSchedulableBuiltin(category: string): category is DriftCategory {
   return (SCHEDULABLE_BUILTIN_CHECKS as readonly string[]).includes(category);
 }
 
-export async function runBuiltinCheckForMonitor(category: DriftCategory): Promise<DriftFinding[]> {
+export async function runBuiltinCheckForMonitor(
+  category: DriftCategory,
+  db: DbClient,
+): Promise<DriftFinding[]> {
   if (category === 'machines_reachable') {
     return auditMachinesReachable({ results: await probeMachines() });
+  }
+
+  // Local DB reads only — cheap enough to run on every sweep, which is
+  // the whole reason this category is schedulable and most are not.
+  if (category === 'backups') {
+    return auditBackups({ modules: loadBackupAuditInfo(db) });
   }
 
   throw new Error(

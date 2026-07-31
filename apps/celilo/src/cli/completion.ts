@@ -185,6 +185,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'secret',
       'status',
       'where',
+      'operations',
       'terraform-unlock',
       'types',
       'validate',
@@ -195,6 +196,12 @@ export async function getCompletions(words: string[], current: number): Promise<
   // Module config subcommands (celilo module config set/get)
   if (command === 'module' && args[1] === 'config' && currentIndex === 2) {
     const subcommands = ['set', 'get'];
+    return filterSuggestions(subcommands, args[2] || '');
+  }
+
+  // Module operations subcommands (celilo module operations list/clear)
+  if (command === 'module' && args[1] === 'operations' && currentIndex === 2) {
+    const subcommands = ['list', 'clear'];
     return filterSuggestions(subcommands, args[2] || '');
   }
 

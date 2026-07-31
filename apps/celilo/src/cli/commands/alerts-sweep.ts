@@ -132,7 +132,7 @@ export async function handleAlertsSweep(): Promise<CommandResult> {
     monitorDeps: {
       runModuleCheck: (moduleId: string) =>
         runModuleHealthCheck(moduleId, db, { unattended: true, noInteractive: true }),
-      runBuiltinCheck: (category) => runBuiltinCheckForMonitor(category),
+      runBuiltinCheck: (category) => runBuiltinCheckForMonitor(category, db),
       loadModuleCoverage: () => loadModuleCoverage(db),
       now: () => new Date(),
       graceMs: DEFAULT_GRACE_MS,

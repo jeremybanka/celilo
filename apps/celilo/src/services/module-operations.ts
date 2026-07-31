@@ -13,13 +13,23 @@
  *     throw err;
  *   }
  *
- * Rows with status='in_progress' whose pid is no longer alive are
- * treated as abandoned (the process crashed before the completion
- * update landed) and ignored by `checkInFlight()`. This keeps a single
- * Ctrl-C from wedging the system, at the cost of leaving stale rows in
- * the table; a future cleanup command can sweep them.
+ * A row with status='in_progress' stops holding the lock once it looks
+ * abandoned, which is three different things:
+ *
+ *   - the process is GONE      — it crashed before writing completion
+ *   - the process is STOPPED   — suspended (Ctrl-Z) or a zombie, so it
+ *                                will never reach the completion write
+ *   - the row is OLD           — past `OPERATION_TTL_MS`
+ *
+ * Only the first was originally handled, and the other two are not
+ * hypothetical: a `module deploy` Ctrl-Z'd on a lost terminal held the
+ * lock for 20 days and blocked every backup on the fleet.
+ *
+ * Stale rows are ignored rather than deleted; `celilo module operations`
+ * lists them and `... clear` sweeps them.
  */
 
+import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { getDb } from '../db/client';
@@ -62,17 +72,51 @@ export function failOperation(operationId: string, error: unknown): void {
 }
 
 /**
- * True if the OS still has a process with the given pid. `kill(pid, 0)`
- * sends no signal but throws ESRCH if the process is gone — the standard
- * idiom for liveness on POSIX.
+ * How long an in_progress row may hold the lock before it is treated as
+ * abandoned regardless of what its process appears to be doing.
+ *
+ * This is not belt-and-braces on the liveness check — it is the only
+ * check that survives pid reuse. A pid is a recycled number, not a
+ * stable identity: a busy host wraps the whole pid space in days, after
+ * which an old row's pid names an unrelated live process and the
+ * liveness check happily reports "still running" forever. Ageing the row
+ * out is the only thing that ends that.
+ *
+ * Two hours is longer than any real deploy and short enough that a wedge
+ * is an inconvenience rather than an outage.
  */
-export function isPidAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
+export const OPERATION_TTL_MS = 2 * 60 * 60 * 1000;
+
+/**
+ * True if the process can still make progress on its operation.
+ *
+ * `kill(pid, 0)` answers only "does this pid exist". A STOPPED process —
+ * SIGTSTP from a Ctrl-Z, or a lost controlling terminal — passes that
+ * test while being permanently unable to finish, which is exactly how
+ * the 20-day wedge happened. `ps -o state=` reports the state itself and
+ * is spelled the same on Linux and macOS.
+ */
+export function isPidRunnable(pid: number): boolean {
+  const result = spawnSync('ps', ['-o', 'state=', '-p', String(pid)], { encoding: 'utf-8' });
+
+  // No usable `ps`. Fall back to bare existence: a stopped process will
+  // still block, which is the old behavior, but we never wrongly release
+  // a lock that a live operation is holding.
+  if (result.error) {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
   }
+
+  if (result.status !== 0) return false; // no such process
+
+  // Linux reports multi-character states ("Tl", "Ss"); the first
+  // character is the state proper. T = stopped, Z = zombie.
+  const state = result.stdout.trim()[0] ?? '';
+  return state !== 'T' && state !== 'Z';
 }
 
 export interface InFlightConflict {
@@ -82,9 +126,10 @@ export interface InFlightConflict {
 }
 
 /**
- * Returns rows that genuinely look in-flight: status='in_progress' AND
- * the originating process is still alive. Abandoned rows (process gone)
- * are excluded so a stale Ctrl-C doesn't block future operations.
+ * Returns rows that genuinely look in-flight: status='in_progress', the
+ * row is younger than `OPERATION_TTL_MS`, AND the originating process is
+ * still able to make progress. Everything else is abandoned and excluded,
+ * so a crashed, suspended, or forgotten operation cannot wedge the fleet.
  *
  * @param excludeOperationId - operation id to exclude from the check
  *   (so an operation doesn't see itself as a conflict).
@@ -97,10 +142,13 @@ export function checkInFlight(excludeOperationId?: string): InFlightConflict[] {
     .where(eq(moduleOperations.status, 'in_progress'))
     .all();
 
+  const now = Date.now();
   const conflicts: InFlightConflict[] = [];
   for (const row of rows) {
     if (excludeOperationId && row.id === excludeOperationId) continue;
-    if (!isPidAlive(row.pid)) continue;
+    // Age first: it costs nothing, where the liveness probe spawns `ps`.
+    if (now - row.startedAt.getTime() > OPERATION_TTL_MS) continue;
+    if (!isPidRunnable(row.pid)) continue;
     conflicts.push({
       operation: row,
       describe: `${row.operation} of ${row.moduleId} (pid ${row.pid})`,
@@ -117,8 +165,10 @@ export function checkInFlight(excludeOperationId?: string): InFlightConflict[] {
 export class InFlightError extends Error {
   constructor(public readonly conflicts: InFlightConflict[]) {
     const list = conflicts.map((c) => `  • ${c.describe}`).join('\n');
+    const hint =
+      'If it is not really running: "celilo module operations" to inspect, "celilo module operations clear" to release.';
     super(
-      `Cannot start: another module operation is in progress.\n${list}\nWait for it to complete (or fail) and re-run.`,
+      `Cannot start: another module operation is in progress.\n${list}\nWait for it to complete (or fail) and re-run.\n${hint}`,
     );
     this.name = 'InFlightError';
   }

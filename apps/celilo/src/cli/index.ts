@@ -66,6 +66,7 @@ import { handleModuleHealth } from './commands/module-health';
 import { handleModuleImport } from './commands/module-import';
 import { handleModuleList } from './commands/module-list';
 import { handleModuleLogs } from './commands/module-logs';
+import { handleModuleOperations } from './commands/module-operations';
 import { handleModulePublish } from './commands/module-publish';
 import { handleModuleRemove } from './commands/module-remove';
 import { handleModuleSearch } from './commands/module-search';
@@ -1466,6 +1467,8 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return handleModuleLogs(parsed.args, parsed.flags);
       case 'health':
         return handleModuleHealth(parsed.args, parsed.flags);
+      case 'operations':
+        return handleModuleOperations(parsed.args, parsed.flags);
       case 'remove':
         return handleModuleRemove(parsed.args, parsed.flags);
       case 'update':

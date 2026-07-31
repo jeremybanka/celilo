@@ -20,12 +20,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { eq, isNotNull } from 'drizzle-orm';
+import { isNotNull } from 'drizzle-orm';
 import { testDigitalOceanConnection } from '../../api-clients/digitalocean';
 import { testProxmoxConnection } from '../../api-clients/proxmox';
 import { getDb } from '../../db/client';
 import {
-  backups,
   capabilitySecrets,
   moduleConfigs as moduleConfigsTbl,
   modules,
@@ -38,6 +37,7 @@ import { decryptSecret } from '../../secrets/encryption';
 import { getOrCreateMasterKey } from '../../secrets/master-key';
 import { runAudit } from '../../services/audit';
 import type { DriftFinding, SystemAuditReport } from '../../services/audit';
+import { loadBackupAuditInfo } from '../../services/audit/backup-source';
 import {
   type LatestCliVersionFetcher,
   fetchLatestCliVersion,
@@ -154,28 +154,6 @@ async function buildAuditDeps(onProgress?: (msg: string) => void) {
 
   const registryClient = new RegistryClient();
 
-  // Most recent successful backup per module.
-  // The `backups` table is added via inline ALTER statements in db/client.ts
-  // for upgraded databases; a freshly-initialized DB created from the
-  // drizzle journal alone may not have it yet. Treat absence as "no
-  // backups recorded" rather than crashing the audit.
-  const latestBackupByModule = new Map<string, number>();
-  try {
-    const successfulBackups = db
-      .select()
-      .from(backups)
-      .where(eq(backups.status, 'completed'))
-      .all();
-    for (const b of successfulBackups) {
-      if (!b.moduleId || !b.completedAt) continue;
-      const ts = b.completedAt.getTime();
-      const prev = latestBackupByModule.get(b.moduleId);
-      if (prev === undefined || ts > prev) latestBackupByModule.set(b.moduleId, ts);
-    }
-  } catch {
-    // backups table missing — leave map empty
-  }
-
   // Build per-module config map for module-configs check.
   const allConfigs = db
     .select()
@@ -196,12 +174,7 @@ async function buildAuditDeps(onProgress?: (msg: string) => void) {
     configs: configsByModule.get(m.id) ?? {},
   }));
 
-  const installedBackupInfo = deployedModules.map((m) => ({
-    id: m.id,
-    state: m.state,
-    manifest: m.manifestData as ModuleManifest,
-    lastSuccessfulBackupAt: latestBackupByModule.get(m.id) ?? null,
-  }));
+  const installedBackupInfo = loadBackupAuditInfo(db);
 
   // Compose per-module TF_VAR_* env vars in parallel — each call hits
   // the secret store / DB so they're not free, but they're all

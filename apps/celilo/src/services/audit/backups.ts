@@ -8,14 +8,17 @@
  * scheduled run doesn't flag drift on every audit.
  *
  * Modules without an `on_backup` hook are skipped — there's nothing
- * to back up. Modules whose schedule is `manual` (or unset) skip the
- * staleness check (the user decides cadence) but still get a
- * `backup_missing` finding if no backup has ever been recorded.
+ * to back up. Modules whose schedule is explicitly `manual` skip the
+ * staleness check (the operator decides cadence) but still get a
+ * `backup_missing` finding if no backup has ever been recorded. An
+ * unset schedule is `daily`, not `manual` — see
+ * [[services/backup-schedule.ts]] for why that default matters.
  *
  * Time is injected so tests can pin "now" deterministically.
  */
 
 import type { ModuleManifest } from '../../manifest/schema';
+import { effectiveBackupSchedule } from '../backup-schedule';
 import type { DriftFinding } from './types';
 
 export interface InstalledModuleBackupInfo {
@@ -50,10 +53,7 @@ const DAY = 24 * HOUR;
  * - daily   → 25h  (24h + 1h grace)
  * - weekly  → 8d   (7d + 1d grace)
  * - monthly → 32d  (~30d + 2d grace)
- * - manual  → null (no staleness check; user-driven cadence)
- *
- * `undefined` (no `backup:` block in manifest) is treated as
- * `manual` — author opted out of declaring a cadence.
+ * - manual  → null (no staleness check; operator-driven cadence)
  */
 const SCHEDULE_THRESHOLDS = {
   hourly: 2 * HOUR,
@@ -63,21 +63,13 @@ const SCHEDULE_THRESHOLDS = {
   manual: null,
 } as const;
 
-type ScheduleKey = keyof typeof SCHEDULE_THRESHOLDS;
-
 function moduleHasBackupHook(manifest: ModuleManifest): boolean {
   return Boolean(manifest.hooks?.on_backup);
 }
 
-function scheduleFor(manifest: ModuleManifest): ScheduleKey {
-  const s = manifest.backup?.schedule;
-  if (s === 'hourly' || s === 'daily' || s === 'weekly' || s === 'monthly') return s;
-  return 'manual';
-}
-
 function thresholdFor(manifest: ModuleManifest, override: number | undefined): number | null {
   if (override !== undefined) return override;
-  return SCHEDULE_THRESHOLDS[scheduleFor(manifest)];
+  return SCHEDULE_THRESHOLDS[effectiveBackupSchedule(manifest)];
 }
 
 function formatAge(ms: number): string {
@@ -109,7 +101,7 @@ export async function auditBackups(deps: BackupsAuditDeps): Promise<DriftFinding
         category: 'backups',
         severity: 'drift',
         code: 'backup_missing',
-        message: `${m.id}: no successful backup recorded (schedule: ${scheduleFor(m.manifest)})`,
+        message: `${m.id}: no successful backup recorded (schedule: ${effectiveBackupSchedule(m.manifest)})`,
         remediation: `celilo backup create ${m.id} --force`,
         actionable: true,
         subject: m.id,
@@ -126,7 +118,7 @@ export async function auditBackups(deps: BackupsAuditDeps): Promise<DriftFinding
         category: 'backups',
         severity: 'drift',
         code: 'backup_stale',
-        message: `${m.id}: last successful backup is ${formatAge(age)} old (schedule: ${scheduleFor(m.manifest)}, threshold: ${formatAge(threshold)})`,
+        message: `${m.id}: last successful backup is ${formatAge(age)} old (schedule: ${effectiveBackupSchedule(m.manifest)}, threshold: ${formatAge(threshold)})`,
         remediation: `celilo backup create ${m.id} --force`,
         actionable: true,
         subject: m.id,
