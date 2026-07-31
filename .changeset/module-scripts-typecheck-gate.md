@@ -1,6 +1,5 @@
 ---
 '@celilo/cli': patch
-'@celilo/registry-server': patch
 ---
 
 Typecheck and test `modules/*/scripts/` in CI (#455).

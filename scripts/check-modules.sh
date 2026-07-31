@@ -14,9 +14,13 @@
 set -uo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-tsc="$root/node_modules/.bin/tsc"
 
-if [ ! -x "$tsc" ]; then
+# tsc's JS entry run through bun, NOT node_modules/.bin/tsc: that shim is a
+# `#!/usr/bin/env node` script, and the CI runner has no node on purpose (bun
+# for everything). Going through bun keeps this working there and locally.
+tsc="$root/node_modules/typescript/bin/tsc"
+
+if [ ! -f "$tsc" ]; then
   echo "error: $tsc not found — run \`bun install\` at the repo root first" >&2
   exit 1
 fi
@@ -39,7 +43,7 @@ for pkg in "$root"/modules/*/scripts/package.json; do
     continue
   fi
 
-  if ! "$tsc" --noEmit -p "$dir"; then
+  if ! bun "$tsc" --noEmit -p "$dir"; then
     failed+=("$name (tsc)")
   fi
 
