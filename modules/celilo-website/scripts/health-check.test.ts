@@ -139,7 +139,12 @@ describe('websiteHealthCheck', () => {
     expect(result.status).toBe('unhealthy');
   });
 
-  test('degraded when internal ok but isitup returns non-JSON', async () => {
+  // A broken prober is information about the PROBER, not about this site, so it
+  // must not degrade health — and must not appear as a check item at all, since
+  // even a `warn` creates a warning-severity alert and the route severity floor
+  // bottoms out at `warning`. isitup.org really did go down (HTTP 522) during
+  // the alerting rollout and paged across three modules for its own outage.
+  test('healthy when internal ok and isitup returns non-JSON — reachability is undetermined, not bad', async () => {
     const { fetch } = createMockFetcher([
       { match: 'https://celilo.computer/', status: 200 },
       { match: 'isitup.org', status: 200, body: '<html>not json' },
@@ -153,9 +158,7 @@ describe('websiteHealthCheck', () => {
       internalRetryTimeoutMs: 50,
     });
 
-    expect(result.status).toBe('degraded');
-    const ext = result.checks.find((c) => c.name === 'external_reachability');
-    expect(ext?.status).toBe('warn');
-    expect(ext?.message).toContain('non-JSON');
+    expect(result.status).toBe('healthy');
+    expect(result.checks.some((c) => c.name === 'external_reachability')).toBe(false);
   });
 });
