@@ -6,6 +6,7 @@ import { type DbClient, createDbClient } from '../db/client';
 import { capabilities } from '../db/schema';
 import { upsertModuleConfig } from '../services/module-config';
 import {
+  decideStorage,
   decideTargetNode,
   discoverTemplateFiles,
   generateTemplates,
@@ -13,6 +14,7 @@ import {
   injectProxmoxDns,
   isTemplateFile,
   readTemplateFiles,
+  storageFromTfState,
   targetNodeFromTfState,
   writeGeneratedFiles,
 } from './generator';
@@ -843,5 +845,91 @@ describe('decideTargetNode (ISS-0090 — deploy follows reality: Proxmox > state
     expect(
       decideTargetNode({ proxmoxNode: 'node2', stateNode: null, defaultNode: 'node3' }),
     ).toEqual({ node: 'node2', source: 'proxmox' });
+  });
+});
+
+describe("storageFromTfState (terraform state is celilo's storage record)", () => {
+  test('reads storage from the proxmox_lxc rootfs block', () => {
+    const state = {
+      resources: [
+        {
+          type: 'proxmox_lxc',
+          instances: [
+            {
+              attributes: {
+                rootfs: [{ storage: 'local-lvm', volume: 'local-lvm:vm-204-disk-0' }],
+              },
+            },
+          ],
+        },
+      ],
+    };
+    expect(storageFromTfState(state)).toBe('local-lvm');
+  });
+
+  test('falls back to the volume prefix when storage is absent', () => {
+    const state = {
+      resources: [
+        {
+          type: 'proxmox_lxc',
+          instances: [{ attributes: { rootfs: [{ volume: 'local-lvm:vm-204-disk-0' }] } }],
+        },
+      ],
+    };
+    expect(storageFromTfState(state)).toBe('local-lvm');
+  });
+
+  test('accepts a bare rootfs object as well as a block list', () => {
+    const state = {
+      resources: [
+        { type: 'proxmox_lxc', instances: [{ attributes: { rootfs: { storage: 'datacenter' } } }] },
+      ],
+    };
+    expect(storageFromTfState(state)).toBe('datacenter');
+  });
+
+  test('reads a VM data disk, ignoring the cloudinit disk (type:vm)', () => {
+    const state = {
+      resources: [
+        {
+          type: 'proxmox_vm_qemu',
+          instances: [
+            {
+              attributes: {
+                disk: [
+                  { type: 'cloudinit', storage: 'datacenter' },
+                  { type: 'disk', storage: 'local-lvm' },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    };
+    expect(storageFromTfState(state)).toBe('local-lvm');
+  });
+
+  test('returns null on a fresh/empty state', () => {
+    expect(storageFromTfState({ resources: [] })).toBeNull();
+    expect(storageFromTfState({})).toBeNull();
+    expect(storageFromTfState({ resources: [{ type: 'proxmox_lxc', instances: [] }] })).toBeNull();
+  });
+});
+
+describe('decideStorage (storage is sticky — a changed default must not force replacement)', () => {
+  test('an existing container keeps the storage it was created on', () => {
+    // The celilo-registry case: lxc 204 lives on local-lvm, the service default
+    // later became datacenter. Emitting the default would plan 1-to-destroy.
+    expect(decideStorage({ stateStorage: 'local-lvm', defaultStorage: 'datacenter' })).toEqual({
+      storage: 'local-lvm',
+      source: 'state',
+    });
+  });
+
+  test('first create (no state) uses the service default', () => {
+    expect(decideStorage({ stateStorage: null, defaultStorage: 'datacenter' })).toEqual({
+      storage: 'datacenter',
+      source: 'default',
+    });
   });
 });

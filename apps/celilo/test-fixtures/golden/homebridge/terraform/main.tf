@@ -40,7 +40,7 @@ resource "proxmox_lxc" "homebridge" {
   }
 
   rootfs {
-    storage = "datacenter"
+    storage = "local-lvm"
     size    = "20G"
   }
 
