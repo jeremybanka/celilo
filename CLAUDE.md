@@ -2183,10 +2183,18 @@ Resolve review feedback before merging.
   - Anything touching release machinery: `.changeset/` semver levels, version
     fields, or publish config. Per `feedback_changesets_before_pr`, the semver
     call is the operator's.
-  - `git push`, opening a PR, or merging. Approval to commit is not approval to
-    publish; see Rule 9.1/9.2.
+  - **Merging.** Approval to commit is not approval to land; see Rule 9.1/9.2.
 
   Absent an approved change, the default stands: ask first.
+
+  **Pushing a branch and opening a PR do NOT need approval.** They were on the
+  ask-first list and should not have been: both are reversible, neither touches
+  `main`, and a PR is how work becomes reviewable in the first place. The cost of
+  holding them was real — agents finished work, correctly declined to publish it,
+  and their panes died with the branch unpushed and the reasoning unrecorded, so
+  the next person found a local branch and no PR explaining it. Push early and
+  open the PR; that is what makes the work visible. Merging is still the
+  operator's call, and Rule 9.4 (never push a red gate) is unchanged.
 
 ### 10. Functions
 
