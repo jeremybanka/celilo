@@ -63,13 +63,16 @@ export interface SweepReport {
   failed: number;
   /**
    * Live alerts nobody is configured to be told about — no escalation policy on
-   * the monitor, so `notifyDepsFor` returns null.
+   * the monitor, so `notifyDepsFor` returns null. Each carries the monitor that
+   * owns it, which is the thing an operator has to assign a policy TO.
    *
-   * Counted rather than skipped in silence: "nothing needed sending" and "an
-   * alert is firing and no policy points at anyone" are opposite situations that
-   * previously rendered identically as `0 notified`.
+   * Identified rather than merely counted: `1 no-policy` told an operator that
+   * something was unreachable but not WHICH thing, so the remedy the sweep
+   * printed alongside it could not be aimed at anything. Assigning the policy to
+   * all eighteen monitors then changed nothing observable (#481). A bare count
+   * is only half a step better than the silence it replaced.
    */
-  noPolicy: number;
+  noPolicy: { alertKey: string; monitor: string }[];
   /**
    * Deliveries escalation declined, keyed by its reason (`within_grace`,
    * `no_eligible_route`, …).
@@ -113,7 +116,7 @@ export async function runSweep(
     deferred: 0,
     deferredDelivered: 0,
     failed: 0,
-    noPolicy: 0,
+    noPolicy: [],
     skipped: {},
     failures: [],
   };
@@ -206,10 +209,14 @@ export async function runSweep(
   }
 
   // 5. Notify. Re-read: the steps above changed state under us.
+  const monitorTargets = new Map(monitors.map((m) => [m.id, m.target]));
   for (const alert of loadAllLiveAlerts(db)) {
     const notifyDeps = deps.notifyDepsFor(alert);
     if (!notifyDeps) {
-      report.noPolicy++;
+      report.noPolicy.push({
+        alertKey: alert.key,
+        monitor: monitorTargets.get(alert.monitorId) ?? '(unknown monitor)',
+      });
       continue;
     }
 

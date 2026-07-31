@@ -332,6 +332,48 @@ scheduling primitive is introduced.
 - **WHEN** the alert is still firing and unacknowledged when that step comes due
 - **THEN** the route named by the second step is notified
 
+### Requirement: An alert's escalation policy is resolved at notify time
+
+The escalation policy an alert uses SHALL be read from its monitor on every
+sweep. The system SHALL NOT bind a policy to an alert when the alert is created.
+
+Assigning, changing, or removing a monitor's escalation policy SHALL therefore
+take effect on the monitor's alerts that are ALREADY live, at the next sweep,
+with no operator action beyond the assignment.
+
+This is deliberate rather than incidental. An operator reaches for
+`escalation-policy assign` precisely because something is already firing and
+reaching nobody; a policy that applied only to alerts created afterwards would
+be a no-op for the one alert they are trying to route. The alert's own PROGRESS
+through the chain — its current step and when the next one falls due — remains
+on the alert and SHALL NOT be reset by a policy change.
+
+#### Scenario: Policy assigned to a monitor whose alert is already firing
+
+- **GIVEN** a live alert whose monitor has no escalation policy, reaching nobody
+- **WHEN** an escalation policy is assigned to that monitor
+- **THEN** the next sweep escalates the existing alert through that policy,
+  without the alert having to resolve and re-fire first
+
+### Requirement: The sweep names the live alerts that can reach nobody
+
+When a sweep finds live alerts whose monitor has no escalation policy, its
+report SHALL identify each one by alert key and by the monitor that owns it, and
+SHALL name that monitor in the remedy it offers.
+
+A bare count is insufficient: an operator told only that "1 live alert has no
+escalation policy" cannot tell which of their alerts is unrouted, and no other
+command exposes it. `celilo monitor list` SHALL show each monitor's policy, and
+`celilo alerts list --json` SHALL include each alert's monitor and the policy it
+currently resolves to.
+
+#### Scenario: Operator is told which alert is unrouted
+
+- **GIVEN** two live alerts, one of whose monitors has no escalation policy
+- **WHEN** the sweep reports
+- **THEN** it names the unrouted alert's key and its monitor, and the assign
+  command it prints names that monitor rather than a placeholder
+
 ### Requirement: Un-suppression restarts the clock and awaits confirmation
 
 When an alert ceases to be suppressed, the system SHALL NOT notify immediately.

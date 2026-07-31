@@ -28,7 +28,6 @@ export function loadLiveAlerts(db: DbClient, monitorId: string): LiveAlert[] {
 
 export interface ApplyContext {
   monitorId: string;
-  escalationPolicyId: string | null;
   now: Date;
 }
 
@@ -66,7 +65,6 @@ export function applyReconcileActions(
           lastSeenAt: context.now,
           graceUntil: action.graceUntil,
           escalationStep: 0,
-          escalationPolicyId: context.escalationPolicyId,
           message: action.message,
           details: action.details,
         })

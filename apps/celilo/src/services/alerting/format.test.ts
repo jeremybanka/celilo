@@ -34,7 +34,6 @@ function alert(over: Partial<Alert> = {}): Alert {
     silencedUntil: null,
     escalationStep: 0,
     nextEscalationAt: null,
-    escalationPolicyId: null,
     message: '/var 94% used',
     details: null,
     resolvedAt: null,

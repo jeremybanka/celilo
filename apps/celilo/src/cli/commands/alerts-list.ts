@@ -8,6 +8,8 @@
 
 import { getDb } from '../../db/client';
 import { renderAlertTable, toAlertRow } from '../../services/alerting/format';
+import { listMonitors } from '../../services/alerting/monitors';
+import { policyForAlert } from '../../services/alerting/notify-deps';
 import { loadAllLiveAlerts } from '../../services/alerting/store';
 import type { CommandResult } from '../types';
 
@@ -20,6 +22,7 @@ export async function handleAlertsList(
   const live = loadAllLiveAlerts(db);
 
   if (flags.json) {
+    const monitorsById = new Map(listMonitors(db).map((m) => [m.id, m.target]));
     return {
       success: true,
       message: JSON.stringify(
@@ -27,6 +30,13 @@ export async function handleAlertsList(
           key: alert.key,
           state: alert.state,
           severity: alert.severity,
+          // Who owns this alert and who it would page. Without these an
+          // operator told "1 live alert has no escalation policy" had no way to
+          // find out which one, from any command celilo offered (#481).
+          monitor: monitorsById.get(alert.monitorId) ?? null,
+          escalationPolicy: policyForAlert(db, alert)?.name ?? null,
+          escalationStep: alert.escalationStep,
+          nextEscalationAt: alert.nextEscalationAt,
           firstFiredAt: alert.firstFiredAt,
           lastSeenAt: alert.lastSeenAt,
           suppressed: alert.state === 'suppressed',

@@ -27,7 +27,7 @@ describe('alert store', () => {
   let dir: string;
   let db: DbClient;
 
-  const context = { monitorId: MONITOR, escalationPolicyId: null, now: NOW };
+  const context = { monitorId: MONITOR, now: NOW };
 
   const create = (key: string): ReconcileAction => ({
     type: 'create',

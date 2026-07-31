@@ -127,6 +127,13 @@
       "when": 1783300000000,
       "tag": "0017_alerting",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1783400000000,
+      "tag": "0018_drop_alert_policy_snapshot",
+      "breakpoints": true
     }
   ]
 }

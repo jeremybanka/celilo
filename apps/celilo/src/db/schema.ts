@@ -1048,9 +1048,11 @@ export const alerts = sqliteTable(
     deferredRouteId: text('deferred_route_id').references(() => routes.id, {
       onDelete: 'set null',
     }),
-    escalationPolicyId: text('escalation_policy_id').references(() => escalationPolicies.id, {
-      onDelete: 'set null',
-    }),
+    // No escalation policy is stored here on purpose. It lives on the MONITOR
+    // and is resolved fresh on every sweep, so assigning a policy takes effect
+    // on alerts that are already firing. Snapshotting it at alert creation made
+    // `escalation-policy assign` a no-op for exactly the alert an operator was
+    // trying to route — the one already paging nobody (#481).
     message: text('message').notNull(),
     details: text('details'),
     resolvedAt: integer('resolved_at', { mode: 'timestamp' }),

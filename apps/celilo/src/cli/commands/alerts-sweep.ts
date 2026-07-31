@@ -10,32 +10,21 @@
  * report counts.
  */
 
-import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
-import { type Alert, escalationPolicies, modules } from '../../db/schema';
+import { modules } from '../../db/schema';
 import { runBuiltinCheckForMonitor } from '../../services/alerting/builtin-source';
 import { loadModuleCoverage } from '../../services/alerting/coverage-source';
 import { modulesInDeployWindow } from '../../services/alerting/deploy-hooks';
 import { listMonitors } from '../../services/alerting/monitors';
-import type { NotifyDeps } from '../../services/alerting/notifier';
-import { listPeople, listPolicySteps, listRoutes } from '../../services/alerting/people';
+import { buildNotifyDeps } from '../../services/alerting/notify-deps';
 import type { SuppressionTopology } from '../../services/alerting/suppression';
 import { runSweep } from '../../services/alerting/sweep-runner';
-import { mintDelivery } from '../../services/alerting/tokens';
-import { loadNotificationTransport } from '../../services/alerting/transport-loader';
 import { getModuleSystems } from '../../services/deployed-systems';
 import { runModuleHealthCheck } from '../../services/health-runner';
 import type { CommandResult } from '../types';
 
 /** Grace window before a newly-fired alert may notify. */
 const DEFAULT_GRACE_MS = 60_000;
-
-/**
- * How long a reply token stays valid. A day is long enough that someone who
- * sees a page overnight can still act on it in the morning, and short enough
- * that a token found later is useless.
- */
-const TOKEN_TTL_MS = 24 * 60 * 60_000;
 
 /**
  * Deployment topology for suppression, read once per sweep.
@@ -59,69 +48,6 @@ function loadTopology(db: ReturnType<typeof getDb>): SuppressionTopology {
   return { moduleSystems, zoneProviders: [] };
 }
 
-/**
- * Assemble everything needed to page for one alert, or null when nobody can be.
- *
- * Returning null rather than an empty policy is deliberate: "no escalation
- * policy assigned" and "policy exists but nobody is eligible" are different
- * situations, and only the second is worth an escalation decision.
- */
-function buildNotifyDeps(db: ReturnType<typeof getDb>, alert: Alert): NotifyDeps | null {
-  if (!alert.escalationPolicyId) return null;
-
-  const policy = db
-    .select()
-    .from(escalationPolicies)
-    .where(eq(escalationPolicies.id, alert.escalationPolicyId))
-    .get();
-  if (!policy) return null;
-
-  const steps = listPolicySteps(db, policy.id).map((step) => ({
-    stepIndex: step.stepIndex,
-    routeId: step.routeId,
-    delayMinutes: step.delayMinutes,
-  }));
-  if (steps.length === 0) return null;
-
-  const routeRows = listRoutes(db);
-  const people = listPeople(db);
-
-  return {
-    steps,
-    routes: new Map(
-      routeRows.map((r) => [
-        r.id,
-        { id: r.id, severityFloor: r.severityFloor, enabled: r.enabled },
-      ]),
-    ),
-    routeDetails: new Map(routeRows.map((r) => [r.id, r])),
-    quietHoursByPerson: new Map(
-      people
-        .filter((p) => p.quietHoursStart && p.quietHoursEnd)
-        .map((p) => [
-          p.id,
-          {
-            personId: p.id,
-            start: p.quietHoursStart,
-            end: p.quietHoursEnd,
-            timezone: p.timezone,
-          },
-        ]),
-    ),
-    bypassQuietHours: policy.bypassQuietHours,
-    transportFor: (route) => loadNotificationTransport(db, route.transportModuleId),
-    mintToken: (alertId, routeId) =>
-      mintDelivery(db, {
-        kind: 'alert',
-        targetId: alertId,
-        routeId,
-        now: new Date(),
-        ttlMs: TOKEN_TTL_MS,
-      }).token,
-    now: new Date(),
-  };
-}
-
 export async function handleAlertsSweep(): Promise<CommandResult> {
   const db = getDb();
   const monitorRows = listMonitors(db);
@@ -140,7 +66,7 @@ export async function handleAlertsSweep(): Promise<CommandResult> {
     loadTopology: () => loadTopology(db),
     loadDeployWindowModules: () => modulesInDeployWindow(db),
     isSuppressible: (alert) => suppressibleByMonitor.get(alert.monitorId) ?? true,
-    notifyDepsFor: (alert) => buildNotifyDeps(db, alert),
+    notifyDepsFor: (alert) => buildNotifyDeps(db, alert, new Date()),
     now: () => new Date(),
   });
 
@@ -160,7 +86,7 @@ export async function handleAlertsSweep(): Promise<CommandResult> {
   if (report.deferred > 0) parts.push(`${report.deferred} deferred`);
   if (report.deferredDelivered > 0) parts.push(`${report.deferredDelivered} deferred-delivered`);
   if (report.failed > 0) parts.push(`${report.failed} FAILED`);
-  if (report.noPolicy > 0) parts.push(`${report.noPolicy} no-policy`);
+  if (report.noPolicy.length > 0) parts.push(`${report.noPolicy.length} no-policy`);
 
   const lines = [`alert sweep: ${parts.join(', ')}`];
 
@@ -176,10 +102,25 @@ export async function handleAlertsSweep(): Promise<CommandResult> {
   for (const failure of report.failures) {
     lines.push(`  FAILED ${failure}`);
   }
-  if (report.noPolicy > 0) {
+  // Name the alert AND the monitor that owns it. The previous wording printed a
+  // count and a template command, which is unusable: the operator cannot tell
+  // which of their live alerts is the unrouted one, so the only way to act on it
+  // is to assign a policy to every monitor and hope (#481).
+  //
+  // The wording says "no policy, or a policy with no steps" because that is
+  // genuinely all the sweep knows here — both produce a null NotifyDeps. Naming
+  // only the first would send an operator whose policy is merely empty chasing
+  // an assignment they have already made, which is the failure being fixed.
+  if (report.noPolicy.length > 0) {
     lines.push(
-      `  ${report.noPolicy} live alert(s) have no escalation policy — assign one with:\n    celilo escalation-policy assign <policy> <monitor>`,
+      `  ${report.noPolicy.length} live alert(s) reach nobody — no escalation policy, or a policy with no steps:`,
     );
+    for (const { alertKey, monitor } of report.noPolicy) {
+      lines.push(`    ${alertKey}  (monitor: ${monitor})`);
+      lines.push(`      celilo escalation-policy assign <policy> ${monitor}`);
+    }
+    lines.push('  Which policy each monitor uses:  celilo monitor list');
+    lines.push('  Whether that policy has steps:   celilo escalation-policy list');
   }
 
   return { success: true, message: lines.join('\n') };
