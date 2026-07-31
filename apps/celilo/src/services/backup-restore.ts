@@ -5,7 +5,7 @@
  */
 
 import { execSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -19,6 +19,7 @@ import type { ModuleManifest } from '../manifest/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 import { shellEscape } from '../utils/shell';
+import { decryptFileToFile } from './backup-cipher';
 import { assertCompatibleSchema, parseManifest } from './backup-manifest';
 import { createStorageProvider } from './backup-storage';
 import { applyCrossModuleWriteRoot, moduleHasCrossModuleRead } from './cross-module-read';
@@ -61,17 +62,13 @@ export async function restoreSystemStateBackup(backup: Backup): Promise<RestoreR
     const encryptedPath = join(tempDir, 'system.enc');
     await provider.download(backup.storagePath, encryptedPath);
 
-    // Decrypt → tar
-    const encryptedData = JSON.parse(readFileSync(encryptedPath, 'utf-8'));
+    // Decrypt → tar, streamed. Reads both the current format and the legacy
+    // JSON envelope (see backup-cipher.ts).
     const masterKey = await getOrCreateMasterKey();
-    const base64Data = decryptSecret(encryptedData, masterKey);
-    const tarData = Buffer.from(base64Data, 'base64');
-
-    // Extract the envelope tar (manifest.json + celilo.db [+celilo.db-wal])
     const envelopeDir = join(tempDir, 'envelope');
     mkdirSync(envelopeDir, { recursive: true });
     const tarPath = join(tempDir, 'envelope.tar');
-    writeFileSync(tarPath, tarData);
+    await decryptFileToFile(encryptedPath, tarPath, masterKey);
     execSync(`tar -xf ${shellEscape(tarPath)} -C ${shellEscape(envelopeDir)}`);
 
     // Read + validate manifest BEFORE touching the live DB. An
@@ -215,17 +212,14 @@ export async function restoreModuleBackup(
     const encryptedPath = join(tempDir, 'backup.tar.enc');
     await provider.download(backup.storagePath, encryptedPath);
 
-    // Decrypt → tar
-    const encryptedData = JSON.parse(readFileSync(encryptedPath, 'utf-8'));
-    const masterKey = await getOrCreateMasterKey();
-    const base64Data = decryptSecret(encryptedData, masterKey);
-    const tarData = Buffer.from(base64Data, 'base64');
-
-    // Write tar and extract into envelopeDir. The envelope contains:
+    // Decrypt → tar, streamed. Reads both the current format and the legacy
+    // JSON envelope (see backup-cipher.ts). Extract into envelopeDir; the
+    // envelope contains:
     //   manifest.json - validated below
     //   data/         - on_backup hook artifacts (passed to on_restore)
+    const masterKey = await getOrCreateMasterKey();
     const tarPath = join(tempDir, 'envelope.tar');
-    writeFileSync(tarPath, tarData);
+    await decryptFileToFile(encryptedPath, tarPath, masterKey);
     execSync(`tar -xf ${shellEscape(tarPath)} -C ${shellEscape(envelopeDir)}`);
 
     // Read + validate envelope manifest BEFORE invoking the hook.
