@@ -11,7 +11,10 @@ import { getEventBusPath } from '../../config/paths';
 import { getDb } from '../../db/client';
 import type { MonitorKind } from '../../db/schema';
 import { parseIntervalMinutes } from '../../manifest/schema';
-import { runBuiltinCheckForMonitor } from '../../services/alerting/builtin-source';
+import {
+  isSchedulableBuiltin,
+  runBuiltinCheckForMonitor,
+} from '../../services/alerting/builtin-source';
 import { loadModuleCoverage } from '../../services/alerting/coverage-source';
 import { HEALTH_COVERAGE_CHECK } from '../../services/alerting/health-coverage';
 import {
@@ -37,7 +40,7 @@ function buildDeps() {
   return {
     runModuleCheck: (moduleId: string) =>
       runModuleHealthCheck(moduleId, db, { unattended: true, noInteractive: true }),
-    runBuiltinCheck: (category: DriftCategory) => runBuiltinCheckForMonitor(category),
+    runBuiltinCheck: (category: DriftCategory) => runBuiltinCheckForMonitor(category, db),
     loadModuleCoverage: () => loadModuleCoverage(db),
     now: () => new Date(),
     graceMs: DEFAULT_GRACE_MS,
@@ -89,9 +92,14 @@ function handleAdd(args: string[], flags: Record<string, boolean | string>): Com
   }
 
   // A target naming an audit category is a built-in check; anything else is a
-  // module's health_check hook.
+  // module's health_check hook. `isSchedulableBuiltin` is checked explicitly
+  // because not every category is snake_case — `backups` is one word, and the
+  // underscore heuristic alone would file it as a module hook against a module
+  // that does not exist.
   const kind: MonitorKind =
-    target === HEALTH_COVERAGE_CHECK || target.includes('_') ? 'builtin_check' : 'module_hook';
+    target === HEALTH_COVERAGE_CHECK || isSchedulableBuiltin(target) || target.includes('_')
+      ? 'builtin_check'
+      : 'module_hook';
 
   createMonitor(db, { kind, target, intervalMinutes });
 

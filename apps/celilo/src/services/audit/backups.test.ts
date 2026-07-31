@@ -75,7 +75,10 @@ describe('auditBackups', () => {
     expect(result).toEqual([]);
   });
 
-  test('no schedule declared → treated as manual (no stale flag)', async () => {
+  // Silence-by-default is the bug: an undeclared cadence is how celilo-mgmt
+  // went 55 days without a backup and nobody was told. Opting out takes an
+  // explicit `manual` — see services/backup-schedule.ts.
+  test('no schedule declared → daily, so a year-old backup is stale', async () => {
     const result = await auditBackups({
       modules: [
         makeModule('lunacycle', {
@@ -85,7 +88,9 @@ describe('auditBackups', () => {
       ],
       now: () => NOW,
     });
-    expect(result).toEqual([]);
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({ code: 'backup_stale', subject: 'lunacycle' });
+    expect(result[0].message).toContain('daily');
   });
 
   test('daily schedule: 26h-old is stale', async () => {
