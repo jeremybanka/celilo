@@ -27,11 +27,33 @@
  *     public address, not an internal/DMZ leak (D1/B1),
  *   - from the public-internet vantage the name resolves public and serves
  *     valid HTTPS with a real (Pebble) cert.
+ *
+ * Stages 4–5 close the two seams the rollout of #464/#466 exposed, which this
+ * test could previously not tell apart from success:
+ *
+ *   4. The record was published WITHOUT the caller supplying an IP. Both a
+ *      stored-IP registration and a source-IP one land on the same address in
+ *      a healthy fleet, so asserting the address alone cannot distinguish them
+ *      — and only one of them survives a WAN address change. The ledger is
+ *      where the difference is visible (`auto` vs a literal).
+ *   5. …and that difference is load-bearing: `refresh_registrations` replays
+ *      the ledger every 15 minutes with `ip: ip ?? undefined`, so a null row
+ *      SELF-HEALS after the WAN address moves while a stored row re-asserts
+ *      the dead value forever. That is how git-ssh.git.celilo.computer stayed
+ *      pinned to an address that answered nothing for 33 days, re-published
+ *      ~3,100 times, every one reported "successful".
  */
 
 import { afterAll, describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
-import { assertFrontedServicePositives, classifyIp, network, progress } from '@celilo/e2e';
+import {
+  SIMULATOR_IPS,
+  assertFrontedServicePositives,
+  classifyIp,
+  externalWanIp,
+  network,
+  progress,
+} from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
 const MODULE_DIR = join(import.meta.dir, '..');
@@ -41,12 +63,47 @@ const DOMAIN = 'iamtheinternet.org';
 const NEW_HOST = `nexus.${DOMAIN}`;
 const PEBBLE_CERT = '/usr/local/share/ca-certificates/pebble-acme-root.crt';
 
+/** The address the ISP hands the customer when the WAN lease moves (stage 5). */
+const NEW_WAN_IP = '100.100.0.150';
+
 describe('celilo-website deploy on a NEW public hostname', () => {
   let net: NetworkHandle;
   let stageError: string | null = null;
 
   function requireStage() {
     if (stageError) throw new Error(`Skipped — prior stage failed (${stageError})`);
+  }
+
+  /**
+   * Ask the AUTHORITATIVE public nameserver, not the recursive resolver.
+   * The zone's TTL is 300s and the test budget is 300s, so a cached answer
+   * would make a stale record indistinguishable from a repaired one. What is
+   * under test is what public DNS is *serving*, which is exactly what the
+   * authoritative server holds.
+   */
+  async function digAuthoritative(fqdn: string): Promise<string> {
+    const result = await net.exec(
+      'management',
+      `dig +short @${SIMULATOR_IPS.NAMECHEAP_DNS} ${fqdn} A`,
+    );
+    return result.stdout.trim().split('\n')[0]?.trim() ?? '';
+  }
+
+  /**
+   * The IP column of the `celilo dns registrations` row for `fqdn` — the
+   * literal address that was stored, or 'auto' when none was (a null row).
+   *
+   * Rows arrive wrapped in the CLI's box drawing and ANSI colour, so both are
+   * stripped before matching.
+   */
+  async function ledgerIpFor(fqdn: string): Promise<string> {
+    const table = await net.celilo('dns registrations');
+    const plain = table.stdout.replace(/\x1b\[[0-9;]*m/g, '');
+    const match = plain.match(
+      new RegExp(`^[\\s│◆|]*${fqdn.replace(/\./g, '\\.')}\\s+(\\S+)`, 'm'),
+    );
+    if (!match) throw new Error(`No dns_registrations row for ${fqdn}:\n${plain}`);
+    return match[1];
   }
 
   afterAll(async () => {
@@ -112,15 +169,26 @@ describe('celilo-website deploy on a NEW public hostname', () => {
     requireStage();
 
     progress(`resolving ${NEW_HOST}`, 'resolves to a public IP');
-    // register_route (D1/B1) points the public A record at the firewall's
-    // external IP — a public address. A private/segmented-zone answer here
-    // would be the "internal leak" the design forbids (public DNS must never
-    // serve an RFC1918 address).
-    const ip = await net.dig(NEW_HOST);
-    expect(ip.length).toBeGreaterThan(0);
-    expect(classifyIp(ip)).toEqual({ kind: 'public' });
+    // Ask what the PUBLIC internet is served, which means asking the
+    // authoritative nameserver. This used to ask the management box's own
+    // resolver — but that box sits on `internal` and gets the split-horizon
+    // INTERNAL view, so the answer was an internal address by design and the
+    // "no RFC1918 in public DNS" property was never actually under test.
+    const publicIp = await digAuthoritative(NEW_HOST);
+    expect(publicIp.length).toBeGreaterThan(0);
+    expect(classifyIp(publicIp)).toEqual({ kind: 'public' });
 
-    progress.done(`${NEW_HOST} resolves to a public (firewall external) IP`);
+    // The internal view is a different answer, and that is the point of
+    // split-horizon: a LAN client cannot hairpin through the public address,
+    // so it is handed one it can actually route to. Both must be true at
+    // once — a single answer serving both views would mean either a public
+    // RFC1918 leak or an unreachable internal name.
+    const internalIp = await net.dig(NEW_HOST);
+    expect(internalIp.length).toBeGreaterThan(0);
+    expect(classifyIp(internalIp).kind).toBe('zone');
+    expect(internalIp).not.toBe(publicIp);
+
+    progress.done(`${NEW_HOST}: public ${publicIp}, internal ${internalIp}`);
   }, 60_000);
 
   test('stage 3: new hostname serves valid HTTPS from the public internet', async () => {
@@ -141,4 +209,124 @@ describe('celilo-website deploy on a NEW public hostname', () => {
 
     progress.done('new-hostname site verified end-to-end');
   }, 120_000);
+
+  // ── Stage 4: the record was published by SOURCE IP, with none supplied ─────
+  test('stage 4: the public record was registered without any IP being supplied', async () => {
+    requireStage();
+
+    progress('reading the dns_registrations ledger', 'ledger read');
+
+    // `auto` is how `celilo dns registrations` renders a null `ip` — the
+    // ledger's record that the caller omitted it and the registrar detected
+    // the source address. A literal here means someone stored a copy of the
+    // external IP, which is the defect (#464/#466): it looks identical today
+    // and goes stale the moment the WAN address moves (stage 5).
+    expect(await ledgerIpFor(NEW_HOST)).toBe('auto');
+
+    // caddy's own base hostname goes through the same path at on_install.
+    expect(await ledgerIpFor(`www.${DOMAIN}`)).toBe('auto');
+
+    // And the address the registrar actually detected is the customer
+    // firewall's WAN address — the address the internet must dial, arrived at
+    // with nothing configured, stored, or passed in. Asserted against the
+    // authoritative server so this is what the public internet is served.
+    expect(await digAuthoritative(NEW_HOST)).toBe(externalWanIp());
+
+    progress.done(`${NEW_HOST} published by source-IP detection → ${externalWanIp()}`);
+  }, 60_000);
+
+  // ── Stage 5: the WAN address moves, and the record follows ────────────────
+  //
+  // Fault injection, not a cheat: an ISP re-leasing a different WAN address is
+  // an ordinary event, and the whole promise of source-IP registration is that
+  // it survives one. The live failure was silent — the refresh ran every 15
+  // minutes and reported success while publishing an address that answered
+  // nothing — so nothing short of moving the address actually tests it.
+  test('stage 5: after the WAN address moves, the periodic refresh repairs the record', async () => {
+    requireStage();
+
+    progress('moving the firewall WAN address', `WAN now ${NEW_WAN_IP}`);
+    // base64 rather than inline: net.exec wraps the command in an OUTER host
+    // shell, where `$(...)` and `$VAR` would be expanded before the container
+    // ever sees them.
+    const script = [
+      'set -e',
+      "EXT=$(ip -o -4 addr show | awk '/100[.]100[.]0[.]/{print $2; exit}')",
+      // Delete first: Linux drops secondary addresses when the primary on the
+      // same prefix goes away (promote_secondaries is off by default), so
+      // adding first and deleting after would leave the interface bare.
+      `ip addr del ${externalWanIp()}/24 dev "$EXT"`,
+      `ip addr add ${NEW_WAN_IP}/24 dev "$EXT"`,
+      // The connected route went with the old address, taking the default
+      // route with it.
+      'ip route replace default via 100.100.0.101 dev "$EXT"',
+      'ip -4 addr show dev "$EXT"',
+    ].join('\n');
+    const encoded = Buffer.from(script).toString('base64');
+    await net.exec('fw-main', `echo ${encoded} | base64 -d > /tmp/wan-change.sh`);
+    const applied = await net.exec('fw-main', 'bash /tmp/wan-change.sh');
+    expect(applied.stdout).toContain(NEW_WAN_IP);
+
+    progress('running the registrar refresh', 'refresh complete');
+    // The same hook the dispatcher fires on `timer.tick.15m`. The framework
+    // injects the ledger rows, so this exercises the real replay path rather
+    // than a re-registration.
+    const refresh = await net.celilo('module run-hook namecheap refresh_registrations', 120_000);
+    expect(refresh.stdout).toContain(NEW_HOST);
+
+    progress('checking the public record followed', 'record repaired');
+    const repaired = await digAuthoritative(NEW_HOST);
+    expect(repaired).toBe(NEW_WAN_IP);
+    // Still a public address — a repair that leaked an RFC1918 answer into
+    // public DNS would be a worse failure than the stale record.
+    expect(classifyIp(repaired)).toEqual({ kind: 'public' });
+
+    // The ledger stays null. A refresh that "helpfully" writes the detected
+    // address back would convert a self-healing row into the stale kind, and
+    // the next WAN move would be silent again.
+    expect(await ledgerIpFor(NEW_HOST)).toBe('auto');
+
+    progress.done(`${NEW_HOST} self-healed to ${NEW_WAN_IP} on the periodic refresh`);
+  }, 180_000);
+
+  // ── Stage 6: the module is where its manifest says it is ──────────────────
+  //
+  // #435: a module deployed somewhere its manifest never intended, and the
+  // suite could not tell. Placement is reported from live infrastructure
+  // rather than from the manifest, so this compares two independent sources —
+  // what caddy DECLARES and where celilo actually PUT it — and the address it
+  // landed on must be inside that zone's subnet, which is where a
+  // mis-allocation (the rollout's IPAM collision with a live address) shows up.
+  test('stage 6: the deployed module sits in the zone it declares', async () => {
+    requireStage();
+
+    progress('comparing declared zone against live placement', 'placement verified');
+
+    const declared = await net.celilo('module show-zone caddy');
+    expect(declared.stdout).toContain('Zone: dmz');
+
+    const status = await net.celilo('module status caddy');
+    expect(status.stdout).toContain('zone dmz');
+    expect(status.stdout).not.toContain('zone internal');
+
+    // And the address it actually holds is inside that zone. Read back from
+    // celilo rather than restated here — a placement labelled `dmz` while
+    // holding an address from somewhere else (the rollout's IPAM collision
+    // handed out an address already live on another box) is exactly the
+    // failure a label-only assertion would sail past.
+    const pool = await net.celilo('machine list');
+    const assigned = pool.stdout
+      .replace(/\x1b\[[0-9;]*m/g, '')
+      .split(/\n\s*\n/)
+      .find((block) => block.includes('Assigned: caddy'));
+    expect(assigned).toBeDefined();
+    // celilo's own zone inference for the box, arrived at from its address —
+    // a third independent view that must agree with the other two.
+    expect(assigned).toContain('(dmz)');
+    const address = (assigned?.match(/IP:\s+(\d+\.\d+\.\d+\.\d+)/) ?? [])[1];
+    expect(address).toBeDefined();
+    expect(classifyIp(address as string)).toEqual({ kind: 'zone', zone: 'dmz' });
+
+    progress.done(`caddy declared dmz and landed in dmz on ${address}`);
+  }, 60_000);
 });
