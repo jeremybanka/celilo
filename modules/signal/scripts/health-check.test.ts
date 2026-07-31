@@ -11,6 +11,7 @@
  *   unreachable   the daemon is not there at all.
  */
 
+import type { HealthCheckOutput } from '@celilo/capabilities';
 import { describe, expect, test } from 'bun:test';
 import type { JsonRpcTransport } from './signal-rpc';
 import { rpcEndpoint, runSignalHealthCheck } from './health-check';
@@ -29,7 +30,7 @@ function rpcReturning(payload: unknown): { transport: JsonRpcTransport } & Recor
   };
 }
 
-const itemNamed = (output: { checks: { name: string }[] }, name: string) =>
+const itemNamed = (output: HealthCheckOutput, name: string) =>
   output.checks.find((c) => c.name === name);
 
 describe('signal health check', () => {
