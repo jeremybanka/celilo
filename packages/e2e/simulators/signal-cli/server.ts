@@ -9,7 +9,10 @@
  *     that checks `response.ok` believes a rejected send succeeded;
  *   - an unlinked/revoked account answers HTTP perfectly and can send nothing;
  *   - `receive` returns receipts and typing indicators alongside real
- *     messages, and those are not replies.
+ *     messages, and those are not replies;
+ *   - `receive` is REFUSED unless the daemon was started with
+ *     `--receive-mode=manual`, which is the real default and the reason the
+ *     ack path shipped broken.
  *
  * It pushes back rather than saying yes. Sending to a number that has not been
  * registered with the simulator fails the way Signal fails.
@@ -35,6 +38,23 @@
 
 const ACCOUNT = process.env.SIGNAL_ACCOUNT ?? '+15551234567';
 const PORT = Number(process.env.SIGNAL_RPC_PORT ?? 8080);
+
+/**
+ * Mirrors `signal-cli daemon --receive-mode=<mode>`, and DEFAULTS TO THE REAL
+ * DEFAULT (`on-start`) rather than to the convenient one.
+ *
+ * In on-start the daemon registers a strong receive handler, drains every
+ * inbound message into its own SSE stream, and REFUSES the `receive` JSON-RPC
+ * call outright. A simulator that answers `receive` regardless is a placebo
+ * for the whole ack path: that is precisely how the deployed module shipped
+ * with an unreadable transport while this suite stayed green. Only `manual`
+ * lets `receive` work — so a caller has to be started the way it must be
+ * deployed.
+ *
+ * Verified in signal-cli 0.14.6: DaemonCommand.java:78, :114;
+ * ManagerImpl.java:1494-1501, :1605; ReceiveCommand.java:125.
+ */
+const RECEIVE_MODE = process.env.SIGNAL_RECEIVE_MODE ?? 'on-start';
 
 /** Numbers the simulator will accept as recipients. Anything else is rejected. */
 const KNOWN_RECIPIENTS = new Set(
@@ -126,6 +146,18 @@ function handleSend(id: unknown, params: Record<string, unknown>): Response {
  * will misbehave on them.
  */
 function handleReceive(id: unknown): Response {
+  // The refusal comes BEFORE the link check, as it does in the real daemon:
+  // the receive thread is started per account at daemon start, so an
+  // already-receiving manager rejects the call without ever looking at what
+  // is queued. Verbatim message from ReceiveCommand.java:125.
+  if (RECEIVE_MODE !== 'manual') {
+    return rpcError(
+      id,
+      -32001,
+      'Receive command cannot be used if messages are already being received.',
+    );
+  }
+
   if (!linked) {
     return rpcError(id, -32000, 'Account is not registered or the device link was removed');
   }
@@ -283,7 +315,9 @@ Bun.serve({
   },
 });
 
-console.log(`[signal-sim] signal-cli JSON-RPC simulator on :${PORT} as ${ACCOUNT}`);
+console.log(
+  `[signal-sim] signal-cli JSON-RPC simulator on :${PORT} as ${ACCOUNT} (receive-mode=${RECEIVE_MODE})`,
+);
 if (KNOWN_RECIPIENTS.size > 0) {
   console.log(`[signal-sim] known recipients: ${[...KNOWN_RECIPIENTS].join(', ')}`);
 }

@@ -25,12 +25,35 @@ import type { NotificationTransport } from './notifier';
 import { composeAckBroadcastBody } from './notifier';
 import { consumeDelivery } from './tokens';
 
+/**
+ * What one attempt to read a transport produced.
+ *
+ * `unidirectional` and `failed` used to collapse into a bare null, and that
+ * cost a week: a transport whose read call was being REFUSED reported the same
+ * "0 message(s)" as a transport nobody had replied on. An operator could not
+ * tell "my reply never arrived" from "celilo cannot read this transport at
+ * all", and neither could anyone debugging it.
+ */
+export type TransportReceive =
+  | { status: 'received'; messages: InboundMessage[]; cursor: string | null }
+  | { status: 'unidirectional' }
+  | { status: 'failed'; error: string };
+
+/** A transport that could not be read, and why. */
+export interface TransportFailure {
+  transportModuleId: string;
+  error: string;
+}
+
+/** A message that was read but not acted on, and why. */
+export interface UnheardMessage {
+  senderAddress: string;
+  reason: 'unknown_sender' | 'unknown_token' | 'wrong_sender' | 'ambiguous' | 'unrecognised';
+}
+
 export interface InboundPollDeps {
-  /** Receive from one transport module, or null when it cannot be reached. */
-  receiveFrom(
-    transportModuleId: string,
-    cursor: string | null,
-  ): Promise<{ messages: InboundMessage[]; cursor: string | null } | null>;
+  /** Receive from one transport module. */
+  receiveFrom(transportModuleId: string, cursor: string | null): Promise<TransportReceive>;
   /** Persisted receive cursor per transport. */
   readCursor(transportModuleId: string): string | null;
   writeCursor(transportModuleId: string, cursor: string | null): void;
@@ -53,12 +76,14 @@ export interface InboundPollReport {
   transportsPolled: number;
   messagesRead: number;
   acked: number;
-  ignored: number;
-  rejected: number;
   /** Routes told that someone else took the alert. */
   broadcast: number;
   /** Deploy questions answered from a phone. */
   answered: number;
+  /** Transports that could not be read at all. Never silent — see above. */
+  failures: TransportFailure[];
+  /** Messages read and then discarded, with the reason each was discarded. */
+  unheard: UnheardMessage[];
 }
 
 /** Transports that have at least one route pointing at them. */
@@ -89,19 +114,24 @@ export async function pollInbound(db: DbClient, deps: InboundPollDeps): Promise<
     transportsPolled: 0,
     messagesRead: 0,
     acked: 0,
-    ignored: 0,
-    rejected: 0,
     broadcast: 0,
     answered: 0,
+    failures: [],
+    unheard: [],
   };
 
   for (const transportId of transportsWithRoutes(db)) {
     const received = await deps.receiveFrom(transportId, deps.readCursor(transportId));
     report.transportsPolled++;
-    // A transport that cannot be reached is not an error here — its own
-    // health check is what reports that, and one dead transport must not stop
-    // the others from being read.
-    if (!received) continue;
+    // One dead transport must not stop the others being read — but it is
+    // RECORDED rather than skipped in silence, because "cannot read" and
+    // "nothing to read" are the two things an operator most needs to tell
+    // apart at 3am.
+    if (received.status === 'failed') {
+      report.failures.push({ transportModuleId: transportId, error: received.error });
+      continue;
+    }
+    if (received.status === 'unidirectional') continue;
 
     for (const message of received.messages) {
       report.messagesRead++;
@@ -113,12 +143,8 @@ export async function pollInbound(db: DbClient, deps: InboundPollDeps): Promise<
         outstandingForRoute: (routeId) => outstandingAlertDeliveries(db, routeId, deps.now()),
       });
 
-      if (outcome.action === 'ignored') {
-        report.ignored++;
-        continue;
-      }
-      if (outcome.action === 'rejected') {
-        report.rejected++;
+      if (outcome.action === 'ignored' || outcome.action === 'rejected') {
+        report.unheard.push({ senderAddress: message.senderAddress, reason: outcome.reason });
         continue;
       }
 
@@ -127,7 +153,7 @@ export async function pollInbound(db: DbClient, deps: InboundPollDeps): Promise<
       if (outcome.delivery.kind === 'interview') {
         const value = parseInterviewAnswer(message.body, outcome.delivery.token);
         if (!value || !deps.answerInterview) {
-          report.rejected++;
+          report.unheard.push({ senderAddress: message.senderAddress, reason: 'unrecognised' });
           continue;
         }
         consumeDelivery(db, outcome.delivery.id, deps.now());
@@ -213,12 +239,23 @@ function outstandingAlertDeliveries(db: DbClient, routeId: string, now: Date) {
  *
  * A transport with no `receive` is unidirectional — that is not an error, it
  * just means replies cannot arrive, which the route's `can_ack` already
- * records.
+ * records. Anything else going wrong IS an error and is returned as one.
+ *
+ * This used to be a bare `catch {}` returning null, on the reasoning that the
+ * transport's own health check would report an unreachable daemon. That was
+ * wrong twice over: a health check that only proves the daemon answers cannot
+ * see a read call being REFUSED by a daemon that is otherwise perfectly
+ * healthy, and the swallowed error was the only place the reason existed. The
+ * live signal-cli case was exactly that shape — `receive` refused with
+ * "Receive command cannot be used if messages are already being received."
+ * while every health check passed and every poll reported zero messages.
  */
 export function makeReceiver(db: DbClient) {
-  return async (transportModuleId: string, cursor: string | null) => {
+  return async (transportModuleId: string, cursor: string | null): Promise<TransportReceive> => {
     const module = db.select().from(modules).where(eq(modules.id, transportModuleId)).get();
-    if (!module) return null;
+    if (!module) {
+      return { status: 'failed', error: `no module '${transportModuleId}' is installed` };
+    }
 
     try {
       const { logger } = createCapturingLogger();
@@ -226,11 +263,11 @@ export function makeReceiver(db: DbClient) {
       const notification = (capabilities as Record<string, unknown>).notification as
         | NotificationCapability
         | undefined;
-      if (!notification?.receive) return null;
-      return await notification.receive(cursor);
-    } catch {
-      // Unreachable transport: the transport's own health check reports it.
-      return null;
+      if (!notification?.receive) return { status: 'unidirectional' };
+      const result = await notification.receive(cursor);
+      return { status: 'received', messages: result.messages, cursor: result.cursor };
+    } catch (error) {
+      return { status: 'failed', error: error instanceof Error ? error.message : String(error) };
     }
   };
 }

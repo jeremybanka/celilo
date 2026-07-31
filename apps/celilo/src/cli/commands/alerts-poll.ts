@@ -104,16 +104,12 @@ export async function handleAlertsPoll(
 
   responder.stop();
 
-  // Rejections are worth surfacing rather than counting silently: a run of
-  // them means someone is replying and not being heard, which looks identical
-  // to the alerting system being broken.
   const parts = [
     `${report.transportsPolled} transport(s)`,
     `${report.messagesRead} message(s)`,
     `${report.acked} acked`,
   ];
-  if (report.rejected > 0) parts.push(`${report.rejected} rejected`);
-  if (report.ignored > 0) parts.push(`${report.ignored} from unknown senders`);
+  if (report.unheard.length > 0) parts.push(`${report.unheard.length} NOT HEARD`);
   if (report.broadcast > 0) parts.push(`${report.broadcast} told someone has it`);
   if (report.answered > 0) parts.push(`${report.answered} deploy question(s) answered`);
   if (ask.asked > 0) parts.push(`${ask.asked} question(s) asked`);
@@ -121,9 +117,19 @@ export async function handleAlertsPoll(
   // indistinguishable from a deploy that is merely slow.
   if (ask.failed > 0) parts.push(`${ask.failed} question(s) COULD NOT BE DELIVERED`);
 
+  // The summary line counts; these lines say WHY. Without them "0 message(s)"
+  // means both "nobody replied" and "the reply was read and thrown away", and
+  // an operator has no way to tell which — the ambiguity that made the Signal
+  // ack path take a week to diagnose.
+  const detail = [
+    ...report.failures.map((f) => `${f.transportModuleId} COULD NOT BE READ: ${f.error}`),
+    ...report.unheard.map((u) => `not heard from ${u.senderAddress}: ${u.reason}`),
+    ...askErrors,
+  ];
+
   const message = `inbound poll: ${parts.join(', ')}`;
   return {
     success: true,
-    message: askErrors.length > 0 ? `${message}\n  ${askErrors.join('\n  ')}` : message,
+    message: detail.length > 0 ? `${message}\n  ${detail.join('\n  ')}` : message,
   };
 }
