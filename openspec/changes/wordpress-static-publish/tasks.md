@@ -58,4 +58,14 @@
 - [x] 7.1 `bunx tsc --noEmit` and `bunx biome check` clean across the workspace.
 - [x] 7.2 Run affected unit suites (`remote`, `external-web`, capability-loader, module tests); `bun test` for touched files green.
 - [x] 7.3 Add a changeset for `@celilo/capabilities` + `@celilo/cli` (workspace pkgs); confirm module changes are manifest bumps, not changesets. Bump `@celilo/e2e` `package.json` by hand (it's in the changeset `ignore` list).
-- [ ] 7.4 Live smoke (optional, not the gate): onboard the provider against the real cPanel account, publish tango-nexus to `tangonexus.com/nexus`, curl the route + an asset, confirm 200 and correct MIME.
+- [x] 7.4 Live smoke (optional, not the gate): onboard the provider against the real cPanel account, publish tango-nexus to `tangonexus.com/nexus`, curl the route + an asset, confirm 200 and correct MIME.
+      Done 2026-07-31. `generic-cpanel-hosting-provider@0.1.0+9` and `tango-nexus@0.2.0+1` published;
+      `external_web` VERIFIED on the fleet; the D3 password→key bootstrap worked first try against the
+      real host ("key-based SSH verified — password discarded") and is idempotent on redeploy.
+      Verified live: `/nexus/` 200, hashed JS `text/javascript`, `/nexus/favicon.svg` `image/svg+xml`,
+      `/nexus/play/` 200, unknown `/nexus/*` a real 404, and `tangonexus.com/` still the untouched
+      WordPress. Two caveats worth carrying forward: the real account has no `~/.cpanel/userdata/`, so
+      `docroot_overrides` was required (D2's discovery does not work there), and the `add_account`
+      interview was NOT exercised — the secrets were pre-seeded, so that path remains proven only
+      against the simulator. Findings filed as #474 (harness fidelity), #475 (docroot discovery),
+      #476 (stderr swallowed), #477 (bad remediation hint), #478 (shallow health checks).
