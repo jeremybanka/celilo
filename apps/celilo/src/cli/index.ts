@@ -748,6 +748,9 @@ Subcommands:
       --storage <id>       Use specific storage destination
       --no-interactive     Non-interactive mode (for cron)
 
+  sweep                    Back up every module whose declared schedule is due
+                           (run by the event bus on timer.tick.1h, not by hand)
+
   list [module-id]         List available backups
     Options:
       --limit <n>          Number of backups to show (default: 20)
@@ -1865,6 +1868,11 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       }
       const { handleBackupCreate } = await import('./commands/backup-create');
       return handleBackupCreate(parsed.args, parsed.flags);
+    }
+
+    if (parsed.subcommand === 'sweep') {
+      const { handleBackupSweep } = await import('./commands/backup-sweep');
+      return handleBackupSweep();
     }
 
     if (parsed.subcommand === 'list') {

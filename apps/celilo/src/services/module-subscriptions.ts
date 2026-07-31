@@ -21,6 +21,7 @@ import { getEventBusPath, getModuleStoragePath } from '../config/paths';
 import { getDb } from '../db/client';
 import { modules } from '../db/schema';
 import type { ModuleManifest, ModuleSubscription } from '../manifest/schema';
+import { ensureBackupSweepSubscriber } from './backup-sweep';
 
 /**
  * The bus is opened by the celilo CLI without an event registry — the
@@ -90,10 +91,18 @@ export function registerModuleSubscriptions(
   modulePath: string,
 ): { registered: number } {
   const subs = manifest.subscriptions ?? [];
-  if (subs.length === 0) return { registered: 0 };
+  const backupSweep = Boolean(manifest.hooks?.on_backup);
+  if (subs.length === 0 && !backupSweep) return { registered: 0 };
 
   const bus = openBus({ dbPath: getEventBusPath(), events: NO_SCHEMAS });
   try {
+    // A module that can be backed up is also what switches the scheduled
+    // backup sweep on. Registering here rather than at system init means the
+    // sweep appears the moment the fleet has something to back up, and — since
+    // `module update` comes through here too — a manifest that newly declares a
+    // cadence arms the sweep on the same update that declares it. Idempotent.
+    if (backupSweep) ensureBackupSweepSubscriber(bus);
+
     for (const sub of subs) {
       const resolved = resolveSubscription(sub, manifest.id, modulePath);
       bus.subscribe(resolved);

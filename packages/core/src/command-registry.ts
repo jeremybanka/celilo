@@ -1696,6 +1696,11 @@ export const COMMANDS: CommandDef[] = [
         ],
       },
       {
+        name: 'sweep',
+        description:
+          'Back up every module whose declared schedule is due (run by the event bus on timer.tick.1h)',
+      },
+      {
         name: 'list',
         description: 'List available backups',
         args: [
