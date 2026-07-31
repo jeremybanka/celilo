@@ -3,13 +3,26 @@
  * openspec/changes/build-bus-poll-cd/proposal.md).
  *
  * CD is CI-driven, so no operator is present to pass `--no-backup`. The posture
- * (fast = skip backup + extended verify; safe = backup + full verify) is
- * DERIVED, with this precedence:
+ * (fast = skip the pre-deploy backup; safe = back up first) is DERIVED, with
+ * this precedence:
  *   1. per-module `upgrade_policy: always-safe` — a hard floor (always safe).
  *   2. per-release `deploy_posture` stamped in the .netapp release metadata.
  *   3. per-module `upgrade_policy: always-fast`.
  *   4. default: the semver delta of installed → next (revision/patch = fast;
  *      minor/major = safe).
+ *
+ * Posture gates the BACKUP ONLY. Both paths run the same post-deploy verify
+ * (module-upgrade.ts calls runModuleHealthCheck either way), and neither
+ * gates the deploy: verify is the last step, so a failing health check reports
+ * "upgraded but verify failed" on an upgrade that has already landed — there
+ * is no rollback and no auto-restore. This comment previously claimed safe
+ * posture ran a "full verify" against fast's "extended verify"; no such
+ * distinction has ever existed in the code, and believing it makes
+ * `auto_upgrade` sound far more guarded than it is.
+ *
+ * `upgrade_policy` (like `auto_upgrade`) is OPERATOR CONFIG, not a manifest
+ * key — `celilo module config set <module> upgrade_policy always-safe`. The
+ * manifest schema is `.strict()` and declares neither.
  *
  * celilo reads version NUMBERS, never changesets — the default needs only the
  * versions. All functions here are pure (Rule 10).
