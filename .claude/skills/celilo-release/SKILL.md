@@ -46,6 +46,16 @@ A local publish path still exists as an **escape hatch** — see
 [§3 — Fallback](#3--fallback-local-publish-when-ci-cant-run). It is not the
 default.
 
+> **This pipeline is mid-migration — expect friction, and re-read it.** #383 is
+> open: the publish path is **not idempotent** (a re-run republishes all 21
+> modules burning a `+N` each, and apt 500s on a duplicate version), and the
+> version phase is **not** auto-triggered yet — which is exactly why the
+> two-dispatch dance below exists and why a failed run is not safely retried by
+> re-firing. Treat this section as describing a transitional state: before
+> documenting or relying on a detail, check it against
+> `.forgejo/workflows/release.yml` on **current `origin/main`**, not against
+> this file. Last verified against `08ae36aa` (2026-07-31).
+
 ---
 
 ## §0 — The decision: what changed → what must ship (read FIRST)
@@ -123,19 +133,45 @@ it landed in — the *Detect release state* step logs it.
 - ⚠️ **A run's API `id` is NOT the number in its URL** (`/actions/runs/1351`
   is `get_run` id 1413). Never query by the URL number — you'll silently read
   a different run.
-- `list_jobs` / `list_run_jobs` 404 on this forge version. Run status,
-  history and durations all work; per-step logs need another route.
+- **Read the logs — they are NOT auth-walled.** The MCP `list_jobs` /
+  `list_run_jobs` methods 404, which reads like a wall; it is the wrong route.
+  This works, unauthenticated, keyed on the **URL** number:
+  ```bash
+  curl -s https://git.celilo.computer/celilo/celilo/actions/runs/<urlnum>/jobs/0/attempt/1/logs | tail -40
+  ```
+  Never report a CI failure as un-diagnosable without trying this.
 
-**[2/6] Merge the "chore: version packages" PR (human, ~1 min).** *Skip if
-[1/6] landed in publish mode.* It bumps `package.json` versions, writes
-CHANGELOGs, and re-pins every consumer's `@celilo/*` (#399). Review it and
-ask the operator to merge — **merging is theirs, not yours.** Check its
-status with `mcp__gitea__pull_request_read` method `get_status` (keys on the
-head SHA, one status per check — `list_runs` exposes neither branch nor SHA,
-so it can't tell you which run is yours).
+**[2/6] Merge the "chore: version packages" PR (human, ~1 min — often much
+longer).** *Skip if [1/6] landed in publish mode.* It bumps `package.json`
+versions, writes CHANGELOGs, and re-pins every consumer's `@celilo/*` (#399).
+Review it and ask the operator to merge — **merging is theirs, not yours.**
+Check its status with `mcp__gitea__pull_request_read` method `get_status`
+(keys on the head SHA, one status per check — `list_runs` exposes neither
+branch nor SHA, so it can't tell you which run is yours).
 
-**[3/6] Dispatch release.yml AGAIN (~8–12 min).** *Skip if [1/6] already
-published.* With the version PR merged there are no non-empty changesets
+- ⚠️ **`mergeable: true` is git-mergeability, NOT checks.** Read
+  `get_status`'s top-level `state`. On the 2026-07-31 version PR (#503) it was
+  `mergeable: true` and `state: "failure"` simultaneously.
+- ⚠️ **`npm-consumer-smoke` is the check that bites here, and it is not the
+  failure release.yml's header documents.** That header describes checks not
+  running *at all* on a `github.token` push (run 949 / #369) — which is why
+  `RELEASE_PAT` exists. This is different: the check runs and **fails**. It
+  fires on the version commit because its path filter matches
+  `packages/*/package.json`, and it is a heavy Docker job (`build-infra` + a
+  cele2e smoke test) on the builder, so it is the most fragile thing gating
+  the merge. Observed red on #503 (run URL `/actions/runs/1383`, 3m14s) with
+  every other check green — and the log said `Timeout waiting for caddy
+  target-setup after 60000ms`, i.e. a container that never came up, not a
+  regression in the version bump. That is the saturated-Docker-builder
+  signature ([[reference_cele2e_docker_saturation]]). **Read the log** (route
+  in [1/6]) before calling it either way: it is a smoke tripwire on the
+  consumer path, so a real failure there is real — but a timeout is usually
+  the builder. Surface it to the operator; the merge decision is theirs.
+- **Don't re-dispatch release.yml to "retry" while this PR is open** — see
+  [3/6].
+
+**[3/6] Dispatch release.yml AGAIN — AFTER the merge (~8–12 min).** *Skip if
+[1/6] already published.* With the version PR merged there are no non-empty changesets
 left, so this run publishes: `bun run publish --yes --allow-stale` (npm
 workspace packages **and** the module registry), `changeset tag`, arm64
 `.deb` (mise + pinned nfpm, `CELILO_EPOCH=1`), POST to
@@ -148,6 +184,26 @@ CHANGELOG entry.
   release is there, and (for a cli change) the new version is fetchable from
   the apt repo. A green run whose guard skipped the .deb has still shipped
   no cli.
+- ⚠️ **A re-dispatch is not a free retry.** #383 records why a re-run at an
+  unchanged version is unsafe: `executeModulePublish` republishes **every**
+  module and burns a `+N` build revision each, and
+  `apt.celilo.computer/-/publish` returns HTTP 500 on a duplicate version *by
+  design*. After a failed run, read the log and establish which steps already
+  succeeded before firing again — a run that died in Checkout published
+  nothing and is safe to re-fire; one that died after `bun run publish` is
+  not.
+- ⚠️ **The `Checkout` step fails intermittently on the builder** — the ce-l3j
+  connect timeout the job's `options: --network host` exists to prevent, which
+  **still recurs**. Both release dispatches on 2026-07-31 (URLs
+  `/actions/runs/1384` and `/1389`) died identically after ~135s:
+  ```
+  fatal: unable to access 'https://git.celilo.computer/celilo/celilo.git/':
+  Failed to connect to git.celilo.computer port 443 after 135504 ms
+  ```
+  This is an infra flake, not your release — nothing had published. Both
+  coincided with the heavy `npm-consumer-smoke` Docker job on the same
+  builder; if a Checkout times out, check what else the builder is running
+  before re-firing.
 
 **[4/6] apt upgrade on celilo-mgr (~1–2 min) — ONLY for a cli change.**
 `celilo_apt_upgrade` — one op: it upgrades the celilo packages **and applies
@@ -208,9 +264,12 @@ regression:
   wrong time to raise it: if the operator needs one, that's a reason to use
   §3, not a question to interrupt with. Say what the sweep will carry, then
   proceed.
-- **Never dispatch release.yml while another release is in flight.** Check
-  `list_runs` for an active run and for an open `changeset-release/main` PR
-  before dispatching.
+- **Never dispatch release.yml while another release is in flight, and never
+  re-dispatch as a retry.** Check `list_runs` for an active run and for an open
+  `changeset-release/main` PR first. The publish path is not idempotent (#383):
+  a re-run burns a `+N` on every module and apt 500s on a duplicate. After a
+  failed run, **read the log** and establish which steps already succeeded
+  before firing again — never re-fire blind.
 
 ---
 
