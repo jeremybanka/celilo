@@ -44,11 +44,6 @@ jobs:
       - name: Unit tests
         run: mise exec -- bun run test:unit
 
-      # Release-graph gates (WORKSPACE_PACKAGE_GRAPH.md): fast, no Docker, on
-      # every PR. The sync test fails the instant a new @celilo/* package or dep
-      # edge drifts the build.ts install-closure literal from the derivation —
-      # the exact break that turned npm-consumer-smoke red for days, caught here
-      # in milliseconds instead of days later in an unrelated PR.
       # modules/*/scripts/ are standalone packages (own package.json, no
       # committed node_modules), so they need a per-module install before tsc
       # can see @celilo/capabilities — which is why they went unchecked until
@@ -59,6 +54,11 @@ jobs:
       - name: Module scripts (typecheck + tests)
         run: mise exec -- bash scripts/check-modules.sh
 
+      # Release-graph gates (WORKSPACE_PACKAGE_GRAPH.md): fast, no Docker, on
+      # every PR. The sync test fails the instant a new @celilo/* package or dep
+      # edge drifts the build.ts install-closure literal from the derivation —
+      # the exact break that turned npm-consumer-smoke red for days, caught here
+      # in milliseconds instead of days later in an unrelated PR.
       - name: Release-graph gates
         run: |
           mise exec -- bun test \
