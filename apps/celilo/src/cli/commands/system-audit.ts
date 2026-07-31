@@ -52,7 +52,7 @@ import type { TerraformPlanRunner } from '../../services/audit/terraform-plan';
 import { getServiceCredentials, listContainerServices } from '../../services/container-service';
 import { collectFirewallReach } from '../../services/firewall-reach';
 import { runAllHealthChecks } from '../../services/health-runner';
-import { listMachines } from '../../services/machine-pool';
+import { probeMachines } from '../../services/machine-probe';
 import { parseStoredConfigValue } from '../../services/module-config';
 import { buildTerraformEnvForModule } from '../../services/terraform-env';
 import { hasFlag } from '../parser';
@@ -353,43 +353,11 @@ async function buildAuditDeps(onProgress?: (msg: string) => void) {
     }),
   );
 
-  // Machines-reachable: SSH probe each pool machine in parallel.
-  // BatchMode=yes prevents password prompt hangs; ConnectTimeout=5
-  // bounds wait on unresponsive hosts. The audit's collapse logic
-  // turns "all unreachable" into a single host/network finding.
-  const allMachines = await listMachines();
-  const machineReachableResults: MachineReachableResult[] = await Promise.all(
-    allMachines.map(async (m): Promise<MachineReachableResult> => {
-      try {
-        await execFileAsync(
-          'ssh',
-          [
-            '-o',
-            'BatchMode=yes',
-            '-o',
-            'ConnectTimeout=5',
-            '-o',
-            'StrictHostKeyChecking=no',
-            '-o',
-            'UserKnownHostsFile=/dev/null',
-            `${m.sshUser}@${m.ipAddress}`,
-            'true',
-          ],
-          { timeout: 8000 },
-        );
-        return { id: m.id, hostname: m.hostname, ipAddress: m.ipAddress, reachable: true };
-      } catch (err) {
-        const e = err as { stderr?: string; message?: string };
-        return {
-          id: m.id,
-          hostname: m.hostname,
-          ipAddress: m.ipAddress,
-          reachable: false,
-          message: (e.stderr || e.message || 'unknown error').slice(0, 200),
-        };
-      }
-    }),
-  );
+  // Machines-reachable: probe each pool machine. Shared with the monitor sweep
+  // (services/machine-probe.ts) — this block used to be a second copy of the
+  // same SSH logic, and both copies reported the local management box as
+  // unreachable because celilo does not hold an SSH key for itself.
+  const machineReachableResults: MachineReachableResult[] = await probeMachines();
 
   const migrationsFolder = findMigrationsFolderSafe();
 
