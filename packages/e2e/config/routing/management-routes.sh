@@ -32,6 +32,11 @@ ip route add default via "$GATEWAY"
 ip route add 10.0.10.0/24 via "$FW_MAIN"    # dmz via fw-main
 ip route add 10.0.20.0/24 via "$FW_MAIN"    # app via fw-main
 ip route add 10.0.30.0/24 via "$FW_MAIN"    # secure via fw-main
+# Control plane. Only reachable when a secure-mgmt network exists — that is,
+# when celilo-mgr lives there itself, or when a module declaring
+# `zone: secure-mgmt` needs a system to land on (#436). Tolerated silently
+# otherwise so the default topology is unchanged.
+ip route add 10.0.120.0/24 via "$FW_MAIN" 2>/dev/null || true
 
 # DNS — Technitium internal resolver (split-horizon) with public fallback.
 # Technitium at 192.168.0.10 is authoritative for iamtheinternet.org internally,

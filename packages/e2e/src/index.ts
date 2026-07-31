@@ -48,6 +48,8 @@ export type {
 } from './types';
 export {
   CeliloCommandError,
+  externalWanIp,
+  externalWanSubnet,
   greenwaveRouterIp,
   internalNatIp,
   internalResolverIp,
@@ -83,6 +85,11 @@ export {
   TECHNITIUM_STACK,
   TECHNITIUM_DHCP_STACK,
 } from './fixtures';
+
+// Simulator addresses on `internet-external` — canonical for code, so a test
+// asserting against the authoritative DNS server never hardcodes its IP.
+export { SIMULATOR_IPS, SIMULATOR_IP_ENTRIES } from './simulator-ips';
+export type { SimulatorIpName } from './simulator-ips';
 
 // Shared infrastructure management (for test runners)
 export { ensureSharedInfra, stopSharedInfra, isSharedInfraRunning } from './shared-infra';

@@ -374,6 +374,10 @@ export function generateSharedInfraYaml(): string {
  */
 export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: string): string {
   const mgmtOnOwnNetwork = config.managementZone === 'secure-mgmt';
+  // The control-plane network exists if celilo-mgr lives there OR if any
+  // machine does — a module declaring `zone: secure-mgmt` needs somewhere to
+  // land whether or not the management box shares the network (#436).
+  const needsSecureMgmt = mgmtOnOwnNetwork || (config.secureMgmtMachines ?? []).length > 0;
   const networks: Record<string, unknown> = {
     internal: networkDef('192.168.0.0/24', '192.168.0.250'),
     dmz: networkDef('10.0.10.0/24', '10.0.10.250'),
@@ -381,7 +385,7 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
     secure: networkDef('10.0.30.0/24', '10.0.30.250'),
     // Only when celilo-mgr lives off the internal LAN — keeps the default
     // topology's generated compose byte-identical for every existing test.
-    ...(mgmtOnOwnNetwork
+    ...(needsSecureMgmt
       ? { 'secure-mgmt': networkDef(SECURE_MGMT_SUBNET, '10.0.120.250') }
       : {}),
     'isp-external': networkDef('100.100.0.0/24', '100.100.0.250'),
@@ -506,7 +510,7 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
   // so the management box is routed like any other segmented network rather than
   // being stranded. Applied as a post-step so the default topology's generated
   // compose is untouched.
-  if (mgmtOnOwnNetwork) {
+  if (needsSecureMgmt) {
     const fwMain = services['fw-main'] as { networks?: Record<string, unknown> } | undefined;
     if (fwMain?.networks) {
       fwMain.networks['secure-mgmt'] = { ipv4_address: SECURE_MGMT_GATEWAY };
@@ -535,12 +539,7 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
   });
 
   // --- Dynamic test machines ---
-  const allMachines = [
-    ...config.dmzMachines,
-    ...config.appMachines,
-    ...config.secureMachines,
-    ...config.internalMachines,
-  ];
+  const allMachines = getAllMachines(config);
 
   for (const machine of allMachines) {
     const zoneNetwork = machine.zone;
@@ -795,12 +794,7 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
     volumes: getRegistryVolumes(),
   });
 
-  const allMachines = [
-    ...config.dmzMachines,
-    ...config.appMachines,
-    ...config.secureMachines,
-    ...config.internalMachines,
-  ];
+  const allMachines = getAllMachines(config);
 
   for (const machine of allMachines) {
     const zoneNetwork = machine.zone;
@@ -847,5 +841,6 @@ export function getAllMachines(config: NetworkConfig): MachineSpec[] {
     ...config.appMachines,
     ...config.secureMachines,
     ...config.internalMachines,
+    ...(config.secureMgmtMachines ?? []),
   ];
 }
