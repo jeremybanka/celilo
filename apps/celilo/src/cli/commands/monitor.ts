@@ -24,6 +24,7 @@ import {
   listMonitors,
   setMonitorEnabled,
 } from '../../services/alerting/monitors';
+import { listPolicies } from '../../services/alerting/people';
 import { runOneMonitor } from '../../services/alerting/run-monitor';
 import { promoteReadyAlerts } from '../../services/alerting/store';
 import type { DriftCategory } from '../../services/audit/types';
@@ -56,15 +57,26 @@ function handleList(): CommandResult {
     return { success: true, message: 'No monitors configured' };
   }
 
+  // The POLICY column is the answer to "why did nothing page me". A monitor
+  // with no policy is one whose alerts reach nobody, and until this column
+  // existed there was no way to see that from the CLI at all — `assign`
+  // reported success and nothing anywhere reflected the result (#481).
+  const policies = new Map(listPolicies(getDb()).map((p) => [p.id, p.name]));
+  const policyOf = (id: string | null) =>
+    id ? (policies.get(id) ?? '(deleted policy)') : '— pages nobody';
+
   const width = Math.max(6, ...rows.map((r) => r.target.length));
+  const policyWidth = Math.max(6, ...rows.map((r) => policyOf(r.escalationPolicyId).length));
   console.log('');
-  console.log(`${'TARGET'.padEnd(width)}  ${'KIND'.padEnd(14)}  ${'EVERY'.padEnd(6)}  STATE`);
+  console.log(
+    `${'TARGET'.padEnd(width)}  ${'KIND'.padEnd(14)}  ${'EVERY'.padEnd(6)}  ${'POLICY'.padEnd(policyWidth)}  STATE`,
+  );
   for (const monitor of rows) {
     const state = monitor.enabled ? 'enabled' : 'disabled';
     const suffix = monitor.lastRunAt ? '' : '  (never run)';
     const every = `${monitor.intervalMinutes}m`;
     console.log(
-      `${monitor.target.padEnd(width)}  ${monitor.kind.padEnd(14)}  ${every.padEnd(6)}  ${state}${suffix}`,
+      `${monitor.target.padEnd(width)}  ${monitor.kind.padEnd(14)}  ${every.padEnd(6)}  ${policyOf(monitor.escalationPolicyId).padEnd(policyWidth)}  ${state}${suffix}`,
     );
   }
   console.log('');

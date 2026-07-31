@@ -238,7 +238,16 @@ describe('runSweep', () => {
 
       expect(liveAlerts()).toHaveLength(1);
       expect(report.notified).toBe(0);
-      expect(report.noPolicy).toBe(1);
+      expect(report.noPolicy).toEqual([{ alertKey: PORT_CHECK, monitor: MODULE }]);
+    });
+
+    // A count told the operator something was unroutable but not WHICH thing,
+    // so the remedy printed next to it could not be aimed anywhere (#481).
+    test('the unroutable alert is named, along with the monitor to assign to', async () => {
+      const report = await runSweep(db, currentMonitors(), deps());
+
+      expect(report.noPolicy[0].alertKey).toBe(PORT_CHECK);
+      expect(report.noPolicy[0].monitor).toBe(MODULE);
     });
 
     test('escalation declining to notify records WHICH reason', async () => {
@@ -270,7 +279,7 @@ describe('runSweep', () => {
       );
 
       expect(report.notified).toBe(0);
-      expect(report.noPolicy).toBe(0);
+      expect(report.noPolicy).toEqual([]);
       expect(report.skipped.within_grace).toBe(1);
     });
 

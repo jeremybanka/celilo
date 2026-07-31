@@ -27,7 +27,13 @@ import {
 import { acknowledgeAlert } from '../../src/services/alerting/ack';
 import { moduleCheckAlertKey } from '../../src/services/alerting/keys';
 import type { NotifyDeps } from '../../src/services/alerting/notifier';
-import { createPerson, createPolicy, createRoute } from '../../src/services/alerting/people';
+import { buildNotifyDeps } from '../../src/services/alerting/notify-deps';
+import {
+  addPolicyStep,
+  createPerson,
+  createPolicy,
+  createRoute,
+} from '../../src/services/alerting/people';
 import { machineAlertKey } from '../../src/services/alerting/suppression';
 import { type SweepDeps, runSweep } from '../../src/services/alerting/sweep-runner';
 import type { DriftFinding } from '../../src/services/audit/types';
@@ -146,6 +152,83 @@ describe('alerting lifecycle', () => {
     } catch {
       /* ignore */
     }
+  });
+
+  /**
+   * The same sweep, but resolving the escalation policy through the PRODUCTION
+   * path — `buildNotifyDeps`, reading the monitor's policy out of the database.
+   * Only the wire is faked, and only because a transport needs a deployed
+   * module.
+   *
+   * Every other test here hands `runSweep` a hand-built NotifyDeps, which is
+   * exactly how the snapshot bug survived: no test ever exercised the code that
+   * decides which policy an alert belongs to.
+   */
+  function realPolicySweepDeps(): SweepDeps {
+    const base = sweepDeps();
+    return {
+      ...base,
+      notifyDepsFor: (alert) => {
+        const real = buildNotifyDeps(db, alert, now);
+        if (!real) return null;
+        return {
+          ...real,
+          transportFor: () => ({
+            send: async (request: { address: string; body: string }) => {
+              sent.push(request);
+              return { messageId: `m-${sent.length}` };
+            },
+          }),
+          now,
+        };
+      },
+    };
+  }
+
+  /**
+   * The bug this suite exists to prevent (#481).
+   *
+   * An operator only reaches for `escalation-policy assign` once something is
+   * already firing and reaching nobody. The policy used to be copied onto the
+   * alert row at creation, so assigning one afterwards changed nothing for the
+   * alert being fixed — `assign` reported success, the very next sweep still
+   * reported the alert unrouted, and a real check went 20 hours without paging
+   * anyone.
+   */
+  test('a policy assigned while an alert is already firing pages on the next sweep', async () => {
+    // The state every monitor is in before anyone has configured alerting.
+    db.update(monitors).set({ escalationPolicyId: null }).where(eq(monitors.id, 'mon-caddy')).run();
+    addPolicyStep(db, policyId, route.id, 0);
+
+    moduleHealth = {
+      moduleId: MODULE,
+      status: 'unhealthy',
+      checks: [{ name: CHECK, status: 'fail', message: 'expires in 2 days' }],
+    };
+    await runSweep(db, allMonitors(), realPolicySweepDeps());
+    advance(11);
+    const unrouted = await runSweep(db, allMonitors(), realPolicySweepDeps());
+
+    // Firing, past grace, and reaching nobody — and the sweep says WHICH alert
+    // and which monitor to aim the remedy at.
+    expect(liveAlert()?.state).toBe('firing');
+    expect(unrouted.noPolicy).toEqual([{ alertKey: KEY, monitor: MODULE }]);
+    expect(sent).toHaveLength(0);
+
+    // The operator does exactly what that message tells them to. This is the
+    // single write `celilo escalation-policy assign <policy> <monitor>` makes.
+    db.update(monitors)
+      .set({ escalationPolicyId: policyId })
+      .where(eq(monitors.id, 'mon-caddy'))
+      .run();
+
+    advance(6);
+    const report = await runSweep(db, allMonitors(), realPolicySweepDeps());
+
+    expect(report.noPolicy).toEqual([]);
+    expect(report.notified).toBe(1);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].body).toContain(KEY);
   });
 
   test('a healthy check creates no alert at all', async () => {

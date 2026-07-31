@@ -151,7 +151,6 @@ export async function runOneMonitor(
 
   const { createdIds, resolvedIds } = applyReconcileActions(db, actions, {
     monitorId: monitor.id,
-    escalationPolicyId: monitor.escalationPolicyId,
     now,
   });
 
