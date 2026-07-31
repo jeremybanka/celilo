@@ -273,5 +273,47 @@ describe('runSweep', () => {
       expect(report.noPolicy).toBe(0);
       expect(report.skipped.within_grace).toBe(1);
     });
+
+    test('a transport that cannot be loaded records the error, not just a count', async () => {
+      // The transport is resolved lazily INSIDE the send, so a capability that
+      // will not load never reaches the transport's own logs. If the sweep does
+      // not carry the message, it exists nowhere.
+      const notifyDeps = (now: Date) =>
+        ({
+          steps: [{ stepIndex: 0, routeId: 'route-1', delayMinutes: 0 }],
+          routes: new Map([
+            ['route-1', { id: 'route-1', severityFloor: 'warning', enabled: true }],
+          ]),
+          routeDetails: new Map([
+            [
+              'route-1',
+              { id: 'route-1', personId: 'p1', address: '+15550000000', canAck: false } as never,
+            ],
+          ]),
+          quietHoursByPerson: new Map(),
+          bypassQuietHours: false,
+          transportFor: () => {
+            throw new Error('does not provide the notification capability');
+          },
+          mintToken: () => 'tok',
+          now,
+        }) as never;
+
+      // First sweep creates the alert; the second is past the grace window, so
+      // escalation actually reaches the transport.
+      await runSweep(db, currentMonitors(), deps());
+      const at = later(20);
+      const report = await runSweep(
+        db,
+        currentMonitors(),
+        deps({ notifyDepsFor: () => notifyDeps(at) }, failing, at),
+      );
+
+      expect(report.notified).toBe(0);
+      expect(report.failed).toBe(1);
+      expect(report.failures).toHaveLength(1);
+      expect(report.failures[0]).toContain(PORT_CHECK);
+      expect(report.failures[0]).toContain('does not provide the notification capability');
+    });
   });
 });
