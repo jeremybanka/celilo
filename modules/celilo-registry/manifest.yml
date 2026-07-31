@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: celilo-registry
 name: Celilo Module Registry
-version: 1.0.0
+version: 1.0.1
 description: Module registry server implementing the Cargo sparse protocol. Stores .netapp files, serves a sparse index, and exposes a search/download API for the celilo CLI.
 
 requires:

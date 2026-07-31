@@ -223,7 +223,12 @@ describe('registryHealthCheck', () => {
     expect(result.status).toBe('unhealthy');
   });
 
-  test('degraded when internal passes but isitup is warn', async () => {
+  // A broken prober says nothing about THIS service. It must not degrade health
+  // and must not appear as a check item at all — even a `warn` creates a
+  // warning-severity alert, and the route severity floor bottoms out at
+  // `warning`, so there is no severity quiet enough to hold it. isitup.org
+  // really did return HTTP 522 during the alerting rollout.
+  test('healthy when internal passes but isitup is unreachable — undetermined, not bad', async () => {
     const { fetch } = createMockFetcher([
       {
         match: '/index/config.json',
@@ -247,6 +252,7 @@ describe('registryHealthCheck', () => {
       sleep: async () => {},
     });
 
-    expect(result.status).toBe('degraded');
+    expect(result.status).toBe('healthy');
+    expect(result.checks.some((c) => c.name === 'external_reachability')).toBe(false);
   });
 });

@@ -109,34 +109,44 @@ export async function websiteHealthCheck(
 
   const proberUrl = `https://isitup.org/api.json?url=${encodeURIComponent(domain)}`;
   logger.info(`Checking external reachability via ${proberUrl}`);
+
+  /**
+   * The prober itself failed, so external reachability is UNDETERMINED.
+   *
+   * Recorded in the log and deliberately NOT as a check item. "isitup.org is
+   * down" is information about isitup.org, not about this site — and a check
+   * item saying so would page: a `warn` still creates a warning-severity alert,
+   * and the route severity floor bottoms out at `warning` (AlertSeverity is only
+   * warning|critical), so there is no severity quiet enough to hold it.
+   *
+   * isitup.org went down for real during the alerting rollout (HTTP 522 for
+   * ~20s), producing alerts across three modules that said nothing about any of
+   * them. Only a REACHABLE prober's verdict is evidence about this site.
+   */
+  const undetermined = (reason: string): void => {
+    logger.info(`external reachability undetermined: ${reason}`);
+  };
+
   try {
     const response = await fetchImpl(proberUrl, { signal: AbortSignal.timeout(10_000) });
     if (!response.ok) {
-      checks.push({
-        name: 'external_reachability',
-        status: 'warn',
-        message: `isitup.org returned ${response.status}`,
-      });
+      undetermined(`isitup.org returned ${response.status}`);
     } else {
       const raw = await response.text();
       try {
         const body = JSON.parse(raw) as IsitupResponse;
+        // A REACHABLE prober's verdict is real information about this site, so
+        // it still passes or fails normally.
         checks.push(evaluateIsitup(body, domain));
       } catch {
-        checks.push({
-          name: 'external_reachability',
-          status: 'warn',
-          message: `isitup.org returned non-JSON (${response.status}, ct=${response.headers.get('content-type')}): ${raw.slice(0, 120)}`,
-        });
+        undetermined(
+          `isitup.org returned non-JSON (${response.status}, ct=${response.headers.get('content-type')}): ${raw.slice(0, 120)}`,
+        );
       }
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    checks.push({
-      name: 'external_reachability',
-      status: 'warn',
-      message: `isitup.org prober unreachable: ${message}`,
-    });
+    undetermined(`isitup.org prober unreachable: ${message}`);
   }
 
   for (const c of checks) {
