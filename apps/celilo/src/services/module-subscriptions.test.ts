@@ -358,7 +358,10 @@ describe('build-bus registry-poll wiring (ISS-0139)', () => {
     expect(poll).toBeDefined();
     expect(poll?.pattern).toBe('timer.tick.15m');
     // A literal handler command (the CLI poll), not a hook — see manifest comment.
-    expect(poll?.handler).toBe('celilo module upgrade');
+    // `--poll` is load-bearing: the dispatcher appends the event id to a
+    // subprocess handler, and without the flag it lands in the module-name slot
+    // ("Module not found: <event_id>" every tick).
+    expect(poll?.handler).toBe('celilo module upgrade --poll');
     expect(poll?.hook).toBeUndefined();
 
     const resolved = resolveSubscription(
@@ -368,6 +371,6 @@ describe('build-bus registry-poll wiring (ISS-0139)', () => {
       '/modules/celilo-mgmt',
     );
     expect(resolved.name).toBe('celilo-mgmt.registry-poll');
-    expect(resolved.handler).toBe('celilo module upgrade');
+    expect(resolved.handler).toBe('celilo module upgrade --poll');
   });
 });

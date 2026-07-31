@@ -57,4 +57,28 @@ describe('subprocess handler + CLI ack (integration)', () => {
       .get();
     expect(row!.status).toBe('succeeded');
   });
+
+  // A handler that reports its failure on stdout (the celilo CLI does) used to
+  // record a bare "handler exited with code 1" — which is how a poll failing
+  // identically every 15m looked like one that never ran at all.
+  it('records the handler output tail when a failing handler only spoke on stdout', async () => {
+    const failPath = new URL('./fixtures/stdout-fail-handler.ts', import.meta.url).pathname;
+    bus.subscribe({
+      name: 'noisy-stdout',
+      pattern: 'echo',
+      handler: `bun ${failPath}`,
+      maxAttempts: 1,
+      timeoutMs: 10_000,
+    });
+    bus.emit('echo', { msg: 'hi' });
+    await drainOnce(bus);
+
+    const row = bus.db
+      .query<{ status: string; last_error: string }, []>(
+        'SELECT status, last_error FROM deliveries',
+      )
+      .get();
+    expect(row!.status).toBe('abandoned');
+    expect(row!.last_error).toContain('Module not found: 5517');
+  });
 });

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { ModuleManifest } from '../../manifest/schema';
 import {
   type PollCandidate,
+  isPollInvocation,
   needsPreUpgradeBackup,
   pickAutoUpgrade,
   pickUpgradePolicy,
@@ -15,39 +16,50 @@ function manifest(hooks?: ModuleManifest['hooks']): ModuleManifest {
 const withBackupHook = manifest({ on_backup: { script: './scripts/backup.ts', timeout: 300000 } });
 const noBackupHook = manifest({ on_install: { script: './scripts/setup.ts', timeout: 180000 } });
 
-describe('pickUpgradePolicy (ISS-0138 — config override > manifest default > by-semver)', () => {
-  test('operator config wins over the manifest default', () => {
-    expect(pickUpgradePolicy('always-safe', 'always-fast')).toBe('always-safe');
+describe('pickUpgradePolicy (ISS-0138 — operator config, else by-semver)', () => {
+  test('operator config decides', () => {
+    expect(pickUpgradePolicy('always-safe')).toBe('always-safe');
+    expect(pickUpgradePolicy('always-fast')).toBe('always-fast');
   });
 
-  test('manifest default applies when there is no config override', () => {
-    expect(pickUpgradePolicy(undefined, 'always-fast')).toBe('always-fast');
-  });
-
-  test('defaults to by-semver when neither is set', () => {
-    expect(pickUpgradePolicy(undefined, undefined)).toBe('by-semver');
+  test('defaults to by-semver when unset', () => {
+    expect(pickUpgradePolicy(undefined)).toBe('by-semver');
   });
 
   test('an unknown value falls back to by-semver (no crash on bad input)', () => {
-    expect(pickUpgradePolicy('bogus', undefined)).toBe('by-semver');
-    expect(pickUpgradePolicy(undefined, 'nonsense')).toBe('by-semver');
+    expect(pickUpgradePolicy('bogus')).toBe('by-semver');
   });
 });
 
-describe('pickAutoUpgrade (ISS-0139 — opt-in: config override > manifest default > off)', () => {
-  test('config override (string or boolean) wins', () => {
-    expect(pickAutoUpgrade('true', false)).toBe(true);
-    expect(pickAutoUpgrade('false', true)).toBe(false);
-    expect(pickAutoUpgrade(true, false)).toBe(true);
+describe('pickAutoUpgrade (ISS-0139 — opt-in via operator config, default off)', () => {
+  test('config value (string or boolean) decides', () => {
+    expect(pickAutoUpgrade('true')).toBe(true);
+    expect(pickAutoUpgrade('false')).toBe(false);
+    expect(pickAutoUpgrade(true)).toBe(true);
+    expect(pickAutoUpgrade(false)).toBe(false);
   });
 
-  test('manifest default applies with no override', () => {
-    expect(pickAutoUpgrade(undefined, true)).toBe(true);
-    expect(pickAutoUpgrade(undefined, false)).toBe(false);
+  test('defaults to OFF (opt-in) when unset', () => {
+    expect(pickAutoUpgrade(undefined)).toBe(false);
+  });
+});
+
+// The dispatcher spawns a subprocess handler as `<handler> <event_id>`
+// (openspec/specs/event-bus/spec.md), so the registry-poll subscription's
+// handler arrives as `celilo module upgrade --poll 5517`. Without --poll the
+// event id landed in the module-name slot and every 15m tick died with
+// "Module not found: 5517" — the poll never ran on celilo-mgr for weeks.
+describe('isPollInvocation (the CD poll must survive the appended event id)', () => {
+  test('--poll wins over a positional (the dispatcher-appended event id)', () => {
+    expect(isPollInvocation(['5517'], { poll: true })).toBe(true);
   });
 
-  test('defaults to OFF (opt-in) when neither is set', () => {
-    expect(pickAutoUpgrade(undefined, undefined)).toBe(false);
+  test('bare `module upgrade` is still the poll', () => {
+    expect(isPollInvocation([], {})).toBe(true);
+  });
+
+  test('a named module without --poll is a single-module upgrade', () => {
+    expect(isPollInvocation(['lunacycle'], {})).toBe(false);
   });
 });
 

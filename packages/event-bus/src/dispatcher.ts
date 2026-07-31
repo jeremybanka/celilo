@@ -258,12 +258,22 @@ async function runOne(bus: Bus, claim: ClaimRow): Promise<void> {
   }, claim.timeout_ms);
 
   let exitCode: number | null = null;
-  let stderr = '';
+  let output = '';
   try {
     exitCode = await proc.exited;
-    stderr = await new Response(proc.stderr).text();
+    // Fall back to stdout when stderr is empty: plenty of handlers report their
+    // failure on stdout (the celilo CLI's own error rendering does), and an
+    // empty tail turns a handler that fails identically every tick into one
+    // that looks like it never ran at all — which is exactly how
+    // celilo-mgmt.registry-poll hid for weeks (its "Module not found: 5517"
+    // went to stdout). Diagnosis needs whichever stream spoke.
+    const [err, out] = await Promise.all([
+      new Response(proc.stderr).text(),
+      new Response(proc.stdout).text(),
+    ]);
+    output = err.trim() ? err : out;
   } catch (err) {
-    stderr = String(err);
+    output = String(err);
   } finally {
     clearTimeout(killer);
   }
@@ -284,7 +294,7 @@ async function runOne(bus: Bus, claim: ClaimRow): Promise<void> {
       claim,
       new Error(`handler timed out after ${claim.timeout_ms}ms`),
       log,
-      stderr,
+      output,
     );
     return;
   }
@@ -298,7 +308,7 @@ async function runOne(bus: Bus, claim: ClaimRow): Promise<void> {
     claim,
     new Error(`handler exited with code ${exitCode}`),
     log,
-    stderr,
+    output,
   );
 }
 
@@ -308,10 +318,10 @@ function handleFailure(
   claim: ClaimRow,
   err: unknown,
   log: (msg: string) => void,
-  stderrTail?: string,
+  outputTail?: string,
 ): void {
-  const message = stderrTail
-    ? `${(err as Error).message}\n--- stderr (last 1000 chars) ---\n${stderrTail.slice(-1000)}`
+  const message = outputTail
+    ? `${(err as Error).message}\n--- handler output (last 1000 chars) ---\n${outputTail.slice(-1000)}`
     : (err as Error).message;
   const errorPayload = { message, stack: (err as Error).stack };
 
