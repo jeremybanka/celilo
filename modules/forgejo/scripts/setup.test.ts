@@ -517,7 +517,7 @@ describe('forgejo setup hook (Phase 1.5 — SSH + DNS wiring)', () => {
     expect(caps.firewall.exposeCalls[0].ports).toEqual([22022]);
   });
 
-  test('registers public DNS using the firewall externalIp, not target_ip', async () => {
+  test('registers public DNS without an IP, so no internal address can leak', async () => {
     const caps = makeAllCaps();
     const { run } = makeRun();
     await forgejoSetup({
@@ -535,13 +535,17 @@ describe('forgejo setup hook (Phase 1.5 — SSH + DNS wiring)', () => {
     expect(caps.dns_registrar.calls).toHaveLength(2);
     const fqdns = caps.dns_registrar.calls.map((c) => c.fqdn).sort();
     expect(fqdns).toEqual(['forgejo.lab.example.com', 'git-ssh.forgejo.lab.example.com']);
-    // CRITICAL: every IP must come from firewall.exposeService's
-    // result, never from target_ip. Pointing public DNS at an
-    // internal address breaks the "no RFC 1918 leaks past the
-    // public boundary" rule (see CLAUDE.md e2e Inviolable Rules).
+    // CRITICAL: no IP is sent at all, so the registrar publishes the source
+    // address of the update — which is by construction the firewall's external
+    // address. This satisfies "no RFC 1918 leaks past the public boundary"
+    // (CLAUDE.md e2e Inviolable Rules) more strongly than the old assertion:
+    // an internal address cannot leak through a field we never populate.
+    //
+    // Passing a captured externalIp is what stranded git-ssh.git.celilo.computer
+    // on a dead address for 33 days after the WAN address moved — the 15-minute
+    // refresh re-asserted the STORED value every tick (#464/#466).
     for (const req of caps.dns_registrar.calls) {
-      expect(req.ip).toBe('203.0.113.42'); // firewall's externalIp
-      expect(req.ip).not.toBe('10.0.20.42'); // NOT target_ip
+      expect(req.ip).toBeUndefined();
     }
   });
 

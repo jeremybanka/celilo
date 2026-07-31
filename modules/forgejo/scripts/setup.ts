@@ -204,7 +204,9 @@ export async function forgejoSetup(deps: ForgejoSetupDeps): Promise<void> {
       'dns_registrar capability not available — deploy a registrar module (namecheap) first',
     );
   }
-  const { externalIp: publicIp, natIp } = await wireSshExposure({
+  // externalIp is intentionally not captured — public DNS uses source-IP
+  // detection. natIp IS needed: the internal split-horizon record points there.
+  const { natIp } = await wireSshExposure({
     config,
     logger,
     firewall: capabilities.firewall,
@@ -214,7 +216,6 @@ export async function forgejoSetup(deps: ForgejoSetupDeps): Promise<void> {
     config,
     logger,
     dns_registrar: capabilities.dns_registrar,
-    publicIp,
   });
 
   // Internal SSH path (split-horizon). git-ssh.<fqdn> must resolve to the
@@ -508,11 +509,10 @@ interface WirePublicDnsDeps {
   config: ForgejoConfig;
   logger: HookLogger;
   dns_registrar: DnsRegistrarCapability;
-  publicIp: string;
 }
 
 async function wirePublicDns(deps: WirePublicDnsDeps): Promise<void> {
-  const { config, logger, dns_registrar, publicIp } = deps;
+  const { config, logger, dns_registrar } = deps;
   // Both forgejo.<domain> (HTTPS) and git-ssh.<domain> (SSH) point at
   // the firewall's public IP externally — the firewall DNATs each
   // port to the right backend (caddy for 443, forgejo directly for
@@ -521,14 +521,20 @@ async function wirePublicDns(deps: WirePublicDnsDeps): Promise<void> {
   // wireInternalDns (for git-ssh.<domain>).
   const hostsToRegister = [config.forgejo_fqdn, gitSshHostname(config.forgejo_fqdn)];
 
+  // No `ip` is sent: the registrar publishes the source address of the update,
+  // which is by construction the firewall's current external address. Passing a
+  // captured externalIp is what stranded git-ssh.git.celilo.computer on
+  // 71.36.115.155 for 33 days after the WAN address moved to 71.36.112.98 — the
+  // 15-minute refresh kept re-asserting the STORED value, so the periodic
+  // refresh preserved the staleness instead of repairing it (#464/#466).
   for (const fqdn of hostsToRegister) {
-    logger.info(`Registering public DNS: ${fqdn} → ${publicIp}`);
+    logger.info(`Registering public DNS: ${fqdn}`);
     try {
-      const result = await dns_registrar.registerHost({ fqdn, ip: publicIp });
+      const result = await dns_registrar.registerHost({ fqdn });
       if (!result.success) {
         throw new Error(result.error ?? 'unknown dns_registrar error');
       }
-      logger.success(`DNS A record set: ${fqdn} → ${publicIp}`);
+      logger.success(`DNS A record set: ${fqdn} → ${result.outputs.registered_ip || '(source IP)'}`);
     } catch (error) {
       // MissingProviderInputError propagates so the cross-module
       // ensure interview can add the missing domain to the
