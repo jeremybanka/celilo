@@ -237,6 +237,15 @@ process.exit(${opts.exitCode ?? 0});
     return binDir;
   }
 
+  /**
+   * 15s, not bun's default 5s. These spawn a bun subprocess that itself waits up
+   * to `--timeout-ms 5000` for the event — so the test's budget equalled the
+   * thing it was measuring, leaving no headroom. Under any CI slowdown the two
+   * 5s clocks collided and bun killed the test mid-spawnSync, reporting a
+   * timeout instead of whatever the helper would have said. Keep the helper at
+   * 5000 (a genuine hang still fails loudly, and fast); give the test room to
+   * hear the answer.
+   */
   it('writes structured JSON on stdout for a passing run, exits 0', () => {
     const fakeDir = fakeCele2eDir({
       completionPayload: { total: 5, passed: 5, failed: 0, durationMs: 1000, resultsDir: '/r/p' },
@@ -255,7 +264,7 @@ process.exit(${opts.exitCode ?? 0});
     expect(result.passed).toBe(5);
     expect(result.failed).toBe(0);
     expect(result.logPath).toBeTruthy();
-  });
+  }, 15_000);
 
   it('exits 1 when the run completes but tests fail', () => {
     const fakeDir = fakeCele2eDir({
@@ -273,7 +282,7 @@ process.exit(${opts.exitCode ?? 0});
     const result = JSON.parse(r.stdout);
     expect(result.status).toBe('completed');
     expect(result.failed).toBe(3);
-  });
+  }, 15_000);
 
   it('reports unconfigured (exit 3) when EVENT_BUS_DB is not set and no celilo data dir', () => {
     const r = spawnSync(
@@ -296,7 +305,7 @@ process.exit(${opts.exitCode ?? 0});
     expect(r.status).toBe(3);
     const result = JSON.parse(r.stdout);
     expect(result.status).toBe('unconfigured');
-  });
+  }, 15_000);
 
   it('cele2e bus emits land in the same DB the helper polls', () => {
     // The full env-var contract: the bin sets EVENT_BUS_DB on the child
@@ -320,7 +329,7 @@ process.exit(${opts.exitCode ?? 0});
     } finally {
       bus.close();
     }
-  });
+  }, 15_000);
 });
 
 describe('emit ↔ wait round-trip via the package APIs', () => {

@@ -30,8 +30,17 @@ jobs:
       - name: Materialize toolchain (mise -> bun from .mise.toml)
         run: mise install --yes
 
+      # NOT --frozen-lockfile. `bun.lock` is gitignored here, so there is never
+      # one to freeze against — the flag guarded nothing, and its one real
+      # effect was suppressing the lockfile bun would otherwise write. That made
+      # CI the only environment in the project with no `bun.lock`, and
+      # `bun pm pack` refuses to resolve `workspace:` specs without one
+      # ("Failed to resolve workspace version for @celilo/capabilities"). So the
+      # no-workspace-specs-in-pack gate died on the pack call in CI while
+      # passing on every dev box, where a plain `bun install` leaves a lockfile.
+      # A plain install costs nothing extra and puts CI on the same footing.
       - name: Install dependencies
-        run: mise exec -- bun install --frozen-lockfile
+        run: mise exec -- bun install
 
       # Cheap checks first — fail fast. Lint (~200ms) before typecheck (seconds)
       # before the slow unit tests, so a style/type slip kills the PR in seconds.
