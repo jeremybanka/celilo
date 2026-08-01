@@ -59,10 +59,11 @@ jobs:
       # edge drifts the build.ts install-closure literal from the derivation —
       # the exact break that turned npm-consumer-smoke red for days, caught here
       # in milliseconds instead of days later in an unrelated PR.
-      - name: Release-graph gates
+      - name: Release-graph and toolchain gates
         run: |
           mise exec -- bun test \
             packages/e2e/tests/workspace-graph.test.ts \
             packages/e2e/tests/workflow-trigger-paths.test.ts \
             packages/e2e/tests/published-packages-in-sync.test.ts \
-            packages/e2e/tests/consumer-load-isolation.test.ts
+            packages/e2e/tests/consumer-load-isolation.test.ts \
+            packages/e2e/tests/root-biome-is-real.test.ts
