@@ -89,3 +89,34 @@ describe('rpcEndpoint', () => {
     expect(() => rpcEndpoint([], 8080)).toThrow(/no deployed system/);
   });
 });
+
+describe('rpcEndpoint', () => {
+  const deployed = [{ ipv4_address: '10.0.120.11' }] as never;
+
+  test('derives the address from the deployed system', () => {
+    expect(rpcEndpoint(deployed, 8080)).toBe('http://10.0.120.11:8080/api/v1/rpc');
+  });
+
+  // The case celilo did not provision the daemon: an operator already running
+  // signal-cli points celilo at it instead of surrendering a machine.
+  test('an explicit rpc_endpoint wins over the deployed system', () => {
+    expect(rpcEndpoint(deployed, 8080, 'http://192.168.0.91:8080/api/v1/rpc')).toBe(
+      'http://192.168.0.91:8080/api/v1/rpc',
+    );
+  });
+
+  test('an explicit rpc_endpoint works with NO deployed system at all', () => {
+    expect(rpcEndpoint([], 8080, 'http://192.168.0.91:8080/api/v1/rpc')).toBe(
+      'http://192.168.0.91:8080/api/v1/rpc',
+    );
+  });
+
+  // Blank config must not be mistaken for an override and silently produce ''.
+  test.each(['', '   '])('a blank override (%p) falls back to the deployed system', (blank) => {
+    expect(rpcEndpoint(deployed, 8080, blank)).toBe('http://10.0.120.11:8080/api/v1/rpc');
+  });
+
+  test('no system and no override names both ways out', () => {
+    expect(() => rpcEndpoint([], 8080)).toThrow(/rpc_endpoint/);
+  });
+});

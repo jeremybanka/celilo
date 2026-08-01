@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: signal
 name: Signal Notification Transport
-version: 0.4.4
+version: 0.4.5
 description: >-
   Bidirectional Signal transport for celilo alerts and interview questions.
   Runs signal-cli in daemon mode with its JSON-RPC socket bound to localhost,
@@ -93,6 +93,17 @@ variables:
       description: >-
         Port signal-cli's JSON-RPC daemon listens on. Bound to the host's own
         address and reachable from celilo-mgr only — never exposed publicly.
+      source: user
+
+    - name: rpc_endpoint
+      type: string
+      required: false
+      description: >-
+        Full JSON-RPC URL of an EXISTING signal-cli daemon, e.g.
+        http://10.0.0.5:8080/api/v1/rpc. Set this to point celilo at a daemon
+        it did not deploy — an operator already running signal-cli should not
+        have to surrender a machine for a second copy. When set, the address is
+        no longer derived from infrastructure and rpc_port is unused.
       source: user
 
     - name: signal_cli_version
