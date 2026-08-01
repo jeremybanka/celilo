@@ -1,5 +1,22 @@
 # @celilo/e2e
 
+## 0.10.4
+
+### Patch Changes
+
+- 8b15983: cele2e teardown now removes its volumes, not just containers and networks.
+
+  Nothing removed them by name; the only thing that would have was
+  `docker compose down --volumes`, the same best-effort call that silently does
+  nothing without a resolvable compose file. 58 leaked `celilo-e2e-<ts>_ssh-keys`
+  volumes were found on the builder, the oldest months old. The start-of-run
+  crash-recovery sweep now reuses the same by-name teardown so the two paths
+  cannot drift apart, and sweeps volumes by prefix as well — a volume can outlive
+  every container and network of its project, which is how the pile formed.
+
+- Updated dependencies [c8142dc]
+  - @celilo/event-bus@0.1.10
+
 ## 0.10.3
 
 ### Patch Changes

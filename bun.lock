@@ -15,7 +15,7 @@
     },
     "apps/celilo": {
       "name": "@celilo/cli",
-      "version": "0.16.1",
+      "version": "0.16.2",
       "bin": {
         "celilo": "./bin/celilo",
       },
@@ -172,7 +172,7 @@
     },
     "packages/e2e": {
       "name": "@celilo/e2e",
-      "version": "0.10.3",
+      "version": "0.10.4",
       "bin": {
         "cele2e": "./bin/cele2e",
         "cele2e-wait": "./bin/cele2e-wait",
@@ -183,7 +183,7 @@
       },
       "dependencies": {
         "@celilo/cli-display": "^0.1.9",
-        "@celilo/event-bus": "^0.1.9",
+        "@celilo/event-bus": "^0.1.10",
         "yaml": "^2.8.0",
         "zod": "^3.24.1",
       },
@@ -193,7 +193,7 @@
     },
     "packages/event-bus": {
       "name": "@celilo/event-bus",
-      "version": "0.1.9",
+      "version": "0.1.10",
       "bin": {
         "event-bus": "./bin/event-bus",
       },
