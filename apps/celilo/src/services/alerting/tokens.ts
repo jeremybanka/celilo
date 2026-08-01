@@ -13,7 +13,7 @@
  */
 
 import { randomInt, randomUUID } from 'node:crypto';
-import { and, eq, gt, isNull } from 'drizzle-orm';
+import { and, eq, gt, isNull, like } from 'drizzle-orm';
 import type { DbClient } from '../../db/client';
 import { type NotificationDelivery, notificationDeliveries } from '../../db/schema';
 
@@ -98,6 +98,44 @@ export function findLiveDelivery(
       ),
     )
     .get();
+}
+
+/**
+ * Every live delivery whose token STARTS WITH `prefix`.
+ *
+ * An operator typing at 3am should not have to copy six characters exactly.
+ * They need only enough to be unambiguous, and "unambiguous" is scoped to what
+ * is actually outstanding right now — consumed and expired deliveries are not
+ * candidates, so yesterday's tokens cannot make today's prefix ambiguous.
+ *
+ * Returning every match rather than the first is the point: the caller must be
+ * able to tell "no such token" from "you were ambiguous, be more specific".
+ * Silently taking the first match would acknowledge an alert the operator did
+ * not mean, which is worse than asking again.
+ *
+ * The shortening does not weaken authentication in the way it first appears.
+ * The token was never a secret on its own — the sender address is the other
+ * factor and is unaffected — and the search space here is not 32^6 but the
+ * handful of alerts live at this moment.
+ */
+export function findLiveDeliveriesByPrefix(
+  db: DbClient,
+  prefix: string,
+  now: Date,
+): NotificationDelivery[] {
+  const normalised = normaliseToken(prefix);
+  if (!normalised) return [];
+  return db
+    .select()
+    .from(notificationDeliveries)
+    .where(
+      and(
+        like(notificationDeliveries.token, `${normalised}%`),
+        isNull(notificationDeliveries.consumedAt),
+        gt(notificationDeliveries.expiresAt, now),
+      ),
+    )
+    .all();
 }
 
 export function consumeDelivery(db: DbClient, deliveryId: string, now: Date): void {

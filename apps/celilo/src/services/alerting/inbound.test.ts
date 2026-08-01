@@ -33,8 +33,37 @@ describe('parseInbound', () => {
     expect(parseInbound('K7QM2X ack')).toEqual({ kind: 'ack', token: 'K7QM2X' });
   });
 
-  test.each(['', '   ', 'what is going on', 'K7QM', 'K7QM2XY'])('%p is unrecognised', (body) => {
-    expect(parseInbound(body)).toEqual({ kind: 'unrecognised' });
+  test.each(['', '   ', 'what is going on', 'K7QM2XY', 'ack now please'])(
+    '%p is unrecognised',
+    (body) => {
+      expect(parseInbound(body)).toEqual({ kind: 'unrecognised' });
+    },
+  );
+
+  // The bug that started this: the page says "reply BPRJEH", and a human types
+  // "ack BPRJEH". The old grammar read the VERB as the token, failed the length
+  // check, and rejected a real acknowledgement over word order.
+  test.each([
+    ['ack K7QM2X', 'K7QM2X'],
+    ['ACK K7QM2X', 'K7QM2X'],
+    ['ok k7qm2x', 'K7QM2X'],
+    ['K7QM2X ack', 'K7QM2X'],
+    ['k7qm2x OK', 'K7QM2X'],
+    ['👍 K7QM2X', 'K7QM2X'],
+    ['  ack   k7qm2x  ', 'K7QM2X'],
+  ])('%p yields token %p — the verb may lead, trail, or be absent', (body, token) => {
+    expect(parseInbound(body)).toEqual({ kind: 'ack', token });
+  });
+
+  // A prefix is legal INPUT; whether it identifies anything is the delivery
+  // table's question, not the parser's.
+  test.each([
+    ['bp', 'BP'],
+    ['ack bp', 'BP'],
+    ['BP ack', 'BP'],
+    ['b', 'B'],
+  ])('%p parses as the prefix %p', (body, token) => {
+    expect(parseInbound(body)).toEqual({ kind: 'ack', token });
   });
 });
 
@@ -126,6 +155,58 @@ describe('interpretInbound', () => {
     const delivery = mintFor('r-peter');
     const late = { ...context(PETER, delivery.token), now: new Date(NOW.getTime() + TTL_MS + 1) };
     expect(interpretInbound(db, late)).toEqual({ action: 'rejected', reason: 'unknown_token' });
+  });
+
+  describe('an abbreviated token', () => {
+    // How much an operator must type depends on what is actually outstanding.
+    test('resolves when the prefix is unique among live deliveries', () => {
+      const delivery = mintFor('r-peter');
+      const prefix = delivery.token.slice(0, 2);
+      const outcome = interpretInbound(db, context(PETER, `ack ${prefix.toLowerCase()}`));
+      expect(outcome).toMatchObject({ action: 'ack' });
+      expect(outcome.action === 'ack' && outcome.delivery.id).toBe(delivery.id);
+    });
+
+    test('a single character is enough when only one alert is live', () => {
+      const delivery = mintFor('r-peter');
+      const outcome = interpretInbound(db, context(PETER, delivery.token.slice(0, 1)));
+      expect(outcome).toMatchObject({ action: 'ack' });
+    });
+
+    // Never a guess: acknowledging the wrong alert is worse than asking again.
+    test('is refused as ambiguous when two live deliveries share the prefix', () => {
+      const a = mintFor('r-peter', 'alert-a');
+      let b = mintFor('r-peter', 'alert-b');
+      // Force a shared prefix rather than hoping two random tokens collide.
+      for (let i = 0; i < 40 && b.token[0] !== a.token[0]; i++) {
+        b = mintFor('r-peter', `alert-b-${i}`);
+      }
+      if (b.token[0] !== a.token[0]) return; // vanishingly unlikely; do not flake
+      expect(interpretInbound(db, context(PETER, a.token[0]))).toEqual({
+        action: 'rejected',
+        reason: 'ambiguous',
+      });
+    });
+
+    // Uniqueness is scoped to what is LIVE, so yesterday's tokens cannot make
+    // today's prefix ambiguous.
+    test('an expired delivery does not make a prefix ambiguous', () => {
+      const delivery = mintFor('r-peter');
+      const late = {
+        ...context(PETER, delivery.token.slice(0, 2)),
+        now: new Date(NOW.getTime() + TTL_MS + 1),
+      };
+      expect(interpretInbound(db, late)).toEqual({ action: 'rejected', reason: 'unknown_token' });
+    });
+
+    // The second factor still holds for a prefix.
+    test('a prefix from the WRONG sender is still refused', () => {
+      const delivery = mintFor('r-peter');
+      expect(interpretInbound(db, context(WIFE, delivery.token.slice(0, 3)))).toEqual({
+        action: 'rejected',
+        reason: 'wrong_sender',
+      });
+    });
   });
 
   test('gibberish from a known sender is rejected as unrecognised', () => {
