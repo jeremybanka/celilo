@@ -31,7 +31,7 @@ export type SignalConfig = {
   hostname: string;
   /** Port signal-cli's JSON-RPC daemon listens on. Bound to the host's own address and reachable from celilo-mgr only — never exposed publicly. */
   rpc_port: number;
-  /** Full JSON-RPC URL of an EXISTING signal-cli daemon celilo did not deploy. When set, the address is not derived from infrastructure and rpc_port is unused. */
+  /** Full JSON-RPC URL of an EXISTING signal-cli daemon, e.g. http://10.0.0.5:8080/api/v1/rpc. Set this to point celilo at a daemon it did not deploy — an operator already running signal-cli should not have to surrender a machine for a second copy. When set, the address is no longer derived from infrastructure and rpc_port is unused. */
   rpc_endpoint?: string;
   /** signal-cli release to install. Paired with libsignal_deb_url below — signal-cli refuses to load a native from a different libsignal version, and the failure looks like the native being missing entirely. The build recipe verifies the pairing (modules/signal/build/build.sh). */
   signal_cli_version: string;
