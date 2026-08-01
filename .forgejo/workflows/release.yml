@@ -218,9 +218,14 @@ jobs:
       # leaving a red run that did half its job.
       #
       # The tag is the cheapest authority on "already released", so ask the forge.
+      # Always runs. This is the DELIVERY question ("is main's cli version
+      # already released?"), which is independent of whether npm needed a
+      # publish this time round. Gating it on should_publish is what stranded
+      # the fleet: once npm caught up, should_publish went false and the .deb
+      # could never be built again, no matter how many times release was
+      # dispatched. apt sat on 1:0.15.0 while npm served 0.16.1.
       - name: Check whether this version is already released
         id: released
-        if: steps.changesets.outputs.should_publish == 'true'
         env:
           FORGEJO_TOKEN: ${{ secrets.RELEASE_PAT }}
         run: |
@@ -245,7 +250,7 @@ jobs:
       # Build the .deb for arm64 (celilo-mgr is arm64).
       # ISS-0119 tracks multi-arch; single-arch ships first.
       - name: Build .deb (arm64)
-        if: steps.changesets.outputs.should_publish == 'true' && steps.released.outputs.already != 'true'
+        if: steps.released.outputs.already != 'true'
         env:
           MISE_YES: "1"
         run: |
@@ -278,7 +283,7 @@ jobs:
 
       # Push the .deb to apt.celilo.computer via the apt_publish capability.
       - name: Publish .deb to apt repo
-        if: steps.changesets.outputs.should_publish == 'true' && steps.released.outputs.already != 'true'
+        if: steps.released.outputs.already != 'true'
         # bash, not sh: SAFE_NAME uses ${var//x/y}, which dash doesn't support.
         # Under the default shell this died with "Bad substitution" on the first
         # run that ever reached it (release run 966).
@@ -304,7 +309,7 @@ jobs:
       # route the deploy (Phase 3 of FORGEJO_CI_PUBLISH.md). The release body
       # manifests exactly what shipped (generated from CHANGELOG).
       - name: Create Forgejo release
-        if: steps.changesets.outputs.should_publish == 'true' && steps.released.outputs.already != 'true'
+        if: steps.released.outputs.already != 'true'
         env:
           FORGEJO_TOKEN: ${{ secrets.RELEASE_PAT }}
         run: |
