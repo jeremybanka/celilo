@@ -51,6 +51,15 @@ const META: Record<string, CapabilityMeta> = {
     summary: 'Register split-horizon internal DNS records (the internal resolver view).',
     providers: ['knot-unbound-internal', 'technitium'],
   },
+  external_web: {
+    summary:
+      'Publish a static site to an OFF-FLEET host celilo does not govern (it owns the domain, DNS, TLS and web server).',
+    providers: ['generic-cpanel-hosting-provider'],
+  },
+  notification: {
+    summary: 'Page a person and collect their reply (the operator notification transport).',
+    providers: ['signal'],
+  },
   cross_module_read: {
     summary: "Framework privilege: read other modules' state during backup/restore (allow-listed).",
     providers: [],

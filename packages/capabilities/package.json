@@ -8,6 +8,9 @@
     "./types": "./src/types.ts",
     "./utils": "./src/utils.ts"
   },
+  "scripts": {
+    "test": "bun test src/"
+  },
   "dependencies": {
     "drizzle-orm": "^0.40.1",
     "tldts": "^7.4.2"

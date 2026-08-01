@@ -2,17 +2,24 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { KNOWN_CAPABILITY_NAMES } from '@celilo/capabilities';
 import { capabilityInfo, listCapabilities } from '../src/capabilities';
 import { HOOK_CONTRACT } from '../src/hook-contract';
 import { handleMessage } from '../src/index';
-import { readResource, resourceList } from '../src/resources';
+import { declaredResourceUris, readResource, resourceList } from '../src/resources';
 import { scaffoldModule } from '../src/scaffold';
+import { repoRoot } from '../src/sources';
 import { TOOLS } from '../src/tools';
 
 describe('capabilities', () => {
   test('list_capabilities returns every known capability with a version', () => {
     const caps = listCapabilities();
-    expect(caps.length).toBe(9);
+    // Assert the *property* (full coverage of the live capability list), not a
+    // count — a hardcoded number just drifts silently when a capability lands.
+    expect(caps.map((c) => c.name)).toEqual([...KNOWN_CAPABILITY_NAMES]);
+    // every entry has authored metadata, not the "capability added, META not
+    // updated" placeholder
+    expect(caps.map((c) => c.summary)).not.toContain('(no summary on file)');
     const fw = caps.find((c) => c.name === 'firewall');
     expect(fw?.version).toBe('1.0.0');
     expect(fw?.providers).toContain('iptables');
@@ -45,10 +52,18 @@ describe('resources', () => {
 
     const fw = readResource('capability://firewall');
     expect(fw[0]?.text).toContain('FirewallCapability');
+  });
 
-    // the versioning guide is served (from openspec/changes/module-version-semantics/proposal.md in the monorepo)
-    expect(uris).toContain('guide://versioning');
-    expect(readResource('guide://versioning')[0]?.text.length ?? 0).toBeGreaterThan(0);
+  // resourceList() deliberately *omits* what it can't resolve, so a doc that is
+  // moved or deleted silently vanishes from the listing with no error anywhere.
+  // Running from the checkout every declared resource must resolve — this is the
+  // loud failure. (guide://versioning rotted this way for a whole release: its
+  // MODULE_VERSIONING.md went to openspec in ec858c63 and nothing complained.)
+  test('every declared resource resolves in the monorepo', () => {
+    expect(repoRoot()).not.toBeNull();
+    const served = new Set(resourceList().map((r) => r.uri));
+    const missing = declaredResourceUris().filter((u) => !served.has(u));
+    expect(missing).toEqual([]);
   });
 
   test('reading an unknown resource throws with a hint', () => {
