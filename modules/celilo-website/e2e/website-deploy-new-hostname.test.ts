@@ -17,7 +17,7 @@
  * register_route path under test.
  *
  * Topology: direct-internet (fw-main only, no greenwave).
- *   caddy 10.0.10.10 (DMZ) — base hostname www.iamtheinternet.org.
+ *   caddy 10.226.10.10 (DMZ) — base hostname www.iamtheinternet.org.
  *   site  nexus.iamtheinternet.org — new hostname, not a caddy base hostname.
  *
  * Asserts, from ONE deploy:
@@ -114,7 +114,7 @@ describe('celilo-website deploy on a NEW public hostname', () => {
     try {
       net = await network()
         .topology('direct-internet')
-        .dmz({ caddy: '10.0.10.10' })
+        .dmz({ caddy: '10.226.10.10' })
         .observe('publicInternet')
         .start();
 
@@ -125,7 +125,7 @@ describe('celilo-website deploy on a NEW public hostname', () => {
       await net.deployFirewall({ zones: ['dmz'] });
 
       progress('adding machines', 'machines added');
-      await net.celilo('machine add 10.0.10.10 --ssh-user root');
+      await net.celilo('machine add 10.226.10.10 --ssh-user root');
 
       progress('importing modules', 'modules imported');
       await net.celilo('module import namecheap');

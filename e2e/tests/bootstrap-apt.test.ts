@@ -175,7 +175,7 @@ describe('celilo-bootstrap apt install end-to-end', () => {
     let deployed = false;
     for (let i = 0; i < 70; i++) {
       const cfg = await net.exec('management', 'celilo system config get network.internal.subnet 2>&1');
-      if (cfg.stdout.includes('192.168.0.0/24')) {
+      if (cfg.stdout.includes('10.226.1.0/24')) {
         deployed = true;
         break;
       }

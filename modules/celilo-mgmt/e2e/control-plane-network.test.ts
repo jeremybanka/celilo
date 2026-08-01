@@ -36,9 +36,9 @@ import type { NetworkHandle } from '@celilo/e2e/types';
 const CELILO_MGMT_MODULE_DIR = `${import.meta.dir}/..`;
 
 /** Where the harness puts celilo-mgr when it has its own control-plane network. */
-const CONTROL_PLANE_SUBNET = '10.0.120.0/24';
-const CONTROL_PLANE_IP = '10.0.120.100';
-const INTERNAL_SUBNET = '192.168.0.0/24';
+const CONTROL_PLANE_SUBNET = '10.226.120.0/24';
+const CONTROL_PLANE_IP = '10.226.120.100';
+const INTERNAL_SUBNET = '10.226.1.0/24';
 
 describe('control plane on its own network', () => {
   let net: NetworkHandle;
@@ -51,15 +51,15 @@ describe('control plane on its own network', () => {
     net = await network()
       .topology('direct-internet')
       .managementZone('secure-mgmt')
-      .dmz({ caddy: '10.0.10.10' })
+      .dmz({ caddy: '10.226.10.10' })
       .start();
 
     // Precondition: celilo-mgr really is off the internal LAN. Without this the
     // test would pass vacuously on the old topology.
     progress('asserting celilo-mgr is off the internal LAN', 'topology confirmed');
     const addr = await net.exec('management', 'ip -4 -o addr show scope global');
-    expect(addr.stdout).toContain('10.0.120.');
-    expect(addr.stdout).not.toContain('192.168.0.');
+    expect(addr.stdout).toContain('10.226.120.');
+    expect(addr.stdout).not.toContain('10.226.1.');
 
     const internal = await net.celilo('system config get network.internal.subnet');
     expect(internal.stdout).toContain(INTERNAL_SUBNET);
@@ -86,7 +86,7 @@ describe('control plane on its own network', () => {
 
     // ── Assertion 1: the control plane can actually deploy from off the LAN ──
     progress('deploying a module to the dmz from the control plane', 'module deployed');
-    await net.celilo('machine add 10.0.10.10 --ssh-user root');
+    await net.celilo('machine add 10.226.10.10 --ssh-user root');
     await net.celilo('module import namecheap');
     await net.celilo('module import caddy');
     await net.celilo(
@@ -109,10 +109,10 @@ describe('control plane on its own network', () => {
       `iptables-save -t filter | grep -E '^-A FORWARD -s [0-9./]+ -d [0-9./]+ -j ACCEPT' || true`,
     );
     // The control-plane subnet reaches the segmented tier...
-    expect(rules.stdout).toContain(`-s ${CONTROL_PLANE_SUBNET} -d 10.0.10.0/24`);
+    expect(rules.stdout).toContain(`-s ${CONTROL_PLANE_SUBNET} -d 10.226.10.0/24`);
     // ...and the pre-fix behaviour (trusting the internal LAN as a stand-in for
     // "celilo's own network") is gone. This is the line that fails before the fix.
-    expect(rules.stdout).not.toContain(`-s ${INTERNAL_SUBNET} -d 10.0.10.0/24`);
+    expect(rules.stdout).not.toContain(`-s ${INTERNAL_SUBNET} -d 10.226.10.0/24`);
 
     progress.done('control plane on its own network: deploys the fleet and is the trusted source');
   }, 300_000);

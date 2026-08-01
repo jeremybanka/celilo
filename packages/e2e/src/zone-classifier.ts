@@ -10,9 +10,10 @@
  *
  * Classification uses `ZONE_SUBNETS` (exact) + a reserved-range check — deliberately
  * NOT a blanket RFC-1918/CGNAT ban: the sim's "public" IP is a CGNAT stand-in
- * (100.100.0.100), so in this topology 10.x / 192.168.x are *zones* and 100.x is
- * *public*. (A real deployment would additionally treat RFC-1918 + RFC-6598 as
- * non-public; that's the caller's policy, layered on top of this primitive.)
+ * (100.100.0.100), so in this topology the RFC-1918 zones under
+ * `SIM_PRIVATE_SUPERNET` are *zones* and 100.x is *public*. (A real deployment
+ * would additionally treat RFC-1918 + RFC-6598 as non-public; that's the
+ * caller's policy, layered on top of this primitive.)
  */
 
 import { type Zone, ZONE_SUBNETS } from './types';
@@ -52,7 +53,7 @@ export function parseIpv4(ip: string): number | null {
   return ((octets[0] << 24) | (octets[1] << 16) | (octets[2] << 8) | octets[3]) >>> 0;
 }
 
-/** True if `ip` falls within `cidr` (e.g. "10.0.10.0/24"). */
+/** True if `ip` falls within `cidr` (e.g. "10.226.10.0/24"). */
 export function inCidr(ip: string, cidr: string): boolean {
   const [base, bitsStr] = cidr.split('/');
   const bits = Number(bitsStr);

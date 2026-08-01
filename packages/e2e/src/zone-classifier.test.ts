@@ -5,9 +5,12 @@ describe('parseIpv4', () => {
   test('parses dotted-quad to unsigned 32-bit', () => {
     expect(parseIpv4('0.0.0.0')).toBe(0);
     expect(parseIpv4('255.255.255.255')).toBe(0xffffffff);
-    // High first octet must not go negative (sign-bit overflow guard).
-    expect(parseIpv4('192.168.0.253')).toBe(((192 << 24) | (168 << 16) | (0 << 8) | 253) >>> 0);
-    expect(parseIpv4('192.168.0.253')).toBeGreaterThan(0);
+    // High first octet must not go negative (sign-bit overflow guard). A pure
+    // arithmetic fixture, deliberately NOT an address from the sim plan: it used
+    // to be the sim's internal natIp, so the guard would have quietly
+    // evaporated the moment that zone was renumbered into 10/8 (#539).
+    expect(parseIpv4('200.100.50.253')).toBe(((200 << 24) | (100 << 16) | (50 << 8) | 253) >>> 0);
+    expect(parseIpv4('200.100.50.253')).toBeGreaterThan(0);
   });
   test('rejects malformed / out-of-range', () => {
     expect(parseIpv4('not.an.ip')).toBeNull();
@@ -18,24 +21,26 @@ describe('parseIpv4', () => {
 
 describe('inCidr', () => {
   test('membership within /24', () => {
-    expect(inCidr('10.0.10.5', '10.0.10.0/24')).toBe(true);
-    expect(inCidr('10.0.10.255', '10.0.10.0/24')).toBe(true);
-    expect(inCidr('10.0.11.1', '10.0.10.0/24')).toBe(false);
+    expect(inCidr('10.226.10.5', '10.226.10.0/24')).toBe(true);
+    expect(inCidr('10.226.10.255', '10.226.10.0/24')).toBe(true);
+    expect(inCidr('10.226.11.1', '10.226.10.0/24')).toBe(false);
   });
-  test('high-octet subnet (192.168) — no sign-bit bug', () => {
-    expect(inCidr('192.168.0.253', '192.168.0.0/24')).toBe(true);
-    expect(inCidr('192.168.1.1', '192.168.0.0/24')).toBe(false);
+  test('high-octet subnet — no sign-bit bug', () => {
+    // Arithmetic fixture, not a sim address: a first octet >= 128 is what trips
+    // the sign bit, and no address in the sim plan has one any more.
+    expect(inCidr('200.100.50.253', '200.100.50.0/24')).toBe(true);
+    expect(inCidr('200.100.51.1', '200.100.50.0/24')).toBe(false);
   });
 });
 
 describe('classifyIp', () => {
   test('managed zones (the segmented ones)', () => {
-    expect(classifyIp('10.0.10.10')).toEqual({ kind: 'zone', zone: 'dmz' }); // caddy
-    expect(classifyIp('10.0.20.30')).toEqual({ kind: 'zone', zone: 'app' }); // authentik
-    expect(classifyIp('10.0.30.5')).toEqual({ kind: 'zone', zone: 'secure' });
+    expect(classifyIp('10.226.10.10')).toEqual({ kind: 'zone', zone: 'dmz' }); // caddy
+    expect(classifyIp('10.226.20.30')).toEqual({ kind: 'zone', zone: 'app' }); // authentik
+    expect(classifyIp('10.226.30.5')).toEqual({ kind: 'zone', zone: 'secure' });
   });
   test('internal zone (the LAN — natIp lives here)', () => {
-    expect(classifyIp('192.168.0.253')).toEqual({ kind: 'zone', zone: 'internal' });
+    expect(classifyIp('10.226.1.253')).toEqual({ kind: 'zone', zone: 'internal' });
   });
   test('public: the CGNAT stand-in and real public space', () => {
     expect(classifyIp('100.100.0.100')).toEqual({ kind: 'public' }); // sim firewall external
@@ -56,9 +61,9 @@ describe('classifyIp', () => {
 
 describe('isSegmentedZoneIp', () => {
   test('dmz/app/secure are segmented; internal and public are not', () => {
-    expect(isSegmentedZoneIp('10.0.10.10')).toBe(true); // caddy DMZ — the ISS-0101/0111 bug value
-    expect(isSegmentedZoneIp('10.0.20.30')).toBe(true);
-    expect(isSegmentedZoneIp('192.168.0.253')).toBe(false); // internal IS the LAN
+    expect(isSegmentedZoneIp('10.226.10.10')).toBe(true); // caddy DMZ — the ISS-0101/0111 bug value
+    expect(isSegmentedZoneIp('10.226.20.30')).toBe(true);
+    expect(isSegmentedZoneIp('10.226.1.253')).toBe(false); // internal IS the LAN
     expect(isSegmentedZoneIp('100.100.0.100')).toBe(false); // public
   });
 });
@@ -67,16 +72,16 @@ describe('isPublicLeakSafe (CLAUDE.md inviolable rule #1)', () => {
   test('only public addresses are leak-safe', () => {
     expect(isPublicLeakSafe('100.100.0.100')).toBe(true);
     expect(isPublicLeakSafe('8.8.8.8')).toBe(true);
-    expect(isPublicLeakSafe('10.0.10.10')).toBe(false); // managed segmented zone
-    expect(isPublicLeakSafe('192.168.0.253')).toBe(false); // internal/RFC-1918 must not leak
+    expect(isPublicLeakSafe('10.226.10.10')).toBe(false); // managed segmented zone
+    expect(isPublicLeakSafe('10.226.1.253')).toBe(false); // internal/RFC-1918 must not leak
     expect(isPublicLeakSafe('0.0.0.0')).toBe(false); // reserved sentinel
   });
 
   test('the ISS-0101 scenario: a fronted name resolving to caddy DMZ IP is NOT leak-safe', () => {
     // www.<domain> from a LAN device must be the natIp (internal) or public, never
     // caddy's DMZ container IP. The doctor + e2e share this judgment.
-    const wwwResolvedWrong = '10.0.10.10';
+    const wwwResolvedWrong = '10.226.10.10';
     expect(isSegmentedZoneIp(wwwResolvedWrong)).toBe(true);
-    expect(classifyIp('192.168.0.253').kind).toBe('zone'); // the RIGHT answer (natIp, internal)
+    expect(classifyIp('10.226.1.253').kind).toBe('zone'); // the RIGHT answer (natIp, internal)
   });
 });

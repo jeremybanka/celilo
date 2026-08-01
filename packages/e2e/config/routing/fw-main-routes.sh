@@ -30,14 +30,25 @@ else
   # Two-layer: no external interface on fw-main; it routes outbound to the
   # upstream firewall (fw-isp) and MASQUERADEs toward it (egress leaves via the
   # internal-facing interface, so there is no single WAN interface to scope to).
-  ip route add default via 192.168.0.1
-  # Protected↔protected (dmz/app/secure ↔ each other, all in 10/8) is NOT NAT'd —
-  # a real firewall routes between its segmented zones without NAT, preserving the
+  ip route add default via 10.226.1.1
+  # Protected↔protected (the segmented zones ↔ each other) is NOT NAT'd — a real
+  # firewall routes between its segmented zones without NAT, preserving the
   # client source so the dmz-resident resolver can serve source-based split-horizon
   # (ISS-0156). Only protected↔internal and egress get MASQUERADE'd below. Without
   # this RETURN, app→dmz and internal→dmz would both be SNAT'd to the dmz gateway
   # and become indistinguishable (confirmed via live probe).
-  iptables -t nat -A POSTROUTING -s 10.0.0.0/8 -d 10.0.0.0/8 -j RETURN
+  #
+  # PROTECTED_SUBNETS is passed from the compose generator (ZONE_SUBNETS). It used
+  # to be written as `-s 10.0.0.0/8 -d 10.0.0.0/8`, which meant "protected" only
+  # because `internal` happened to be numbered out of 192.168/16 and every other
+  # zone out of 10/8 — the firewall's NAT policy silently depended on the octets. With
+  # the whole sim in 10.226.0.0/16 (#539) that shorthand would have swept `internal`
+  # into the no-NAT class and handed LAN devices the protected DNS view.
+  for src in ${PROTECTED_SUBNETS:?PROTECTED_SUBNETS not set by compose}; do
+    for dst in ${PROTECTED_SUBNETS}; do
+      iptables -t nat -A POSTROUTING -s "$src" -d "$dst" -j RETURN
+    done
+  done
   iptables -t nat -A POSTROUTING -j MASQUERADE
 fi
 

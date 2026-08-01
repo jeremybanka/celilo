@@ -17,11 +17,11 @@ let nextIndex = 1;
 const dhcpPool: Record<string, string> = {
   Alias: 'cpe-Pool-1',
   Enable: 'true',
-  MinAddress: '192.168.0.2',
-  MaxAddress: '192.168.0.150',
+  MinAddress: '10.226.1.2',
+  MaxAddress: '10.226.1.150',
   SubnetMask: '255.255.255.0',
-  IPRouters: '192.168.0.1',
-  DNSServers: '192.168.0.1',
+  IPRouters: '10.226.1.1',
+  DNSServers: '10.226.1.1',
   DomainName: '',
   LeaseTime: '3600',
   Status: 'Enabled',
@@ -121,7 +121,7 @@ export function setDhcpPool(params: Record<string, string>): CgiObject[] {
 }
 
 function rewriteDnsmasqConfig(): void {
-  const dnsServers = dhcpPool.DNSServers || '192.168.0.1';
+  const dnsServers = dhcpPool.DNSServers || '10.226.1.1';
   const domainName = dhcpPool.DomainName || '';
 
   const lines = [
@@ -129,8 +129,8 @@ function rewriteDnsmasqConfig(): void {
     'port=0',
     'interface=eth0',
     'bind-interfaces',
-    'dhcp-range=192.168.0.200,192.168.0.220,255.255.255.0,60s',
-    'dhcp-option=option:router,192.168.0.1',
+    'dhcp-range=10.226.1.200,10.226.1.220,255.255.255.0,60s',
+    'dhcp-option=option:router,10.226.1.1',
     `dhcp-option=option:dns-server,${dnsServers}`,
     'dhcp-lease-max=20',
     'log-dhcp',

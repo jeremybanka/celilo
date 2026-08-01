@@ -6,10 +6,10 @@ ip route del default 2>/dev/null || true
 # Default route via real-internet bridge (for Squid outbound to real internet)
 ip route add default via 172.30.0.1
 # Internal subnets via fw-isp
-ip route add 192.168.0.0/24 via 100.100.0.100     # Internal via fw-isp
-ip route add 10.0.10.0/24 via 100.100.0.100       # dmz via fw-isp
-ip route add 10.0.20.0/24 via 100.100.0.100       # app via fw-isp
-ip route add 10.0.30.0/24 via 100.100.0.100       # secure via fw-isp
+ip route add 10.226.1.0/24 via 100.100.0.100     # Internal via fw-isp
+ip route add 10.226.10.0/24 via 100.100.0.100       # dmz via fw-isp
+ip route add 10.226.20.0/24 via 100.100.0.100       # app via fw-isp
+ip route add 10.226.30.0/24 via 100.100.0.100       # secure via fw-isp
 
 # IP forwarding is set via sysctls in docker-compose
 

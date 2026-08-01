@@ -90,7 +90,7 @@ const CONTROL = `http://${SIGNAL_SIM}:8080/_control`;
  * keeps the two failures reporting as two separate alerts — and two
  * simultaneously-outstanding alerts is what the ambiguity cases need.
  */
-const MACHINES = { 'box-a': '192.168.0.20', 'box-b': '192.168.0.21', 'box-c': '192.168.0.22' };
+const MACHINES = { 'box-a': '10.226.1.20', 'box-b': '10.226.1.21', 'box-c': '10.226.1.22' };
 const BROKEN = ['box-b', 'box-c'];
 
 /** An alert page: the body ends with a bare `reply <TOKEN>` and nothing else. */

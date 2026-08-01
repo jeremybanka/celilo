@@ -9,10 +9,10 @@
  * way the real Pi cutover will. Design: apps/celilo/designs/P5_MIGRATION_E2E.md.
  *
  * Topology: 'default' (greenwave fw-isp + fw-main). TWO management-class boxes:
- *   - `management`   (192.168.0.100) — the SOURCE. Full `apt install
+ *   - `management`   (10.226.1.100) — the SOURCE. Full `apt install
  *     celilo-bootstrap` → celilo-mgmt self-deploys, generates a fleet key,
  *     writes config. This is the box we back up.
- *   - `celilo-mgr-2` (192.168.0.101) — the fresh TARGET. Plain `apt install
+ *   - `celilo-mgr-2` (10.226.1.101) — the fresh TARGET. Plain `apt install
  *     celilo` (no bootstrap → empty celilo), then `storage add s3` →
  *     `backup pull` → `restore --from`. This is the box we migrate ONTO.
  *
@@ -139,7 +139,7 @@ describe('celilo-mgr migration: backup → bootstrap → restore via S3', () => 
       // seeded by the harness). Poll for it.
       for (let i = 0; i < 70; i++) {
         const cfg = await net.exec('management', 'celilo system config get network.internal.subnet 2>&1');
-        if (cfg.stdout.includes('192.168.0.0/24')) return;
+        if (cfg.stdout.includes('10.226.1.0/24')) return;
         await new Promise((r) => setTimeout(r, 3000));
       }
       const log = await net.exec('management', 'tail -40 /var/log/celilo-bootstrap-deploy.log 2>&1');
@@ -331,7 +331,7 @@ describe('celilo-mgr migration: backup → bootstrap → restore via S3', () => 
     // 5c. System config matches the source (network.internal.subnet was set by
     // the source's deploy; the fresh box never had it until restore).
     const targetSubnet = await net.exec('celilo-mgr-2', 'celilo system config get network.internal.subnet 2>&1');
-    expect(targetSubnet.stdout).toContain('192.168.0.0/24');
+    expect(targetSubnet.stdout).toContain('10.226.1.0/24');
 
     // 5d. The source's registered machine (127.0.0.1 from the bootstrap) is on
     // the migrated box too.

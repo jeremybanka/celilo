@@ -16,8 +16,8 @@
  * hello-foo and hello-bar exist for exactly this.
  *
  * Topology: direct-internet (fw-main only, no greenwave)
- *   fw-main  192.168.0.254   iptables NAT + external routing
- *   caddy    10.0.10.10      DMZ, serves all three sites
+ *   fw-main  10.226.1.254   iptables NAT + external routing
+ *   caddy    10.226.10.10      DMZ, serves all three sites
  *
  * Layout under test — three independent routes, one hostname:
  *   https://iamtheinternet.org/       celilo-website
@@ -127,7 +127,7 @@ describe('caddy multi-route lifecycle (one hostname)', () => {
     try {
       net = await network()
         .topology('direct-internet')
-        .dmz({ caddy: '10.0.10.10' })
+        .dmz({ caddy: '10.226.10.10' })
         .observe('publicInternet')
         .start();
 
@@ -140,7 +140,7 @@ describe('caddy multi-route lifecycle (one hostname)', () => {
       await net.deployFirewall({ zones: ['dmz'] });
 
       progress('adding machines', 'machines added');
-      await net.celilo('machine add 10.0.10.10 --ssh-user root');
+      await net.celilo('machine add 10.226.10.10 --ssh-user root');
 
       progress('importing modules', 'modules imported');
       await net.celilo('module import namecheap');

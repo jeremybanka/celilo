@@ -50,7 +50,7 @@ const PETER = '+15550001';
  * because the manifest then said `internal` too; once the manifest moved, every
  * run failed with "No infrastructure available for zone 'secure-mgmt'".
  */
-const SIGNAL_HOST_IP = '10.0.120.60';
+const SIGNAL_HOST_IP = '10.226.120.60';
 
 describe('deploy interviews over a notification transport', () => {
   let net: NetworkHandle;
@@ -103,7 +103,7 @@ describe('deploy interviews over a notification transport', () => {
       // test, so nobody found out until a real fleet chose a container.
       const zone = await net.celilo('module show-zone signal');
       expect(zone.stdout).toContain('secure-mgmt');
-      expect(deploy.stdout).not.toContain('192.168.0.');
+      expect(deploy.stdout).not.toContain('10.226.1.');
 
       // Who celilo can reach, and by which policy. Set up BEFORE any monitor
       // runs: an alert captures its escalation policy when it FIRES and a

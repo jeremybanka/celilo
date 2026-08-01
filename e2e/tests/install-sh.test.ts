@@ -78,7 +78,7 @@ describe('install.sh end-to-end', () => {
     // in-suite flake (passes solo), so a --keep repro doesn't show the failing
     // state. On timeout, dump the management container's DNS + reachability so a
     // CI failure pinpoints the layer. install-sh resolves celilo.computer via the
-    // internal resolver (192.168.0.10) first, public (100.100.0.1) as fallback;
+    // internal resolver (10.226.1.10) first, public (100.100.0.1) as fallback;
     // curl -v separates DNS-resolve vs TCP-connect vs TLS vs HTTP failures.
     await net.waitFor(
       async () => {
@@ -96,8 +96,8 @@ describe('install.sh end-to-end', () => {
         return [
           await diag('resolv.conf', 'cat /etc/resolv.conf'),
           await diag(
-            'dig @192.168.0.10 (internal resolver)',
-            'dig +time=2 +tries=1 @192.168.0.10 celilo.computer',
+            'dig @10.226.1.10 (internal resolver)',
+            'dig +time=2 +tries=1 @10.226.1.10 celilo.computer',
           ),
           await diag(
             'dig @100.100.0.1 (public fallback)',

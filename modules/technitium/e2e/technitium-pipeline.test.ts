@@ -10,7 +10,7 @@
  *     protected↔protected is NOT NAT'd, so the resolver sees the real source)
  *   - `internal` clients (no route into the 10-net) → the firewall natIp, reached
  *     via a dedicated DNS-ingress DNAT (which preserves the client source, so the
- *     resolver sees 192.168.x → no protected view → natIp default)
+ *     resolver sees an internal-zone address → no protected view → natIp default)
  *
  * Stages:
  *   0. Start network (resolver in dmz, caddy in dmz, homebridge in app), firewall.
@@ -51,9 +51,9 @@ const IPTABLES_MODULE_DIR = join(import.meta.dir, '..', '..', 'iptables');
 
 const DOMAIN = 'iamtheinternet.org';
 const FRONTED_HOST = `www.${DOMAIN}`;
-const DNS_DMZ_IP = '10.0.10.53'; // resolver now lives in the dmz (protected zone)
-const CADDY_DMZ_IP = '10.0.10.10'; // caddy's dmz address = its zoneRoutableValue
-const HOMEBRIDGE_APP_IP = '10.0.20.20'; // app-zone machine (register/deregister vehicle + app vantage)
+const DNS_DMZ_IP = '10.226.10.53'; // resolver now lives in the dmz (protected zone)
+const CADDY_DMZ_IP = '10.226.10.10'; // caddy's dmz address = its zoneRoutableValue
+const HOMEBRIDGE_APP_IP = '10.226.20.20'; // app-zone machine (register/deregister vehicle + app vantage)
 const NAT_IP = internalNatIp(); // firewall natIp = the `internal`-zone answer
 
 describe('technitium DNS pipeline', () => {
@@ -143,13 +143,13 @@ describe('technitium DNS pipeline', () => {
     await net.celilo('module secret set greenwave router_password admin');
     // Only user-source config is operator-settable. target_ip / vmid / gateway /
     // vlan are `source: infrastructure` — derived from the placed machine
-    // (192.168.0.53, zone internal, added above) and its zone config. Setting
+    // (10.226.1.53, zone internal, added above) and its zone config. Setting
     // them via `module config set` now errors ("not operator-settable"); that
     // failure used to abort this setup before the secrets below were set, so the
     // technitium deploy then failed asking for an unset admin_password (ISS-0155).
     await net.celilo(`module config set technitium upstream_dns ${publicResolverIp()}`);
     // Resolver lives in the dmz on a pool machine: target_ip/vmid/gateway/vlan are
-    // infrastructure-managed (resolved from `machine add 10.0.10.53 --zone dmz`),
+    // infrastructure-managed (resolved from `machine add 10.226.10.53 --zone dmz`),
     // NOT settable via config — mirror the knot split-horizon test (user vars only).
     await net.celilo('module config set technitium hostname dns-int');
     await net.celilo('module config set technitium domain iamtheinternet.org');
@@ -327,7 +327,7 @@ describe('technitium DNS pipeline', () => {
   // Stage 4: Verify DHCP propagation.
   // The internal DHCP client must now reach the dmz-resident resolver via the
   // DNS-ingress IP (the firewall DNATs it to the resolver's :53) — the internal
-  // LAN cannot route the raw dmz IP (10.0.10.53). So the lease's DNS server is
+  // LAN cannot route the raw dmz IP (10.226.10.53). So the lease's DNS server is
   // the ingress IP, and the client digs THROUGH the ingress IP.
   test('DHCP client gets updated DNS after technitium deploy', async () => {
     requireStage('technitium');
@@ -365,7 +365,7 @@ describe('technitium DNS pipeline', () => {
   // APP record. Assert per-zone resolution of that name:
   //   - protected zones (dmz, app) querying the resolver directly → caddy's dmz IP
   //     (protected↔protected is NOT NAT'd, so the resolver sees the real source).
-  //   - `internal` querying via the DNS-ingress IP (source preserved as 192.168.x)
+  //   - `internal` querying via the DNS-ingress IP (source preserved as an internal-zone address)
   //     → no protected view → natIp default.
   test('split-horizon: protected zones resolve to caddy dmz IP; internal resolves to natIp', async () => {
     requireStage('technitium');
@@ -395,7 +395,7 @@ describe('technitium DNS pipeline', () => {
       expected: CADDY_DMZ_IP,
     });
 
-    // internal → DNS-ingress DNAT → resolver (source preserved as 192.168.x) → no
+    // internal → DNS-ingress DNAT → resolver (source preserved as an internal-zone address) → no
     // protected view → natIp default.
     expect(dnsIngressIp).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
     progress('asserting internalDevice → natIp (via DNS-ingress DNAT)', 'internal answer correct');
@@ -450,9 +450,9 @@ describe('technitium DNS pipeline', () => {
       await net.celilo('module import homebridge');
       await net.celilo('module config set homebridge hostname homebridge');
       // No target_ip pin: a machine deploy now resolves target_ip to the
-      // machine's OWN IP (10.0.20.20), not an IPAM zone IP (ISS-0008 fixed).
+      // machine's OWN IP (10.226.20.20), not an IPAM zone IP (ISS-0008 fixed).
       // The assertions below check that exact address — they'd catch a
-      // regression to the old IPAM-allocated behavior (10.0.20.10).
+      // regression to the old IPAM-allocated behavior (10.226.20.10).
 
       progress('deploying homebridge (after the resolver)', 'homebridge deployed');
       await net.celilo('module deploy homebridge', 180_000);

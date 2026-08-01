@@ -7,10 +7,10 @@
  * forgejo. Pure fan-out.
  *
  * Topology (ISS-0156: resolver now lives in the dmz):
- *   dns-int    10.0.10.53       dmz zone     — runs knot+unbound
- *   dmz-fleet  10.0.10.20       dmz zone     — should get resolv.conf
- *   app-fleet  10.0.20.20       app zone     — should get resolv.conf
- *   sec-fleet  10.0.30.20       secure zone  — should get resolv.conf
+ *   dns-int    10.226.10.53       dmz zone     — runs knot+unbound
+ *   dmz-fleet  10.226.10.20       dmz zone     — should get resolv.conf
+ *   app-fleet  10.226.20.20       app zone     — should get resolv.conf
+ *   sec-fleet  10.226.30.20       secure zone  — should get resolv.conf
  *
  * What the test proves:
  *   1. The knot module imports cleanly with --accept-aspects (SC2).
@@ -18,7 +18,7 @@
  *      detects the approved aspect (SC4) and fans it out (SC3) to
  *      every non-api_only system in the declared zones.
  *   3. Each fleet system's /etc/resolv.conf contains
- *      `nameserver 10.0.10.53` (the knot server's dmz IP), pushed by
+ *      `nameserver 10.226.10.53` (the knot server's dmz IP), pushed by
  *      the dns-client-config role. All three fleet systems are in
  *      PROTECTED zones (dmz/app/secure), so the aspect points them at
  *      knot_server_ip directly (only the `internal` zone would use the
@@ -42,13 +42,13 @@ const IPTABLES_MODULE_DIR = join(import.meta.dir, '..', '..', 'iptables');
 const DOMAIN = 'iamtheinternet.org';
 // The resolver lives in the dmz now (ISS-0156). Every protected-zone fleet
 // system gets this dmz IP as its nameserver via the aspect.
-const DNS_IP = '10.0.10.53';
+const DNS_IP = '10.226.10.53';
 const TSIG_KEY = 'Y2VsaWxvLWFzcGVjdC1mYW5vdXQtdGVzdC1rZXk=';
 
 const FLEET_SYSTEMS = [
-  { hostname: 'dmz-fleet', ip: '10.0.10.20', zone: 'dmz' },
-  { hostname: 'app-fleet', ip: '10.0.20.20', zone: 'app' },
-  { hostname: 'sec-fleet', ip: '10.0.30.20', zone: 'secure' },
+  { hostname: 'dmz-fleet', ip: '10.226.10.20', zone: 'dmz' },
+  { hostname: 'app-fleet', ip: '10.226.20.20', zone: 'app' },
+  { hostname: 'sec-fleet', ip: '10.226.30.20', zone: 'secure' },
 ];
 
 describe('base-module aspect fan-out (knot-unbound-internal)', () => {
@@ -69,9 +69,9 @@ describe('base-module aspect fan-out (knot-unbound-internal)', () => {
     try {
       // dns-int and dmz-fleet are both in the dmz, so they go in one .dmz({...}).
       net = await network()
-        .dmz({ 'dns-int': DNS_IP, 'dmz-fleet': '10.0.10.20' })
-        .app({ 'app-fleet': '10.0.20.20' })
-        .secure({ 'sec-fleet': '10.0.30.20' })
+        .dmz({ 'dns-int': DNS_IP, 'dmz-fleet': '10.226.10.20' })
+        .app({ 'app-fleet': '10.226.20.20' })
+        .secure({ 'sec-fleet': '10.226.30.20' })
         .start();
 
       // Honest model: the firewall provides the dmz, app, and secure

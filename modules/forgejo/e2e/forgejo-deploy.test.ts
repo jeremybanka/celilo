@@ -6,10 +6,10 @@
  * exposed via the firewall. Phase 1.6 of openspec/specs/forgejo-runner/spec.md.
  *
  * Topology: direct-internet (fw-main only, no greenwave)
- *   fw-main    192.168.0.254   iptables NAT + external routing
- *   caddy      10.0.10.10      DMZ, reverse-proxies forgejo.<domain>
- *   authentik  10.0.20.30      app zone, IDP (OIDC issuer)
- *   forgejo    10.0.20.42      app zone, git forge
+ *   fw-main    10.226.1.254   iptables NAT + external routing
+ *   caddy      10.226.10.10      DMZ, reverse-proxies forgejo.<domain>
+ *   authentik  10.226.20.30      app zone, IDP (OIDC issuer)
+ *   forgejo    10.226.20.42      app zone, git forge
  *
  * Dependency order:
  *   namecheap → iptables → caddy → authentik → forgejo
@@ -80,14 +80,14 @@ const PEBBLE_CERT = '/usr/local/share/ca-certificates/pebble-acme-root.crt';
 // ISS-0156: the internal resolver now lives in the dmz (a PROTECTED zone) so it
 // can see each querying client's real source IP for source-based split-horizon
 // views — well-known.ts enforces required_zone='dmz' for dns_internal. A dmz IP
-// that doesn't collide with caddy (10.0.10.10) or forgejo-runner (10.0.10.20).
-const DNS_INT_IP = '10.0.10.53';
-const FORGEJO_IP = '10.0.20.42';
-const RUNNER_IP = '10.0.10.20';
+// that doesn't collide with caddy (10.226.10.10) or forgejo-runner (10.226.10.20).
+const DNS_INT_IP = '10.226.10.53';
+const FORGEJO_IP = '10.226.20.42';
+const RUNNER_IP = '10.226.10.20';
 // Firewall NAT IP — the LAN-reachable ingress git-ssh.<fqdn> resolves to
 // (ISS-0094/0111). The firewall DNATs <nat_ip>:2222 → forgejo:2222.
-const FW_NAT_IP = '192.168.0.253';
-const AUTHENTIK_IP = '10.0.20.30';
+const FW_NAT_IP = '10.226.1.253';
+const AUTHENTIK_IP = '10.226.20.30';
 const TSIG_KEY = 'Y2VsaWxvLWZvcmdlam8tdGVzdC10c2lnLWtleQ==';
 
 const ADMIN_EMAIL = `admin@${DOMAIN}`;
@@ -140,7 +140,7 @@ describe('forgejo deploy', () => {
         // ISS-0156: dns-int joins caddy + forgejo-runner in the dmz (PROTECTED
         // zone) so the resolver sees real client source IPs for split-horizon
         // views; well-known.ts enforces dns_internal's required_zone='dmz'.
-        .dmz({ caddy: '10.0.10.10', 'forgejo-runner': RUNNER_IP, 'dns-int': DNS_INT_IP })
+        .dmz({ caddy: '10.226.10.10', 'forgejo-runner': RUNNER_IP, 'dns-int': DNS_INT_IP })
         .app({ authentik: AUTHENTIK_IP, forgejo: FORGEJO_IP })
         .start();
 
@@ -169,7 +169,7 @@ describe('forgejo deploy', () => {
       await net.deployFirewall({ zones: ['dmz', 'app', 'secure'] });
 
       progress('adding machines', 'machines added');
-      await net.celilo('machine add 10.0.10.10 --ssh-user root');
+      await net.celilo('machine add 10.226.10.10 --ssh-user root');
       // Earmark the app-zone machines so the infrastructure selector picks
       // the right host for each module. Two machines in the same zone
       // without earmarks would race.

@@ -68,7 +68,7 @@ const tlsOptions = (() => {
 
 // Bind to internal interface only (like a real router's management UI)
 // The external interface should only handle port-forwarded traffic via iptables
-const BIND_HOST = process.env.ROUTER_BIND_HOST || '192.168.0.1';
+const BIND_HOST = process.env.ROUTER_BIND_HOST || '10.226.1.1';
 
 const server = Bun.serve({
   port: PORT,

@@ -7,9 +7,9 @@
  * openspec/specs/management-server-backup/spec.md's P5 prerequisite.
  *
  * Topology: direct-internet (fw-main only, no greenwave)
- *   fw-main      192.168.0.254   iptables NAT + external routing
- *   caddy        10.0.10.10      DMZ — TLS terminator + reverse proxy
- *   apt-repo     10.0.20.50      app zone — reprepro + apt-publish Bun server
+ *   fw-main      10.226.1.254   iptables NAT + external routing
+ *   caddy        10.226.10.10      DMZ — TLS terminator + reverse proxy
+ *   apt-repo     10.226.20.50      app zone — reprepro + apt-publish Bun server
  *
  * The "fresh Ubuntu install client" is fw-ext (the firewall's external-
  * side container, Ubuntu 22.04 with apt). Using fw-ext sidesteps
@@ -108,8 +108,8 @@ describe('celilo-apt-repo deploy', () => {
 
       net = await network()
         .topology('direct-internet')
-        .dmz({ caddy: '10.0.10.10' })
-        .app({ 'apt-repo': '10.0.20.50' })
+        .dmz({ caddy: '10.226.10.10' })
+        .app({ 'apt-repo': '10.226.20.50' })
         .observe('publicInternet')
         .start();
 
@@ -122,8 +122,8 @@ describe('celilo-apt-repo deploy', () => {
       await net.deployFirewall({ zones: ['dmz', 'app'] });
 
       progress('adding machines', 'machines added');
-      await net.celilo('machine add 10.0.10.10 --ssh-user root');
-      await net.celilo('machine add 10.0.20.50 --ssh-user root --earmark celilo-apt-repo');
+      await net.celilo('machine add 10.226.10.10 --ssh-user root');
+      await net.celilo('machine add 10.226.20.50 --ssh-user root --earmark celilo-apt-repo');
 
       progress('importing modules', 'modules imported');
       await net.celilo('module import namecheap');

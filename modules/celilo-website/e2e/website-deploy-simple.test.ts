@@ -2,8 +2,8 @@
  * E2E test: celilo-website deploys an Astro static site via Caddy's public_web capability.
  *
  * Topology: direct-internet (fw-main only, no greenwave)
- *   fw-main  192.168.0.254   iptables NAT + external routing
- *   caddy    10.0.10.10      DMZ, serves the static site
+ *   fw-main  10.226.1.254   iptables NAT + external routing
+ *   caddy    10.226.10.10      DMZ, serves the static site
  *
  * Dependency order: namecheap → iptables → caddy → celilo-website
  *
@@ -41,7 +41,7 @@ describe('celilo-website deploy', () => {
     try {
       net = await network()
         .topology('direct-internet')
-        .dmz({ caddy: '10.0.10.10' })
+        .dmz({ caddy: '10.226.10.10' })
         .observe('publicInternet')
         .start();
 
@@ -54,7 +54,7 @@ describe('celilo-website deploy', () => {
       await net.deployFirewall({ zones: ['dmz'] });
 
       progress('adding machines', 'machines added');
-      await net.celilo('machine add 10.0.10.10 --ssh-user root');
+      await net.celilo('machine add 10.226.10.10 --ssh-user root');
 
       progress('importing modules', 'modules imported');
       await net.celilo('module import namecheap');

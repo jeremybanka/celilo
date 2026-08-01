@@ -348,7 +348,7 @@ verify https://www.iamtheinternet.org responds OK from fw-ext
 celilo module remove caddy --force
 assert state has been cleaned:
   - no DNAT rule for caddy's port 80/443 on fw-main
-    (`iptables -t nat -L -n` returns no entries to 10.0.10.10:80|443)
+    (`iptables -t nat -L -n` returns no entries to 10.226.10.10:80|443)
   - caddy systemd service stopped (or container shut down)
   - /var/lib/caddy/.local/share/caddy/certificates/ is empty
   - public DNS for www.iamtheinternet.org is unchanged

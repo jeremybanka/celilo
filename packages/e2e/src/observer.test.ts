@@ -67,36 +67,36 @@ describe('normalizeObservers + vantageContainer', () => {
 describe('observer transport — parsing + container targeting', () => {
   test('resolve(system) parses getent first column and targets the right observer', async () => {
     const { handle, calls } = fakeHandle((_c, cmd) =>
-      cmd.startsWith('getent') ? { stdout: '192.168.0.253  www.iamtheinternet.org' } : {},
+      cmd.startsWith('getent') ? { stdout: '10.226.1.253  www.iamtheinternet.org' } : {},
     );
     const t = createObserverTransport(handle);
     const r = await t.resolve({ from: 'internalDevice', name: 'www.iamtheinternet.org', method: 'system' });
-    expect(r.ips).toEqual(['192.168.0.253']);
+    expect(r.ips).toEqual(['10.226.1.253']);
     expect(calls[0].container).toBe('observer-internal');
   });
 
   test('resolve(dns) with explicit server', async () => {
-    const { handle, calls } = fakeHandle((_c, cmd) => (cmd.includes('dig') ? { stdout: '10.0.10.10\n' } : {}));
+    const { handle, calls } = fakeHandle((_c, cmd) => (cmd.includes('dig') ? { stdout: '10.226.10.10\n' } : {}));
     const t = createObserverTransport(handle);
-    const r = await t.resolve({ from: 'dmzSystem', name: 'auth.x', method: 'dns', server: '192.168.0.10' });
-    expect(r.ips).toEqual(['10.0.10.10']);
-    expect(calls[0].cmd).toContain('@192.168.0.10');
+    const r = await t.resolve({ from: 'dmzSystem', name: 'auth.x', method: 'dns', server: '10.226.1.10' });
+    expect(r.ips).toEqual(['10.226.10.10']);
+    expect(calls[0].cmd).toContain('@10.226.1.10');
   });
 
   test('resolve(hostfiles) parses /etc/hosts first column', async () => {
     const { handle } = fakeHandle((_c, cmd) =>
-      cmd.startsWith('grep -F') ? { stdout: '10.0.10.10 auth.iamtheinternet.org' } : {},
+      cmd.startsWith('grep -F') ? { stdout: '10.226.10.10 auth.iamtheinternet.org' } : {},
     );
     const t = createObserverTransport(handle);
     const r = await t.resolve({ from: 'dmzSystem', name: 'auth.iamtheinternet.org', method: 'hostfiles' });
-    expect(r.ips).toEqual(['10.0.10.10']);
+    expect(r.ips).toEqual(['10.226.10.10']);
   });
 
   test('tcpConnect maps the container exit code', async () => {
     const { handle } = fakeHandle((_c, cmd) => ({ exitCode: cmd.includes('443') ? 0 : 1 }));
     const t = createObserverTransport(handle);
-    expect((await t.tcpConnect({ from: 'internalDevice', host: '192.168.0.253', port: 443 })).connected).toBe(true);
-    expect((await t.tcpConnect({ from: 'internalDevice', host: '10.0.10.10', port: 22 })).connected).toBe(false);
+    expect((await t.tcpConnect({ from: 'internalDevice', host: '10.226.1.253', port: 443 })).connected).toBe(true);
+    expect((await t.tcpConnect({ from: 'internalDevice', host: '10.226.10.10', port: 22 })).connected).toBe(false);
   });
 
   test('httpsRequest parses cert (CN/issuer/SAN/selfSigned) + status', async () => {
@@ -140,10 +140,10 @@ describe('host-shell footgun guard', () => {
     const { handle, calls } = fakeHandle(() => ({ stdout: '200', exitCode: 0 }));
     const t = createObserverTransport(handle);
     await t.resolve({ from: 'internalDevice', name: 'www.x', method: 'system' });
-    await t.resolve({ from: 'internalDevice', name: 'www.x', method: 'dns', server: '192.168.0.10' });
+    await t.resolve({ from: 'internalDevice', name: 'www.x', method: 'dns', server: '10.226.1.10' });
     await t.resolve({ from: 'internalDevice', name: 'www.x', method: 'hostfiles' });
-    await t.tcpConnect({ from: 'internalDevice', host: '10.0.10.10', port: 443 });
-    await t.ping({ from: 'internalDevice', target: '192.168.0.253' });
+    await t.tcpConnect({ from: 'internalDevice', host: '10.226.10.10', port: 443 });
+    await t.ping({ from: 'internalDevice', target: '10.226.1.253' });
     await t.httpsRequest({ from: 'internalDevice', url: 'https://www.x' });
     await t.inspectResolution({ from: 'internalDevice', name: 'www.x' });
     expect(calls.length).toBeGreaterThan(0);

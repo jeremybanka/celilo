@@ -9,7 +9,7 @@
  *     protected↔protected is NOT NAT'd, so the resolver sees the real source)
  *   - from `internal` (no route into the 10-net) → the firewall natIp, reached
  *     via a dedicated DNS-ingress DNAT (which preserves the client source, so the
- *     resolver sees 192.168.x → no protected view → natIp default)
+ *     resolver sees an internal-zone address → no protected view → natIp default)
  *
  * The app→resolver assertion is the load-bearing one: it crosses fw-main yet must
  * preserve the source (no NAT between protected zones), proving the architecture.
@@ -39,9 +39,9 @@ const IPTABLES_MODULE_DIR = join(import.meta.dir, '..', '..', 'iptables');
 
 const DOMAIN = 'iamtheinternet.org';
 const FRONTED_HOST = `www.${DOMAIN}`;
-const DNS_DMZ_IP = '10.0.10.53'; // resolver now lives in the dmz (protected zone)
-const CADDY_DMZ_IP = '10.0.10.10'; // caddy's dmz address = its zoneRoutableValue
-const APP_PROBE_IP = '10.0.20.20'; // placeholder so the app network exists for the appSystem vantage
+const DNS_DMZ_IP = '10.226.10.53'; // resolver now lives in the dmz (protected zone)
+const CADDY_DMZ_IP = '10.226.10.10'; // caddy's dmz address = its zoneRoutableValue
+const APP_PROBE_IP = '10.226.20.20'; // placeholder so the app network exists for the appSystem vantage
 const NAT_IP = internalNatIp(); // firewall natIp = the `internal`-zone answer
 const TSIG_KEY = 'Y2VsaWxvLWludGVybmFsLWRucy10ZXN0LWtleQ==';
 
@@ -162,7 +162,7 @@ describe('split-horizon views: per-zone resolution of a caddy-fronted hostname',
       expected: CADDY_DMZ_IP,
     });
 
-    // internal → DNS-ingress DNAT → resolver (source preserved as 192.168.x) → no
+    // internal → DNS-ingress DNAT → resolver (source preserved as an internal-zone address) → no
     // protected view → natIp default.
     expect(dnsIngressIp).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
     progress('asserting internalDevice → natIp (via DNS-ingress DNAT)', 'internal answer correct');

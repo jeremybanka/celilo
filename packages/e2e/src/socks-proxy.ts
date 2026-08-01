@@ -17,7 +17,7 @@ export interface SocksProxyOptions {
    *   ACME, Caddy host routing). Recommended for tests that need to
    *   simulate what a real user sees.
    * - 'internal': operator-on-LAN view, attaches to the internal zone,
-   *   uses split-horizon DNS (192.168.0.10) so iamtheinternet.org resolves
+   *   uses split-horizon DNS (10.226.1.10) so iamtheinternet.org resolves
    *   to caddy's internal IP directly. Useful for debugging — reaches all
    *   zones via the firewall.
    */
@@ -65,7 +65,7 @@ const VANTAGE_CONFIGS: Record<SocksProxyVantage, VantageConfig> = {
   },
   internal: {
     network: 'internal',
-    ip: '192.168.0.150',
+    ip: '10.226.1.150',
   },
 };
 

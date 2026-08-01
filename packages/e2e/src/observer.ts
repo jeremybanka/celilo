@@ -45,8 +45,8 @@ export interface ObserverPlacement {
 // — the firewall to the segmented zones — NOT the LAN's default route, which is the home
 // router below. A faithful internalDevice routes its default via the home router and has
 // NO route to the segmented zones, so a dmz/app/secure container IP is unreachable.
-const HOME_ROUTER = '192.168.0.1';
-const INTERNAL_RESOLVER = '192.168.0.10';
+const HOME_ROUTER = '10.226.1.1';
+const INTERNAL_RESOLVER = '10.226.1.10';
 const PUBLIC_RESOLVER = '100.100.0.1';
 const INTERNET_GATEWAY = '100.64.0.1'; // fw-ext, on internet-external
 
@@ -64,7 +64,7 @@ export const OBSERVER_PLACEMENTS: Record<Exclude<Vantage, 'management'>, Observe
   internalDevice: {
     service: 'observer-internal',
     network: 'internal',
-    ip: '192.168.0.211', // a LAN host (dhcp range is .200-.220; dhcp-client is .210)
+    ip: '10.226.1.211', // a LAN host (dhcp range is .200-.220; dhcp-client is .210)
     gateway: HOME_ROUTER,
     interZoneRoutes: false,
     // Identical DNS to the management box on purpose: the only difference vs management

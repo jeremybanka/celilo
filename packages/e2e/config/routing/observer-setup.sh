@@ -28,9 +28,9 @@ ip route add default via "${GATEWAY}"
 # A real consumer vantage NEVER has these — that is the whole point. Present only so a
 # `management`-style all-VLAN box can be modelled deliberately.
 if [ "${INTERZONE}" = "1" ]; then
-  ip route add 10.0.10.0/24 via 192.168.0.254 2>/dev/null || true  # dmz via fw-main
-  ip route add 10.0.20.0/24 via 192.168.0.254 2>/dev/null || true  # app via fw-main
-  ip route add 10.0.30.0/24 via 192.168.0.254 2>/dev/null || true  # secure via fw-main
+  ip route add 10.226.10.0/24 via 10.226.1.254 2>/dev/null || true  # dmz via fw-main
+  ip route add 10.226.20.0/24 via 10.226.1.254 2>/dev/null || true  # app via fw-main
+  ip route add 10.226.30.0/24 via 10.226.1.254 2>/dev/null || true  # secure via fw-main
 fi
 
 # --- Resolver ---

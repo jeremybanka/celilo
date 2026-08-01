@@ -65,7 +65,7 @@ describe('caddy multi-hostname deploy', () => {
     await net.deployFirewall({ zones: ['dmz'] });
 
     progress('adding machines', 'machines added');
-    await net.celilo('machine add 10.0.10.10 --ssh-user root');
+    await net.celilo('machine add 10.226.10.10 --ssh-user root');
 
     progress('importing modules', 'modules imported');
     await net.celilo('module import namecheap');

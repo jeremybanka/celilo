@@ -8,8 +8,8 @@
  * out an unrelated hostname's routes or cert along with the removed one.
  *
  * Topology: direct-internet (fw-main only, no greenwave)
- *   fw-main  192.168.0.254   iptables NAT + external routing
- *   caddy    10.0.10.10      DMZ, serves both domains
+ *   fw-main  10.226.1.254   iptables NAT + external routing
+ *   caddy    10.226.10.10      DMZ, serves both domains
  *
  * Layout under test:
  *   https://iamtheinternet.org/       celilo-website   (untouched throughout)
@@ -87,7 +87,7 @@ describe('caddy route lifecycle across two hostnames', () => {
 
   test('stage 1: deploy the website on one domain and both hello sites on another', async () => {
     try {
-      net = await network().topology('direct-internet').dmz({ caddy: '10.0.10.10' }).start();
+      net = await network().topology('direct-internet').dmz({ caddy: '10.226.10.10' }).start();
 
       progress('publishing modules to e2e registry', 'modules published');
       await net.publishModule(WEBSITE_DIR);
@@ -98,7 +98,7 @@ describe('caddy route lifecycle across two hostnames', () => {
       await net.deployFirewall({ zones: ['dmz'] });
 
       progress('adding machines', 'machines added');
-      await net.celilo('machine add 10.0.10.10 --ssh-user root');
+      await net.celilo('machine add 10.226.10.10 --ssh-user root');
 
       progress('importing modules', 'modules imported');
       await net.celilo('module import namecheap');

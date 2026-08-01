@@ -3,8 +3,14 @@ import { join } from 'node:path';
 import { stringify } from 'yaml';
 import { normalizeObservers, observerEnv, observerPlacement } from './observer';
 import { SIMULATOR_IPS } from './simulator-ips';
-import type { MachineSpec, NetworkConfig, TopologyPreset } from './types';
-import { ZONE_GATEWAYS } from './types';
+import type { MachineSpec, NetworkConfig, TopologyPreset, Zone } from './types';
+import {
+  ZONE_GATEWAYS,
+  ZONE_SUBNETS,
+  greenwaveRouterIp,
+  internalResolverIp,
+  zoneIp,
+} from './types';
 
 /**
  * Volumes for the registry container. Picks between source-bootstrap and
@@ -50,6 +56,15 @@ function networkDef(subnet: string, gateway: string) {
     driver_opts: NETWORK_DRIVER_OPTS,
     ipam: { config: [{ subnet, gateway }] },
   };
+}
+
+/**
+ * A zone's bridge, derived entirely from the address plan in `types.ts`. The
+ * bridge itself takes `.250` (Docker's own gateway address on the network — NOT
+ * the routing gateway, which is the firewall at `ZONE_GATEWAYS[zone]`).
+ */
+function zoneNetworkDef(zone: Zone) {
+  return networkDef(ZONE_SUBNETS[zone], zoneIp(zone, 250));
 }
 
 /**
@@ -117,19 +132,29 @@ export const SHARED_NETWORKS = {
  * where celilo-mgr itself lives, mirroring the production topology the suite
  * previously could not express.
  */
-const SECURE_MGMT_SUBNET = '10.0.120.0/24';
-const SECURE_MGMT_GATEWAY = '10.0.120.1';
-const SECURE_MGMT_MANAGEMENT_IP = '10.0.120.100';
+const SECURE_MGMT_GATEWAY = ZONE_GATEWAYS['secure-mgmt'];
+const SECURE_MGMT_MANAGEMENT_IP = zoneIp('secure-mgmt', 100);
+
+/**
+ * The zones fw-main routes between WITHOUT NAT, so the dmz-resident resolver
+ * sees each client's real zone (source-based split-horizon, ISS-0156).
+ * `internal` is deliberately absent: a LAN device's query must arrive SNAT'd to
+ * a zone-gateway address so it matches the passthrough view and gets the natIp
+ * answer, not the protected one.
+ */
+const PROTECTED_SUBNETS = (['dmz', 'app', 'secure', 'secure-mgmt'] as const)
+  .map((zone) => ZONE_SUBNETS[zone])
+  .join(' ');
 
 function defaultTopologyServices(): Record<string, unknown> {
   return {
     'fw-main': baseService({
       build: { context: '.', dockerfile: 'docker/Dockerfile.firewall' },
       networks: {
-        internal: { ipv4_address: '192.168.0.254' },
-        dmz: { ipv4_address: '10.0.10.1' },
-        app: { ipv4_address: '10.0.20.1' },
-        secure: { ipv4_address: '10.0.30.1' },
+        internal: { ipv4_address: ZONE_GATEWAYS.internal },
+        dmz: { ipv4_address: ZONE_GATEWAYS.dmz },
+        app: { ipv4_address: ZONE_GATEWAYS.app },
+        secure: { ipv4_address: ZONE_GATEWAYS.secure },
       },
       cap_add: ['NET_ADMIN', 'SYS_ADMIN'],
       // A firewall may also terminate a VPN (the admin tunnel the `wireguard`
@@ -138,11 +163,12 @@ function defaultTopologyServices(): Record<string, unknown> {
       devices: ['/dev/net/tun'],
       sysctls: ROUTER_SYSCTLS,
       volumes: ['ssh-keys:/ssh-keys:ro'],
+      environment: { PROTECTED_SUBNETS },
     }),
     'fw-isp': baseService({
       build: { context: '.', dockerfile: 'docker/Dockerfile.greenwave-sim' },
       networks: {
-        internal: { ipv4_address: '192.168.0.1' },
+        internal: { ipv4_address: greenwaveRouterIp() },
         'isp-external': { ipv4_address: '100.100.0.100' },
       },
       cap_add: ['NET_ADMIN', 'SYS_ADMIN'],
@@ -166,10 +192,10 @@ function directInternetTopologyServices(): Record<string, unknown> {
     'fw-main': baseService({
       build: { context: '.', dockerfile: 'docker/Dockerfile.firewall' },
       networks: {
-        internal: { ipv4_address: '192.168.0.254' },
-        dmz: { ipv4_address: '10.0.10.1' },
-        app: { ipv4_address: '10.0.20.1' },
-        secure: { ipv4_address: '10.0.30.1' },
+        internal: { ipv4_address: ZONE_GATEWAYS.internal },
+        dmz: { ipv4_address: ZONE_GATEWAYS.dmz },
+        app: { ipv4_address: ZONE_GATEWAYS.app },
+        secure: { ipv4_address: ZONE_GATEWAYS.secure },
         'isp-external': { ipv4_address: '100.100.0.100' },
       },
       cap_add: ['NET_ADMIN', 'SYS_ADMIN'],
@@ -179,6 +205,7 @@ function directInternetTopologyServices(): Record<string, unknown> {
       devices: ['/dev/net/tun'],
       sysctls: ROUTER_SYSCTLS,
       volumes: ['ssh-keys:/ssh-keys:ro'],
+      environment: { PROTECTED_SUBNETS },
     }),
     // No fw-isp — fw-main handles external routing directly
   };
@@ -379,15 +406,13 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
   // land whether or not the management box shares the network (#436).
   const needsSecureMgmt = mgmtOnOwnNetwork || (config.secureMgmtMachines ?? []).length > 0;
   const networks: Record<string, unknown> = {
-    internal: networkDef('192.168.0.0/24', '192.168.0.250'),
-    dmz: networkDef('10.0.10.0/24', '10.0.10.250'),
-    app: networkDef('10.0.20.0/24', '10.0.20.250'),
-    secure: networkDef('10.0.30.0/24', '10.0.30.250'),
+    internal: zoneNetworkDef('internal'),
+    dmz: zoneNetworkDef('dmz'),
+    app: zoneNetworkDef('app'),
+    secure: zoneNetworkDef('secure'),
     // Only when celilo-mgr lives off the internal LAN — keeps the default
     // topology's generated compose byte-identical for every existing test.
-    ...(needsSecureMgmt
-      ? { 'secure-mgmt': networkDef(SECURE_MGMT_SUBNET, '10.0.120.250') }
-      : {}),
+    ...(needsSecureMgmt ? { 'secure-mgmt': zoneNetworkDef('secure-mgmt') } : {}),
     'isp-external': networkDef('100.100.0.0/24', '100.100.0.250'),
     // internet-external is owned by shared infra; real-internet is per-test
     // (it just bridges fw-ext ↔ comcast-resolver, no shared service uses it).
@@ -411,7 +436,7 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
 
   // --- Management (always present) ---
   const managementDefaultGw =
-    config.topology === 'direct-internet' ? '192.168.0.254' : '192.168.0.1';
+    config.topology === 'direct-internet' ? ZONE_GATEWAYS.internal : greenwaveRouterIp();
 
   // Pick the management image based on variant. Both branches use
   // `image:` (not `build:`) so docker compose uses the existing tag —
@@ -476,24 +501,27 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
 
   services.management = mgmtOnOwnNetwork
     ? emitManagement(config.managementVariant, SECURE_MGMT_MANAGEMENT_IP, 'secure-mgmt')
-    : emitManagement(config.managementVariant, '192.168.0.100');
+    : emitManagement(config.managementVariant, zoneIp('internal', 100));
 
   if (config.secondaryManagementVariant) {
-    services['celilo-mgr-2'] = emitManagement(config.secondaryManagementVariant, '192.168.0.101');
+    services['celilo-mgr-2'] = emitManagement(
+      config.secondaryManagementVariant,
+      zoneIp('internal', 101),
+    );
   }
 
   // --- Internal split-horizon DNS resolver ---
   // Resolves the test domain to caddy's internal DMZ IP so management can
   // reach it via a direct route rather than through the external interface
   // (hairpin NAT would be needed otherwise). Management already has
-  // nameserver 192.168.0.10 as its primary resolver in /etc/resolv.conf.
+  // `internalResolverIp()` as its primary resolver in /etc/resolv.conf.
   const caddyIp =
     config.dmzMachines.find((m) => m.name === 'caddy')?.ip ??
     config.dmzMachines[0]?.ip ??
-    '10.0.10.10';
+    zoneIp('dmz', 10);
   services['dns-int'] = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.internal-resolver' },
-    networks: { internal: { ipv4_address: '192.168.0.10' } },
+    networks: { internal: { ipv4_address: internalResolverIp() } },
     cap_add: ['NET_ADMIN'],
     environment: {
       CADDY_IP: caddyIp,
@@ -574,7 +602,7 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
   if (config.dhcpClient) {
     services['dhcp-client'] = baseService({
       build: { context: '.', dockerfile: 'docker/Dockerfile.dhcp-client' },
-      networks: { internal: { ipv4_address: '192.168.0.210' } },
+      networks: { internal: { ipv4_address: zoneIp('internal', 210) } },
       cap_add: ['NET_ADMIN'],
     });
   }
@@ -586,7 +614,7 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
   if (config.signalCli) {
     services['signal-cli'] = baseService({
       build: { context: '.', dockerfile: 'docker/Dockerfile.signal-cli' },
-      networks: { internal: { ipv4_address: '192.168.0.90' } },
+      networks: { internal: { ipv4_address: zoneIp('internal', 90) } },
       cap_add: ['NET_ADMIN'],
     });
   }
@@ -608,7 +636,7 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
   if (config.signalSim) {
     services['signal-sim'] = baseService({
       build: { context: '.', dockerfile: 'docker/Dockerfile.signal-sim' },
-      networks: { internal: { ipv4_address: '192.168.0.91' } },
+      networks: { internal: { ipv4_address: zoneIp('internal', 91) } },
       cap_add: ['NET_ADMIN'],
       environment: {
         SIGNAL_ACCOUNT: '+15551234567',
@@ -649,10 +677,10 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
 
 export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): string {
   const networks: Record<string, unknown> = {
-    internal: networkDef('192.168.0.0/24', '192.168.0.250'),
-    dmz: networkDef('10.0.10.0/24', '10.0.10.250'),
-    app: networkDef('10.0.20.0/24', '10.0.20.250'),
-    secure: networkDef('10.0.30.0/24', '10.0.30.250'),
+    internal: zoneNetworkDef('internal'),
+    dmz: zoneNetworkDef('dmz'),
+    app: zoneNetworkDef('app'),
+    secure: zoneNetworkDef('secure'),
     'isp-external': networkDef('100.100.0.0/24', '100.100.0.250'),
     'internet-external': networkDef('100.64.0.0/24', '100.64.0.250'),
     'real-internet': {
@@ -668,11 +696,11 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
   const services: Record<string, unknown> = {};
 
   const managementDefaultGw =
-    config.topology === 'direct-internet' ? '192.168.0.254' : '192.168.0.1';
+    config.topology === 'direct-internet' ? ZONE_GATEWAYS.internal : greenwaveRouterIp();
 
   services.management = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.management' },
-    networks: { internal: { ipv4_address: '192.168.0.100' } },
+    networks: { internal: { ipv4_address: zoneIp('internal', 100) } },
     cap_add: ['NET_ADMIN'],
     volumes: [
       ...(celiloRoot ? [`${celiloRoot}:/celilo`] : []),
@@ -692,10 +720,10 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
   const legacyCaddyIp =
     config.dmzMachines.find((m) => m.name === 'caddy')?.ip ??
     config.dmzMachines[0]?.ip ??
-    '10.0.10.10';
+    zoneIp('dmz', 10);
   services['dns-int'] = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.internal-resolver' },
-    networks: { internal: { ipv4_address: '192.168.0.10' } },
+    networks: { internal: { ipv4_address: internalResolverIp() } },
     cap_add: ['NET_ADMIN'],
     environment: {
       CADDY_IP: legacyCaddyIp,
@@ -831,7 +859,7 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
   if (config.dhcpClient) {
     services['dhcp-client'] = baseService({
       build: { context: '.', dockerfile: 'docker/Dockerfile.dhcp-client' },
-      networks: { internal: { ipv4_address: '192.168.0.210' } },
+      networks: { internal: { ipv4_address: zoneIp('internal', 210) } },
       cap_add: ['NET_ADMIN'],
     });
   }
