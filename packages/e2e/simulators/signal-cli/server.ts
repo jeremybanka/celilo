@@ -113,6 +113,14 @@ function handleSend(id: unknown, params: Record<string, unknown>): Response {
   if (recipients.length === 0) return rpcError(id, -32602, 'No recipient given');
 
   for (const recipient of recipients) {
+    // The linked account is ALWAYS a valid recipient: messaging yourself is
+    // note-to-self, a first-class Signal feature and the default
+    // single-operator setup (design R2) — the route points at the very number
+    // the transport is a secondary device of. Rejecting it as "unregistered"
+    // is something no real daemon does, and it made the note-to-self ack path
+    // untestable end to end: the page could not be sent, so no token ever
+    // reached the operator to reply with.
+    if (recipient === ACCOUNT) continue;
     // Push back like Signal: an unregistered number is a hard failure, not a
     // silent no-op.
     if (KNOWN_RECIPIENTS.size > 0 && !KNOWN_RECIPIENTS.has(recipient)) {
