@@ -37,8 +37,8 @@
     "README.md"
   ],
   "dependencies": {
-    "@celilo/cli-display": "workspace:^",
-    "@celilo/event-bus": "workspace:^",
+    "@celilo/cli-display": "^0.1.9",
+    "@celilo/event-bus": "^0.1.9",
     "yaml": "^2.8.0",
     "zod": "^3.24.1"
   },

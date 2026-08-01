@@ -73,8 +73,8 @@ export function readCapabilitySource(name: string): string | null {
 
 /**
  * Resolve a shipped/authoring doc by trying, in order: the installed
- * `@celilo/cli` root, then the monorepo (`apps/celilo/<name>` then repo-root
- * `<name>`). Returns the text, or null if it can't be found here.
+ * `@celilo/cli` root, then the monorepo (`apps/celilo/<name>`, `reference/<name>`,
+ * then repo-root `<name>`). Returns the text, or null if it can't be found here.
  */
 export function readDoc(name: string): string | null {
   const candidates: string[] = [];
@@ -83,8 +83,7 @@ export function readDoc(name: string): string | null {
   const root = repoRoot();
   if (root) {
     candidates.push(join(root, 'apps/celilo', name));
-    candidates.push(join(root, 'design', name));
-    candidates.push(join(root, 'v2', name));
+    candidates.push(join(root, 'reference', name));
     candidates.push(join(root, name));
   }
   for (const p of candidates) {

@@ -120,7 +120,8 @@ Workflow to make a module "Just Work" the first time it deploys:
 7. When you re-publish after a change, set the version FIRST: bump
    \`manifest.yml#version\` (\`X.Y.Z\`) for any content/behavior change — a bug fix is a
    **patch** (0.1.0 → 0.1.1), new backward-compatible behavior is a **minor**, a
-   breaking change is a **major**. Read **guide://versioning** before you publish.
+   breaking change is a **major**. Read the "Module Versioning" section of
+   **guide://module-development** before you publish.
 
 Rules baked into celilo you must respect (the resources explain each):
 - Modules never import from the celilo backend — only \`@celilo/capabilities\`.
@@ -130,7 +131,7 @@ Rules baked into celilo you must respect (the resources explain each):
 - Versioning: bump \`manifest.yml#version\` for a content change; the \`+N\` suffix is
   an AUTO-assigned build/recipe revision (you never write it), NOT a content bump —
   leaving \`version:\` unchanged on a fix ships \`0.1.0+2\`, which consumers can't
-  require. See **guide://versioning**.`;
+  require. See **guide://module-development**.`;
 
 function main(): void {
   process.stderr.write('[celilo-dev-mcp] ready — module-authoring MCP server\n');

@@ -63,14 +63,6 @@ const DOC_RESOURCES: ResourceEntry[] = [
     load: () => readDoc('GLOSSARY.md'),
   },
   {
-    uri: 'guide://versioning',
-    name: 'Module Versioning',
-    description:
-      'When to bump manifest.yml#version (X.Y.Z) vs the auto-assigned +N recipe revision — read before you publish.',
-    mimeType: 'text/markdown',
-    load: () => readDoc('MODULE_VERSIONING.md'),
-  },
-  {
     uri: 'schema://manifest',
     name: 'manifest.yml JSON Schema',
     description: 'JSON Schema for a module manifest.yml.',
@@ -105,6 +97,11 @@ function allEntries(): ResourceEntry[] {
     hookContractResource(),
     ...KNOWN_CAPABILITY_NAMES.map((n) => capabilityResource(n)),
   ];
+}
+
+/** Every resource URI the server declares, before availability filtering. */
+export function declaredResourceUris(): string[] {
+  return allEntries().map((e) => e.uri);
 }
 
 /** Descriptors for every resource resolvable in this environment (omits unavailable ones). */
