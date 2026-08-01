@@ -66,5 +66,5 @@
 - [x] 8.2 File the `destinationNumber ?? destination` identifier-form risk (#507)
 - [ ] 8.3 Fold in the stale comment at `signal-rpc.test.ts` ("and sync messages" is false since the parse fix) while the file is open
 - [ ] 8.4 `module logs` is read-only but is not in `READ_VERBS`, so it routes on the RW principal — worth its own issue, since changing it alters authz for an existing command
-- [ ] 8.5 Update `CELILO_SUBSYSTEMS.md` for the diagnostic entry point
+- [x] 8.5 Update `CELILO_SUBSYSTEMS.md` for the diagnostic entry point
 - [ ] 8.6 Changeset for the workspace packages touched; module changes are manifest bumps, not changesets

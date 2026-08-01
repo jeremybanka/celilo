@@ -769,6 +769,23 @@ export const COMMANDS: CommandDef[] = [
         ],
       },
       {
+        name: 'journal',
+        description:
+          "Read-only: tail a deployed module's runtime daemon journal on its host (no SSH)",
+        args: [{ name: 'id', description: 'Module ID', completion: 'module_ids' }],
+        flags: [
+          {
+            name: 'unit',
+            description: 'systemd unit or glob (default: <module-id>*)',
+            takesValue: true,
+          },
+          { name: 'lines', description: 'Lines to return (default 100)', takesValue: true },
+          { name: 'since', description: "Time window, e.g. '30 min ago'", takesValue: true },
+          { name: 'grep', description: 'Only lines containing this fixed string', takesValue: true },
+          { name: 'json', description: 'Machine-readable JSON output', takesValue: false },
+        ],
+      },
+      {
         name: 'health',
         description: 'Run health checks on deployed modules',
         args: [{ name: 'id', description: 'Module ID (optional)', completion: 'module_ids' }],

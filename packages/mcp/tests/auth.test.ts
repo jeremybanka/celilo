@@ -13,6 +13,14 @@ test('celilo_apt_upgrade is a write op (RW-only): RO cannot invoke it', () => {
   expect(RO_GRANTS).not.toContain('apt-upgrade');
 });
 
+// The module journal is a READ-ONLY diagnostic (fix-signal-inbound-delivery,
+// Decision 5). It must route on the RO principal — a diagnostic reachable only
+// via the RW key is one an operator won't reach for mid-incident.
+test('celilo_module_journal is a read op (RO-routable)', () => {
+  expect(isReadOnlyPath(['module', 'journal'])).toBe(true);
+  expect(RO_GRANTS).toContain('module:journal');
+});
+
 let dir: string;
 let keyDir: string;
 let configPath: string;
