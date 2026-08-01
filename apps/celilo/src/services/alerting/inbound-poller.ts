@@ -20,7 +20,6 @@ import { loadCapabilityFunctions } from '../../hooks/capability-loader';
 import { createCapturingLogger } from '../../hooks/logger';
 import { type AckResult, acknowledgeAlert } from './ack';
 import { interpretInbound } from './inbound';
-import { parseInterviewAnswer } from './interview-responder';
 import type { NotificationTransport } from './notifier';
 import { composeAckBroadcastBody } from './notifier';
 import { consumeDelivery } from './tokens';
@@ -54,6 +53,8 @@ export interface UnheardMessage {
     | 'wrong_sender'
     | 'ambiguous'
     | 'unrecognised'
+    /** A deploy question was named, but with no value to answer it with. */
+    | 'needs_value'
     /** The token was valid, but the alert it names no longer exists. */
     | 'stale_target';
 }
@@ -157,14 +158,19 @@ export async function pollInbound(db: DbClient, deps: InboundPollDeps): Promise<
 
       // An interview reply IS the answer rather than an acknowledgement —
       // same token table, same sender check, different meaning for the body.
-      if (outcome.delivery.kind === 'interview') {
-        const value = parseInterviewAnswer(message.body, outcome.delivery.token);
-        if (!value || !deps.answerInterview) {
+      // The value was extracted by `interpretInbound`, which is the only place
+      // that knows the delivery's kind; re-parsing it here is what left the
+      // real grammar unreachable for months (#533).
+      if (outcome.action === 'answer') {
+        if (!deps.answerInterview) {
+          // Nothing is attached to publish the answer against, so the question
+          // is still unanswered. Say so rather than consuming the token: the
+          // operator's next attempt has to be able to work.
           report.unheard.push({ senderAddress: message.senderAddress, reason: 'unrecognised' });
           continue;
         }
         consumeDelivery(db, outcome.delivery.id, deps.now());
-        deps.answerInterview(outcome.delivery.targetId, value);
+        deps.answerInterview(outcome.delivery.targetId, outcome.value);
         report.answered++;
         continue;
       }

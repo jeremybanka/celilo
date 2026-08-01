@@ -4,7 +4,6 @@ import {
   decideInterviewDelivery,
   describeQuestion,
   isRefusedFamily,
-  parseInterviewAnswer,
 } from './interview-responder';
 
 const headless = { hasTty: false, hasBidirectionalRoute: true };
@@ -95,37 +94,6 @@ describe('composeInterviewBody', () => {
   test('works without a description', () => {
     const body = composeInterviewBody({ scope: 'caddy', key: 'hostname', token: 'K7QM2X' });
     expect(body).toContain('caddy needs: hostname');
-  });
-});
-
-describe('parseInterviewAnswer', () => {
-  test('takes everything after the token as the answer', () => {
-    expect(parseInterviewAnswer('K7QM2X www.example.com', 'K7QM2X')).toBe('www.example.com');
-  });
-
-  test('is case-insensitive on the token', () => {
-    expect(parseInterviewAnswer('k7qm2x www.example.com', 'K7QM2X')).toBe('www.example.com');
-  });
-
-  // An answer may legitimately contain spaces and punctuation. Second-guessing
-  // it would corrupt exactly the values that are painful to retype.
-  test('preserves an answer containing spaces and punctuation verbatim', () => {
-    expect(parseInterviewAnswer('K7QM2X my value: with, punctuation', 'K7QM2X')).toBe(
-      'my value: with, punctuation',
-    );
-  });
-
-  test('an answer that looks like a verb is still an answer', () => {
-    expect(parseInterviewAnswer('K7QM2X resolve', 'K7QM2X')).toBe('resolve');
-  });
-
-  test('a token with no value is not an answer', () => {
-    expect(parseInterviewAnswer('K7QM2X', 'K7QM2X')).toBeNull();
-    expect(parseInterviewAnswer('K7QM2X   ', 'K7QM2X')).toBeNull();
-  });
-
-  test('a different token does not match', () => {
-    expect(parseInterviewAnswer('ZZZZZZ value', 'K7QM2X')).toBeNull();
   });
 });
 

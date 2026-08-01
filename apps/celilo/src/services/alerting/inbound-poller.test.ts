@@ -391,4 +391,135 @@ describe('pollInbound', () => {
     expect(transportsWithRoutes(db)).toEqual(['signal']);
     expect(wifeRoute.transportModuleId).toBe('signal');
   });
+
+  /**
+   * Answering a deploy question, at the SEAM.
+   *
+   * This is the coverage #533 was missing. `parseInterviewAnswer` was unit
+   * tested and correct; `pollInbound` was unit tested and correct; and an
+   * answer sent in the shape the page asks for was rejected as `unrecognised`
+   * for months, because nothing exercised an interview delivery THROUGH the
+   * poller. Two green units, wrong wiring — the same shape as the ack counter
+   * above.
+   */
+  describe('an answer to a deploy question', () => {
+    const ask = (routeId: string, eventId = '42') =>
+      mintDelivery(db, {
+        kind: 'interview',
+        targetId: eventId,
+        routeId,
+        now: NOW,
+        ttlMs: 60_000,
+      });
+
+    test('is published against the waiting question and counted as answered', async () => {
+      const question = ask(peterRoute.id, '42');
+      const answered: { eventId: string; value: string }[] = [];
+
+      const report = await pollInbound(
+        db,
+        deps([inbound(PETER, `${question.token} admin@example.org`)], {
+          answerInterview: (eventId, value) => answered.push({ eventId, value }),
+        }),
+      );
+
+      expect(answered).toEqual([{ eventId: '42', value: 'admin@example.org' }]);
+      expect(report.answered).toBe(1);
+      // An answer is not an acknowledgement; nothing about an alert moved.
+      expect(report.acked).toBe(0);
+      expect(report.unheard).toEqual([]);
+    });
+
+    test('a value containing spaces survives verbatim', async () => {
+      const question = ask(peterRoute.id);
+      const answered: string[] = [];
+
+      await pollInbound(
+        db,
+        deps([inbound(PETER, `${question.token} my value: with, punctuation`)], {
+          answerInterview: (_id, value) => answered.push(value),
+        }),
+      );
+
+      expect(answered).toEqual(['my value: with, punctuation']);
+    });
+
+    test('the token is consumed, so an answer cannot be replayed', async () => {
+      const question = ask(peterRoute.id);
+      const answered: string[] = [];
+      const withResponder = (body: string) =>
+        pollInbound(
+          db,
+          deps([inbound(PETER, body)], { answerInterview: (_id, v) => answered.push(v) }),
+        );
+
+      await withResponder(`${question.token} first`);
+      const second = await withResponder(`${question.token} second`);
+
+      expect(answered).toEqual(['first']);
+      expect(second.answered).toBe(0);
+      // `unrecognised`, not `unknown_token`: once the token no longer resolves,
+      // `<word> <text>` is indistinguishable from an ordinary sentence, so
+      // celilo declines to assert the operator mistyped a token.
+      expect(second.unheard).toEqual([{ senderAddress: PETER, reason: 'unrecognised' }]);
+    });
+
+    // Naming the question but supplying nothing is its own answer, and the
+    // token must survive so the operator's next attempt can work.
+    test('a token with no value reports needs_value and leaves the token live', async () => {
+      const question = ask(peterRoute.id);
+
+      const first = await pollInbound(
+        db,
+        deps([inbound(PETER, question.token)], { answerInterview: () => {} }),
+      );
+      expect(first.answered).toBe(0);
+      expect(first.unheard).toEqual([{ senderAddress: PETER, reason: 'needs_value' }]);
+
+      const answered: string[] = [];
+      const second = await pollInbound(
+        db,
+        deps([inbound(PETER, `${question.token} admin@example.org`)], {
+          answerInterview: (_id, v) => answered.push(v),
+        }),
+      );
+      expect(second.answered).toBe(1);
+      expect(answered).toEqual(['admin@example.org']);
+    });
+
+    // With no responder attached there is nothing to publish against, so the
+    // question stays unanswered AND the token stays usable.
+    test('with no responder attached the token is not burned', async () => {
+      const question = ask(peterRoute.id);
+
+      const report = await pollInbound(db, deps([inbound(PETER, `${question.token} value`)]));
+      expect(report.answered).toBe(0);
+      expect(report.unheard).toEqual([{ senderAddress: PETER, reason: 'unrecognised' }]);
+
+      const answered: string[] = [];
+      const retry = await pollInbound(
+        db,
+        deps([inbound(PETER, `${question.token} value`)], {
+          answerInterview: (_id, v) => answered.push(v),
+        }),
+      );
+      expect(retry.answered).toBe(1);
+      expect(answered).toEqual(['value']);
+    });
+
+    test('an answer from a number the question was not sent to is refused', async () => {
+      const question = ask(peterRoute.id);
+      const answered: string[] = [];
+
+      const report = await pollInbound(
+        db,
+        deps([inbound(WIFE, `${question.token} admin@example.org`)], {
+          answerInterview: (_id, v) => answered.push(v),
+        }),
+      );
+
+      expect(answered).toEqual([]);
+      expect(report.unheard).toEqual([{ senderAddress: WIFE, reason: 'wrong_sender' }]);
+    });
+  });
 });

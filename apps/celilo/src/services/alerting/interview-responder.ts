@@ -136,23 +136,12 @@ export function composeInterviewBody(input: {
   return lines.join('\n');
 }
 
-/**
- * Extract the answer from an inbound reply.
- *
- * Everything after the token is the value, verbatim and unparsed — an answer
- * may legitimately contain spaces, punctuation, or something that looks like a
- * verb, and second-guessing it would corrupt exactly the values an operator
- * cannot easily retype.
- */
-export function parseInterviewAnswer(body: string, token: string): string | null {
-  const trimmed = body.trim();
-  const upper = trimmed.toUpperCase();
-  const normalisedToken = token.toUpperCase();
-  if (!upper.startsWith(normalisedToken)) return null;
-
-  const answer = trimmed.slice(token.length).trim();
-  return answer.length > 0 ? answer : null;
-}
+// `parseInterviewAnswer` lived here and is gone. It was correct and had the
+// tests to prove it, and it was never reachable: the caller only ran it for a
+// body the ALERT grammar had already accepted, which no real answer ever was
+// (#533). Extraction now happens in `interpretInbound` — the one place that
+// knows a delivery's kind before it parses — so the reply grammar exists once
+// rather than in two halves that could disagree.
 
 /** Severity an interview question is delivered at — never a page-worthy one. */
 export const INTERVIEW_SEVERITY: AlertSeverity = 'warning';
