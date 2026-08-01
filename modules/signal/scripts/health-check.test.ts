@@ -11,10 +11,10 @@
  *   unreachable   the daemon is not there at all.
  */
 
-import type { HealthCheckOutput } from '@celilo/capabilities';
 import { describe, expect, test } from 'bun:test';
-import type { JsonRpcTransport } from './signal-rpc';
+import type { HealthCheckOutput } from '@celilo/capabilities';
 import { rpcEndpoint, runSignalHealthCheck } from './health-check';
+import type { JsonRpcTransport } from './signal-rpc';
 
 const ACCOUNT = '+15551234567';
 
@@ -118,5 +118,55 @@ describe('rpcEndpoint', () => {
 
   test('no system and no override names both ways out', () => {
     expect(() => rpcEndpoint([], 8080)).toThrow(/rpc_endpoint/);
+  });
+});
+
+describe('what the checks claim', () => {
+  const ok: JsonRpcTransport = async () => ({
+    ok: true,
+    status: 200,
+    text: async () => JSON.stringify({ result: [{ number: '+15551234567' }] }),
+  });
+
+  // The rename is the fix. For a week this module reported daemon_responding
+  // while every receive was REFUSED — the name invited "the transport works"
+  // and the check only ever proved "the socket answered".
+  test('the endpoint check is named for what it proves, not for the transport', async () => {
+    const out = await runSignalHealthCheck({
+      endpoint: 'http://x/api/v1/rpc',
+      account: '+15551234567',
+      transport: ok,
+    });
+    const names = out.checks.map((c) => c.name);
+    expect(names).toContain('rpc_endpoint_answers');
+    expect(names).not.toContain('daemon_responding');
+  });
+
+  // A passing check must not let a reader infer readability.
+  test('it says out loud that it does not prove replies can be read', async () => {
+    const out = await runSignalHealthCheck({
+      endpoint: 'http://x/api/v1/rpc',
+      account: '+15551234567',
+      transport: ok,
+    });
+    const endpoint = out.checks.find((c) => c.name === 'rpc_endpoint_answers');
+    expect(endpoint?.message).toMatch(/does NOT prove replies can be read/);
+  });
+
+  // The destructive-probe trap: this hook must never call receive. A probe on
+  // a 15m interval would DRAIN the queue and eat the operator's ack, and it is
+  // destructive only when the transport is HEALTHY (#541).
+  test('never calls receive — a probe would eat the reply it is checking for', async () => {
+    const methods: string[] = [];
+    const spy: JsonRpcTransport = async (_url, init) => {
+      methods.push(JSON.parse(String(init.body)).method);
+      return { ok: true, status: 200, text: async () => JSON.stringify({ result: [] }) };
+    };
+    await runSignalHealthCheck({
+      endpoint: 'http://x/api/v1/rpc',
+      account: '+15551234567',
+      transport: spy,
+    });
+    expect(methods).not.toContain('receive');
   });
 });

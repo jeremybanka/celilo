@@ -140,9 +140,11 @@ describe('deploy interviews over a notification transport', () => {
 
       // `monitor run` prints a summary; the alert it produced is the real
       // surface, and carries the key, severity and message.
-      const alerts = JSON.parse(
-        (await net.celilo('alerts list --json')).stdout.trim() || '[]',
-      ) as { key: string; severity: string; message: string }[];
+      const alerts = JSON.parse((await net.celilo('alerts list --json')).stdout.trim() || '[]') as {
+        key: string;
+        severity: string;
+        message: string;
+      }[];
 
       const link = alerts.find((a) => a.key === 'module:signal/check:account_linked');
       expect(link).toBeDefined();
@@ -152,11 +154,13 @@ describe('deploy interviews over a notification transport', () => {
       expect(link?.severity).toBe('warning');
       expect(link?.message).toContain('not linked yet');
 
-      // The daemon itself is fine — which is only true because the libsignal
+      // The endpoint itself answers — which is only true because the libsignal
       // native we built loaded. Without it there is no daemon to talk to.
-      expect(alerts.some((a) => a.key === 'module:signal/check:daemon_responding')).toBe(
-        false,
-      );
+      // Named rpc_endpoint_answers rather than daemon_responding on purpose:
+      // it proves the socket replies, NOT that celilo can read messages off it
+      // (#541). That distinction is what let a refused-receive daemon report
+      // healthy for a week.
+      expect(alerts.some((a) => a.key === 'module:signal/check:rpc_endpoint_answers')).toBe(false);
       expect(run.stdout).toContain('signal');
 
       progress.done('unlinked account reported');
