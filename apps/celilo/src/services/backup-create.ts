@@ -19,6 +19,7 @@ import { shellEscape } from '../utils/shell';
 import { encryptFileToFile } from './backup-cipher';
 import { buildManifest } from './backup-manifest';
 import { completeBackup, createBackupRecord, failBackup, listBackups } from './backup-metadata';
+import type { BackupSchedule } from './backup-schedule';
 import {
   createStorageProvider,
   getBackupStorage,
@@ -48,7 +49,7 @@ export interface BackupCreateResult {
   error?: string;
 }
 
-export type BackupSchedule = 'hourly' | 'daily' | 'weekly' | 'monthly' | 'manual';
+export type { BackupSchedule } from './backup-schedule';
 
 /**
  * Resolve the target storage destination

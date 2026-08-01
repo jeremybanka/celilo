@@ -158,6 +158,34 @@ describe('register / unregister roundtrip', () => {
     expect(result.registered).toBe(0);
   });
 
+  it('a module with an on_backup hook arms the scheduled backup sweep', () => {
+    // The sweep is a system-level subscriber, not a module one, so it does not
+    // count toward `registered`. It appears the moment the fleet has something
+    // to back up — including on `module update`, which is how a manifest that
+    // newly declares a cadence reaches an already-deployed fleet.
+    const result = registerModuleSubscriptions(
+      baseManifest({ hooks: { on_backup: { script: 'backup.ts' } } }),
+      '/p',
+    );
+    expect(result.registered).toBe(0);
+
+    const bus = openBus({ dbPath, events: defineEvents({}) });
+    try {
+      const row = bus.db
+        .query<{ name: string; pattern: string; handler: string }, []>(
+          'SELECT name, pattern, handler FROM subscribers',
+        )
+        .get();
+      expect(row).toEqual({
+        name: 'celilo-backup-sweep',
+        pattern: 'timer.tick.1h',
+        handler: 'celilo backup sweep',
+      });
+    } finally {
+      bus.close();
+    }
+  });
+
   it('registers each subscription as a row, names scoped to module id', () => {
     const result = registerModuleSubscriptions(
       baseManifest({

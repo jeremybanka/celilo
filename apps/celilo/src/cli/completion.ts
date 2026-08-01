@@ -507,7 +507,17 @@ export async function getCompletions(words: string[], current: number): Promise<
 
   // Backup subcommands
   if (command === 'backup' && currentIndex === 1) {
-    const subcommands = ['create', 'list', 'restore', 'delete', 'prune', 'name', 'import', 'pull'];
+    const subcommands = [
+      'create',
+      'sweep',
+      'list',
+      'restore',
+      'delete',
+      'prune',
+      'name',
+      'import',
+      'pull',
+    ];
     return filterSuggestions(subcommands, args[1] || '');
   }
 
