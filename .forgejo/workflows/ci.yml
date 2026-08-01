@@ -30,17 +30,25 @@ jobs:
       - name: Materialize toolchain (mise -> bun from .mise.toml)
         run: mise install --yes
 
-      # NOT --frozen-lockfile. `bun.lock` is gitignored here, so there is never
-      # one to freeze against — the flag guarded nothing, and its one real
-      # effect was suppressing the lockfile bun would otherwise write. That made
-      # CI the only environment in the project with no `bun.lock`, and
-      # `bun pm pack` refuses to resolve `workspace:` specs without one
-      # ("Failed to resolve workspace version for @celilo/capabilities"). So the
+      # --frozen-lockfile, now that `bun.lock` is COMMITTED and there is
+      # something to freeze against.
+      #
+      # It was removed for a real reason, which no longer applies: the lockfile
+      # used to be gitignored, so the flag guarded nothing and its one effect
+      # was suppressing the lockfile bun would otherwise write. That made CI the
+      # only environment in the project without a `bun.lock`, and `bun pm pack`
+      # refuses to resolve `workspace:` specs without one ("Failed to resolve
+      # workspace version for @celilo/capabilities") — so the
       # no-workspace-specs-in-pack gate died on the pack call in CI while
-      # passing on every dev box, where a plain `bun install` leaves a lockfile.
-      # A plain install costs nothing extra and puts CI on the same footing.
+      # passing on every dev box.
+      #
+      # Committing the lockfile fixes that at the source AND makes the flag
+      # mean something: CI now fails when `package.json` and `bun.lock`
+      # disagree, instead of silently re-resolving and moving on. A committed
+      # lockfile that CI ignores would be worse than none — it would look
+      # authoritative while drifting unobserved.
       - name: Install dependencies
-        run: mise exec -- bun install
+        run: mise exec -- bun install --frozen-lockfile
 
       # Cheap checks first — fail fast. Lint (~200ms) before typecheck (seconds)
       # before the slow unit tests, so a style/type slip kills the PR in seconds.

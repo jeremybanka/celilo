@@ -97,9 +97,13 @@ celilo-data/
 !**/*.yaml
 !**/*.yml
 node_modules/
-bun.lock
 modules/.tmp-module-extract/
 modules/*/scripts/node_modules/
+# Module scripts are standalone packages published as netapps; their lockfiles
+# would pin the @celilo/* versions each module BUNDLES, which is exactly the
+# thing that goes stale independently of the workspace (ISS-0104). The root
+# bun.lock is committed because CI resolves from it; these are not.
+modules/*/scripts/bun.lock
 modules/*/e2e/node_modules/
 apps/celilo/.tmp-module-extract/
 
@@ -119,9 +123,9 @@ dist/
 **/.cursor/
 v2-claude.sh
 
-# Foreign lockfiles — this is a bun repo (bun.lock is canonical). A stray
-# pnpm-lock.yaml makes CI's `bun install --frozen-lockfile` migrate from it and
-# fail (lockfile changed but frozen). Keep it out.
+# Foreign lockfiles — this is a bun repo and bun.lock is canonical AND COMMITTED.
+# A stray pnpm-lock.yaml makes CI's `bun install --frozen-lockfile` migrate from
+# it and fail (lockfile changed but frozen). Keep it out.
 pnpm-lock.yaml
 
 # Generated at prepack from the canonical docs (see packages/mcp-dev-server/package.json#prepack).
