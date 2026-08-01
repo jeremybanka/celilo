@@ -71,8 +71,16 @@ const activeProjects: Set<string> = new Set();
  *
  * NOTE: only tears down per-test projects. Shared infra is managed
  * separately (by the test runner or explicit stopSharedInfra call).
+ *
+ * MUST stay fully synchronous: it runs from an `exit` handler, where the
+ * event loop is already closed and any async work is silently dropped.
  */
 function cleanupOnExit() {
+  // `--keep` / `--reuse` mean the operator wants the stack to survive for
+  // debugging — and they want it MOST after a failure, which is exactly the
+  // path this handler covers. Tearing down here would delete the evidence.
+  if (process.env.CELILO_E2E_KEEP === '1' || process.env.CELILO_E2E_REUSE === '1') return;
+
   for (const project of activeProjects) {
     try {
       execSync(`docker compose -p ${project} down --volumes --remove-orphans`, {
@@ -81,6 +89,7 @@ function cleanupOnExit() {
       });
     } catch {}
   }
+  activeProjects.clear();
   try {
     execSync('docker network prune -f', { timeout: 10_000, stdio: 'pipe' });
   } catch {}
@@ -94,7 +103,25 @@ process.on('SIGINT', () => {
   cleanupOnExit();
   process.exit(1);
 });
-process.on('beforeExit', () => {
+// `exit`, NOT `beforeExit`: the runner always terminates via `process.exit()`
+// (runner.ts ends with `process.exit(failed > 0 ? 1 : 0)`), and `beforeExit`
+// does not fire for an explicit exit — nor after an uncaught throw. So on the
+// FAILURE path, where the test never reaches `handle.stop()`, teardown was
+// never running and the per-test networks leaked.
+//
+// That leak is not confined to the run that caused it. The sim's networks use
+// the same subnets as a real celilo fleet (dmz 10.0.10.0/24, app 10.0.20.0/24,
+// …), so on a host that lives in those subnets — celilo's own forgejo-builder
+// does — a leaked bridge leaves a DUPLICATE route for a production prefix.
+// Traffic from any later container to the real host at that address is routed
+// into the dead simulated network and blackholed. That took out three
+// consecutive release runs, each dying in `git fetch` after a ~132s connect
+// timeout, long after the e2e run that stranded the network had ended.
+//
+// The start-of-run prefix sweep stays as the crash-recovery backstop (it is
+// the only thing that can clean up after SIGKILL); this makes the common case
+// clean up after itself instead of poisoning the next job. See #508.
+process.on('exit', () => {
   cleanupOnExit();
 });
 
