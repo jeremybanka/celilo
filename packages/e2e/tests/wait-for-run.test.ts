@@ -212,8 +212,17 @@ describe('cele2e-wait bin (subprocess)', () => {
   }): string {
     const binDir = join(dir, 'bin');
     mkdirSync(binDir, { recursive: true });
+    // Absolute path, not the bare '@celilo/event-bus' specifier. The stub lives
+    // under tmpdir(), so a bare specifier finds no node_modules on the way up
+    // and bun falls back to AUTO-INSTALL — it was resolving the published
+    // package out of ~/.bun/install/cache, i.e. a registry round-trip on every
+    // spawn, and testing npm's copy of the bus rather than this repo's. That
+    // round-trip is what made the event arrive late enough to burn the helper's
+    // full --timeout-ms under CI load. An absolute path is deterministic and
+    // exercises the workspace source the rest of the suite is asserting about.
+    const busEntry = resolve(import.meta.dir, '..', '..', 'event-bus', 'src', 'index.ts');
     const stub = `#!/usr/bin/env bun
-import { openBus, defineEvents } from '@celilo/event-bus';
+import { openBus, defineEvents } from ${JSON.stringify(busEntry)};
 const runId = process.env.CELE2E_RUN_ID;
 const dbPath = process.env.EVENT_BUS_DB;
 if (!runId || !dbPath) {
@@ -238,13 +247,12 @@ process.exit(${opts.exitCode ?? 0});
   }
 
   /**
-   * 15s, not bun's default 5s. These spawn a bun subprocess that itself waits up
-   * to `--timeout-ms 5000` for the event — so the test's budget equalled the
-   * thing it was measuring, leaving no headroom. Under any CI slowdown the two
-   * 5s clocks collided and bun killed the test mid-spawnSync, reporting a
-   * timeout instead of whatever the helper would have said. Keep the helper at
-   * 5000 (a genuine hang still fails loudly, and fast); give the test room to
-   * hear the answer.
+   * 15s, not bun's default 5s — insurance, not the fix. `spawnSync` blocks, so
+   * a helper that runs its full `--timeout-ms 5000` blocks the test for 5s, and
+   * a 5s test budget then has no room to report what the helper actually said.
+   * The reason the helper ever ran that long was the stub's npm auto-install
+   * (see fakeCele2eDir); with that gone the event arrives in tens of ms. Keep
+   * the helper at 5000 so a genuine hang still fails loudly and fast.
    */
   it('writes structured JSON on stdout for a passing run, exits 0', () => {
     const fakeDir = fakeCele2eDir({
