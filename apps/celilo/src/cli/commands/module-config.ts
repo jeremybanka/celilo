@@ -15,6 +15,42 @@ import { getArg, validateRequiredArgs } from '../parser';
 import type { CommandResult } from '../types';
 
 /**
+ * Operator keys that EVERY module accepts, whether or not its manifest declares
+ * them, with their permitted values.
+ *
+ * These describe how celilo TREATS a module (its CD policy), not how the module
+ * configures itself, so gating them on `variables.owns` had it backwards: it
+ * required each module author to opt into being manageable. The failure was
+ * silent — `upgrade_policy` was declared by no module at all, so
+ * `pickUpgradePolicy()` could only ever read `undefined` and fall back to
+ * `by-semver`, leaving `always-safe` (the ONLY control over unattended-upgrade
+ * risk) permanently unreachable. `auto_upgrade` worked only because lunacycle
+ * happened to declare it. See #515.
+ *
+ * Values are checked at SET time rather than coerced at read time. Both readers
+ * fail OPEN on an unrecognized value — `pickUpgradePolicy()` returns
+ * `by-semver`, which for a patch means fast posture and NO backup. So a typo
+ * like `alwayssafe` would leave the operator believing they had armed the safe
+ * floor while nothing changed. A safety control that fails open on a typo is
+ * worse than no control.
+ */
+export const FRAMEWORK_CONFIG_KEYS: Record<string, readonly string[]> = {
+  auto_upgrade: ['true', 'false'],
+  upgrade_policy: ['by-semver', 'always-safe', 'always-fast'],
+};
+
+/**
+ * PURE (Rule 10.1): validate a framework key's value. Returns an error message,
+ * or null when the key is not a framework key or the value is permitted.
+ */
+export function validateFrameworkConfigValue(key: string, value: string): string | null {
+  const allowed = FRAMEWORK_CONFIG_KEYS[key];
+  if (!allowed) return null;
+  if (allowed.includes(value)) return null;
+  return `Invalid value '${value}' for '${key}'.\n\nAllowed: ${allowed.join(', ')}\n\nRejected rather than coerced: an unrecognized value silently falls back to the PERMISSIVE default (upgrade_policy → by-semver, which skips the pre-deploy backup on a patch), so a typo would look like it took effect.`;
+}
+
+/**
  * Handle module config set command
  *
  * Usage: celilo module config set <module-id> <key> <value>
@@ -54,6 +90,11 @@ export async function handleModuleConfigSet(args: string[]): Promise<CommandResu
     };
   }
 
+  // Framework keys bypass the manifest check entirely — see FRAMEWORK_CONFIG_KEYS.
+  const frameworkError = validateFrameworkConfigValue(key, value);
+  if (frameworkError) return { success: false, error: frameworkError };
+  const isFrameworkKey = key in FRAMEWORK_CONFIG_KEYS;
+
   // Validate key against manifest
   const manifest = module.manifestData as Record<string, unknown>;
   const variables = manifest.variables as
@@ -63,14 +104,15 @@ export async function handleModuleConfigSet(args: string[]): Promise<CommandResu
 
   // Check if key is declared in manifest
   const declaredVar = declaredVars.find((v) => v.name === key);
-  if (!declaredVar) {
+  if (!declaredVar && !isFrameworkKey) {
     const settableKeys = declaredVars
       .filter((v) => v.source !== 'infrastructure')
       .map((v) => v.name)
       .join(', ');
+    const frameworkKeys = Object.keys(FRAMEWORK_CONFIG_KEYS).join(', ');
     return {
       success: false,
-      error: `Invalid config key '${key}' for module ${moduleId}.\n\nValid keys: ${settableKeys || '(none declared)'}`,
+      error: `Invalid config key '${key}' for module ${moduleId}.\n\nValid keys: ${settableKeys || '(none declared)'}\nCelilo-managed keys (any module): ${frameworkKeys}`,
     };
   }
 
@@ -79,7 +121,7 @@ export async function handleModuleConfigSet(args: string[]): Promise<CommandResu
   // variables (vmid, target_ip, target_node, gateway, vlan, lxc_template) are
   // derived by the deploy (IPAM allocates vmid/IP; the container service supplies
   // node/template/gateway/vlan), so a value set here would be ignored.
-  if (declaredVar.source === 'infrastructure') {
+  if (declaredVar?.source === 'infrastructure') {
     return {
       success: false,
       error: `'${key}' is infrastructure-managed by celilo (source: infrastructure) — not operator-settable.\nThe deploy derives it automatically, so a value set here would be silently ignored.\n  • node placement: set the service default for NEW deploys (celilo service reconfigure); move an existing container with 'celilo proxmox migrate' (ISS-0062).\n  • vmid / IP: auto-allocated by IPAM.`,

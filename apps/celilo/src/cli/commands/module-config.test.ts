@@ -11,7 +11,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type DbClient, getDb } from '../../db/client';
 import { modules } from '../../db/schema';
-import { handleModuleConfigSet } from './module-config';
+import { resolveDeployPosture } from '../../services/deploy-posture';
+import {
+  FRAMEWORK_CONFIG_KEYS,
+  handleModuleConfigSet,
+  validateFrameworkConfigValue,
+} from './module-config';
+import { pickUpgradePolicy } from './module-upgrade';
 
 describe('handleModuleConfigSet — infra-key contract (ISS-0069)', () => {
   let tempDir: string;
@@ -74,5 +80,75 @@ describe('handleModuleConfigSet — infra-key contract (ISS-0069)', () => {
       expect(result.error).toContain('app_port');
       expect(result.error).not.toContain('vmid'); // infra keys filtered from the hint
     }
+  });
+
+  // #515: these describe how celilo TREATS a module, so they must not depend on
+  // the module having declared them. `testmod` declares neither — which is the
+  // bug exactly: `upgrade_policy` was declared by NO module, so `always-safe`
+  // (the only control over unattended-upgrade risk) could never be set.
+  test('accepts upgrade_policy on a module that does not declare it', async () => {
+    const result = await handleModuleConfigSet(['testmod', 'upgrade_policy', 'always-safe']);
+    expect(result.success).toBe(true);
+  });
+
+  test('accepts auto_upgrade on a module that does not declare it', async () => {
+    const result = await handleModuleConfigSet(['testmod', 'auto_upgrade', 'true']);
+    expect(result.success).toBe(true);
+  });
+
+  test('rejects a mistyped policy instead of silently falling back to by-semver', async () => {
+    // `pickUpgradePolicy` fails OPEN: an unrecognized value becomes `by-semver`,
+    // which on a patch means fast posture and NO backup. Accepting this would
+    // leave the operator believing the safe floor was armed.
+    const result = await handleModuleConfigSet(['testmod', 'upgrade_policy', 'alwayssafe']);
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error).toContain('always-safe');
+    }
+  });
+
+  test('rejects a non-boolean auto_upgrade', async () => {
+    const result = await handleModuleConfigSet(['testmod', 'auto_upgrade', 'yes']);
+    expect(result.success).toBe(false);
+  });
+
+  test('the valid-keys hint advertises the celilo-managed keys', async () => {
+    const result = await handleModuleConfigSet(['testmod', 'nope', 'x']);
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error).toContain('upgrade_policy');
+      expect(result.error).toContain('auto_upgrade');
+    }
+  });
+});
+
+describe('validateFrameworkConfigValue (pure)', () => {
+  test('passes through non-framework keys untouched', () => {
+    expect(validateFrameworkConfigValue('app_port', 'anything')).toBeNull();
+  });
+
+  test('accepts every documented value', () => {
+    for (const [key, values] of Object.entries(FRAMEWORK_CONFIG_KEYS)) {
+      for (const v of values) expect(validateFrameworkConfigValue(key, v)).toBeNull();
+    }
+  });
+
+  test('rejects an unlisted value', () => {
+    expect(validateFrameworkConfigValue('upgrade_policy', 'always_safe')).toContain('Allowed');
+  });
+});
+
+// The point of the whole control: with always-safe set, a PATCH upgrade — which
+// by default is fast posture and skips the pre-deploy backup — becomes safe.
+// #515 made this unreachable, so this asserts the chain end to end.
+describe('always-safe actually changes posture on a patch (#515)', () => {
+  test('patch is fast by default, safe once always-safe is chosen', () => {
+    const patch = { installed: '1.0.3', next: '1.0.4' };
+    expect(
+      resolveDeployPosture({ ...patch, modulePolicy: pickUpgradePolicy(undefined) }).posture,
+    ).toBe('fast');
+    expect(
+      resolveDeployPosture({ ...patch, modulePolicy: pickUpgradePolicy('always-safe') }).posture,
+    ).toBe('safe');
   });
 });

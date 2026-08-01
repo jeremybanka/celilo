@@ -324,6 +324,10 @@ _celilo_config_keys() {
         fi
         config_keys+=("$key:$desc_text")
       done < <(echo "$manifest_json" | jq -r '.variables.owns[]? | "\\(.name)|\\(.description // "No description")|\\(.required // false)"' 2>/dev/null)
+      # Celilo-managed keys apply to EVERY module regardless of its manifest
+      # (#515), so offer them even when the manifest declares none.
+      config_keys+=("auto_upgrade:Let the registry poll upgrade this module unattended (true|false)")
+      config_keys+=("upgrade_policy:Deploy posture floor for upgrades (by-semver|always-safe|always-fast)")
       if [[ \${#config_keys[@]} -gt 0 ]]; then
         _describe 'config key' config_keys
         return 0
