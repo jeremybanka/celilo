@@ -50,16 +50,14 @@
  *     alert row deleted out from under a live token, and no celilo command
  *     deletes one: `deleteMonitor` would cascade, but it has no caller outside
  *     its own unit test. Covered at the seam in `inbound-poller.test.ts`.
- *   - Answering a deploy QUESTION over the same transport. An earlier cut of
- *     this file minted interview deliveries to force a token collision, and
- *     all six answers came back `unrecognised` — `parseInbound` rejects
- *     `<TOKEN> <value>` as a sentence before the poller reaches its interview
- *     branch, so that path is dead in production (#533). It gets its
- *     regression test in the PR that fixes it, rather than a knowingly-red
- *     assertion here.
  *
- * All three are named here rather than faked with a direct write to the
- * database.
+ * Both are named here rather than faked with a direct write to the database.
+ *
+ * (Answering a deploy question used to be listed here too: an earlier cut
+ * minted interview deliveries to force a token collision and all six answers
+ * came back `unrecognised`, because `parseInbound` rejected `<TOKEN> <value>`
+ * as a sentence before the poller could see it was a question. That was #533,
+ * now fixed — and stage 9 is its recurrence gate.)
  */
 
 import { afterAll, describe, expect, test } from 'bun:test';
@@ -578,6 +576,72 @@ describe('acknowledging an alert from a phone', () => {
 
       expect(await liveTokens()).toEqual([]);
       progress.done(`note-to-self replies acknowledge; "${abbreviated}" was enough`);
+    });
+  }, 300_000);
+
+  // ── Stage 9: answering a deploy question over the same transport ──────────
+  //
+  // The recurrence gate for #533. A deploy question and an alert page share the
+  // token table and the sender check, and differ ONLY in what the body means —
+  // which is exactly the seam where the answer path was dead for months while
+  // both halves stayed green in isolation. An answer sent the way the page
+  // literally instructs was refused as `unrecognised`, so every deploy blocked
+  // on a phoned-out question stayed blocked.
+  test('stage 9: a deploy question is answered from the same phone', async () => {
+    await stage('stage 9', async () => {
+      progress('raising a config question on the bus', 'question raised');
+      // Raised through the CLI so it lands in the bus database the way a real
+      // deploy's question does — a different process from the responder that
+      // picks it up.
+      await net.celilo(
+        'events emit config.required.demo.admin_email ' +
+          `'{"module":"demo","key":"admin_email","type":"string","required":true,` +
+          `"description":"Address for ACME"}'`,
+      );
+
+      progress('delivering it to the phone', 'question delivered');
+      // `--ask-after 0` skips the grace that exists so an attached responder
+      // gets first refusal; that behaviour has its own coverage in
+      // interview-over-transport.
+      const asked = await net.celilo('alerts poll --ask-after 0', 120_000);
+      expect(asked.stdout).toContain('1 question(s) asked');
+      expect(asked.stdout).not.toContain('COULD NOT BE DELIVERED');
+
+      // The question arrives as its own page, with its own token, and tells the
+      // operator to reply `<TOKEN> <value>`.
+      const question = (await sentMessages()).at(-1);
+      expect(question?.recipient).toBe(PETER);
+      expect(question?.message).toContain('admin_email');
+      const token = /\breply ([0-9A-Z]{6}) <value>$/.exec(question?.message ?? '')?.[1];
+      expect(token).toBeTruthy();
+
+      progress('answering it exactly as the page instructs', 'answered');
+      // An address contains an `@` and a `.`, and is a second word — which is
+      // precisely the shape the alert grammar called a sentence and threw away.
+      const answered = await replyWith(PETER, `${token} admin@iamtheinternet.org`);
+      expect(answered.stdout).toContain('1 deploy question(s) answered');
+      expect(answered.stdout).not.toContain('NOT HEARD');
+      // An answer is not an acknowledgement — nothing about an alert moved.
+      expect(answered.stdout).toContain('0 acked');
+
+      progress('checking the answer reached the bus', 'answer published');
+      await net.waitFor(
+        async () => {
+          const tail = await net.celilo('events tail --limit 30');
+          return tail.stdout.includes('admin@iamtheinternet.org');
+        },
+        60_000,
+        'the answer was published against the waiting question',
+      );
+
+      progress('replaying the answered token', 'refused');
+      // Single use, exactly like an alert token. The counter line is omitted
+      // entirely when nothing was answered, so its ABSENCE is the assertion.
+      const replay = await replyWith(PETER, `${token} someone.else@example.org`);
+      expect(replay.stdout).not.toContain('deploy question(s) answered');
+      expect(replay.stdout).toContain('NOT HEARD');
+
+      progress.done('a deploy question answered over a real transport');
     });
   }, 300_000);
 });

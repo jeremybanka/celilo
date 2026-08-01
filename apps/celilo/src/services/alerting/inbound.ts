@@ -12,6 +12,24 @@
  * A message from an address matching no route is discarded and logged WITHOUT
  * a reply. Replying would confirm the number is live and that this is a celilo
  * instance, which is free reconnaissance for anyone probing.
+ *
+ * ── ORDER MATTERS: RESOLVE THE TOKEN, THEN PICK THE GRAMMAR ────────────────
+ *
+ * The same table carries alert pages and deploy questions, and they want
+ * OPPOSITE parsing. An alert reply is a token and at most a verb; anything
+ * wordier is refused, because `<token> resolve` silently acknowledging an
+ * alert the operator meant to escalate is the worst outcome here. An interview
+ * answer is a token followed by arbitrary text, because the text IS the answer.
+ *
+ * Parsing before resolving cannot serve both, and #533 is what that cost: the
+ * alert grammar ran first, read every real answer as a sentence, and rejected
+ * it before the poller could ever see it was a question. The feature was dead
+ * for months and the operator was told `unrecognised`, which reads as their
+ * typing being wrong.
+ *
+ * A delivery knows its own kind, so the token is resolved FIRST and the
+ * grammar chosen from what it named. Which rule applies was never a property
+ * of the text.
  */
 
 import { eq } from 'drizzle-orm';
@@ -77,10 +95,57 @@ export function parseInbound(body: string): InboundIntent {
   return { kind: 'ack', token };
 }
 
+/** A message that leads with a token, and whatever text followed it. */
+export interface TokenLedMessage {
+  token: string;
+  /** Everything after the token, trimmed. Empty when the token stood alone. */
+  rest: string;
+}
+
+/**
+ * Split a message that LEADS with a token, or null if it does not.
+ *
+ * This is the interview grammar and it is deliberately not the alert one: the
+ * page says `reply <TOKEN> <value>`, and the value is whatever follows,
+ * verbatim. It may contain spaces, punctuation, or a word that happens to look
+ * like a verb — second-guessing it would corrupt exactly the values an operator
+ * cannot easily retype.
+ *
+ * `parseInbound` cannot serve both. Its "more than one non-verb word is a
+ * sentence" rule is what protects an ALERT from `<token> resolve`, and it is
+ * also what made every real interview answer unrecognised (#533): a value is
+ * a sentence by construction. Which rule applies is not a property of the text
+ * — it is a property of what the token names, and only the delivery table
+ * knows that. So both readings are produced here and `interpretInbound`
+ * chooses between them AFTER resolving the token.
+ */
+export function parseTokenLed(body: string): TokenLedMessage | null {
+  const trimmed = body.trim();
+  if (!trimmed) return null;
+
+  const boundary = trimmed.search(/\s/);
+  const head = boundary === -1 ? trimmed : trimmed.slice(0, boundary);
+  const token = normaliseToken(head);
+  if (!TOKEN_SHAPE.test(token)) return null;
+
+  return { token, rest: boundary === -1 ? '' : trimmed.slice(boundary).trim() };
+}
+
 export type InboundOutcome =
   | { action: 'ack'; delivery: NotificationDelivery; route: Route }
+  /** An answer to a deploy question. `value` is the operator's text, verbatim. */
+  | { action: 'answer'; delivery: NotificationDelivery; route: Route; value: string }
   | { action: 'ignored'; reason: 'unknown_sender' }
-  | { action: 'rejected'; reason: 'unknown_token' | 'wrong_sender' | 'ambiguous' | 'unrecognised' };
+  | {
+      action: 'rejected';
+      reason:
+        | 'unknown_token'
+        | 'wrong_sender'
+        | 'ambiguous'
+        | 'unrecognised'
+        /** A question was named, but no value was supplied to answer it with. */
+        | 'needs_value';
+    };
 
 function routeForAddress(db: DbClient, senderAddress: string): Route | undefined {
   return db.select().from(routes).where(eq(routes.address, senderAddress)).get();
@@ -108,10 +173,9 @@ export function interpretInbound(db: DbClient, context: InboundContext): Inbound
 
   const intent = parseInbound(context.body);
 
-  if (intent.kind === 'unrecognised') {
-    return { action: 'rejected', reason: 'unrecognised' };
-  }
-
+  // A bare ack names no token, so there is nothing to resolve and nothing a
+  // question could be answered with. It is an ALERT reply by construction —
+  // `outstandingForRoute` supplies alert deliveries only.
   if (intent.kind === 'bare_ack') {
     const outstanding = context.outstandingForRoute(route.id);
     if (outstanding.length === 0) return { action: 'rejected', reason: 'unknown_token' };
@@ -119,13 +183,31 @@ export function interpretInbound(db: DbClient, context: InboundContext): Inbound
     return { action: 'ack', delivery: outstanding[0], route };
   }
 
+  // Both readings of the text, neither yet privileged. The alert reading is
+  // the more constrained one, so it names the token when it applies; otherwise
+  // a leading token does.
+  const led = parseTokenLed(context.body);
+  const namesAToken = intent.kind === 'ack';
+  const candidate = namesAToken ? intent.token : led?.token;
+
+  // Nothing token-shaped anywhere: not a reply celilo can act on.
+  if (!candidate) return { action: 'rejected', reason: 'unrecognised' };
+
   // A prefix is resolved against what is LIVE right now, so how much of the
   // token an operator must type depends on what is actually outstanding — one
   // alert, one character. Matching is deliberately global rather than scoped to
   // this route: it keeps `wrong_sender` a distinguishable answer below, and a
   // globally-unique prefix is a stricter bar than a per-route one.
-  const matches = findLiveDeliveriesByPrefix(db, intent.token, context.now);
-  if (matches.length === 0) return { action: 'rejected', reason: 'unknown_token' };
+  const matches = findLiveDeliveriesByPrefix(db, candidate, context.now);
+  if (matches.length === 0) {
+    // Ordinary words are token-shaped surprisingly often — the alphabet is
+    // most of the Latin one, so `what is going on` leads with a perfectly
+    // well-formed `WHAT`. Only call it a token the operator got WRONG when the
+    // alert grammar agreed it was one; otherwise this is a sentence, and
+    // saying `unknown_token` would send them hunting for a typo they did not
+    // make.
+    return { action: 'rejected', reason: namesAToken ? 'unknown_token' : 'unrecognised' };
+  }
 
   // Ambiguous is its own answer, never a guess. Taking the first match would
   // acknowledge an alert the operator did not name.
@@ -134,7 +216,26 @@ export function interpretInbound(db: DbClient, context: InboundContext): Inbound
   const delivery = matches[0];
 
   // Factor two: a valid token replayed from a different number is refused.
+  // Checked before the grammar so a stranger learns nothing about which of the
+  // two a token names.
   if (delivery.routeId !== route.id) return { action: 'rejected', reason: 'wrong_sender' };
+
+  // NOW the kind is known, so the right grammar can be applied to the body.
+  if (delivery.kind === 'interview') {
+    // The value must follow the token the question was asked with; a verb-led
+    // message (`ack <TOKEN>`) names no value and is not an answer.
+    if (!led || led.token !== candidate) return { action: 'rejected', reason: 'unrecognised' };
+    // Named the question but supplied nothing to answer it with. Distinct from
+    // `unrecognised`: the operator got the token right and stopped too soon,
+    // and telling them that is the difference between retyping six characters
+    // and giving up.
+    if (!led.rest) return { action: 'rejected', reason: 'needs_value' };
+    return { action: 'answer', delivery, route, value: led.rest };
+  }
+
+  // An alert. The strict grammar applies, which is what keeps `<token> resolve`
+  // from silently acknowledging something the operator meant to escalate.
+  if (intent.kind !== 'ack') return { action: 'rejected', reason: 'unrecognised' };
 
   return { action: 'ack', delivery, route };
 }

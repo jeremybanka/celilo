@@ -260,6 +260,125 @@ describe('interpretInbound', () => {
       });
     });
   });
+
+  /**
+   * Answering a deploy question.
+   *
+   * These ran against `parseInterviewAnswer` in isolation and all passed while
+   * the feature was dead in production (#533) — the alert grammar rejected
+   * every one of these bodies before the answer path was ever reached. They
+   * live here now, against `interpretInbound`, because the wiring is the part
+   * that was broken and the part worth guarding.
+   */
+  describe('a deploy question', () => {
+    const askFor = (routeId: string, targetId = 'evt-1') =>
+      mintDelivery(db, { kind: 'interview', targetId, routeId, now: NOW, ttlMs: TTL_MS });
+
+    test('takes everything after the token as the answer', () => {
+      const q = askFor('r-peter');
+      expect(interpretInbound(db, context(PETER, `${q.token} www.example.com`))).toMatchObject({
+        action: 'answer',
+        value: 'www.example.com',
+      });
+    });
+
+    test('is case-insensitive on the token', () => {
+      const q = askFor('r-peter');
+      expect(
+        interpretInbound(db, context(PETER, `${q.token.toLowerCase()} www.example.com`)),
+      ).toMatchObject({ action: 'answer', value: 'www.example.com' });
+    });
+
+    // An answer may legitimately contain spaces and punctuation. Second-guessing
+    // it would corrupt exactly the values that are painful to retype. This is
+    // the shape that was refused as `unrecognised` for months.
+    test('preserves an answer containing spaces and punctuation verbatim', () => {
+      const q = askFor('r-peter');
+      expect(
+        interpretInbound(db, context(PETER, `${q.token} my value: with, punctuation`)),
+      ).toMatchObject({ action: 'answer', value: 'my value: with, punctuation' });
+    });
+
+    // The word that must NOT acknowledge an alert is a perfectly good answer to
+    // a question. That the same text means different things is the whole reason
+    // the token is resolved before the grammar is chosen.
+    test('an answer that looks like a terminal verb is still an answer', () => {
+      const q = askFor('r-peter');
+      expect(interpretInbound(db, context(PETER, `${q.token} resolve`))).toMatchObject({
+        action: 'answer',
+        value: 'resolve',
+      });
+    });
+
+    test('a token with no value says so, rather than being unrecognised', () => {
+      const q = askFor('r-peter');
+      for (const body of [q.token, `${q.token}   `]) {
+        expect(interpretInbound(db, context(PETER, body))).toEqual({
+          action: 'rejected',
+          reason: 'needs_value',
+        });
+      }
+    });
+
+    // A verb-led message names no value, so it is not an answer.
+    test('a leading ack verb is not an answer', () => {
+      const q = askFor('r-peter');
+      expect(interpretInbound(db, context(PETER, `ack ${q.token}`))).toEqual({
+        action: 'rejected',
+        reason: 'unrecognised',
+      });
+    });
+
+    // Both factors still apply — a question is no less sensitive than a page.
+    test('an answer from the wrong number is refused', () => {
+      const q = askFor('r-peter');
+      expect(interpretInbound(db, context(WIFE, `${q.token} www.example.com`))).toEqual({
+        action: 'rejected',
+        reason: 'wrong_sender',
+      });
+    });
+
+    // Reported as `unrecognised` rather than `unknown_token`, and that is
+    // deliberate: `ZZZZZZ value` and `what is going on` are the same shape to
+    // celilo — a token-shaped word followed by text — because the token
+    // alphabet is most of the Latin one. Nothing corroborates that the leading
+    // word was meant as a token, so claiming the operator got a TOKEN wrong
+    // would send them hunting for a typo they may not have made.
+    test('an unknown leading token is not answerable', () => {
+      askFor('r-peter');
+      expect(interpretInbound(db, context(PETER, 'ZZZZZZ value'))).toEqual({
+        action: 'rejected',
+        reason: 'unrecognised',
+      });
+    });
+  });
+
+  /**
+   * The two grammars share a table, so the same body must mean different
+   * things depending on what the token names. Asserting both readings side by
+   * side is the guard against one of them quietly swallowing the other again.
+   */
+  describe('the two grammars do not bleed into each other', () => {
+    test('`<token> resolve` answers a question and REFUSES an alert', () => {
+      const question = mintDelivery(db, {
+        kind: 'interview',
+        targetId: 'evt-1',
+        routeId: 'r-peter',
+        now: NOW,
+        ttlMs: TTL_MS,
+      });
+      const alert = mintFor('r-peter');
+
+      expect(interpretInbound(db, context(PETER, `${question.token} resolve`))).toMatchObject({
+        action: 'answer',
+        value: 'resolve',
+      });
+      expect(interpretInbound(db, context(PETER, `${alert.token} resolve`))).toEqual({
+        action: 'rejected',
+        reason: 'unrecognised',
+      });
+    });
+  });
 });
 
 /**
