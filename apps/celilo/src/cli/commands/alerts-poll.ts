@@ -14,13 +14,10 @@ import { eq } from 'drizzle-orm';
 import { getEventBusPath } from '../../config/paths';
 import { getDb } from '../../db/client';
 import { systemConfig } from '../../db/schema';
-import {
-  type TransportReadRecord,
-  makeReceiver,
-  pollInbound,
-} from '../../services/alerting/inbound-poller';
+import { makeReceiver, pollInbound } from '../../services/alerting/inbound-poller';
 import { startNotificationResponder } from '../../services/alerting/notification-responder';
 import { listRoutes } from '../../services/alerting/people';
+import { readLastRead, writeLastRead } from '../../services/alerting/read-records';
 import { loadNotificationTransport } from '../../services/alerting/transport-loader';
 import type { CommandResult } from '../types';
 
@@ -51,65 +48,6 @@ function writeCursor(
         key,
         value: cursor,
         description: `Inbound receive cursor for ${transportModuleId}`,
-      })
-      .run();
-  }
-}
-
-const READ_PREFIX = 'alerting.last_read.';
-
-/**
- * Record the outcome of one read attempt, success or failure.
- *
- * Deliberately has no counterpart to `writeCursor`'s `if (cursor === null)
- * return`. That early return is why celilo could not answer "when did I last
- * successfully read this transport?" — a failed read yields no cursor, so
- * nothing was written, and the persisted state could not express a failure at
- * all. An unreadable transport and a quiet one left identical traces.
- *
- * Stored as one row per transport rather than a log: the question this answers
- * is "what is true NOW", and a growing table would need pruning to answer it.
- */
-function readLastRead(
-  db: ReturnType<typeof getDb>,
-  transportModuleId: string,
-): TransportReadRecord | null {
-  const row = db
-    .select()
-    .from(systemConfig)
-    .where(eq(systemConfig.key, `${READ_PREFIX}${transportModuleId}`))
-    .get();
-  if (!row?.value) return null;
-  try {
-    return JSON.parse(row.value) as TransportReadRecord;
-  } catch {
-    // A malformed row is not worth failing a poll over, but it must not be
-    // read as "never succeeded" either — that would invent a fact.
-    return null;
-  }
-}
-
-function recordRead(
-  db: ReturnType<typeof getDb>,
-  transportModuleId: string,
-  record: TransportReadRecord,
-): void {
-  const key = `${READ_PREFIX}${transportModuleId}`;
-  // Carry the last success forward, so a run of failures cannot erase when the
-  // transport last actually worked.
-  const previous = readLastRead(db, transportModuleId);
-  const lastSuccessAt =
-    record.outcome === 'received' ? record.at : (previous?.lastSuccessAt ?? undefined);
-  const value = JSON.stringify({ ...record, ...(lastSuccessAt ? { lastSuccessAt } : {}) });
-  const existing = db.select().from(systemConfig).where(eq(systemConfig.key, key)).get();
-  if (existing) {
-    db.update(systemConfig).set({ value }).where(eq(systemConfig.key, key)).run();
-  } else {
-    db.insert(systemConfig)
-      .values({
-        key,
-        value,
-        description: `Last inbound read attempt for ${transportModuleId}`,
       })
       .run();
   }
@@ -180,7 +118,7 @@ export async function handleAlertsPoll(
     receiveFrom: makeReceiver(db),
     readCursor: (t) => readCursor(db, t),
     writeCursor: (t, c) => writeCursor(db, t, c),
-    recordRead: (t, r) => recordRead(db, t, r),
+    recordRead: (t, r) => writeLastRead(db, t, r),
     now: () => new Date(),
     transportFor: (route) => loadNotificationTransport(db, route.transportModuleId),
     answerInterview: (eventId, value) => responder.answer(eventId, value),
