@@ -2138,16 +2138,44 @@ configured token and reach CI state directly. Verified working on this forge
 is offline — the usual reason a `runs-on:` job dies in ~1s with no logs). Only
 `list_jobs` / `list_run_jobs` / `list_workflows` 404 — a version gap on this
 forge, **not** an auth wall; per-step logs need a different route but run status,
-history, durations, and runner state are all reachable. Two traps that make the
-API look broken: (1) **`run_id` ≠ the URL's run number** — `/actions/runs/617`
-is `get_run` id 659 in this range, so querying by the URL number silently returns
-a *different* run; (2) **`/actions/tasks`'s `id` is a task id**, a different id
-space from run ids. When you hit a 404, suspect the endpoint version or an
-id-space mix-up before concluding you're locked out. History: a bead
-(`ce-wbs`) asserting "Forgejo run-logs are auth-walled to scripting" was accepted
-without testing and blocked two P1 CI-diagnosis beads for days; the API worked on
-the first real attempt. Test the access claim yourself before recording or citing
-"agents structurally can't reach X."
+history, durations, and runner state are all reachable. When you hit a 404,
+suspect the endpoint version or an id-space mix-up before concluding you're
+locked out. History: a bead (`ce-wbs`) asserting "Forgejo run-logs are
+auth-walled to scripting" was accepted without testing and blocked two P1
+CI-diagnosis beads for days; the API worked on the first real attempt. Test the
+access claim yourself before recording or citing "agents structurally can't
+reach X."
+
+**⚠️ Watching a CI run: PIN THE IDENTITY, AND VERIFY THE ARTIFACT.**
+This API never errors when you ask about the wrong thing — it answers, plausibly,
+about something else. Two rules, both learned the hard way in one evening:
+
+1. **Never poll "the latest run".** `dispatch_workflow` returns
+   `{"message":"workflow dispatched"}` — **no run id, no handle on what you just
+   started**. So callers infer "which run is mine" by recency, and that inference
+   is wrong in exactly one window: between dispatch and the task appearing. Which
+   is the only window you'd ever poll in. A watcher grepping the most recent
+   `release` task read the *previous* run's `success` and reported a release
+   finished that was still installing dependencies. Fix: capture
+   `max(run_number)` **before** dispatching and require strictly greater, or poll
+   a specific `run_number` you have confirmed is yours.
+2. **`run_id` ≠ the URL's run number.** `/actions/runs/617` is `get_run` id 659
+   in this range, so querying by the number in the web URL silently returns a
+   *different run's* status — valid-looking, entirely unrelated. Relatedly,
+   `/actions/tasks`'s `id` is a **task** id, a third id space. This trap was
+   already documented here and was walked into anyway, which is the point:
+   **documentation does not mitigate an API that answers wrong questions
+   confidently.** Only pinning does.
+
+**And do not take the run's own verdict as the result.** A run's status reports
+whether its steps exited zero, which is not the same as whether the thing you
+wanted happened. Both directions have been observed on this repo in one evening:
+a green run that published nothing (the publish step was skipped — see #543), and
+a failing run that had already published all five packages (it died afterwards,
+in the module phase — #544). Verify the CONTRACT instead: query npm for the
+version, `dig` the record, `curl` the endpoint. In both cases the artifact was
+right and the verdict was wrong. This is the same rule as Rule 7.x's "a gate
+nobody has seen fail is not a gate", applied to reading CI rather than writing it.
 
 **Philosophy**: PRs are reviewable units of work. Each PR should do one thing well.
 Resolve review feedback before merging.
