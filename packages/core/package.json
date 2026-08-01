@@ -24,7 +24,7 @@
     "directory": "packages/core"
   },
   "dependencies": {
-    "@celilo/cli-display": "workspace:^",
+    "@celilo/cli-display": "^0.1.9",
     "@clack/prompts": "^1.1.0",
     "zod": "^3.24.1"
   }

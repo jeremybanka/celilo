@@ -19,8 +19,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -247,6 +249,35 @@ process.exit(${opts.exitCode ?? 0});
   }
 
   /**
+   * Everything a CI log needs to explain a failure here, as an `expect()`
+   * message so it survives bun's "[N lines elided]" collapse of the passing
+   * prefix. Two of these were diagnosed by pushing throwaway instrumentation
+   * and reading the runner log; that round trip should not be needed again.
+   *
+   * The helper redirects the `cele2e` child's stdout/stderr to `logPath`, so on
+   * failure that file is the stub's own output — the difference between "the
+   * stub never ran" and "it ran and the event was late".
+   */
+  function diagnose(r: ReturnType<typeof spawnSync>, elapsedMs: number): string {
+    let stubOutput = '(could not locate the helper log — stdout was not JSON)';
+    try {
+      const parsed = JSON.parse(String(r.stdout)) as { runId?: string; logPath?: string };
+      const p = parsed.logPath ?? join(tmpdir(), 'cele2e-wait', `${parsed.runId}.log`);
+      stubOutput = existsSync(p)
+        ? readFileSync(p, 'utf-8').trim() || '(log exists but is empty)'
+        : `(no log at ${p})`;
+    } catch {
+      /* stdout wasn't JSON; the raw value is reported below */
+    }
+    return [
+      `helper exited status=${r.status} signal=${r.signal} after ${elapsedMs}ms`,
+      `stdout=${JSON.stringify(r.stdout)}`,
+      `stderr=${JSON.stringify(r.stderr)}`,
+      `cele2e-stub-output=${JSON.stringify(stubOutput)}`,
+    ].join(' | ');
+  }
+
+  /**
    * 15s, not bun's default 5s — insurance, not the fix. `spawnSync` blocks, so
    * a helper that runs its full `--timeout-ms 5000` blocks the test for 5s, and
    * a 5s test budget then has no room to report what the helper actually said.
@@ -258,6 +289,7 @@ process.exit(${opts.exitCode ?? 0});
     const fakeDir = fakeCele2eDir({
       completionPayload: { total: 5, passed: 5, failed: 0, durationMs: 1000, resultsDir: '/r/p' },
     });
+    const t0 = Date.now();
     const r = spawnSync('bun', [binPath, '--poll-ms', '50', '--timeout-ms', '5000', 'sometest'], {
       env: {
         ...process.env,
@@ -266,7 +298,7 @@ process.exit(${opts.exitCode ?? 0});
       },
       encoding: 'utf-8',
     });
-    expect(r.status).toBe(0);
+    expect(r.status, diagnose(r, Date.now() - t0)).toBe(0);
     const result = JSON.parse(r.stdout);
     expect(result.status).toBe('completed');
     expect(result.passed).toBe(5);
@@ -278,6 +310,7 @@ process.exit(${opts.exitCode ?? 0});
     const fakeDir = fakeCele2eDir({
       completionPayload: { total: 5, passed: 2, failed: 3, durationMs: 2000, resultsDir: '/r/f' },
     });
+    const t0 = Date.now();
     const r = spawnSync('bun', [binPath, '--poll-ms', '50', '--timeout-ms', '5000', 'sometest'], {
       env: {
         ...process.env,
@@ -286,7 +319,7 @@ process.exit(${opts.exitCode ?? 0});
       },
       encoding: 'utf-8',
     });
-    expect(r.status).toBe(1);
+    expect(r.status, diagnose(r, Date.now() - t0)).toBe(1);
     const result = JSON.parse(r.stdout);
     expect(result.status).toBe('completed');
     expect(result.failed).toBe(3);
@@ -323,11 +356,12 @@ process.exit(${opts.exitCode ?? 0});
     const fakeDir = fakeCele2eDir({
       completionPayload: { total: 1, passed: 1, failed: 0, durationMs: 1, resultsDir: '/r/y' },
     });
+    const t0 = Date.now();
     const r = spawnSync('bun', [binPath, '--poll-ms', '50', '--timeout-ms', '5000', 'x'], {
       env: { ...process.env, EVENT_BUS_DB: dbPath, PATH: `${fakeDir}:${process.env.PATH}` },
       encoding: 'utf-8',
     });
-    expect(r.status).toBe(0);
+    expect(r.status, diagnose(r, Date.now() - t0)).toBe(0);
 
     // Sanity: the same DB now contains the completion event.
     const bus = openBus({ dbPath, events: NO_SCHEMAS });
