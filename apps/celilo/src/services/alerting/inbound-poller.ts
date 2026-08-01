@@ -48,7 +48,14 @@ export interface TransportFailure {
 /** A message that was read but not acted on, and why. */
 export interface UnheardMessage {
   senderAddress: string;
-  reason: 'unknown_sender' | 'unknown_token' | 'wrong_sender' | 'ambiguous' | 'unrecognised';
+  reason:
+    | 'unknown_sender'
+    | 'unknown_token'
+    | 'wrong_sender'
+    | 'ambiguous'
+    | 'unrecognised'
+    /** The token was valid, but the alert it names no longer exists. */
+    | 'stale_target';
 }
 
 export interface InboundPollDeps {
@@ -171,12 +178,23 @@ export async function pollInbound(db: DbClient, deps: InboundPollDeps): Promise<
         outcome.route.personId,
         deps.now(),
       );
+
+      // A live token can outlive the alert it names. When the row is gone
+      // there is nothing to acknowledge, and saying "1 acked" anyway is a lie
+      // the operator has no way to catch — observed live: a reply reported
+      // `1 acked` while every alert still read `ackedBy: null`. Count what
+      // HAPPENED, never what was attempted.
+      if (!ack) {
+        report.unheard.push({ senderAddress: message.senderAddress, reason: 'stale_target' });
+        continue;
+      }
+
       report.acked++;
 
       // Everyone else who was paged is still expecting to act. Telling them is
       // the entire point of a per-delivery token — it is what makes the reply
       // identify a PERSON rather than just an alert.
-      if (ack) report.broadcast += await broadcastAck(db, ack, deps);
+      report.broadcast += await broadcastAck(db, ack, deps);
     }
 
     deps.writeCursor(transportId, received.cursor);
