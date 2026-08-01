@@ -59,21 +59,38 @@ export async function runSignalHealthCheck(rpc: SignalRpcOptions): Promise<Healt
 /**
  * Where the daemon is listening.
  *
- * From `systems`, not from a config value: the address is derived from the
- * infrastructure the module landed on, so it exists only after deployment and
- * is never something an operator sets. `config.target_ip` looks like it would
- * work and is silently `undefined` in a hook — the endpoint then resolves to
- * "http://undefined:8080" and every check reports the daemon unreachable.
+ * Derived from `systems` — the infrastructure the module landed on — so it
+ * normally exists only after deployment. `config.target_ip` looks like it
+ * would work and is silently `undefined` in a hook; the endpoint then resolves
+ * to "http://undefined:8080" and every check reports the daemon unreachable.
+ * Do not reach for it.
  *
  * See openspec/specs/module-systems-addressing/spec.md — the array is
  * deliberately not collapsed to a singular, so the 0/1/N reality stays visible.
+ *
+ * `rpc_endpoint` is the one exception, for the case celilo did not provision
+ * the daemon at all: an operator already running signal-cli on a NAS, in a
+ * container, or on a box managed by something else should be able to point
+ * celilo at it rather than surrender a machine for a second copy. It is a full
+ * URL rather than a host, because the point is to accept a daemon whose
+ * address celilo does not control — a host plus our assumed port and path
+ * would only move the assumption.
  */
-export function rpcEndpoint(systems: DeployedSystem[], rpcPort: number): string {
+export function rpcEndpoint(
+  systems: DeployedSystem[],
+  rpcPort: number,
+  rpcEndpointOverride?: string,
+): string {
+  const override = rpcEndpointOverride?.trim();
+  if (override) return override;
+
   const host = systems[0];
   if (!host) {
     throw new Error(
-      'signal has no deployed system — the daemon address is derived from ' +
-        'infrastructure, so this hook cannot run before deployment.',
+      'signal has no deployed system and no rpc_endpoint is configured — the ' +
+        'daemon address is derived from infrastructure unless you point it at ' +
+        'an existing daemon with `celilo module config set signal rpc_endpoint ' +
+        '<url>`.',
     );
   }
   return `http://${host.ipv4_address}:${rpcPort}/api/v1/rpc`;
@@ -85,7 +102,7 @@ export default defineHook({
   handler: async ({ config, secrets, systems }) => {
     const typed = config as SignalConfig;
     return runSignalHealthCheck({
-      endpoint: rpcEndpoint(systems, typed.rpc_port),
+      endpoint: rpcEndpoint(systems, typed.rpc_port, typed.rpc_endpoint),
       account: (secrets as Record<string, string>).account_number,
       transport: (url, init) => fetch(url, init),
     });

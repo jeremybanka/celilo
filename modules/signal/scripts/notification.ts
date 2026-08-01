@@ -91,7 +91,7 @@ export default defineCapabilityFunction<'notification', SignalConfig, SignalSecr
   handler: ({ config, secrets, logger, systems }) =>
     createSignalNotifier({
       rpc: {
-        endpoint: rpcEndpoint(systems, config.rpc_port),
+        endpoint: rpcEndpoint(systems, config.rpc_port, config.rpc_endpoint),
         account: secrets.account_number,
         transport: (url, init) => fetch(url, init),
       },
