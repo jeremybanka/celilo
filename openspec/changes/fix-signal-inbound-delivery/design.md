@@ -105,7 +105,7 @@ Two things this makes visible. First, step 2 is where durability lives: in manua
 
 **Non-Goals**
 
-- Re-deciding the receive mode. `--receive-mode=manual` has shipped and is correct; the reasoning is recorded above so it is not relitigated.
+- Re-deciding *whether* manual mode works. It does, and the reasoning is recorded above so it is not relitigated. What is **not** settled is what a poll costs at the interval this change wants — see Decision 6.
 - Changing secondary-device enrolment. Signal blocks VOIP registration, so the transport links to an existing account. Not reopened.
 - Widening inbound handling generally. A sync transcript counts as a reply only when its destination is the linked account itself.
 - A bespoke module debug hook — see Decision 3.
@@ -155,10 +155,33 @@ The distinction that makes this workable is **known-and-ignored versus unrecogni
 
 **Message bodies are not logged.** The send path already refuses to log bodies, because an interview answer or alert detail may carry more than belongs in a log, and the same restraint applies inbound. Dump the *shape*, not the content. Nobody needed the body to find this bug; they needed to know a message had arrived in a form nothing understood.
 
+### Decision 6 — The collection interval is gated on what a poll actually costs
+
+`--receive-mode=manual` shipped on the strength of *does it work*. It does. It answered nothing about *what it costs at the frequency this change wants*, and those are different questions that this document previously conflated by treating "shipped" as "settled".
+
+In manual mode a `receive` call drains the server-side queue **on demand**, which means each call is a wide-area round trip to Signal's infrastructure from a linked device. Today that is invisible because collection runs on the 5-minute tick. Task 3.1 drops the interval to ~10s, and that is precisely what would expose it:
+
+| | calls/day to Signal | ack latency |
+|---|---|---|
+| manual polling @ 5 min (today) | ~288 | up to 5 minutes — too slow, and the thing this change exists to fix |
+| manual polling @ ~10s (task 3.1) | ~8,600 | good |
+| local spool on the signal host | **0** | good, and can go tighter than 10s at no additional cost |
+
+The structural point: under manual polling, **ack responsiveness and wide-area traffic trade directly against each other**. Making acknowledgement fast means hammering somebody else's infrastructure from an account that can be rate-limited or flagged, and the failure mode of that is the account going quiet — which is the same silent failure this whole change exists to eliminate, arriving by a new route.
+
+The alternative removes the tradeoff rather than balancing it. **A local spool**: signal-cli stays in its default `on-start` mode and keeps the single persistent connection it normally maintains; a consumer on the *same host* holds the SSE stream over localhost and appends each message to a durable spool; the module's `receive()` drains the spool instead of calling JSON-RPC. celilo then polls locally, as often as it likes, at zero wide-area cost.
+
+Its costs are real and should not be minimised: a consumer process, a spool, and supervision on the signal host; a module-code change to `receive()` rather than a one-line unit flag; and a residual lossy window if the local consumer dies while signal-cli keeps draining — small behind `Restart=always`, but not zero, where manual mode has none because the queue is Signal's.
+
+**The gate:** before task 3.1 drops the interval, measure whether a manual-mode `receive` generates wide-area traffic on every call. If it is cheap, keep manual polling — it is one flag and already shipped. If every poll is a round trip, take the spool, because the tradeoff it removes is the one this change is trying to buy.
+
+Deliberately NOT a reason to defer: "manual mode already shipped, so the mechanism is decided." That reasoning is what deleted this comparison from an earlier draft of this document. A shipped mechanism that is correct at one interval is not thereby correct at an interval thirty times tighter.
+
 ## Risks / Trade-offs
 
 - **The acknowledgement path shares a process with deploy-hook dispatch.** Putting the receive poller inside the events daemon buys "no new process", but the 3am path and the machinery it reports on then have the same fate: if that daemon wedges — a known enough failure mode that `events repair` and a `stuckRunningCount` metric exist for it — acknowledgement stops, and the component that would report it is the one that stopped. The same shape as the defect fixed here: the alarm sharing fate with the thing it watches. Splitting into a second supervised process has its own cost and is not proposed, but the liveness of the ack path should be observable from somewhere that is not the events daemon.
 - **Manual mode depends on upstream behaviour we do not control.** If signal-cli changes how manual mode handles retention, this breaks — and it must break loudly, which is what the typed outcome and the diagnostic surface are for.
+- **Making acknowledgement fast may buy a rate-limit problem** (Decision 6). Under manual polling the two trade directly, and the failure mode — a linked account throttled or flagged for ~8,600 daily fetches — presents as the transport going quiet, which is the same class of silent failure this change exists to remove. Gated rather than assumed.
 - **`extractReply` compares `destinationNumber ?? destination` against an E.164 account number.** A future signal-cli emitting only a UUID/ACI destination would silently drop replies again — the same silent-drop shape as this defect. Tracked as its own issue.
 
 ## Migration Plan
