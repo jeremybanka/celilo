@@ -39,13 +39,21 @@ jobs:
     runs-on: docker
     container:
       image: node:20-bookworm
-      # Share the builder host's network namespace. This job is the only one
-      # that runs inside a container; the host-mode runners (native / celilo-
-      # builder) reach the forge over its split-horizon internal DNS view, but a
-      # default Docker bridge network resolves/routes git.celilo.computer
-      # differently and the checkout SYN dies in a ~130s connect timeout (ce-l3j).
-      # --network host makes the container use the exact path the act_runner
-      # daemon already uses successfully to poll and claim these jobs.
+      # INTENT: share the builder host's network namespace, so this job (the only
+      # one that runs in a container) reaches the forge by the same path the
+      # host-mode runners and the act_runner daemon already use successfully.
+      #
+      # ⚠️ THIS IS NOT CURRENTLY IN EFFECT. The Forgejo runner ignores it: the
+      # job's own log shows the container created with
+      # `network="FORGEJO-ACTIONS-TASK-<id>_WORKFLOW-release_JOB-release-release-network"`,
+      # a per-task bridge, not `host`. So the ~130s checkout timeout this was
+      # added to fix (ce-l3j, #539) was never actually fixed — it went dormant
+      # and recurred the moment a leaked cele2e stack claimed the real dmz
+      # subnet, blackholing bridge traffic to the forge for four hours.
+      #
+      # Left in place because the intent is right and harmless; making it TAKE
+      # EFFECT needs runner-side config, which lives outside this repo. Do not
+      # read this line as protection — verify against the job log. See #539.
       options: --network host
 
     steps:
@@ -70,59 +78,38 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      # Detect whether we're in "publish mode" or "version PR mode", by asking
-      # what would actually be RELEASED — not by counting files on disk.
-      # - Some package would be released → create/update the "Version Packages"
-      #   PR (human reviews, then merges).
-      # - Nothing to release → the version PR was merged (or only empty
-      #   changesets remain) → publish to npm + module registry.
+      # Decide what this run should DO. The two things it can do are
+      # INDEPENDENT, and both are routinely true at once:
       #
-      # Why not `find .changeset -name '*.md'`: changeset-check requires EVERY
-      # PR to carry a changeset, so CI-only and docs-only PRs ship an empty one
-      # (`bunx changeset --empty`) that deliberately releases nothing. Counting
-      # files treated those as pending work and flipped the pipeline into
-      # version mode, generating a "Version Packages" PR whose entire diff was
-      # deleting the empty changesets — bumping no versions, yet still needing a
-      # human merge before any publish could happen. That cost two extra
-      # round-trips while fixing this very workflow (#370/#371 → #372), and it
-      # would recur on every CI-only PR.
+      #   a workspace version exists in main that npm lacks  -> PUBLISH
+      #   a non-empty changeset exists on disk               -> OPEN VERSION PR
       #
-      # A changeset names its packages in its YAML frontmatter; an empty one has
-      # an empty frontmatter block. Counting non-empty frontmatter answers "is
-      # there real version work?" exactly, and empty changesets left on disk are
-      # harmless — the next real `changeset version` consumes them with the rest.
+      # This step used to ask only "are there pending changesets?" and treat the
+      # modes as mutually exclusive — so ANY newly-merged changeset made the run
+      # skip the publish and report success having shipped nothing. Not
+      # hypothetical: @celilo/core, @celilo/mcp, @celilo/cli,
+      # @celilo/mcp-dev-server and @celilo/e2e all sat merged-but-unpublished,
+      # every bump visible in main, nothing anywhere red. Publishing was a race
+      # you had to win by dispatching inside a gap between merges, and on an
+      # active repo that gap is usually shut.
+      #
+      # "Are there changesets?" is a PROXY. The contract is "does npm match
+      # main?", so scripts/release-state.ts asks exactly that, package by
+      # package. Decoupled, no dispatch window is needed and the two modes stop
+      # competing — a run can publish what main already carries AND open the
+      # version PR for what is still pending.
+      #
+      # The logic lives in a script rather than inline here so it is
+      # unit-testable (scripts/release-state.test.ts). Inline YAML nobody can
+      # run is a large part of why the old behaviour was never watched to fail.
       #
       # Why not `bunx changeset status`: it diffs against the `main` branch, and
       # this job's checkout is `git init` + `git fetch --depth 1 origin <SHA>` +
       # `git checkout <SHA>` — a detached HEAD with no `main` ref. `status` dies
       # with "Failed to find where HEAD diverged from main" (release run 950).
-      # Parsing frontmatter needs no git ref, no network, and no branch history,
-      # so it can't regress that way.
       - name: Detect release state
         id: changesets
-        run: |
-          set -eu
-          COUNT=$(node -e "
-            const fs = require('fs');
-            const files = fs.readdirSync('.changeset')
-              .filter((f) => f.endsWith('.md') && f !== 'README.md');
-            let n = 0;
-            for (const f of files) {
-              const m = fs.readFileSync('.changeset/' + f, 'utf8')
-                .match(/^---\r?\n([\s\S]*?)\r?\n---/);
-              if (m && m[1].trim()) n++;
-            }
-            console.log(n);
-          ")
-          if [ "${COUNT}" -gt 0 ]; then
-            echo "pending releases (${COUNT}): skipping publish, will open version PR"
-            echo "should_publish=false" >> "$GITHUB_OUTPUT"
-            echo "should_version=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "nothing to version — ready to publish"
-            echo "should_publish=true" >> "$GITHUB_OUTPUT"
-            echo "should_version=false" >> "$GITHUB_OUTPUT"
-          fi
+        run: bun scripts/release-state.ts
 
       # When changesets are pending: create/update the "Version Packages" PR.
       # The PR bumps package.json versions + writes CHANGELOG entries. A human
