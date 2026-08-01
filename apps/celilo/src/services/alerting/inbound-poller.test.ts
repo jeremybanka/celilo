@@ -7,7 +7,12 @@ import { eq } from 'drizzle-orm';
 import type { DbClient } from '../../db/client';
 import { type Route, alerts, modules, monitors, notificationDeliveries } from '../../db/schema';
 import { setupTestDatabase } from '../../test-utils/setup-test-db';
-import { type InboundPollDeps, pollInbound, transportsWithRoutes } from './inbound-poller';
+import {
+  type InboundPollDeps,
+  type TransportReadRecord,
+  pollInbound,
+  transportsWithRoutes,
+} from './inbound-poller';
 import { moduleCheckAlertKey } from './keys';
 import { createPerson, createRoute } from './people';
 import { mintDelivery } from './tokens';
@@ -384,6 +389,63 @@ describe('pollInbound', () => {
     expect(report.acked).toBe(1);
     expect(alertState()).toBe('acked');
     expect(ackedBy()).toBe(peterRoute.personId);
+  });
+
+  // The gap this closes. The ONLY per-transport state celilo persisted was the
+  // cursor, and writeCursor early-returns when there is no cursor — which a
+  // failed read never produces. So the store could not REPRESENT a failure, and
+  // "unreadable for a week" and "nobody replied for a week" left identical
+  // traces (#501).
+  describe('recording what each read attempt produced', () => {
+    const records: Array<[string, TransportReadRecord]> = [];
+    const recording = (over: Partial<InboundPollDeps> = {}) =>
+      deps([], { recordRead: (t, r) => records.push([t, r]), ...over });
+
+    beforeEach(() => {
+      records.length = 0;
+    });
+
+    test('a FAILED read is recorded — the case the cursor could never express', async () => {
+      await pollInbound(
+        db,
+        recording({ receiveFrom: async () => ({ status: 'failed', error: 'connection refused' }) }),
+      );
+      expect(records).toHaveLength(1);
+      expect(records[0][0]).toBe('signal');
+      expect(records[0][1]).toMatchObject({ outcome: 'failed', error: 'connection refused' });
+    });
+
+    test('a successful read is recorded with how many messages it returned', async () => {
+      await pollInbound(
+        db,
+        deps([inbound(PETER, 'hello')], { recordRead: (t, r) => records.push([t, r]) }),
+      );
+      expect(records[0][1]).toMatchObject({ outcome: 'received', messages: 1 });
+    });
+
+    // Zero messages is not failure. Conflating them is the original bug.
+    test('an empty but successful read records received, not failed', async () => {
+      await pollInbound(db, recording());
+      expect(records[0][1]).toMatchObject({ outcome: 'received', messages: 0 });
+    });
+
+    test('a unidirectional transport is recorded as such', async () => {
+      await pollInbound(db, recording({ receiveFrom: async () => ({ status: 'unidirectional' }) }));
+      expect(records[0][1].outcome).toBe('unidirectional');
+    });
+
+    // Every attempt, not just interesting ones — a gap in the record would be
+    // read as "nothing happened".
+    test('every attempt is recorded, and carries when it happened', async () => {
+      await pollInbound(db, recording());
+      expect(records[0][1].at).toBe(NOW.toISOString());
+    });
+
+    // Optional dep: a caller that does not persist must still poll.
+    test('polling works with no recorder attached', async () => {
+      const report = await pollInbound(db, deps([]));
+      expect(report.transportsPolled).toBe(1);
+    });
   });
 
   test('a route pointing at a transport nobody uses is not polled', () => {
