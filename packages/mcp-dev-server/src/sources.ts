@@ -3,10 +3,12 @@
  *
  * The capability CONTRACTS are read as raw `.ts` straight out of the installed
  * `@celilo/capabilities` (which ships its `src/` — Bun runs .ts directly), so
- * `describe_capability` works in any repo that installed the package. Docs ship
- * inside `@celilo/cli`; a workspace/monorepo checkout is also supported via a
- * repo-root walk. Anything that can't be resolved is simply omitted (callers
- * treat `null` as "not available here").
+ * `describe_capability` works in any repo that installed the package. The DOCS
+ * (and the manifest schema) are copied into this package's own `docs/` at
+ * prepack (package.json#prepack) so a bare `npm i @celilo/mcp-dev-server` serves
+ * them; a monorepo checkout reads the live canonical files instead, and an
+ * installed `@celilo/cli` is still honoured. Anything that can't be resolved is
+ * simply omitted (callers treat `null` as "not available here").
  */
 
 import { existsSync, readFileSync } from 'node:fs';
@@ -72,9 +74,24 @@ export function readCapabilitySource(name: string): string | null {
 }
 
 /**
+ * Docs copied into this package at prepack. Last-resort fallback on purpose: a
+ * monorepo checkout must serve the LIVE canonical file, never a stale copy left
+ * behind by a local `bun pm pack`.
+ */
+const bundledDocsDir = resolve(import.meta.dir, '../docs');
+
+function firstExisting(candidates: string[]): string | null {
+  for (const p of candidates) {
+    if (existsSync(p)) return readFileSync(p, 'utf-8');
+  }
+  return null;
+}
+
+/**
  * Resolve a shipped/authoring doc by trying, in order: the installed
  * `@celilo/cli` root, then the monorepo (`apps/celilo/<name>`, `reference/<name>`,
- * then repo-root `<name>`). Returns the text, or null if it can't be found here.
+ * then repo-root `<name>`), then this package's bundled `docs/` (the only one
+ * that exists in a bare consumer install). Null if it can't be found here.
  */
 export function readDoc(name: string): string | null {
   const candidates: string[] = [];
@@ -86,16 +103,16 @@ export function readDoc(name: string): string | null {
     candidates.push(join(root, 'reference', name));
     candidates.push(join(root, name));
   }
-  for (const p of candidates) {
-    if (existsSync(p)) return readFileSync(p, 'utf-8');
-  }
-  return null;
+  candidates.push(join(bundledDocsDir, name));
+  return firstExisting(candidates);
 }
 
-/** The generated manifest JSON schema (repo-root /schemas), or null. */
+/** The generated manifest JSON schema (repo-root /schemas, else bundled), or null. */
 export function readManifestSchema(): string | null {
+  const name = 'module-manifest.schema.json';
   const root = repoRoot();
-  if (!root) return null;
-  const p = join(root, 'schemas/module-manifest.schema.json');
-  return existsSync(p) ? readFileSync(p, 'utf-8') : null;
+  return firstExisting([
+    ...(root ? [join(root, 'schemas', name)] : []),
+    join(bundledDocsDir, name),
+  ]);
 }

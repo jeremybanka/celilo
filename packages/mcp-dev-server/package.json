@@ -10,12 +10,14 @@
   "files": [
     "src",
     "bin",
+    "docs",
     "README.md"
   ],
   "publishConfig": {
     "access": "public"
   },
   "scripts": {
+    "prepack": "mkdir -p docs && cp ../../GLOSSARY.md ../../reference/MODULE_DEVELOPMENT_GUIDE.md ../../apps/celilo/MODULE_PRIMITIVES.md ../../apps/celilo/CELILO_SUBSYSTEMS.md ../../apps/celilo/CELILO_CORE_MODULES.md ../../schemas/module-manifest.schema.json docs/",
     "start": "bun run src/index.ts",
     "test": "bun test tests/",
     "typecheck": "tsc --noEmit"

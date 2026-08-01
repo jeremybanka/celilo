@@ -123,3 +123,6 @@ v2-claude.sh
 # pnpm-lock.yaml makes CI's `bun install --frozen-lockfile` migrate from it and
 # fail (lockfile changed but frozen). Keep it out.
 pnpm-lock.yaml
+
+# Generated at prepack from the canonical docs (see packages/mcp-dev-server/package.json#prepack).
+packages/mcp-dev-server/docs/
