@@ -169,6 +169,12 @@ describe('interpretInbound', () => {
 
     test('a single character is enough when only one alert is live', () => {
       const delivery = mintFor('r-peter');
+      // One character in 32 is `K`, which is ALSO an ack synonym — so that
+      // token parses as a bare ack rather than as a prefix. Either reading
+      // must land on the single live delivery, so the harness reflects it as
+      // outstanding as well; without this the test failed ~3% of runs with
+      // `unknown_token`, because the bare-ack path saw nothing outstanding.
+      outstanding.push(delivery);
       const outcome = interpretInbound(db, context(PETER, delivery.token.slice(0, 1)));
       expect(outcome).toMatchObject({ action: 'ack' });
     });
@@ -182,6 +188,11 @@ describe('interpretInbound', () => {
         b = mintFor('r-peter', `alert-b-${i}`);
       }
       if (b.token[0] !== a.token[0]) return; // vanishingly unlikely; do not flake
+      // As above: a shared first character of `K` parses as a bare ack, and
+      // that path reads `outstandingForRoute` rather than the prefix search.
+      // Both readings must answer `ambiguous` here, so both are given two
+      // candidates to be ambiguous between.
+      outstanding.push(a, b);
       expect(interpretInbound(db, context(PETER, a.token[0]))).toEqual({
         action: 'rejected',
         reason: 'ambiguous',
