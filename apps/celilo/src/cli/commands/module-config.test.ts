@@ -12,12 +12,12 @@ import { join } from 'node:path';
 import { type DbClient, getDb } from '../../db/client';
 import { modules } from '../../db/schema';
 import { resolveDeployPosture } from '../../services/deploy-posture';
-import { pickUpgradePolicy } from './module-upgrade';
 import {
   FRAMEWORK_CONFIG_KEYS,
   handleModuleConfigSet,
   validateFrameworkConfigValue,
 } from './module-config';
+import { pickUpgradePolicy } from './module-upgrade';
 
 describe('handleModuleConfigSet — infra-key contract (ISS-0069)', () => {
   let tempDir: string;
@@ -144,9 +144,9 @@ describe('validateFrameworkConfigValue (pure)', () => {
 describe('always-safe actually changes posture on a patch (#515)', () => {
   test('patch is fast by default, safe once always-safe is chosen', () => {
     const patch = { installed: '1.0.3', next: '1.0.4' };
-    expect(resolveDeployPosture({ ...patch, modulePolicy: pickUpgradePolicy(undefined) }).posture).toBe(
-      'fast',
-    );
+    expect(
+      resolveDeployPosture({ ...patch, modulePolicy: pickUpgradePolicy(undefined) }).posture,
+    ).toBe('fast');
     expect(
       resolveDeployPosture({ ...patch, modulePolicy: pickUpgradePolicy('always-safe') }).posture,
     ).toBe('safe');
