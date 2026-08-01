@@ -94,5 +94,11 @@ RUN printf '[Unit]\nDescription=Technitium DNS Server\nAfter=network.target\n\n[
     > /etc/systemd/system/dns.service && \
     systemctl enable dns
 
+# Bake complete apt indexes into the image. target-setup used to run
+# `apt-get update` at boot for this, which put a third party's latency inside
+# the 60s readiness budget (#560). Doing it here gives Ansible the same
+# guarantee — populated lists on first connect — off the readiness path.
+RUN apt-get update
+
 STOPSIGNAL SIGRTMIN+3
 ENTRYPOINT ["/sbin/init"]
