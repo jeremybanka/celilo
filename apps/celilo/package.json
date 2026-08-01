@@ -1,6 +1,6 @@
 {
   "name": "@celilo/cli",
-  "version": "0.14.4",
+  "version": "0.15.0",
   "description": "Celilo — home lab orchestration CLI",
   "type": "module",
   "bin": {
@@ -18,7 +18,13 @@
     "CELILO_CORE_MODULES.md",
     "MODULE_PRIMITIVES.md"
   ],
-  "keywords": ["celilo", "homelab", "orchestration", "ansible", "terraform"],
+  "keywords": [
+    "celilo",
+    "homelab",
+    "orchestration",
+    "ansible",
+    "terraform"
+  ],
   "license": "MIT",
   "repository": {
     "type": "git",

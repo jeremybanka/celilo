@@ -1,5 +1,153 @@
 # @celilo/cli
 
+## 0.15.0
+
+### Minor Changes
+
+- 60fe695: Run backups on the schedule modules already declare.
+
+  `backup.schedule` in a manifest was decorative: nothing acted on it, so a module
+  declaring `daily` was backed up only when a human typed `celilo module backup`.
+  Adds `celilo backup sweep`, registered as an ordinary event-bus subscriber on
+  `timer.tick.1h` — the same mechanism the alerting sweep uses, so it inherits the
+  dispatcher's restart-survival, retry, and dedup rather than introducing a
+  scheduler.
+
+  The sweep arms itself: any module declaring an `on_backup` hook registers the
+  subscriber on install or update. An explicit `schedule: manual` is never
+  auto-backed-up; an undeclared schedule is not treated as manual. A run skipped
+  because another module operation held the in-flight lock is recorded as skipped
+  and retried on the next tick, never as a failure.
+
+- b768111: Stop a wedged module operation from blocking backups forever, and alert when backups stop happening
+
+  A `module deploy` suspended with Ctrl-Z on a lost terminal held the module-operation
+  lock for 20 days and silently blocked every backup on the fleet. `kill(pid, 0)` — the
+  old liveness test — reports a STOPPED process as alive, so the row never aged out.
+
+  - `checkInFlight()` now releases a row that is gone, stopped/zombie (`isPidRunnable`,
+    via `ps -o state=`), or older than a 2h TTL. The TTL is not redundancy: pids are
+    recycled, so an old row eventually names an unrelated healthy process and no
+    liveness check can tell the difference.
+  - New `celilo module operations [list|clear] [--all]` to see and release the lock.
+    The refusal message used to say "wait for it to complete", which for a suspended
+    process could never come true, and no command existed to inspect the table.
+  - The `backups` freshness check is now schedulable as a `builtin_check` monitor
+    (`celilo monitor add backups --interval 1h`). It already existed and nothing ever
+    ran it, which is why a fleet with no working backups produced no signal for weeks.
+  - An unset `backup.schedule` now means `daily` rather than `manual`. Treating "the
+    author didn't say" as "never check" is what let modules go months without a backup
+    in silence. Opting out now takes an explicit `schedule: manual`.
+
+### Patch Changes
+
+- dbd2a8b: Typecheck and test `modules/*/scripts/` in CI (#455).
+
+  Module hook TypeScript was never typechecked and module tests never ran in CI,
+  so three deploy-time crashes shipped as plain undefined identifiers — including
+  signal's missing `rpcEndpoint` import, which the capability loader reported as
+  "Module signal does not provide the notification capability" (#450).
+
+  - `scripts/check-modules.sh` (`bun run check:modules`) installs each module's
+    `scripts/` package, runs `tsc --noEmit` and `bun test`, and keeps going after
+    a failure so one break can't mask the rest. Wired into `ci.yml` as a PR gate.
+  - Each `modules/*/scripts/` gets a `tsconfig.json` extending
+    `modules/tsconfig.scripts.base.json`. No `paths` mapping for
+    `@celilo/capabilities`: it resolves from the module's own `package.json`, the
+    same published copy the module bundles and runs on the fleet.
+  - `checkTypeScriptBuild` looked for `tsconfig.json` and `node_modules` at the
+    module root, where they have never lived, so `celilo module validate` only
+    ever warned "add a tsconfig". It now reads `scripts/`.
+  - `tsconfig.json` is excluded from packaged modules, alongside `*.test.ts`, in
+    both packagers — it is a dev artifact and nothing on a target runs `tsc`.
+
+- b6cd442: Fix the registry-poll CD job never running on the management host.
+
+  The dispatcher spawns a subprocess handler as `<handler> <event_id>`, so
+  celilo-mgmt's `handler: celilo module upgrade` arrived as `celilo module upgrade
+<event_id>` — the event id landed in the optional module-name slot and every
+  15m tick died with "Module not found: 5517". `celilo module upgrade` now takes
+  an explicit `--poll` flag (the subscription uses it) so the CD poll is immune to
+  the appended argument.
+
+  Also: a failed handler's delivery now records the stdout tail when stderr is
+  empty. The celilo CLI reports errors on stdout, so failures were being stored as
+  a bare "handler exited with code 1" with no cause — which is why a handler
+  failing identically every 15m looked like one that never ran.
+
+  `auto_upgrade` / `upgrade_policy` are operator config only
+  (`celilo module config set <module> auto_upgrade true`). The manifest-default
+  branches read keys that the `.strict()` manifest schema can never accept, so
+  they were dead code and are gone.
+
+- 93e08a4: Inbound polling now reports WHY a transport produced no replies.
+
+  `makeReceiver` swallowed every error in a bare `catch {}` and returned null, so
+  a transport whose read call was being refused reported the same "0 message(s)"
+  as a transport nobody had replied on. The live signal-cli case was exactly that
+  shape: the daemon refused celilo's `receive` call while every health check
+  passed, and eight days of five-minute polls reported nothing wrong.
+
+  `celilo alerts poll` now names transports that could not be read and the error
+  they returned, and lists each message that was read and discarded with its
+  reason (unknown sender, unknown token, wrong sender, ambiguous, unrecognised)
+  instead of counting them silently.
+
+- fba2776: Storage is sticky on redeploy: a container keeps the storage it was created on
+
+  Regenerating an existing container's terraform used the SERVICE-level default
+  storage rather than the storage the container actually lives on. When an
+  operator changed the service default afterwards, a routine `module deploy`
+  planned `~ storage = "local-lvm" -> "datacenter" # forces replacement` —
+  destroy-and-recreate of a running container, refused by the create-only safety
+  guard (correctly, but the plan should never have proposed it).
+
+  `module generate` now reads the deployed storage from terraform state and keeps
+  it, the same way ISS-0090 made node placement sticky. The service default still
+  governs a FIRST create. Moving storage is a deliberate migration, never a side
+  effect of a default drifting.
+
+- 08f572b: Stream backup artifact encryption instead of buffering the whole thing in memory.
+
+  Backing up a module of any real size was impossible. `createModuleBackup` read the
+  envelope tar into a Buffer, converted it to a base64 string, encrypted that to a
+  **hex** string, and `JSON.stringify`d the result — roughly 9x the artifact live in
+  memory. forgejo (774 MB of artifacts) was OOM-killed on celilo-mgmt after its
+  `on_backup` hook had already succeeded. The old path also had a ceiling no amount of
+  RAM could raise: hex-of-base64 is 2.67 chars per input byte against a ~2^31 max
+  string length, so it could not represent a tar over ~805 MB at all. Restore had the
+  identical problem in reverse, so an artifact near the limit was unrestorable even if
+  it had been written.
+
+  Encryption now runs file-to-file through `createCipheriv` as a stream, in constant
+  memory regardless of artifact size. Both intermediate encodings are gone, so an
+  artifact is now slightly _smaller_ than its tar rather than 2.67x larger.
+
+  The on-disk format changes (`magic | version | iv | ciphertext | GCM tag`).
+  Artifacts written by earlier versions still restore — `decryptFileToFile`
+  discriminates on the magic bytes and falls back to the old JSON envelope.
+
+- 2043a21: Fix: an escalation policy assigned to a monitor now applies to alerts that are
+  already firing.
+
+  The policy was copied onto each alert when the alert was created, and the sweep
+  resolved it from that copy — so `celilo escalation-policy assign` reported
+  success but changed nothing for any alert already live, which is the only
+  situation in which anyone runs it. A real check went 20 hours without paging
+  anyone while the sweep kept reporting it unrouted. The policy is now read from
+  the monitor on every sweep; `alerts.escalation_policy_id` is dropped.
+
+  Alongside it, the state is now inspectable: the sweep names each unrouted alert
+  and the monitor to assign to, `celilo monitor list` has a POLICY column, and
+  `celilo alerts list --json` reports each alert's `monitor`, `escalationPolicy`,
+  `escalationStep`, and `nextEscalationAt`.
+
+- Updated dependencies [b6cd442]
+- Updated dependencies [60fe695]
+- Updated dependencies [b768111]
+  - @celilo/event-bus@0.1.9
+  - @celilo/core@0.2.0
+
 ## 0.14.4
 
 ### Patch Changes
