@@ -1,9 +1,10 @@
 ---
 name: celilo-release
-description: Ship a committed celilo change all the way to the live fleet — the full publish → .deb → apt → redeploy → verify chain, with the delivery-chain freshness gates baked in. Use when the user wants a fix to actually reach prod/celilo-mgr ("roll this to the fleet", "ship X to prod", "release and deploy", "do the prod rollout", "/celilo-release"). Composes /ship-alpha (publish) and /celilo-deploy (on-server redeploy); owns the .deb+apt middle and the "what changed → what must ship" decision that the sub-skills don't.
+description: Ship a committed celilo change all the way to the live fleet — drive the release.yml CI pipeline (npm + module registry + .deb + apt) then land it on celilo-mgr and verify, with the delivery-chain freshness gates baked in. Use when the user wants a fix to actually reach prod/celilo-mgr ("roll this to the fleet", "ship X to prod", "release and deploy", "do the prod rollout", "/celilo-release"). Owns the two-dispatch changesets dance, the "what changed → what must ship" decision, and the on-server redeploy handoff to /celilo-deploy.
 user-invocable: true
 allowed-tools:
   - mcp__celilo__*
+  - mcp__gitea__*
   - ToolSearch
   - Read
   - AskUserQuestion
@@ -14,19 +15,46 @@ allowed-tools:
 
 Takes a **committed** change and drives it all the way to running on
 celilo-mgr, narrated like an operator wants to watch it (clean numbered
-stages, time estimates, real-signal verification). It is the conductor;
-the heavy lifting is delegated:
+stages, time estimates, real-signal verification).
 
-- **Publish** (npm + registry): `/ship-alpha` / `bun run publish`.
-- **On-server redeploy**: `/celilo-deploy` (the `module update` / `module
-  deploy` flow on celilo-mgr).
+## ⚠️ CI publishes. You land it on the fleet.
 
-This skill owns the parts neither does: the **`.deb` + apt** middle, the
-**delivery-chain freshness gates**, the **`.deb` version ordering**, and —
-most important — **deciding the MINIMAL correct delivery path for what
-actually changed.** Getting that decision wrong is the #1 time-waster (we
-once republished + redeployed caddy and the fix still didn't land because
-the change lived in a *bundled* dep, ISS-0104).
+**The publish runs in CI — `.forgejo/workflows/release.yml` — not on your
+machine.** It holds the ONLY copy of the credentials a release needs:
+`NPM_TOKEN`, `CELILO_PUBLISH_TOKEN`, `APT_UPLOAD_TOKEN`, `RELEASE_PAT` are
+org-level secrets that exist nowhere else. A local publish needs tokens the
+operator's machine may not have at all, and hand-curling the production apt
+endpoint with a scavenged bearer token is not a release procedure.
+
+That workflow does **everything up to the artifact being available**: npm
+workspace packages, the celilo module registry, `changeset tag`, the arm64
+`.deb`, the POST to `apt.celilo.computer`, and the Forgejo release. Stages
+[1–3] below are how you drive it.
+
+**CI cannot reach celilo-mgr.** Stages [4–6] — apt upgrade, `module update` /
+`module deploy`, verify-by-real-signal — are yours, through the
+`mcp__celilo__*` tools. That split is the whole skill: *CI ships the
+artifacts, you land them on the fleet and prove they work.*
+
+§0 below — **what changed → what must ship** — is orthogonal to where the
+publish runs, and is still the part that saves the most time. Read it first.
+Getting that decision wrong is the #1 time-waster (we once republished +
+redeployed caddy and the fix still didn't land because the change lived in a
+*bundled* dep, ISS-0104).
+
+A local publish path still exists as an **escape hatch** — see
+[§3 — Fallback](#3--fallback-local-publish-when-ci-cant-run). It is not the
+default.
+
+> **This pipeline is mid-migration — expect friction, and re-read it.** #383 is
+> open: the publish path is **not idempotent** (a re-run republishes all 21
+> modules burning a `+N` each, and apt 500s on a duplicate version), and the
+> version phase is **not** auto-triggered yet — which is exactly why the
+> two-dispatch dance below exists and why a failed run is not safely retried by
+> re-firing. Treat this section as describing a transitional state: before
+> documenting or relying on a detail, check it against
+> `.forgejo/workflows/release.yml` on **current `origin/main`**, not against
+> this file. Last verified against `08ae36aa` (2026-07-31).
 
 ---
 
@@ -65,52 +93,117 @@ who imports it at runtime?"* Then pick the narrowest path that delivers it.
 
 ## §1 — The chain (announce each stage as `[n/N] … (~time)`)
 
-Not every release needs every stage — §0 tells you which. A
-module-script fix is stages 1·(publish-module), 5, 6. A capability fix
-adds 1·(republish-consumers). A cli fix adds 2–4.
+Not every release needs every stage — §0 tells you which. Stages 1–3 (CI)
+are the same for every release. Stage 4 is **cli changes only**. A
+module-script fix is stages 1–3, 5, 6.
 
-**[1/6] Publish (~2–4 min).** `bun run publish --dry-run` first; report the
-full preflight (per the Publishing Protocol in CLAUDE.md). Resolve:
-- **Dirty tree** — the publish refuses untracked files too (`git status
-  --porcelain` sees the WHOLE repo). Move strays aside (`mv … /tmp`,
-  restore after) — **never `git stash`** ([[feedback_never_git_stash]]).
-- **Workspace stale-version** — a `packages/*` src change after its last
-  version bump. **Ask before bumping** (semver is the operator's call).
-- **Module stale-manifest** — `bun run publish` offers to release-touch +
-  commit inline.
-- **Bundled-dep staleness (ISS-0104)** — `module publish` now `bun
-  install`s each module's `scripts/` and asserts bundled `@celilo/*` ==
-  workspace before pack; a mismatch fails loudly (`--allow-stale` to
-  override). If you only need ONE module, `bun apps/celilo/src/cli/index.ts
-  module publish modules/<m>` (the local CLI carries the gate).
+### ⚠️ release.yml is TWO-PHASE and needs TWO dispatches
 
-  Then publish. Capabilities publishes before cli (cli retries on npm
-  propagation). `@celilo/e2e` may 413 (ISS-0047) — cli still goes up.
+`release.yml` is `workflow_dispatch`-only (the push-to-main trigger is
+deliberately commented out — ISS-0146). Its first step, *Detect release
+state*, counts changesets with **non-empty** frontmatter and picks ONE of
+two modes:
 
-**[2/6] Build the `.deb` (~30s) — ONLY for a cli change.**
-`CELILO_VERSION=<x.y.z-alpha.N> CELILO_EPOCH=<e> bash
-packaging/celilo/scripts/build-deb.sh arm64` (celilo-mgr is **arm64**).
-Version ordering matters: a concrete `CELILO_VERSION` is Debian-ified
-(`-alpha.N` → `~alpha.N`, sorts as a prerelease BELOW the release);
-`CELILO_EPOCH` lifts it above a previously-mis-versioned deb. To supersede
-`1:0.5.0~alpha.2` use `CELILO_VERSION=0.5.0-alpha.3 CELILO_EPOCH=1` →
-`1:0.5.0~alpha.3`. Confirm the current installed version first
-(`apt-cache policy celilo` on celilo-mgr) so you pick a version that sorts
-above it.
+| non-empty changesets | mode | what the run does |
+|---|---|---|
+| **> 0** | version | `changeset version` + `sync-consumer-pins`, pushes `changeset-release/main`, opens a **"chore: version packages"** PR. **Publishes nothing.** |
+| **0** | publish | npm + module registry + `changeset tag` + `.deb` + apt + Forgejo release. |
 
-**[3/6] apt_publish the `.deb` (~10s) — ONLY for a cli change.**
-`POST https://apt.celilo.computer/-/publish` (publicly reachable):
-- `Authorization: Bearer <token>` — token is the `celilo-apt-repo`
-  `upload_token` secret (`celilo_module_secret_list` / the secret-get op via
-  `mcp__celilo__*`; don't echo it).
-- `X-Filename: celilo_<x.y.z-alpha.N>_arm64.deb` — must match
-  `^celilo[a-z0-9_.+-]+\.deb$` (NO `:`/`~` — sanitize; reprepro reads the
-  real version from the `.deb` control).
-- `--data-binary @<path-to-.deb>`.
-- ⚠️ If the live apt-repo server predates the `%7e` decodeURI fix, a
-  tilde-versioned deb 404s on fetch — **redeploy celilo-apt-repo first**
-  (`module update` + `module deploy celilo-apt-repo`). Verify with
-  `curl -o /dev/null -w '%{http_code}' …/pool/.../celilo_…%7e….deb`.
+So the normal release is **dispatch → a human merges the version PR →
+dispatch AGAIN**. Because the push trigger is off, *nothing happens
+automatically when that PR merges.* Forgetting the second dispatch is the
+single easiest way to think you released and not have.
+
+Empty changesets (`bunx changeset --empty`, what docs/CI/module-only PRs
+carry) count as zero — so a **module-only or docs-only release goes straight
+to publish mode on the FIRST dispatch**. Know which you're in before you
+dispatch:
+
+```bash
+# same logic as CI's "Detect release state" step
+bun -e 'const fs=require("fs");console.log(fs.readdirSync(".changeset").filter(f=>f.endsWith(".md")&&f!=="README.md").filter(f=>(fs.readFileSync(".changeset/"+f,"utf8").match(/^---\r?\n([\s\S]*?)\r?\n---/)||[,""])[1].trim()).length)'
+# >0 → dispatch #1 opens a version PR;  0 → dispatch #1 publishes for real
+```
+
+**[1/6] Dispatch release.yml (~5–8 min).** `mcp__gitea__actions_run_write`,
+method `dispatch_workflow`, owner `celilo`, repo `celilo`, workflow_id
+`release.yml`, ref `main` → `{"message":"workflow dispatched"}`. Watch with
+`mcp__gitea__actions_run_read` (`list_runs` / `get_run`). Report which mode
+it landed in — the *Detect release state* step logs it.
+- ⚠️ **A run's API `id` is NOT the number in its URL** (`/actions/runs/1351`
+  is `get_run` id 1413). Never query by the URL number — you'll silently read
+  a different run.
+- **Read the logs — they are NOT auth-walled.** The MCP `list_jobs` /
+  `list_run_jobs` methods 404, which reads like a wall; it is the wrong route.
+  This works, unauthenticated, keyed on the **URL** number:
+  ```bash
+  curl -s https://git.celilo.computer/celilo/celilo/actions/runs/<urlnum>/jobs/0/attempt/1/logs | tail -40
+  ```
+  Never report a CI failure as un-diagnosable without trying this.
+
+**[2/6] Merge the "chore: version packages" PR (human, ~1 min — often much
+longer).** *Skip if [1/6] landed in publish mode.* It bumps `package.json`
+versions, writes CHANGELOGs, and re-pins every consumer's `@celilo/*` (#399).
+Review it and ask the operator to merge — **merging is theirs, not yours.**
+Check its status with `mcp__gitea__pull_request_read` method `get_status`
+(keys on the head SHA, one status per check — `list_runs` exposes neither
+branch nor SHA, so it can't tell you which run is yours).
+
+- ⚠️ **`mergeable: true` is git-mergeability, NOT checks.** Read
+  `get_status`'s top-level `state`. On the 2026-07-31 version PR (#503) it was
+  `mergeable: true` and `state: "failure"` simultaneously.
+- ⚠️ **`npm-consumer-smoke` is the check that bites here, and it is not the
+  failure release.yml's header documents.** That header describes checks not
+  running *at all* on a `github.token` push (run 949 / #369) — which is why
+  `RELEASE_PAT` exists. This is different: the check runs and **fails**. It
+  fires on the version commit because its path filter matches
+  `packages/*/package.json`, and it is a heavy Docker job (`build-infra` + a
+  cele2e smoke test) on the builder, so it is the most fragile thing gating
+  the merge. Observed red on #503 (run URL `/actions/runs/1383`, 3m14s) with
+  every other check green — and the log said `Timeout waiting for caddy
+  target-setup after 60000ms`, i.e. a container that never came up, not a
+  regression in the version bump. That is the saturated-Docker-builder
+  signature ([[reference_cele2e_docker_saturation]]). **Read the log** (route
+  in [1/6]) before calling it either way: it is a smoke tripwire on the
+  consumer path, so a real failure there is real — but a timeout is usually
+  the builder. Surface it to the operator; the merge decision is theirs.
+- **Don't re-dispatch release.yml to "retry" while this PR is open** — see
+  [3/6].
+
+**[3/6] Dispatch release.yml AGAIN — AFTER the merge (~8–12 min).** *Skip if
+[1/6] already published.* With the version PR merged there are no non-empty changesets
+left, so this run publishes: `bun run publish --yes --allow-stale` (npm
+workspace packages **and** the module registry), `changeset tag`, arm64
+`.deb` (mise + pinned nfpm, `CELILO_EPOCH=1`), POST to
+`apt.celilo.computer/-/publish`, and a Forgejo release cut from the top
+CHANGELOG entry.
+- A **re-run guard** queries the forge for tag `v<version>` and skips
+  .deb/apt/release if it already exists (#443) — so a module-only release
+  doesn't red-fail those steps after npm had already shipped.
+- Verify by artifact, not by green: the tag `v<version>` exists, the Forgejo
+  release is there, and (for a cli change) the new version is fetchable from
+  the apt repo. A green run whose guard skipped the .deb has still shipped
+  no cli.
+- ⚠️ **A re-dispatch is not a free retry.** #383 records why a re-run at an
+  unchanged version is unsafe: `executeModulePublish` republishes **every**
+  module and burns a `+N` build revision each, and
+  `apt.celilo.computer/-/publish` returns HTTP 500 on a duplicate version *by
+  design*. After a failed run, read the log and establish which steps already
+  succeeded before firing again — a run that died in Checkout published
+  nothing and is safe to re-fire; one that died after `bun run publish` is
+  not.
+- ⚠️ **The `Checkout` step fails intermittently on the builder** — the ce-l3j
+  connect timeout the job's `options: --network host` exists to prevent, which
+  **still recurs**. Both release dispatches on 2026-07-31 (URLs
+  `/actions/runs/1384` and `/1389`) died identically after ~135s:
+  ```
+  fatal: unable to access 'https://git.celilo.computer/celilo/celilo.git/':
+  Failed to connect to git.celilo.computer port 443 after 135504 ms
+  ```
+  This is an infra flake, not your release — nothing had published. Both
+  coincided with the heavy `npm-consumer-smoke` Docker job on the same
+  builder; if a Checkout times out, check what else the builder is running
+  before re-firing.
 
 **[4/6] apt upgrade on celilo-mgr (~1–2 min) — ONLY for a cli change.**
 `celilo_apt_upgrade` — one op: it upgrades the celilo packages **and applies
@@ -153,23 +246,93 @@ regression:
   artifact in the chain before re-doing work.
 - **Clean the tree without `git stash`** — move strays aside, restore
   after ([[feedback_never_git_stash]]).
-- **Ask before a workspace version bump** (semver is the operator's call).
-  Module manifests auto-revision; alpha during iteration
-  ([[feedback_alpha_publishes]]).
+- **Semver is decided at PR time, not at release time.** Every PR carries a
+  changeset (CLAUDE.md's Changeset policy) and the bump level was agreed with
+  the operator *then*; `changeset version` in CI only applies what was already
+  written. Do NOT stop mid-release to ask "patch or minor?" — that decision
+  already happened. If a package genuinely has no changeset, that's a missing
+  changeset on a merged PR: say so, and fix it as its own PR.
 - **The celilo server is reached ONE way: the `mcp__celilo__*` tools** (see
   `/celilo-deploy` §0). No SSH, no alias, no `celilo-target.json`, no local
   `./celilo`. MCP config is per-session, so this works from any clone or
   worktree without setup. If those tools are absent from the session that is an
   MCP-configuration problem — say so and stop; never improvise a transport.
-- **Don't bundle unrelated drift.** If the publish surfaces a pre-existing
-  stale workspace package (e.g. an unshipped capabilities fix), surface it
-  and let the operator decide scope — shipping it may widen the rollout
-  (cli → .deb → apt) beyond what was asked.
+- **A CI release sweeps everything — don't ask about it.** `release.yml` runs
+  `bun run publish --yes --allow-stale` unconditionally, so every drifted
+  module manifest and every stale workspace package ships on that run. A
+  narrow release is not achievable on the CI path, and mid-release is the
+  wrong time to raise it: if the operator needs one, that's a reason to use
+  §3, not a question to interrupt with. Say what the sweep will carry, then
+  proceed.
+- **Never dispatch release.yml while another release is in flight, and never
+  re-dispatch as a retry.** Check `list_runs` for an active run and for an open
+  `changeset-release/main` PR first. The publish path is not idempotent (#383):
+  a re-run burns a `+N` on every module and apt 500s on a duplicate. After a
+  failed run, **read the log** and establish which steps already succeeded
+  before firing again — never re-fire blind.
+
+---
+
+## §3 — Fallback: local publish (when CI can't run)
+
+**Escape hatch, not the default.** Use it only when the runners are down, or
+for a deliberately narrow / throwaway release CI can't express.
+Preconditions: the operator has `NPM_TOKEN` and `CELILO_PUBLISH_TOKEN`
+locally, the tree is clean, and they've explicitly OK'd publishing off-CI.
+
+- `/ship-alpha` and `bun run publish --alpha` remain the iteration path for
+  throwaway prereleases. Alpha mode skips both stale gates by design
+  (`options.mode.kind === 'alpha'`, `apps/celilo/src/cli/commands/publish/index.ts`).
+- A real local release is `bun run publish --dry-run` first — report the full
+  preflight (Publishing Protocol, CLAUDE.md) — then `bun run publish`:
+  - **Dirty tree** — the publish refuses untracked files too (`git status
+    --porcelain` sees the WHOLE repo). Move strays aside (`mv … /tmp`,
+    restore after) — **never `git stash`** ([[feedback_never_git_stash]]).
+  - **Workspace stale-version** — a `packages/*` src change after its last
+    version bump. Ask before bumping; off the CI path the semver call is live
+    again.
+  - **Module stale-manifest** — `bun run publish` offers to release-touch +
+    commit inline.
+  - **Bundled-dep staleness (ISS-0104)** — `module publish` `bun install`s
+    each module's `scripts/` and asserts bundled `@celilo/*` == workspace
+    before pack; a mismatch fails loudly. **Never `--allow-stale` without the
+    operator's explicit OK.** For one module only: `bun
+    apps/celilo/src/cli/index.ts module publish modules/<m>`.
+  - Capabilities publishes before cli (cli retries on npm propagation).
+    `@celilo/e2e` may 413 (ISS-0047) — cli still goes up.
+- **Build the `.deb`** (cli change only): `CELILO_VERSION=<x.y.z-alpha.N>
+  CELILO_EPOCH=<e> bash packaging/celilo/scripts/build-deb.sh arm64`
+  (celilo-mgr is **arm64**). Version ordering matters: a concrete
+  `CELILO_VERSION` is Debian-ified (`-alpha.N` → `~alpha.N`, sorts as a
+  prerelease BELOW the release); `CELILO_EPOCH` lifts it above a
+  previously-mis-versioned deb. To supersede `1:0.5.0~alpha.2` use
+  `CELILO_VERSION=0.5.0-alpha.3 CELILO_EPOCH=1`. Confirm the installed
+  version first (`apt-cache policy celilo` on celilo-mgr).
+- **apt_publish it**: `POST https://apt.celilo.computer/-/publish` with
+  `Authorization: Bearer <token>` (the `celilo-apt-repo` `upload_token`
+  secret via `mcp__celilo__*`; don't echo it), `X-Filename:
+  celilo_<x.y.z-alpha.N>_arm64.deb` matching `^celilo[a-z0-9_.+-]+\.deb$`
+  (NO `:`/`~` — sanitize; reprepro reads the real version from the control
+  block), `--data-binary @<path>`.
+  ⚠️ If the live apt-repo server predates the `%7e` decodeURI fix a
+  tilde-versioned deb 404s on fetch — redeploy celilo-apt-repo first, and
+  verify with `curl -o /dev/null -w '%{http_code}' …%7e….deb`.
+
+Then rejoin at **[4/6]**.
 
 ---
 
 ## Reference
 
+- **The pipeline itself: `.forgejo/workflows/release.yml`** — read it when a run
+  surprises you. Every comment block in it documents a specific past failure
+  (runs 930/949/950/955/961/966/971, PRs #369/#370/#372/#399/#443). In
+  particular: `changeset publish` is deliberately NOT used (npm doesn't
+  understand bun workspaces and shipped `workspace:^` verbatim, publishing an
+  uninstallable `@celilo/cli@0.12.0`). Don't "simplify" it.
+- Why the push-to-main trigger is off: ISS-0146 (bring-up published 0.5.0 and
+  the alphas by hand, so an auto-run would publish out of sync).
+- Design: `apps/celilo/designs/FORGEJO_CI_PUBLISH.md`.
 - The full chain + every pitfall: memory `project_celilo_release_rollout_chain`.
 - Publishing Protocol + Phase-0 context: `CLAUDE.md`.
 - `.deb` / apt internals: `openspec/specs/apt-package-install/spec.md`, `modules/celilo-apt-repo/`.
