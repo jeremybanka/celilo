@@ -128,7 +128,18 @@ jobs:
           # tree dirty and the module-registry publish (which refuses a dirty
           # tree) dead in the water, with npm already shipped and no way back.
           bun scripts/sync-consumer-pins.ts
-          # Push the version bump to a branch so it becomes a reviewable PR.
+          # Regenerate the lockfile so the bumped versions land in THIS commit
+          # too (#550). `changeset version` rewrites package.json versions and
+          # never touches bun.lock, so every release left main's lockfile
+          # recording the PREVIOUS versions — and `--frozen-lockfile` does not
+          # catch it, because a workspace package's own version field is not a
+          # dependency-resolution input. The drift was therefore invisible and
+          # self-perpetuating: each release created the desync the next one
+          # tripped on, and the first `bun install` of any kind on main silently
+          # rewrote five lines. Same reasoning as the consumer-pin sync above
+          # (#399) — anything the bump implies belongs in the bump's commit.
+          # Must run AFTER sync-consumer-pins, whose dep rewrites it must reflect.
+          bun install --lockfile-only
           git checkout -b changeset-release/main
           git add -A
           git commit -m "chore: version packages"
