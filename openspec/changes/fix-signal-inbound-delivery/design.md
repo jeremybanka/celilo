@@ -175,6 +175,33 @@ Its costs are real and should not be minimised: a consumer process, a spool, and
 
 **The gate:** before task 3.1 drops the interval, measure whether a manual-mode `receive` generates wide-area traffic on every call. If it is cheap, keep manual polling — it is one flag and already shipped. If every poll is a round trip, take the spool, because the tradeoff it removes is the one this change is trying to buy.
 
+#### MEASURED 2026-08-01 — every poll is a full connection
+
+Answered by reading signal-cli's source at the deployed version rather than by observing the fleet, per Decision 2. `ReceiveHelper.receiveMessages()` at tag **v0.14.6** — byte-identical to `master`, 14727 bytes, so this is not a master-versus-release discrepancy:
+
+```java
+final var signalWebSocket = dependencies.getAuthenticatedSignalWebSocket();
+…
+signalWebSocket.connect();                       // line 101
+signalWebSocket.registerKeepAliveToken("receive");
+try {
+    receiveMessagesInternal(signalWebSocket, timeout, maxMessages, handler, queuedActions);
+} finally {
+    …
+    signalWebSocket.removeKeepAliveToken("receive");
+    signalWebSocket.disconnect();                // line 111
+    …
+}
+```
+
+Every `receive` opens an **authenticated websocket, drains, and closes it** — a full connect/teardown per call, not a read on a socket that was already open. The persistent authenticated socket that exists elsewhere in `ManagerImpl` is not what this path uses.
+
+So the cost is worse than "a round trip": it is connection establishment and authentication, ~8,640 times a day, from an account that is a linked device rather than a server. That is the shape of thing that gets throttled or flagged, and the symptom of losing that bet is the transport going silent.
+
+**Decision: take the local spool for the fast path. Do NOT drop the interval on manual polling.**
+
+Two things this does *not* mean. Manual mode is not wrong and is not to be reverted — at the current 5-minute cadence it is ~288 connections a day, comparable to a phone reconnecting, and it is what makes acknowledgement work at all today. And the spool is not required for correctness — it is required for *responsiveness*, because it is the only one of the two that lets acknowledgement be fast without buying the traffic.
+
 Deliberately NOT a reason to defer: "manual mode already shipped, so the mechanism is decided." That reasoning is what deleted this comparison from an earlier draft of this document. A shipped mechanism that is correct at one interval is not thereby correct at an interval thirty times tighter.
 
 ## Risks / Trade-offs

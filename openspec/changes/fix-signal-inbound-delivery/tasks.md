@@ -19,10 +19,13 @@
 
 ## 3. Collection placement (Decision 4) — gated by 3.0
 
-- [ ] 3.0 GATE (Decision 6): measure whether a manual-mode `receive` generates a wide-area round trip to Signal on EVERY call. Do this BEFORE dropping the interval — at the current 5-minute tick the cost is ~288 calls/day and invisible; at ~10s it is ~8,600/day from a linked account that can be rate-limited or flagged
-- [ ] 3.0a If every poll is a round trip: take the local-spool mechanism instead (signal-cli stays `on-start`; a same-host consumer holds the SSE over localhost and appends to a durable spool; the module's `receive()` drains the spool). Removes the latency-vs-traffic tradeoff rather than balancing it
-- [ ] 3.0b Record the measurement and the resulting choice IN `design.md` before writing interval code. "Manual mode already shipped" is explicitly NOT sufficient grounds to skip this — correct at 5 minutes does not imply correct at 10 seconds
-- [ ] 3.1 Move collection into `celilo events run` as a ~10s `setInterval`
+- [x] 3.0 GATE (Decision 6): measure whether a manual-mode `receive` generates a wide-area round trip to Signal on EVERY call. Do this BEFORE dropping the interval — at the current 5-minute tick the cost is ~288 calls/day and invisible; at ~10s it is ~8,600/day from a linked account that can be rate-limited or flagged
+- [x] 3.0a ANSWERED: every poll IS a full authenticated-websocket connect/drain/disconnect (ReceiveHelper.receiveMessages, v0.14.6 lines 101/111). Taking the local-spool mechanism (signal-cli stays `on-start`; a same-host consumer holds the SSE over localhost and appends to a durable spool; the module's `receive()` drains the spool). Removes the latency-vs-traffic tradeoff rather than balancing it
+- [x] 3.0b Recorded the measurement and the resulting choice IN `design.md` before writing interval code. "Manual mode already shipped" is explicitly NOT sufficient grounds to skip this — correct at 5 minutes does not imply correct at 10 seconds
+- [ ] 3.1 Build the local spool: signal-cli stays `on-start`; a same-host consumer holds the SSE over localhost and appends to a durable spool; supervise with `Restart=always`
+- [ ] 3.1a Change the signal module's `receive()` to drain the spool rather than call JSON-RPC `receive`; bump the manifest and republish signal alone
+- [ ] 3.1b Revert `--receive-mode=manual` ONLY as part of 3.1/3.1a landing together — manual mode is what makes acks work today and must not be removed before the spool replaces it
+- [ ] 3.1c Move collection into `celilo events run` as a ~10s `setInterval` (safe once polling is local)
 - [ ] 3.2 Retire the `handler: 'celilo alerts poll'` registration on `timer.tick.5m` (`monitors.ts:177`); keep the command runnable by hand
 - [ ] 3.3 Keep the persisted cursor semantics — a restart resumes rather than re-reads or skips
 - [ ] 3.4 Test: collection runs on its own interval, not on the 5-minute tick
