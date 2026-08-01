@@ -10,17 +10,45 @@
 import { defineHook } from '@celilo/capabilities';
 import type { DeployedSystem, HealthCheckItem, HealthCheckOutput } from '@celilo/capabilities';
 import type { SignalConfig } from '../celilo/types';
-import { checkLinked, type SignalRpcOptions } from './signal-rpc';
+import { type SignalRpcOptions, checkLinked } from './signal-rpc';
 
+/**
+ * What this check can and cannot prove.
+ *
+ * It talks to the daemon and nothing else, so it can assert two things
+ * honestly: the JSON-RPC endpoint answers, and the device link is intact. Both
+ * are real, and a `revoked` link is a genuine silent-transport failure worth
+ * paging on.
+ *
+ * It CANNOT assert that celilo can read replies, and the names below are
+ * deliberately worded so nobody reads them as if it could. That is not
+ * squeamishness: for a week this module reported healthy while every `receive`
+ * was being REFUSED — the daemon ran in a mode that made isReceiving() true, so
+ * it answered every request here perfectly and rejected the one call that
+ * mattered (#501).
+ *
+ * The obvious repair — call `receive` and see if it is refused — is worse than
+ * the gap. `receive` DRAINS the server-side queue, so a probe on a 15m interval
+ * eats the operator's acknowledgement. And it is destructive only when the
+ * transport is HEALTHY: when it is broken the refusal fires before any message
+ * is read, so the probe tests clean, reviews clean, and destroys evidence
+ * exactly on the night it matters. There is no read-only alternative —
+ * isReceiving() is consulted by `receive` alone.
+ *
+ * So the read contract is asserted celilo-side, where a real read already
+ * happens every few minutes and its outcome is already known. This hook's job
+ * is to be truthful about its own narrow vantage rather than to imply the
+ * transport works. See #541.
+ */
 export async function runSignalHealthCheck(rpc: SignalRpcOptions): Promise<HealthCheckOutput> {
   const checks: HealthCheckItem[] = [];
 
   try {
     const link = await checkLinked(rpc);
     checks.push({
-      name: 'daemon_responding',
+      name: 'rpc_endpoint_answers',
       status: 'pass',
-      message: 'signal-cli JSON-RPC is responding',
+      message: 'signal-cli JSON-RPC answers — does NOT prove replies can be read',
     });
     // `never_linked` is a warning, not a failure: it is the expected state of a
     // fresh install waiting on the QR scan, and failing it would mean every
@@ -38,7 +66,7 @@ export async function runSignalHealthCheck(rpc: SignalRpcOptions): Promise<Healt
     });
   } catch (error) {
     checks.push({
-      name: 'daemon_responding',
+      name: 'rpc_endpoint_answers',
       status: 'fail',
       message: error instanceof Error ? error.message : String(error),
     });
@@ -54,7 +82,6 @@ export async function runSignalHealthCheck(rpc: SignalRpcOptions): Promise<Healt
   const hasWarn = checks.some((c) => c.status === 'warn');
   return { status: hasFail ? 'unhealthy' : hasWarn ? 'degraded' : 'healthy', checks };
 }
-
 
 /**
  * Where the daemon is listening.
