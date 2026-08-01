@@ -75,6 +75,56 @@ const activeProjects: Set<string> = new Set();
  * MUST stay fully synchronous: it runs from an `exit` handler, where the
  * event loop is already closed and any async work is silently dropped.
  */
+/**
+ * The commands that remove a per-test project WITHOUT needing its compose file.
+ * Pure (Rule 10.1) so the no-compose-dependency property is testable.
+ *
+ * `docker compose -p <project> down` — what this used to run — resolves the
+ * project from a compose file in the CURRENT DIRECTORY. An exit handler has no
+ * reliable cwd, so compose exited "no configuration file provided", the error
+ * was swallowed by the surrounding catch, and nothing was removed. The handler
+ * fired correctly and tore down nothing.
+ *
+ * Removing by name needs only the project name, which we already have.
+ * Per-test projects are `celilo-e2e-<timestamp>`; the shared project is
+ * `celilo-e2e-shared`, which contains no timestamp and so is never matched —
+ * shared infra stays up, as it must.
+ */
+export function projectTeardownCommands(project: string): {
+  listContainers: string;
+  listNetworks: string;
+} {
+  return {
+    listContainers: `docker ps -aq --filter name=${project}`,
+    listNetworks: `docker network ls --format {{.Name}} --filter name=${project}`,
+  };
+}
+
+/** Force-remove a project's containers and networks by name. Never throws. */
+function forceRemoveProject(project: string): void {
+  const cmds = projectTeardownCommands(project);
+  try {
+    const ids = execSync(cmds.listContainers, { timeout: 15_000, stdio: 'pipe' })
+      .toString()
+      .split('\n')
+      .filter(Boolean);
+    if (ids.length > 0) {
+      execSync(`docker rm -f ${ids.join(' ')}`, { timeout: 30_000, stdio: 'pipe' });
+    }
+  } catch {}
+  try {
+    const nets = execSync(cmds.listNetworks, { timeout: 15_000, stdio: 'pipe' })
+      .toString()
+      .split('\n')
+      .filter(Boolean);
+    for (const net of nets) {
+      try {
+        execSync(`docker network rm ${net}`, { timeout: 10_000, stdio: 'pipe' });
+      } catch {}
+    }
+  } catch {}
+}
+
 function cleanupOnExit() {
   // `--keep` / `--reuse` mean the operator wants the stack to survive for
   // debugging — and they want it MOST after a failure, which is exactly the
@@ -82,12 +132,17 @@ function cleanupOnExit() {
   if (process.env.CELILO_E2E_KEEP === '1' || process.env.CELILO_E2E_REUSE === '1') return;
 
   for (const project of activeProjects) {
+    // Compose first when it can work — it also drops volumes and orphans — but
+    // it is best-effort, so never rely on it having done anything.
     try {
-      execSync(`docker compose -p ${project} down --volumes --remove-orphans`, {
+      execSync(`docker compose -f ${COMPOSE_FILE} -p ${project} down --volumes --remove-orphans`, {
+        cwd: PACKAGE_ROOT,
         timeout: 30_000,
         stdio: 'pipe',
       });
     } catch {}
+    // Authoritative: needs no compose file, no cwd, no working directory state.
+    forceRemoveProject(project);
   }
   activeProjects.clear();
   try {

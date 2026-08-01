@@ -15,6 +15,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'bun:test';
+import { projectTeardownCommands } from './container-manager';
 
 const SRC = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), 'container-manager.ts'),
@@ -37,6 +38,31 @@ test('cleanup honors --keep / --reuse so a failed run stays debuggable', () => {
   );
   expect(body).toContain('CELILO_E2E_KEEP');
   expect(body).toContain('CELILO_E2E_REUSE');
+});
+
+// The first version of this fix wired the handler correctly and still leaked,
+// because the teardown it ran was `docker compose -p <project> down` with no
+// `-f` and no cwd. Compose resolves the project from a compose file in the
+// CURRENT DIRECTORY; an exit handler has no reliable cwd, so it exited "no
+// configuration file provided", the surrounding catch swallowed it, and nothing
+// was removed. Asserting the hook exists was not enough — assert it can work.
+test('teardown does not depend on a compose file being findable', () => {
+  const cmds = projectTeardownCommands('celilo-e2e-1785546029645');
+  for (const cmd of Object.values(cmds)) {
+    expect(cmd).not.toContain('docker compose');
+    expect(cmd).toContain('celilo-e2e-1785546029645');
+  }
+});
+
+test('teardown cannot match the shared project', () => {
+  // Per-test projects carry a timestamp; `celilo-e2e-shared` does not, so a
+  // name filter for one can never match the other. Shared infra must survive —
+  // it is torn down separately, and removing it mid-suite breaks every
+  // subsequent test.
+  const cmds = projectTeardownCommands('celilo-e2e-1785546029645');
+  for (const cmd of Object.values(cmds)) {
+    expect(cmd).not.toContain('celilo-e2e-shared');
+  }
 });
 
 test("the premise holds: process.exit() fires 'exit' but NOT 'beforeExit'", async () => {
