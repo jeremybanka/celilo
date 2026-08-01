@@ -192,3 +192,5 @@ hooks:
   on_restore:
     script: ./scripts/restore.ts
     timeout: 120000
+
+# released: 2026-08-01T20:28:13Z
