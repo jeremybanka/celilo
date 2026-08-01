@@ -118,6 +118,7 @@ describe('pollInbound', () => {
     });
 
   const alertState = () => db.select().from(alerts).where(eq(alerts.id, 'alert-1')).get()?.state;
+  const ackedBy = () => db.select().from(alerts).where(eq(alerts.id, 'alert-1')).get()?.ackedBy;
 
   test('only transports with routes are polled', () => {
     expect(transportsWithRoutes(db)).toEqual(['signal']);
@@ -324,6 +325,65 @@ describe('pollInbound', () => {
     const report = await pollInbound(db, deps([inbound(PETER, 'what is going on')]));
     expect(report.unheard).toEqual([{ senderAddress: PETER, reason: 'unrecognised' }]);
     expect(alertState()).toBe('firing');
+  });
+
+  // The seam that was untested. `acknowledgeAlert` returning null was covered
+  // (ack.test.ts), and pollInbound was covered — but not what the REPORT says
+  // when the two meet. Observed live: a reply produced `1 acked` while every
+  // alert still read `ackedBy: null`, because the counter incremented next to
+  // the call instead of observing its result.
+  describe('a token whose alert no longer exists', () => {
+    test('is NOT counted as acked', async () => {
+      const delivery = page(peterRoute.id);
+      db.delete(alerts).run(); // the alert this token names is gone
+
+      const report = await pollInbound(db, deps([inbound(PETER, delivery.token)]));
+
+      expect(report.acked).toBe(0);
+    });
+
+    test('is reported as stale_target rather than silently', async () => {
+      const delivery = page(peterRoute.id);
+      db.delete(alerts).run();
+
+      const report = await pollInbound(db, deps([inbound(PETER, delivery.token)]));
+
+      expect(report.unheard).toEqual([{ senderAddress: PETER, reason: 'stale_target' }]);
+    });
+
+    // The token is still single-use: a dead target must not leave it replayable.
+    test('still consumes the token', async () => {
+      const delivery = page(peterRoute.id);
+      db.delete(alerts).run();
+
+      await pollInbound(db, deps([inbound(PETER, delivery.token)]));
+      const second = await pollInbound(db, deps([inbound(PETER, delivery.token)]));
+
+      expect(second.acked).toBe(0);
+      expect(second.unheard).toEqual([{ senderAddress: PETER, reason: 'unknown_token' }]);
+    });
+
+    // Nobody should be told "someone took it" when nobody did.
+    test('broadcasts nothing', async () => {
+      const delivery = page(peterRoute.id);
+      db.delete(alerts).run();
+
+      const report = await pollInbound(db, deps([inbound(PETER, delivery.token)]));
+
+      expect(report.broadcast).toBe(0);
+    });
+  });
+
+  // The counter must track the database, not the attempt. If these two ever
+  // disagree again, the operator sees a success that did not happen.
+  test('report.acked agrees with what the alert row actually says', async () => {
+    const delivery = page(peterRoute.id);
+
+    const report = await pollInbound(db, deps([inbound(PETER, delivery.token)]));
+
+    expect(report.acked).toBe(1);
+    expect(alertState()).toBe('acked');
+    expect(ackedBy()).toBe(peterRoute.personId);
   });
 
   test('a route pointing at a transport nobody uses is not polled', () => {
