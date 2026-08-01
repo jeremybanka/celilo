@@ -36,6 +36,7 @@ export type DriftCategory =
   | 'secrets_decryptable'
   | 'services_reachable'
   | 'machines_reachable'
+  | 'transport_reads'
   | 'trusted_sources';
 
 export type DriftSeverity = 'todo' | 'drift' | 'blocked';

@@ -24,6 +24,7 @@ import { type FailingKey, builtinAlertKey } from './keys';
  */
 const TARGET_KIND_BY_CATEGORY: Partial<Record<DriftCategory, string>> = {
   machines_reachable: 'machine',
+  transport_reads: 'module',
   services_reachable: 'service',
   services_credentials: 'service',
   backups: 'module',
