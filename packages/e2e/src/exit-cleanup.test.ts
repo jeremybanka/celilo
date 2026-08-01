@@ -11,10 +11,10 @@
  * The leak's mechanism was a wiring bug, so the gate is on the wiring.
  */
 
+import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, test } from 'bun:test';
 import { projectTeardownCommands } from './container-manager';
 
 const SRC = readFileSync(
@@ -34,7 +34,7 @@ test('cleanup honors --keep / --reuse so a failed run stays debuggable', () => {
   // an operator asked to keep, since --keep matters most after a failure.
   const body = SRC.slice(
     SRC.indexOf('function cleanupOnExit'),
-    SRC.indexOf('process.on(\'SIGTERM\''),
+    SRC.indexOf("process.on('SIGTERM'"),
   );
   expect(body).toContain('CELILO_E2E_KEEP');
   expect(body).toContain('CELILO_E2E_REUSE');
@@ -52,6 +52,20 @@ test('teardown does not depend on a compose file being findable', () => {
     expect(cmd).not.toContain('docker compose');
     expect(cmd).toContain('celilo-e2e-1785546029645');
   }
+});
+
+// Containers and networks were removed; volumes were not. The only thing that
+// would have removed them was `docker compose down --volumes`, which is the
+// same best-effort call that silently does nothing without a resolvable compose
+// file — so in practice they were never removed at all. 58 leaked
+// `celilo-e2e-<ts>_ssh-keys` volumes were found on the builder, the oldest
+// months old. A leaked volume breaks nothing on its own, which is why it went
+// unnoticed for months; the pile is the evidence teardown was not running.
+test('teardown removes volumes, not just containers and networks', () => {
+  const cmds = projectTeardownCommands('celilo-e2e-1785546029645');
+  expect(cmds.listVolumes).toContain('docker volume ls');
+  expect(cmds.listVolumes).toContain('celilo-e2e-1785546029645');
+  expect(cmds.listVolumes).not.toContain('docker compose');
 });
 
 test('teardown cannot match the shared project', () => {
