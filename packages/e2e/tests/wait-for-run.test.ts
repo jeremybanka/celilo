@@ -299,11 +299,12 @@ process.exit(${opts.exitCode ?? 0});
       encoding: 'utf-8',
     });
     expect(r.status, diagnose(r, Date.now() - t0)).toBe(0);
+    const detail = diagnose(r, Date.now() - t0);
     const result = JSON.parse(r.stdout);
-    expect(result.status).toBe('completed');
-    expect(result.passed).toBe(5);
-    expect(result.failed).toBe(0);
-    expect(result.logPath).toBeTruthy();
+    expect(result.status, detail).toBe('completed');
+    expect(result.passed, detail).toBe(5);
+    expect(result.failed, detail).toBe(0);
+    expect(result.logPath, detail).toBeTruthy();
   }, 15_000);
 
   it('exits 1 when the run completes but tests fail', () => {
@@ -320,9 +321,10 @@ process.exit(${opts.exitCode ?? 0});
       encoding: 'utf-8',
     });
     expect(r.status, diagnose(r, Date.now() - t0)).toBe(1);
+    const detail = diagnose(r, Date.now() - t0);
     const result = JSON.parse(r.stdout);
-    expect(result.status).toBe('completed');
-    expect(result.failed).toBe(3);
+    expect(result.status, detail).toBe('completed');
+    expect(result.failed, detail).toBe(3);
   }, 15_000);
 
   it('reports unconfigured (exit 3) when EVENT_BUS_DB is not set and no celilo data dir', () => {
@@ -345,7 +347,7 @@ process.exit(${opts.exitCode ?? 0});
     );
     expect(r.status).toBe(3);
     const result = JSON.parse(r.stdout);
-    expect(result.status).toBe('unconfigured');
+    expect(result.status, diagnose(r, -1)).toBe('unconfigured');
   }, 15_000);
 
   it('cele2e bus emits land in the same DB the helper polls', () => {
