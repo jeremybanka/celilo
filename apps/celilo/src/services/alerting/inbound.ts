@@ -17,15 +17,29 @@
 import { eq } from 'drizzle-orm';
 import type { DbClient } from '../../db/client';
 import { type NotificationDelivery, type Route, routes } from '../../db/schema';
-import { findLiveDelivery, normaliseToken } from './tokens';
+import { findLiveDeliveriesByPrefix, normaliseToken } from './tokens';
 
 /**
- * v1 grammar: a bare token acknowledges. `snooze` and `resolve` verbs are
- * deferred — ack is what an operator does at 3am, and every extra verb is
- * another thing to mistype under stress.
+ * v1 grammar: a token acknowledges. `snooze` and `resolve` verbs are deferred —
+ * ack is what an operator does at 3am, and every extra verb is another thing to
+ * mistype under stress.
  *
- * A bare `ack` with no token is accepted when the sender has exactly one
- * outstanding delivery, since the token adds nothing when there is no ambiguity.
+ * Deliberately forgiving about everything EXCEPT what the message means. An
+ * earlier cut accepted `<token> ack` but not `ack <token>`, so an operator who
+ * read "reply BPRJEH" and typed the natural "ack BPRJEH" was refused — the verb
+ * was parsed as the token, failed the length check, and the reply was rejected.
+ * That is a real page going unacknowledged over word order, so:
+ *
+ *   - the ack verb may come BEFORE the token, AFTER it, or not at all
+ *   - case never matters, for the verb or the token
+ *   - the token may be shortened to any unambiguous prefix (see below)
+ *
+ * `token` here is a CANDIDATE, not necessarily a whole token: resolution
+ * against what is actually outstanding happens in `interpretInbound`, because
+ * only the database knows which prefixes are unique right now.
+ *
+ * A bare ack with no token at all is accepted when the sender has exactly one
+ * outstanding delivery, since a token adds nothing when there is no ambiguity.
  */
 export type InboundIntent =
   | { kind: 'ack'; token: string }
@@ -33,29 +47,32 @@ export type InboundIntent =
   | { kind: 'unrecognised' };
 
 const ACK_VERB = /^(ack|ok|k|👍)$/iu;
-const TOKEN_SHAPE = /^[0-9ABCDEFGHJKMNPQRSTVWXYZ]{6}$/;
+/**
+ * One to six characters of the token alphabet. Not anchored to the full
+ * length: a prefix is legal input, and whether it identifies something is a
+ * question for the delivery table, not for a regex.
+ */
+const TOKEN_SHAPE = /^[0-9ABCDEFGHJKMNPQRSTVWXYZ]{1,6}$/;
 
 export function parseInbound(body: string): InboundIntent {
-  const trimmed = body.trim();
-  if (!trimmed) return { kind: 'unrecognised' };
+  const words = body.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return { kind: 'unrecognised' };
 
-  if (ACK_VERB.test(trimmed)) return { kind: 'bare_ack' };
+  // Strip ack synonyms wherever they appear. What remains must be the token,
+  // or nothing at all.
+  const remainder = words.filter((word) => !ACK_VERB.test(word));
+  if (remainder.length === 0) return { kind: 'bare_ack' };
 
-  const [first, ...rest] = trimmed.split(/\s+/);
-  const token = normaliseToken(first);
+  // More than one non-verb word is not a token with politeness around it, it
+  // is a sentence — and a sentence may be a request celilo does not implement.
+  // Guessing at it risks acknowledging an alert the operator meant to escalate:
+  // an earlier cut let `<token> resolve` silently ACK, so the operator believed
+  // they had cleared an alert that was still firing. Doing nothing and saying
+  // so is strictly better than doing the wrong thing quietly.
+  if (remainder.length > 1) return { kind: 'unrecognised' };
+
+  const token = normaliseToken(remainder[0]);
   if (!TOKEN_SHAPE.test(token)) return { kind: 'unrecognised' };
-
-  // A verb after the token must be an ack synonym or nothing. An earlier cut
-  // ignored the verb entirely, which meant `<token> resolve` silently
-  // ACKNOWLEDGED — the operator believes they cleared the alert and it is
-  // still firing. Doing nothing and saying so is strictly better than doing
-  // the wrong thing quietly.
-  //
-  // `resolve` and `silence` are terminal operations, not reply verbs (design
-  // D10): every extra verb is another thing to mistype at 3am.
-  if (rest.length > 0 && !ACK_VERB.test(rest.join(' '))) {
-    return { kind: 'unrecognised' };
-  }
 
   return { kind: 'ack', token };
 }
@@ -102,8 +119,19 @@ export function interpretInbound(db: DbClient, context: InboundContext): Inbound
     return { action: 'ack', delivery: outstanding[0], route };
   }
 
-  const delivery = findLiveDelivery(db, intent.token, context.now);
-  if (!delivery) return { action: 'rejected', reason: 'unknown_token' };
+  // A prefix is resolved against what is LIVE right now, so how much of the
+  // token an operator must type depends on what is actually outstanding — one
+  // alert, one character. Matching is deliberately global rather than scoped to
+  // this route: it keeps `wrong_sender` a distinguishable answer below, and a
+  // globally-unique prefix is a stricter bar than a per-route one.
+  const matches = findLiveDeliveriesByPrefix(db, intent.token, context.now);
+  if (matches.length === 0) return { action: 'rejected', reason: 'unknown_token' };
+
+  // Ambiguous is its own answer, never a guess. Taking the first match would
+  // acknowledge an alert the operator did not name.
+  if (matches.length > 1) return { action: 'rejected', reason: 'ambiguous' };
+
+  const delivery = matches[0];
 
   // Factor two: a valid token replayed from a different number is refused.
   if (delivery.routeId !== route.id) return { action: 'rejected', reason: 'wrong_sender' };
