@@ -867,10 +867,20 @@ Which bucket you're in is decided by what you touched:
 | A module (`modules/<id>/**`) | bump `manifest.yml#version` — **NOT** a changeset |
 | Both | both, as separate concerns |
 
-**ALWAYS read `.changeset/config.json`'s `ignore` list first.** `@celilo/e2e`
-is ignored — naming an ignored package in a changeset **breaks the release
-workflow**. Bump its `package.json` by hand instead. (This is not
-hypothetical: it broke release run 917, fixed by PR #368.)
+**ALWAYS read `.changeset/config.json`'s `ignore` list first** — naming an
+ignored package in a changeset **breaks the release workflow** (not
+hypothetical: it broke release run 917, fixed by PR #368). The list is
+currently **empty**: every publishable `@celilo/*` package, `@celilo/e2e`
+included, is released by changesets and takes a normal changeset.
+
+`@celilo/e2e` used to be ignored because its tarball 413'd on npm (ISS-0047),
+so it was "released manually". That size problem was fixed; the restriction
+was not lifted until it was noticed that hand-bumping had silently drifted —
+the repo sat at 0.10.1 while npm's latest was 0.10.0, and nothing was red,
+because `npm-consumer-smoke` installs from locally-packed tarballs and never
+consults npm. Don't hand-bump a workspace package's version to route around
+the release pipeline; if a package genuinely can't be published, ignore-list
+it AND make something fail when its published copy goes stale.
 
 Modules ship via the celilo registry, not npm, so a module content change needs
 a real `manifest.yml#version` bump (a fix is a patch). The `+N` suffix is an
