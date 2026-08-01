@@ -9,9 +9,7 @@ answered by an interactive operator at a terminal, by an automated policy, or by
 a Claude session over non-TTY SSH — identically in each case. An interactive
 prompt is only a convenience rendering of a bus question, never the sole input
 path.
-
 ## Requirements
-
 ### Requirement: Canonical input mechanism is the event-bus interview
 
 Every operator interactive decision SHALL be raised as an event-bus interview
@@ -65,6 +63,14 @@ and replies with the operator's answer), a programmatic responder
 runs, and a one-shot responder (`celilo events reply <id> <value>`) answering a
 single pending question. All three SHALL handle the generic `interview.*` family.
 
+A **notification-transport responder** MAY additionally be registered by a module
+providing the `notification` capability with a bidirectional transport. It
+delivers a question to a route and publishes the operator's inbound reply as the
+answer. It SHALL be additive, never exclusive: when stdin is a TTY the
+terminal-responder answers, and the notification responder SHALL NOT pre-empt it.
+Otherwise a command run from a terminal would appear to hang while silently
+waiting for a reply on someone's phone.
+
 #### Scenario: TTY vs non-TTY
 
 - **WHEN** a command runs interactively
@@ -73,6 +79,21 @@ single pending question. All three SHALL handle the generic `interview.*` family
 - **AND** **WHEN** the same command runs without a TTY
 - **THEN** no terminal-responder is started and the question is answered by a
   programmatic or one-shot responder instead
+
+#### Scenario: A notification transport is configured and a TTY is attached
+
+- **WHEN** a command runs interactively while a bidirectional notification
+  transport is configured
+- **THEN** the question SHALL be presented at the terminal
+- **AND** the operator SHALL NOT be required to answer from the transport
+
+#### Scenario: A notification transport is configured and no TTY is attached
+
+- **WHEN** a command runs without a TTY while a bidirectional notification
+  transport is configured
+- **THEN** the question SHALL be delivered to a route on that transport
+- **AND** an inbound reply carrying the matching token SHALL be published as the
+  answer
 
 ### Requirement: Secrets never travel in a reply payload
 
@@ -130,3 +151,30 @@ secret.
 - **WHEN** a new `commands/*.ts` file imports clack for input and is not on the
   allow-list
 - **THEN** the recurrence-gate test SHALL fail, blocking the change in CI
+
+### Requirement: Messaging transports decline the secret family
+
+A responder whose transport carries the question text to a human-readable
+message store (a chat or SMS transport) SHALL decline interview questions raised
+with `secret: true`, and SHALL direct the operator to answer at a terminal
+instead.
+
+This follows from *"Secrets never travel in a reply payload"* rather than
+qualifying it. That requirement is satisfied by writing the plaintext
+out-of-band to the encrypted store and replying only `{ acknowledged: true }` —
+but the out-of-band write is meaningless when the inbound channel is itself the
+exposure: the operator would have to type the secret into a chat, placing it in
+the transport's message store, the device's history, and any other route on the
+policy before the responder ever receives it.
+
+#### Scenario: A secret question is raised while a messaging transport is configured
+
+- **WHEN** an interview question with `secret: true` is raised
+- **THEN** the messaging-transport responder SHALL NOT deliver it to any route
+- **AND** the operator SHALL be directed to answer it at a terminal
+
+#### Scenario: A non-secret question is raised
+
+- **WHEN** an interview question without `secret: true` is raised
+- **THEN** the messaging-transport responder MAY deliver it normally
+
