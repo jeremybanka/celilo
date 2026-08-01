@@ -129,7 +129,17 @@ export function collectGitInfo(sourceDir: string, run: GitCommandRunner): GitInf
   // `git status --porcelain` prints one line per modified/untracked file.
   // Empty output = clean. Null (command failure) is treated as not-dirty
   // because we don't want to falsely block a publish.
-  const status = run(['status', '--porcelain'], sourceDir);
+  //
+  // The `-- .` pathspec is load-bearing (#544). `git status` reports the WHOLE
+  // repository regardless of cwd, so passing `sourceDir` as cwd scoped nothing:
+  // every caller asks about one module, and got back the dirt of all of them
+  // plus the repo root. The release pipeline runs `bun install` between module
+  // publishes, which rewrites the tracked `bun.lock` at the root — so modules
+  // 1..N published fine and the next one failed with "Working tree at
+  // modules/<clean-module> has uncommitted changes", naming a directory that
+  // was clean and sending you to inspect it. Order-dependent, so it looked
+  // like a random module failing.
+  const status = run(['status', '--porcelain', '--', '.'], sourceDir);
   const dirty = status !== null && status.length > 0;
 
   return {
