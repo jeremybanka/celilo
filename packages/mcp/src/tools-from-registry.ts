@@ -40,6 +40,9 @@ export const READ_VERBS: ReadonlySet<string> = new Set([
   'status',
   'where',
   'get',
+  // Reads a deployed module's daemon journal. Read-only by construction —
+  // the only remote command it can emit is `journalctl` (services/module-journal.ts).
+  'journal',
   'audit',
   'commands', // the MCP's own registry fetch rides the RO key
 ]);
