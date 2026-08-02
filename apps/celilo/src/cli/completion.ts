@@ -486,7 +486,7 @@ export async function getCompletions(words: string[], current: number): Promise<
 
   // Storage subcommands
   if (command === 'storage' && currentIndex === 1) {
-    const subcommands = ['add', 'list', 'remove', 'verify', 'set-default'];
+    const subcommands = ['add', 'list', 'remove', 'verify', 'set-default', 'set-path'];
     return filterSuggestions(subcommands, args[1] || '');
   }
 
@@ -496,10 +496,13 @@ export async function getCompletions(words: string[], current: number): Promise<
     return filterSuggestions(providers, args[2] || '');
   }
 
-  // Storage remove/verify/set-default - complete with storage IDs
+  // Storage remove/verify/set-default/set-path - complete with storage IDs
   if (
     command === 'storage' &&
-    (args[1] === 'remove' || args[1] === 'verify' || args[1] === 'set-default') &&
+    (args[1] === 'remove' ||
+      args[1] === 'verify' ||
+      args[1] === 'set-default' ||
+      args[1] === 'set-path') &&
     currentIndex === 2
   ) {
     const storages = listBackupStorages();
