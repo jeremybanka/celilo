@@ -13,7 +13,16 @@
  */
 
 import { afterAll, describe, expect, test } from 'bun:test';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -198,6 +207,27 @@ describe('handleStorageSetPath (end to end, isolated DB)', () => {
     expect(result.success).toBe(true);
     expect(existsSync(join(newPath, 'celilo-backups', '2026-08-01', 'x.backup'))).toBe(true);
     expect(existsSync(join(oldPath, 'celilo-backups'))).toBe(false);
+  });
+
+  test('preserves archive mtimes — a move does not restamp backups', async () => {
+    const oldPath = join(testRoot, 'mtime-old');
+    const newPath = join(testRoot, 'mtime-new');
+    const archive = join(oldPath, 'celilo-backups', 'a.backup');
+    mkdirSync(join(oldPath, 'celilo-backups'), { recursive: true });
+    writeFileSync(archive, 'payload');
+    const stamp = new Date('2026-04-26T01:37:53.740Z');
+    utimesSync(archive, stamp, stamp);
+
+    const storage = await addBackupStorage({
+      name: 'Mtime Backups',
+      providerName: 'local',
+      credentials: { path: oldPath },
+    });
+
+    await handleStorageSetPath([storage.storageId, newPath]);
+
+    const moved = statSync(join(newPath, 'celilo-backups', 'a.backup'));
+    expect(Math.round(moved.mtimeMs)).toBe(stamp.getTime());
   });
 
   test('--no-migrate leaves the old archives where they are', async () => {

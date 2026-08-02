@@ -145,7 +145,12 @@ export async function handleStorageSetPath(
     console.log(`\n${plan.note}`);
 
     if (plan.migrate) {
-      cpSync(sourceDir, targetDir, { recursive: true, force: true });
+      // A backup archive's mtime is part of what it is; a move must not
+      // restamp it. Bun's cpSync already preserves timestamps, so the
+      // flag is a no-op today — it is here for Node semantics, where the
+      // default is the other way. The mtime test guards the behavior,
+      // not this flag.
+      cpSync(sourceDir, targetDir, { recursive: true, force: true, preserveTimestamps: true });
     }
 
     await updateStorageCredentials(storage.id, { ...credentials, path: newPath });
