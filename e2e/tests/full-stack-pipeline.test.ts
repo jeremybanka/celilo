@@ -88,8 +88,8 @@ describe('full stack pipeline', () => {
   // Stage 0: Start network with all machines we'll need
   test('start network', async () => {
     net = await network()
-      .dmz({ caddy: '10.0.10.10' })
-      .app({ authentik: '10.0.20.30' })
+      .dmz({ caddy: '10.226.10.10' })
+      .app({ authentik: '10.226.20.30' })
       .start();
 
     // Honest model: the firewall provides the dmz + app zones before any
@@ -99,8 +99,8 @@ describe('full stack pipeline', () => {
 
     progress('adding machines', 'machines added');
     await net.celilo(`machine add ${greenwaveRouterIp()} --ssh-user root --earmark greenwave`);
-    await net.celilo('machine add 10.0.10.10 --ssh-user root');
-    await net.celilo('machine add 10.0.20.30 --ssh-user root');
+    await net.celilo('machine add 10.226.10.10 --ssh-user root');
+    await net.celilo('machine add 10.226.20.30 --ssh-user root');
 
     progress('importing modules', 'modules imported');
     await net.celilo('module import /celilo/modules/namecheap');
@@ -243,7 +243,7 @@ describe('full stack pipeline', () => {
     const setIpScript = `
 import Database from 'bun:sqlite';
 const db = new Database('/var/lib/celilo/celilo.db');
-db.prepare('INSERT OR REPLACE INTO module_configs (module_id, key, value, created_at, updated_at) VALUES (?, ?, ?, unixepoch(), unixepoch())').run('authentik', 'target_ip', '10.0.20.30');
+db.prepare('INSERT OR REPLACE INTO module_configs (module_id, key, value, created_at, updated_at) VALUES (?, ?, ?, unixepoch(), unixepoch())').run('authentik', 'target_ip', '10.226.20.30');
 console.log('OK');
 `;
     await net.exec('management', `echo '${Buffer.from(setIpScript).toString('base64')}' | base64 -d | bun run -`);

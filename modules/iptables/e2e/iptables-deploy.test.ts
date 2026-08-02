@@ -11,8 +11,8 @@ describe('iptables firewall deployment', () => {
 
   test('deploys iptables module to fw-main and manages zone firewall rules', async () => {
     net = await network()
-      .dmz({ caddy: '10.0.10.10' })
-      .app({ 'web-app': '10.0.20.100' })
+      .dmz({ caddy: '10.226.10.10' })
+      .app({ 'web-app': '10.226.20.100' })
       .start();
 
     // Honest model: deployFirewall does the full iptables setup —

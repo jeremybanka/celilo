@@ -1,10 +1,10 @@
 #!/bin/bash
 set -e
 
-# CADDY_IP: IP of the caddy container in the DMZ (default 10.0.10.10).
+# CADDY_IP: IP of the caddy container in the DMZ (default 10.226.10.10).
 # All test-domain queries resolve to this IP so management can reach
 # caddy directly without hairpin NAT through the external interface.
-CADDY_IP="${CADDY_IP:-10.0.10.10}"
+CADDY_IP="${CADDY_IP:-10.226.10.10}"
 
 # DOMAINS: comma-separated list of e2e test domains that should be
 # split-horizon redirected to caddy. Default covers the canonical
@@ -15,7 +15,7 @@ DOMAINS="${DOMAINS:-iamtheinternet.org,example.net}"
 
 # Routing — reach comcast-resolver (100.100.0.1) via fw-main or fw-isp.
 # DEFAULT_GATEWAY is set by docker-compose from the topology config.
-GATEWAY="${DEFAULT_GATEWAY:-192.168.0.254}"
+GATEWAY="${DEFAULT_GATEWAY:-10.226.1.254}"
 ip route del default 2>/dev/null || true
 ip route add default via "$GATEWAY"
 
@@ -61,8 +61,8 @@ $(printf "${SPLIT_HORIZON_BLOCK}")
     # sit on the `internal` network — celilo-mgr reaches a notification
     # transport locally; a transport needing public ingress could not tell
     # you the ingress was broken.
-    local-data: "signal-cli.lab. IN A 192.168.0.90"
-    local-data: "signal-sim.lab. IN A 192.168.0.91"
+    local-data: "signal-cli.lab. IN A 10.226.1.90"
+    local-data: "signal-sim.lab. IN A 10.226.1.91"
     # signal-cli release host — the sim internet's stand-in for GitHub
     # releases, so the signal module's deploy-time download resolves inside
     # the sealed network. See SIMULATOR_IPS.SIGNAL_RELEASE.

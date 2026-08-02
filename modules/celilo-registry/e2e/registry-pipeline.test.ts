@@ -6,9 +6,9 @@
  * E2E test: celilo-registry deploys a Cargo-sparse-protocol registry server.
  *
  * Topology: direct-internet (fw-main only, no greenwave)
- *   fw-main   192.168.0.254   iptables NAT + external routing
- *   caddy     10.0.10.10      DMZ, reverse-proxies /registry to the registry container
- *   celilo-registry  10.0.20.50  App zone, runs the registry single-file binary on :3000
+ *   fw-main   10.226.1.254   iptables NAT + external routing
+ *   caddy     10.226.10.10      DMZ, reverse-proxies /registry to the registry container
+ *   celilo-registry  10.226.20.50  App zone, runs the registry single-file binary on :3000
  *
  * Dependency order: namecheap → iptables → caddy → celilo-registry
  *
@@ -64,12 +64,12 @@ describe('celilo-registry deploy', () => {
     try {
       net = await network()
         .topology('direct-internet')
-        .dmz({ caddy: '10.0.10.10' })
+        .dmz({ caddy: '10.226.10.10' })
         // Machine name is 'celilo-registry' rather than 'registry' to avoid
         // collision with SHARED_CONTAINERS in container-manager.ts, which
         // routes any docker exec against 'registry' to the shared-infra
         // stand-in (port 80, no target-setup) instead of this LXC.
-        .app({ 'celilo-registry': '10.0.20.50' })
+        .app({ 'celilo-registry': '10.226.20.50' })
         .observe('publicInternet')
         .start();
 
@@ -82,8 +82,8 @@ describe('celilo-registry deploy', () => {
       await net.deployFirewall({ zones: ['dmz', 'app'] });
 
       progress('adding machines', 'machines added');
-      await net.celilo('machine add 10.0.10.10 --ssh-user root');
-      await net.celilo('machine add 10.0.20.50 --ssh-user root');
+      await net.celilo('machine add 10.226.10.10 --ssh-user root');
+      await net.celilo('machine add 10.226.20.50 --ssh-user root');
 
       progress('importing modules', 'modules imported');
       await net.celilo('module import namecheap');

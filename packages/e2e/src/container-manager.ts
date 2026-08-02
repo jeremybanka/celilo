@@ -186,18 +186,20 @@ process.on('SIGINT', () => {
 // FAILURE path, where the test never reaches `handle.stop()`, teardown was
 // never running and the per-test networks leaked.
 //
-// That leak is not confined to the run that caused it. The sim's networks use
-// the same subnets as a real celilo fleet (dmz 10.0.10.0/24, app 10.0.20.0/24,
-// …), so on a host that lives in those subnets — celilo's own forgejo-builder
-// does — a leaked bridge leaves a DUPLICATE route for a production prefix.
-// Traffic from any later container to the real host at that address is routed
+// That leak used not to be confined to the run that caused it. The sim's
+// networks were numbered exactly like a real celilo fleet's zones, so on a host
+// that lives in those subnets — celilo's own forgejo-builder does — a leaked
+// bridge left a DUPLICATE route for a production prefix, and
+// traffic from any later container to the real host at that address was routed
 // into the dead simulated network and blackholed. That took out three
 // consecutive release runs, each dying in `git fetch` after a ~132s connect
 // timeout, long after the e2e run that stranded the network had ended.
 //
-// The start-of-run prefix sweep stays as the crash-recovery backstop (it is
-// the only thing that can clean up after SIGKILL); this makes the common case
-// clean up after itself instead of poisoning the next job. See #508.
+// The sim now lives in SIM_PRIVATE_SUPERNET (#539), so a leak can no longer
+// collide with a fleet address — but a leak is still a leak. The start-of-run
+// prefix sweep stays as the crash-recovery backstop (it is the only thing that
+// can clean up after SIGKILL); this makes the common case clean up after itself
+// instead of leaving containers and volumes behind. See #508.
 process.on('exit', () => {
   cleanupOnExit();
 });

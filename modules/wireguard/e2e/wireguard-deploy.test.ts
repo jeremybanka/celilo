@@ -24,9 +24,9 @@ const VPN_SUBNET = '10.255.255.0/24';
 const VPN_SERVER = '10.255.255.1/24';
 const VPN_CLIENT_IP = '10.255.255.10';
 const LISTEN_PORT = 51820;
-const CADDY_IP = '10.0.10.10';
+const CADDY_IP = '10.226.10.10';
 /** The firewall IS the VPN host — the tunnel terminates where the ruleset is rendered. */
-const FIREWALL_IP = '192.168.0.254';
+const FIREWALL_IP = '10.226.1.254';
 const WIREGUARD_MODULE_DIR = join(import.meta.dir, '..');
 
 let net: NetworkHandle;
@@ -105,9 +105,9 @@ describe('wireguard admin VPN', () => {
     await net.celilo('module deploy wireguard', 240_000);
 
     const reach = await renderedVpnReach();
-    expect(reach.some((l) => l.includes('-d 10.0.10.0/24'))).toBe(true);
-    expect(reach.some((l) => l.includes('-d 10.0.20.0/24'))).toBe(true);
-    expect(reach.some((l) => l.includes('-d 10.0.30.0/24'))).toBe(true);
+    expect(reach.some((l) => l.includes('-d 10.226.10.0/24'))).toBe(true);
+    expect(reach.some((l) => l.includes('-d 10.226.20.0/24'))).toBe(true);
+    expect(reach.some((l) => l.includes('-d 10.226.30.0/24'))).toBe(true);
 
     // The module records the VPN's network as ONE system-config declaration,
     // which firewall trust and the internal resolver's views both consume.
@@ -146,7 +146,7 @@ describe('wireguard admin VPN', () => {
       `Endpoint = ${externalIp}:${LISTEN_PORT}`,
       // The managed zones only — NOT 0.0.0.0/0, which would blackhole the
       // container's own network and make the failure look like a VPN problem.
-      'AllowedIPs = 10.0.10.0/24,10.0.20.0/24,10.0.30.0/24',
+      'AllowedIPs = 10.226.10.0/24,10.226.20.0/24,10.226.30.0/24',
       'PersistentKeepalive = 25',
     ].join('\n');
 
@@ -251,10 +251,10 @@ describe('wireguard admin VPN', () => {
 
     // Control-plane trust survives — the withdrawal did not take celilo's own
     // management reach with it.
-    expect(reachLines.filter((l) => l.includes('-s 192.168.0.0/24 -d '))).toHaveLength(3);
+    expect(reachLines.filter((l) => l.includes('-s 10.226.1.0/24 -d '))).toHaveLength(3);
     // The data-plane tier matrix is intact.
-    expect(reachLines).toContain('-A FORWARD -s 10.0.10.0/24 -d 10.0.20.0/24 -j ACCEPT');
-    expect(reachLines).toContain('-A FORWARD -s 10.0.20.0/24 -d 10.0.30.0/24 -j ACCEPT');
+    expect(reachLines).toContain('-A FORWARD -s 10.226.10.0/24 -d 10.226.20.0/24 -j ACCEPT');
+    expect(reachLines).toContain('-A FORWARD -s 10.226.20.0/24 -d 10.226.30.0/24 -j ACCEPT');
     // ...and nothing at all is trusted from the VPN range any more.
     expect(reachLines.filter((l) => l.includes(VPN_SUBNET))).toEqual([]);
 

@@ -5,7 +5,7 @@
 #   ./bin/e2e-up                          # Infrastructure only
 #   ./bin/e2e-up --caddy                  # + caddy machine in dmz
 #   ./bin/e2e-up --full-stack             # + caddy, idp, db
-#   ./bin/e2e-up --custom '{"dmz":{"caddy":"10.0.10.10","web":"10.0.10.20"}}'
+#   ./bin/e2e-up --custom '{"dmz":{"caddy":"10.226.10.10","web":"10.226.10.20"}}'
 #
 # After startup, drops you into a shell on the management machine.
 # Use `exit` to leave the shell (network stays running).
@@ -30,9 +30,9 @@ while [[ $# -gt 0 ]]; do
       echo ""
       echo "Presets:"
       echo "  (default)      Infrastructure only (management, firewalls, DNS, Pebble)"
-      echo "  --caddy        + caddy machine at 10.0.10.10 in dmz"
+      echo "  --caddy        + caddy machine at 10.226.10.10 in dmz"
       echo "  --full-stack   + caddy (dmz), idp (app), db (secure)"
-      echo "  --custom JSON  Custom machine spec, e.g. '{\"dmz\":{\"caddy\":\"10.0.10.10\"}}'"
+      echo "  --custom JSON  Custom machine spec, e.g. '{\"dmz\":{\"caddy\":\"10.226.10.10\"}}'"
       echo ""
       echo "After startup, you'll be dropped into the management machine shell."
       echo "Use ./bin/e2e-down to tear down, or ./bin/e2e-shell to reconnect."
@@ -60,7 +60,7 @@ const presets = {
   },
   'caddy': {
     topology: 'default',
-    dmzMachines: [{ name: 'caddy', ip: '10.0.10.10', zone: 'dmz' }],
+    dmzMachines: [{ name: 'caddy', ip: '10.226.10.10', zone: 'dmz' }],
     appMachines: [],
     secureMachines: [],
     domain: 'iamtheinternet.org',
@@ -69,9 +69,9 @@ const presets = {
   },
   'full-stack': {
     topology: 'default',
-    dmzMachines: [{ name: 'caddy', ip: '10.0.10.10', zone: 'dmz' }],
-    appMachines: [{ name: 'idp', ip: '10.0.20.100', zone: 'app' }],
-    secureMachines: [{ name: 'db', ip: '10.0.30.50', zone: 'secure' }],
+    dmzMachines: [{ name: 'caddy', ip: '10.226.10.10', zone: 'dmz' }],
+    appMachines: [{ name: 'idp', ip: '10.226.20.100', zone: 'app' }],
+    secureMachines: [{ name: 'db', ip: '10.226.30.50', zone: 'secure' }],
     domain: 'iamtheinternet.org',
     ddnsPassword: 'test123',
     verifyRouting: false,
@@ -131,17 +131,17 @@ echo "  Project: $PROJECT_NAME"
 echo "================================================"
 echo ""
 echo "Networks:"
-echo "  internal:          192.168.0.0/24"
-echo "  dmz:               10.0.10.0/24"
-echo "  app:               10.0.20.0/24"
-echo "  secure:            10.0.30.0/24"
+echo "  internal:          10.226.1.0/24"
+echo "  dmz:               10.226.10.0/24"
+echo "  app:               10.226.20.0/24"
+echo "  secure:            10.226.30.0/24"
 echo "  isp-external:      100.100.0.0/24"
 echo "  internet-external: 100.64.0.0/24"
 echo ""
 echo "Key machines:"
-echo "  management:        192.168.0.100  (conductor CLI)"
-echo "  fw-main:           192.168.0.254  (iptables firewall)"
-echo "  fw-isp:            192.168.0.1    (greenwave router sim)"
+echo "  management:        10.226.1.100  (conductor CLI)"
+echo "  fw-main:           10.226.1.254  (iptables firewall)"
+echo "  fw-isp:            10.226.1.1    (greenwave router sim)"
 echo "  comcast-resolver:  100.100.0.1        (DNS resolver)"
 echo "  namecheap-dns:     100.64.0.55       (DDNS simulator)"
 echo "  letsencrypt:       100.64.0.100      (Pebble ACME)"

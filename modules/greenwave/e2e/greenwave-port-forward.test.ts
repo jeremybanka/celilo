@@ -26,11 +26,11 @@ describe('greenwave port forwarding', () => {
     );
     expect(loginResult.exitCode).toBe(0);
 
-    // Add port forward: external 8080 -> caddy (10.0.10.10):8080
+    // Add port forward: external 8080 -> caddy (10.226.10.10):8080
     progress('adding port forward rule', 'port forward added');
     const addResult = await net.exec(
       'fw-isp',
-      `curl -sk -X POST https://${greenwaveRouterIp()}/cgi/cgi_set -b /tmp/cookies -H 'X-Requested-With: XMLHttpRequest' -d 'Object=Device.NAT.PortMapping&Operation=Add&ExternalPort=8080&ExternalPortEndRange=8080&InternalPort=8080&InternalClient=10.0.10.10&Enable=1&Description=test_forward&Protocol=TCP&X_GWS_Via=UI&AllInterfaces=0&RemoteHost=&X_LANTIQ_COM_INTERFACE=wan'`,
+      `curl -sk -X POST https://${greenwaveRouterIp()}/cgi/cgi_set -b /tmp/cookies -H 'X-Requested-With: XMLHttpRequest' -d 'Object=Device.NAT.PortMapping&Operation=Add&ExternalPort=8080&ExternalPortEndRange=8080&InternalPort=8080&InternalClient=10.226.10.10&Enable=1&Description=test_forward&Protocol=TCP&X_GWS_Via=UI&AllInterfaces=0&RemoteHost=&X_LANTIQ_COM_INTERFACE=wan'`,
     );
     expect(addResult.exitCode).toBe(0);
 
@@ -41,7 +41,7 @@ describe('greenwave port forwarding', () => {
       `curl -sk https://${greenwaveRouterIp()}/cgi/cgi_get?Object=Device.NAT.PortMapping. -b /tmp/cookies`,
     );
     expect(listResult.stdout).toContain('8080');
-    expect(listResult.stdout).toContain('10.0.10.10');
+    expect(listResult.stdout).toContain('10.226.10.10');
 
     progress.done('port forward created and listed via router API');
   }, 120_000);

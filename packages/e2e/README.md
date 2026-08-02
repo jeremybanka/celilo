@@ -16,15 +16,24 @@ The network consists of 7 Docker bridge networks simulating a realistic home lab
 
 | Network | Subnet | Purpose |
 |---------|--------|---------|
-| **internal** | 192.168.0.0/24 | Home LAN (management, firewalls) |
-| **dmz** | 10.0.10.0/24 | Public-facing services |
-| **app** | 10.0.20.0/24 | Internal applications |
-| **secure** | 10.0.30.0/24 | Sensitive services |
+| **internal** | 10.226.1.0/24 | Home LAN (management, firewalls) |
+| **dmz** | 10.226.10.0/24 | Public-facing services |
+| **app** | 10.226.20.0/24 | Internal applications |
+| **secure** | 10.226.30.0/24 | Sensitive services |
 | **isp-external** | 100.100.0.0/24 | ISP network (between home and internet) |
 | **internet-external** | 100.64.0.0/24 | Simulated internet (DNS, ACME, etc.) |
 | **real-internet** | 172.30.0.0/24 | Bridge to actual internet (for apt, pip, etc.) |
 
 All networks except `real-internet` have Docker IP masquerade **disabled** — traffic flows through explicit iptables routing, not Docker's NAT. The `real-internet` network has masquerade enabled to provide actual internet access for package downloads.
+
+### Why these addresses (#539)
+
+Every simulated **private** zone lives inside `SIM_PRIVATE_SUPERNET` (`10.226.0.0/16` — mnemonic `0xE2` = "e2"), declared once in `src/types.ts` and derived from there by the compose generator, the zone classifier and the harness's `system init`. Two reasons, both load-bearing:
+
+1. **A leaked stack must not be able to collide with a real fleet.** The sim used to number its zones exactly like a production celilo deployment; on celilo's own forgejo-builder, which lives in the real dmz, a leaked bridge claimed the builder's own /24 and blackholed every containerized CI job's route to the forge. Teardown cannot be made reliable enough to prevent that (a SIGKILL runs no handler), so the sim moved instead.
+2. **Nothing may be magic about production's octets.** A suite that only passes on one site's address plan is asserting an accident, not celilo's behaviour.
+
+Don't hardcode an octet: use `zoneIp(zone, host)` / `ZONE_SUBNETS` / `ZONE_GATEWAYS`. `src/address-plan.test.ts` fails if a zone leaves the supernet, or if any retired fleet prefix reappears anywhere in the suite.
 
 ## Machines
 
@@ -32,9 +41,9 @@ All networks except `real-internet` have Docker IP masquerade **disabled** — t
 
 | Machine | Role | Networks | IPs |
 |---------|------|----------|-----|
-| **management** | Celilo CLI, Ansible, SSH | internal | 192.168.0.100 |
-| **fw-main** | iptables firewall (managed by Celilo) | internal, dmz, app, secure | 192.168.0.254, 10.0.10.1, 10.0.20.1, 10.0.30.1 |
-| **fw-isp** | Greenwave router simulator | internal, isp-external | 192.168.0.1, 100.100.0.100 |
+| **management** | Celilo CLI, Ansible, SSH | internal | 10.226.1.100 |
+| **fw-main** | iptables firewall (managed by Celilo) | internal, dmz, app, secure | 10.226.1.254, 10.226.10.1, 10.226.20.1, 10.226.30.1 |
+| **fw-isp** | Greenwave router simulator | internal, isp-external | 10.226.1.1, 100.100.0.100 |
 | **fw-ext** | Edge router + transparent HTTPS proxy (Squid) | isp-external, internet-external, real-internet | 100.100.0.101, 100.64.0.1, 172.30.0.5 |
 | **comcast-resolver** | Unbound recursive DNS resolver | isp-external, real-internet | 100.100.0.1, 172.30.0.4 |
 | **root-dns** | Knot authoritative DNS (root zone) | internet-external | 100.64.0.53 |
@@ -49,9 +58,9 @@ Added per-test via the `network()` builder API. Each is an Ubuntu 22.04 containe
 
 | Example | Network | IP | Purpose |
 |---------|---------|-----|---------|
-| caddy | dmz | 10.0.10.10 | Caddy reverse proxy deployment |
-| idp | app | 10.0.20.100 | Identity provider deployment |
-| db | secure | 10.0.30.50 | Database deployment |
+| caddy | dmz | 10.226.10.10 | Caddy reverse proxy deployment |
+| idp | app | 10.226.20.100 | Identity provider deployment |
+| db | secure | 10.226.30.50 | Database deployment |
 
 ## Routing
 
@@ -59,8 +68,8 @@ Traffic flows through explicit routing chains, mimicking a real network:
 
 | From | To | Path |
 |------|----|------|
-| management | dmz/app/secure | via fw-main (192.168.0.254) |
-| management | internet | via fw-isp (192.168.0.1) → fw-ext |
+| management | dmz/app/secure | via fw-main (10.226.1.254) |
+| management | internet | via fw-isp (10.226.1.1) → fw-ext |
 | dmz machines | internet | via fw-main → fw-isp → fw-ext |
 | Pebble | caddy (HTTP-01 challenge) | via fw-ext → fw-isp DNAT → fw-main DNAT → caddy |
 
@@ -104,12 +113,12 @@ When called, it updates the Knot DNS zone file and signals a zone reload. DNS pr
 
 ### Greenwave Router
 
-Runs on `fw-isp` (192.168.0.1). A Bun HTTPS server implementing the C4000XG REST API subset:
+Runs on `fw-isp` (10.226.1.1). A Bun HTTPS server implementing the C4000XG REST API subset:
 - `POST /cgi/cgi_action` — Login/logout
 - `GET /cgi/cgi_get` — Read config (public IP, port mappings)
 - `POST /cgi/cgi_set` — Add/remove port forwarding rules
 
-Port forwarding rules are applied via actual iptables commands, making NAT functional in the simulated network. The management HTTPS interface binds to the internal interface only (192.168.0.1), not the external interface.
+Port forwarding rules are applied via actual iptables commands, making NAT functional in the simulated network. The management HTTPS interface binds to the internal interface only (10.226.1.1), not the external interface.
 
 ### Pebble (Let's Encrypt)
 
@@ -136,7 +145,7 @@ cd e2e
 ./bin/e2e-up --full-stack
 
 # Custom machine spec
-./bin/e2e-up --custom '{"dmz":{"caddy":"10.0.10.10","web":"10.0.10.20"}}'
+./bin/e2e-up --custom '{"dmz":{"caddy":"10.226.10.10","web":"10.226.10.20"}}'
 ```
 
 After startup, you're dropped into the management machine shell with tab completion for `celilo` commands (aliased as `c`).
@@ -166,10 +175,10 @@ cd /celilo/modules
 
 # System init
 c system init --accept-defaults \
-    network.dmz.subnet=10.0.10.0/24 \
-    network.app.subnet=10.0.20.0/24 \
-    network.secure.subnet=10.0.30.0/24 \
-    network.internal.subnet=192.168.0.0/24 \
+    network.dmz.subnet=10.226.10.0/24 \
+    network.app.subnet=10.226.20.0/24 \
+    network.secure.subnet=10.226.30.0/24 \
+    network.internal.subnet=10.226.1.0/24 \
     primary_domain=iamtheinternet.org \
     admin.email=admin@iamtheinternet.org \
     dns.primary=100.100.0.1 \
@@ -182,17 +191,17 @@ c module import iptables
 c module import caddy
 
 # Add machines (--ssh-user root needed for non-interactive)
-c machine add 192.168.0.1 --ssh-user root --earmark greenwave
-c machine add 192.168.0.254 --ssh-user root --earmark iptables
-c machine add 10.0.10.10 --ssh-user root
+c machine add 10.226.1.1 --ssh-user root --earmark greenwave
+c machine add 10.226.1.254 --ssh-user root --earmark iptables
+c machine add 10.226.10.10 --ssh-user root
 
 # Pre-configure secrets and non-derivable config
 c module config set namecheap domains '["iamtheinternet.org"]'
 c module secret set namecheap ddns_passwords '{"iamtheinternet.org":"test123"}'
-c module config set greenwave router_ip 192.168.0.1
+c module config set greenwave router_ip 10.226.1.1
 c module secret set greenwave router_username admin
 c module secret set greenwave router_password admin
-c module config set iptables nat_ip 192.168.0.253
+c module config set iptables nat_ip 10.226.1.253
 c module config set caddy hostname www
 c module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir
 
@@ -249,7 +258,7 @@ describe('my deployment test', () => {
     net = await CADDY_DEPLOYMENT().start();
 
     // 2. Add machines, import modules, configure
-    await net.celilo('machine add 10.0.10.10 --ssh-user root');
+    await net.celilo('machine add 10.226.10.10 --ssh-user root');
     await net.celilo('module import /celilo/modules/caddy');
     await net.celilo('module config set caddy hostname www');
 
@@ -330,9 +339,9 @@ INFRASTRUCTURE_ONLY() // no dynamic machines
 import { network } from '../src/network-builder';
 
 const net = await network()
-  .dmz({ caddy: '10.0.10.10', web: '10.0.10.20' })
-  .app({ api: '10.0.20.100' })
-  .secure({ db: '10.0.30.50' })
+  .dmz({ caddy: '10.226.10.10', web: '10.226.10.20' })
+  .app({ api: '10.226.20.100' })
+  .secure({ db: '10.226.30.50' })
   .start();
 ```
 

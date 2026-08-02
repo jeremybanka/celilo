@@ -20,29 +20,29 @@ echo "UserKnownHostsFile /dev/null" >> /root/.ssh/config
 chmod 600 /root/.ssh/config
 
 # Routing — DEFAULT_GATEWAY comes from docker-compose environment
-# default: 192.168.0.1 (fw-isp), direct-internet: 192.168.0.254 (fw-main)
-GATEWAY="${DEFAULT_GATEWAY:-192.168.0.1}"
+# default: 10.226.1.1 (fw-isp), direct-internet: 10.226.1.254 (fw-main)
+GATEWAY="${DEFAULT_GATEWAY:-10.226.1.1}"
 # Next hop into the segmented zones. On the default topology celilo-mgr is on the
-# internal LAN and reaches them via fw-main's internal leg (192.168.0.254). When
+# internal LAN and reaches them via fw-main's internal leg (10.226.1.254). When
 # celilo-mgr lives on its OWN control-plane network (managementZone secure-mgmt),
 # it reaches them via fw-main's leg on THAT network instead.
-FW_MAIN="${FW_MAIN_HOP:-192.168.0.254}"
+FW_MAIN="${FW_MAIN_HOP:-10.226.1.254}"
 ip route del default 2>/dev/null || true
 ip route add default via "$GATEWAY"
-ip route add 10.0.10.0/24 via "$FW_MAIN"    # dmz via fw-main
-ip route add 10.0.20.0/24 via "$FW_MAIN"    # app via fw-main
-ip route add 10.0.30.0/24 via "$FW_MAIN"    # secure via fw-main
+ip route add 10.226.10.0/24 via "$FW_MAIN"    # dmz via fw-main
+ip route add 10.226.20.0/24 via "$FW_MAIN"    # app via fw-main
+ip route add 10.226.30.0/24 via "$FW_MAIN"    # secure via fw-main
 # Control plane. Only reachable when a secure-mgmt network exists — that is,
 # when celilo-mgr lives there itself, or when a module declaring
 # `zone: secure-mgmt` needs a system to land on (#436). Tolerated silently
 # otherwise so the default topology is unchanged.
-ip route add 10.0.120.0/24 via "$FW_MAIN" 2>/dev/null || true
+ip route add 10.226.120.0/24 via "$FW_MAIN" 2>/dev/null || true
 
 # DNS — Technitium internal resolver (split-horizon) with public fallback.
-# Technitium at 192.168.0.10 is authoritative for iamtheinternet.org internally,
-# resolving www/auth to Caddy's DMZ IP (10.0.10.10) rather than the public WAN IP.
+# Technitium at 10.226.1.10 is authoritative for iamtheinternet.org internally,
+# resolving www/auth to Caddy's DMZ IP (10.226.10.10) rather than the public WAN IP.
 # Fall back to the simulated public resolver if Technitium is not yet up.
-printf 'nameserver %s\nnameserver 100.100.0.1\n' "${INTERNAL_RESOLVER:-192.168.0.10}" > /etc/resolv.conf
+printf 'nameserver %s\nnameserver 100.100.0.1\n' "${INTERNAL_RESOLVER:-10.226.1.10}" > /etc/resolv.conf
 
 # Fetch Pebble's runtime ACME root CA (Pebble generates a fresh root at each
 # startup, unlike the static /config/pebble/pebble-ca.crt baked in at build

@@ -170,7 +170,7 @@ export class NetworkBuilder {
    * `VantageProbe`. `management` is not injectable (that vantage reuses the real
    * management container).
    *
-   *   network().dmz({ caddy: '10.0.10.10' }).observe('internalDevice', 'publicInternet')
+   *   network().dmz({ caddy: '10.226.10.10' }).observe('internalDevice', 'publicInternet')
    */
   observe(...vantages: Vantage[]): this {
     for (const vantage of vantages) {
@@ -219,7 +219,7 @@ export class NetworkBuilder {
   }
 
   /**
-   * Bring up a SECOND management-class box named `celilo-mgr-2` (192.168.0.101)
+   * Bring up a SECOND management-class box named `celilo-mgr-2` (10.226.1.101)
    * using the given image variant. The migration restore e2e uses this to get a
    * fresh target box alongside the primary backup source. The second box is not
    * auto-init'd (container-manager keys off the `management` name), so it stays

@@ -52,7 +52,7 @@ describe('celilo-website cross-domain deploy', () => {
     try {
       net = await network()
         .topology('direct-internet')
-        .dmz({ caddy: '10.0.10.10' })
+        .dmz({ caddy: '10.226.10.10' })
         .start();
 
       progress('publishing celilo-website to e2e registry', 'module published');
@@ -64,7 +64,7 @@ describe('celilo-website cross-domain deploy', () => {
       await net.deployFirewall({ zones: ['dmz'] });
 
       progress('adding machines', 'machines added');
-      await net.celilo('machine add 10.0.10.10 --ssh-user root');
+      await net.celilo('machine add 10.226.10.10 --ssh-user root');
 
       progress('importing modules', 'modules imported');
       await net.celilo('module import namecheap');

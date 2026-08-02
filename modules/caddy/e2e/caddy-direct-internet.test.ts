@@ -12,7 +12,7 @@ describe('caddy with direct internet (fw-main on isp-external)', () => {
   test('deploys caddy without greenwave when fw-main has external interface', async () => {
     net = await network()
       .topology('direct-internet')
-      .dmz({ caddy: '10.0.10.10' })
+      .dmz({ caddy: '10.226.10.10' })
       .observe('publicInternet')
       .start();
 
@@ -24,7 +24,7 @@ describe('caddy with direct internet (fw-main on isp-external)', () => {
     await net.deployFirewall({ zones: ['dmz'] });
 
     progress('adding machines', 'machines added');
-    await net.celilo('machine add 10.0.10.10 --ssh-user root');
+    await net.celilo('machine add 10.226.10.10 --ssh-user root');
 
     // Import modules — no greenwave needed
     progress('importing modules', 'modules imported');
@@ -53,7 +53,7 @@ describe('caddy with direct internet (fw-main on isp-external)', () => {
     progress('verifying DNAT rules on fw-main', 'DNAT rules verified');
     const fwMainRules = await net.exec('fw-main', 'iptables -t nat -L PREROUTING -n');
     expect(fwMainRules.stdout).toContain('DNAT');
-    expect(fwMainRules.stdout).toContain('10.0.10.10');
+    expect(fwMainRules.stdout).toContain('10.226.10.10');
 
     // Verify: no fw-isp container exists (topology didn't create it)
     const fwIspCheck = await net.exec('fw-isp', 'echo alive');

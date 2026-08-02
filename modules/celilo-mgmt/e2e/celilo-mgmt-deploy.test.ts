@@ -69,7 +69,7 @@ describe('celilo-mgmt self-deploy (local connection)', () => {
 
     progress('verifying discovery wrote network + DNS + fleet key', 'discovery verified');
     const internal = await net.celilo('system config get network.internal.subnet');
-    expect(internal.stdout).toContain('192.168.0.0/24');
+    expect(internal.stdout).toContain('10.226.1.0/24');
     const dnsPrimary = await net.celilo('system config get dns.primary');
     expect(dnsPrimary.stdout.replace(/dns\.primary\s*=\s*/, '').trim().length).toBeGreaterThan(0);
     // The harness never seeds ssh.public_key — its presence proves
@@ -88,7 +88,7 @@ describe('celilo-mgmt self-deploy (local connection)', () => {
     progress('deploying firewall to provide dmz', 'dmz unlocked');
     await net.deployFirewall({ zones: ['dmz'] });
     const dmzAfterFw = await net.celilo('system config get network.dmz.subnet');
-    expect(dmzAfterFw.stdout).toContain('10.0.10.0/24');
+    expect(dmzAfterFw.stdout).toContain('10.226.10.0/24');
 
     progress.done('celilo-mgmt self-deploy: local connection + discovery + progressive disclosure');
   }, 300_000);

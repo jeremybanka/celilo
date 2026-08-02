@@ -38,7 +38,7 @@ const SECOND_DOMAIN = 'example.net';
 // `internal`-zone client can't route into the 10-net, so it must reach the
 // resolver via the firewall's DNS-ingress DNAT (dns_ingress_ip), discovered
 // after deploy below.
-const DNS_IP = '10.0.10.53';
+const DNS_IP = '10.226.10.53';
 const TSIG_KEY = 'Y2VsaWxvLWludGVybmFsLWRucy10ZXN0LWtleQ==';
 
 describe('knot + unbound internal DNS', () => {
@@ -201,7 +201,7 @@ describe('knot + unbound internal DNS', () => {
     requireStage('deploy');
 
     const testHost = `test-host.${DOMAIN}`;
-    const testIp = '192.168.0.99';
+    const testIp = '10.226.1.99';
 
     progress('registering A record via nsupdate', 'record registered');
     const updateResult = await net.exec(
@@ -271,7 +271,7 @@ describe('knot + unbound internal DNS', () => {
     // And an nsupdate into that zone succeeds + resolves — proves the zone is
     // writable (correct ACL/zonefile), not just declared.
     const secondHost = `app.${SECOND_DOMAIN}`;
-    const secondIp = '192.168.0.77';
+    const secondIp = '10.226.1.77';
     progress('registering A record in second zone', 'second-zone record registered');
     const upd = await net.exec(
       'management',
@@ -301,7 +301,7 @@ describe('knot + unbound internal DNS', () => {
     requireStage('deploy');
 
     const testHost = `test-host.${DOMAIN}`;
-    const testIp = '192.168.0.99';
+    const testIp = '10.226.1.99';
 
     progress('deleting A record via nsupdate', 'record deleted');
     const deleteResult = await net.exec(

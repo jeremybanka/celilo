@@ -123,7 +123,7 @@ export interface NetworkConfig {
 
   /**
    * When set, brings up a SECOND management-class box named `celilo-mgr-2`
-   * (at 192.168.0.101 on `internal`) using the given image variant. Used by
+   * (at 10.226.1.101 on `internal`) using the given image variant. Used by
    * the migration restore e2e: the primary box is the backup source, the
    * second box is a fresh target that `apt install celilo` + `celilo restore`s
    * into. The second box is NOT auto-init'd by container-manager (which keys
@@ -355,7 +355,7 @@ export interface NetworkHandle {
    * subnets from ZONE_SUBNETS / ZONE_GATEWAYS.
    *
    * @param opts.zones - zones to provide (default: dmz, app, secure)
-   * @param opts.natIp - NAT IP for port-forwarded traffic (default 192.168.0.253)
+   * @param opts.natIp - NAT IP for port-forwarded traffic (default 10.226.1.253)
    */
   deployFirewall(opts?: {
     zones?: Array<'dmz' | 'app' | 'secure'>;
@@ -407,21 +407,71 @@ export interface ResponderValues {
   aspects?: Record<string, boolean>;
 }
 
-export const ZONE_GATEWAYS: Record<Zone, string> = {
-  dmz: '10.0.10.1',
-  app: '10.0.20.1',
-  secure: '10.0.30.1',
-  internal: '192.168.0.254',
-  'secure-mgmt': '10.0.120.1',
+/**
+ * The parent block every simulated PRIVATE zone lives inside (#539).
+ *
+ * The sim used to number its zones exactly like a real celilo fleet: its dmz,
+ * app and secure /24s WERE the fleet's, and its internal LAN was the operator's.
+ * That is not a cosmetic overlap — celilo's own forgejo-builder lives in the
+ * REAL dmz, so a leaked stack put a second interface on the builder's own /24
+ * and blackholed every containerized CI job's route to the forge for ~135s.
+ * Twice in one afternoon. Teardown can't be made reliable enough to fix that (a
+ * SIGKILL runs no handler), so the fix is that a leak stops MATTERING.
+ *
+ * `10.226.0.0/16` — mnemonic `0xE2` = "e2", the e2e supernet. It must be
+ * RFC-1918 (the private zones model private networks — CLAUDE.md inviolable
+ * rules #1/#3), and this block collides with nothing plausible:
+ *   - the fleet numbers its zones out of the bottom of 10/8   → far away
+ *   - the operator's VPN sits at the very top of 10/8         → far away
+ *   - the operator's LAN is in 192.168/16                     → different block
+ *   - Docker's default address pools are 172.16/12 and
+ *     192.168/16                                              → different block
+ *
+ * The second reason matters more than the collision: there must be nothing
+ * magic about the octets production happens to use. A suite that only passes on
+ * those exact numbers is asserting one site's address plan rather than celilo's
+ * behaviour. Renumbering proves address-independence.
+ *
+ * Do not move a zone out of this block. `address-plan.test.ts` fails if you do,
+ * and fails if the retired fleet-colliding prefixes reappear anywhere in the
+ * suite.
+ */
+export const SIM_PRIVATE_SUPERNET = '10.226.0.0/16';
+
+/**
+ * Third-octet plan inside {@link SIM_PRIVATE_SUPERNET}. Host octets are
+ * unchanged from the pre-#539 numbering, so `caddy` is still `…10.10` and
+ * fw-main is still `…1.254` — only the network part moved.
+ */
+const ZONE_PREFIXES: Record<Zone, string> = {
+  internal: '10.226.1',
+  dmz: '10.226.10',
+  app: '10.226.20',
+  secure: '10.226.30',
+  'secure-mgmt': '10.226.120',
 };
 
-export const ZONE_SUBNETS: Record<Zone, string> = {
-  dmz: '10.0.10.0/24',
-  app: '10.0.20.0/24',
-  secure: '10.0.30.0/24',
-  internal: '192.168.0.0/24',
-  'secure-mgmt': '10.0.120.0/24',
+/**
+ * An address in a zone, by host octet. Reference this instead of writing an
+ * octet: it is what makes the whole plan a one-line change, and what makes a
+ * stray hardcoded address stand out as the anomaly it is.
+ */
+export function zoneIp(zone: Zone, host: number): string {
+  return `${ZONE_PREFIXES[zone]}.${host}`;
+}
+
+/** The router/firewall leg in each zone. `internal`'s is fw-main's LAN side. */
+export const ZONE_GATEWAYS: Record<Zone, string> = {
+  dmz: zoneIp('dmz', 1),
+  app: zoneIp('app', 1),
+  secure: zoneIp('secure', 1),
+  internal: zoneIp('internal', 254),
+  'secure-mgmt': zoneIp('secure-mgmt', 1),
 };
+
+export const ZONE_SUBNETS: Record<Zone, string> = Object.fromEntries(
+  (Object.keys(ZONE_PREFIXES) as Zone[]).map((zone) => [zone, `${ZONE_PREFIXES[zone]}.0/24`]),
+) as Record<Zone, string>;
 
 /**
  * The firewall's internal-side DNAT ingress (the natIp) in the e2e topology — the role by
@@ -431,7 +481,7 @@ export const ZONE_SUBNETS: Record<Zone, string> = {
  * hardcoding the address in a test.
  */
 export function internalNatIp(): string {
-  return '192.168.0.253';
+  return zoneIp('internal', 253);
 }
 
 /**
@@ -441,7 +491,7 @@ export function internalNatIp(): string {
  * this instead of hardcoding the address in a test.
  */
 export function greenwaveRouterIp(): string {
-  return '192.168.0.1';
+  return zoneIp('internal', 1);
 }
 
 /**
@@ -466,7 +516,7 @@ export function externalWanSubnet(): string {
 
 /** The internal split-horizon DNS resolver (dns-int) in the e2e topology. */
 export function internalResolverIp(): string {
-  return '192.168.0.10';
+  return zoneIp('internal', 10);
 }
 
 /** The public upstream recursive resolver (the comcast-resolver sim). */

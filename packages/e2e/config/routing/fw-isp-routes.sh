@@ -11,9 +11,9 @@ chmod 600 /root/.ssh/authorized_keys
 # Routing
 ip route del default 2>/dev/null || true
 ip route add default via 100.100.0.101            # Internet via fw-ext
-ip route add 10.0.10.0/24 via 192.168.0.254       # dmz via fw-main
-ip route add 10.0.20.0/24 via 192.168.0.254       # app via fw-main
-ip route add 10.0.30.0/24 via 192.168.0.254       # secure via fw-main
+ip route add 10.226.10.0/24 via 10.226.1.254       # dmz via fw-main
+ip route add 10.226.20.0/24 via 10.226.1.254       # app via fw-main
+ip route add 10.226.30.0/24 via 10.226.1.254       # secure via fw-main
 
 # IP forwarding is set via sysctls in docker-compose
 

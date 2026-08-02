@@ -13,14 +13,14 @@ describe('namecheap DDNS', () => {
   test('updates DNS via DDNS API and resolves through the full chain', async () => {
     net = await INFRASTRUCTURE_ONLY().start();
 
-    // Call the DDNS API to register www.iamtheinternet.org -> 10.0.10.10
+    // Call the DDNS API to register www.iamtheinternet.org -> 10.226.10.10
     progress('updating DNS via DDNS API', 'DDNS update accepted');
     const update = await net.exec(
       'namecheap-dns',
-      'curl -s "http://localhost:8080/update?host=www&domain=iamtheinternet.org&password=test123&ip=10.0.10.10"',
+      'curl -s "http://localhost:8080/update?host=www&domain=iamtheinternet.org&password=test123&ip=10.226.10.10"',
     );
     expect(update.stdout).toContain('<ErrCount>0</ErrCount>');
-    expect(update.stdout).toContain('<IP>10.0.10.10</IP>');
+    expect(update.stdout).toContain('<IP>10.226.10.10</IP>');
 
     // Wait briefly for DNS propagation
     progress('waiting for DNS propagation', 'DNS propagated');
@@ -29,7 +29,7 @@ describe('namecheap DDNS', () => {
     // Resolve through the full chain from management machine
     progress('resolving DNS through full chain', 'DNS resolves correctly');
     const resolved = await net.dig('www.iamtheinternet.org');
-    expect(resolved).toBe('10.0.10.10');
+    expect(resolved).toBe('10.226.10.10');
 
     progress.done('DDNS update propagated to authoritative DNS');
   }, 120_000);

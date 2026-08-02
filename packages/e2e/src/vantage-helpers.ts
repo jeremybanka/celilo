@@ -8,7 +8,7 @@
  * here — they wait on real firewall isolation (ISS-0118).
  *
  * Topology prerequisite: inject the observers the assertion needs, e.g.
- *   network().dmz({ caddy: '10.0.10.10' }).observe('internalDevice', 'publicInternet')
+ *   network().dmz({ caddy: '10.226.10.10' }).observe('internalDevice', 'publicInternet')
  */
 
 import { createObserverTransport } from './observer';

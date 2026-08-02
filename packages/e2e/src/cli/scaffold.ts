@@ -60,8 +60,8 @@ describe('${name}', () => {
     }
 
     net = await network({ projectName: PROJECT_NAME })
-      .dmz({ 'machine-1': '10.0.10.10' })
-      // .app({ 'app-1': '10.0.20.10' })
+      .dmz({ 'machine-1': '10.226.10.10' })
+      // .app({ 'app-1': '10.226.20.10' })
       .start();
   }, 120_000);
 

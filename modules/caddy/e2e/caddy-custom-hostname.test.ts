@@ -16,13 +16,13 @@ describe('caddy custom hostname', () => {
     // Honest model: the firewall provides the dmz zone before any dmz
     // service is placed. deployFirewall adds fw-main, deploys iptables,
     // and writes network.dmz.* to system config — so the subsequent
-    // `machine add 10.0.10.10` infers zone=dmz correctly.
+    // `machine add 10.226.10.10` infers zone=dmz correctly.
     progress('deploying firewall (provides dmz)', 'firewall deployed');
     await net.deployFirewall({ zones: ['dmz'] });
 
     progress('adding machines', 'machines added');
     await net.celilo(`machine add ${greenwaveRouterIp()} --ssh-user root --earmark greenwave`);
-    await net.celilo('machine add 10.0.10.10 --ssh-user root');
+    await net.celilo('machine add 10.226.10.10 --ssh-user root');
 
     progress('importing modules', 'modules imported');
     await net.celilo('module import namecheap');

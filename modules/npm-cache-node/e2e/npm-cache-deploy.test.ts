@@ -31,7 +31,7 @@
  *
  * Topology: direct-internet (single firewall, no greenwave). Caddy
  * in DMZ fronts the cache on https://npm.iamtheinternet.org. The
- * cache itself runs in the app zone at 10.0.20.51 and reaches the
+ * cache itself runs in the app zone at 10.226.20.51 and reaches the
  * shared in-simulator npm registry (npm-registry-sim, served at
  * http://npm-registry.lab) as upstream.
  *
@@ -59,8 +59,8 @@ const PEBBLE_CERT = '/usr/local/share/ca-certificates/pebble-acme-root.crt';
 // management's resolv.conf points at). So knot's HOST is a dmz machine,
 // distinct from caddy's — co-locating both on one dmz box is rejected by
 // infrastructure selection.
-const DNS_DMZ_IP = '10.0.10.11';
-const NPM_CACHE_IP = '10.0.20.51';
+const DNS_DMZ_IP = '10.226.10.11';
+const NPM_CACHE_IP = '10.226.20.51';
 const TSIG_KEY = 'Y2VsaWxvLW5wbS1jYWNoZS10ZXN0LXRzaWcta2V5';
 
 const ADMIN_EMAIL = `admin@${DOMAIN}`;
@@ -116,7 +116,7 @@ describe('npm-cache-node deploy', () => {
     try {
       net = await network()
         .topology('direct-internet')
-        .dmz({ caddy: '10.0.10.10', 'dns-int': DNS_DMZ_IP })
+        .dmz({ caddy: '10.226.10.10', 'dns-int': DNS_DMZ_IP })
         .app({ 'npm-cache': NPM_CACHE_IP })
         .observe('publicInternet')
         .start();
@@ -134,7 +134,7 @@ describe('npm-cache-node deploy', () => {
       await net.deployFirewall({ zones: ['dmz', 'app'] });
 
       progress('adding machines', 'machines added');
-      await net.celilo('machine add 10.0.10.10 --ssh-user root --zone dmz');
+      await net.celilo('machine add 10.226.10.10 --ssh-user root --zone dmz');
       await net.celilo(`machine add ${NPM_CACHE_IP} --ssh-user root --earmark npm-cache-node`);
       await net.celilo(
         `machine add ${DNS_DMZ_IP} --ssh-user root --zone dmz --earmark knot-unbound-internal`,

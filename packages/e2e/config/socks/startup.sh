@@ -10,7 +10,7 @@ VANTAGE="${VANTAGE:-isp-external}"
 case "$VANTAGE" in
   isp-external)
     # Residential-user view. Default route via fw-ext (.101) which DNATs
-    # public-internet traffic into the dmz (caddy at 10.0.10.10). DNS via
+    # public-internet traffic into the dmz (caddy at 10.226.10.10). DNS via
     # comcast-resolver (.1) which walks the root → TLD → namecheap chain.
     GATEWAY="100.100.0.101"
     NAMESERVER="100.100.0.1"
@@ -19,8 +19,8 @@ case "$VANTAGE" in
     # Operator-on-LAN view. Default route via fw-isp (.1); split-horizon
     # resolver at .10 returns the firewall's same-subnet NAT IP for the
     # test domain, which DNATs to caddy.
-    GATEWAY="192.168.0.1"
-    NAMESERVER="192.168.0.10"
+    GATEWAY="10.226.1.1"
+    NAMESERVER="10.226.1.10"
     ;;
   *)
     echo "Unknown VANTAGE: $VANTAGE (expected isp-external or internal)" >&2

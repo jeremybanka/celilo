@@ -32,11 +32,11 @@ describe('wireguard against a firewall that cannot grant reach', () => {
     // No `deployFirewall()` — greenwave is deliberately the only provider, so
     // the firewall capability resolves to the one that cannot register a
     // trusted source.
-    net = await network().internal({ 'vpn-host': '192.168.0.60' }).start();
+    net = await network().internal({ 'vpn-host': '10.226.1.60' }).start();
 
     progress('deploying greenwave as the only firewall', 'greenwave deployed');
     await net.celilo(`machine add ${greenwaveRouterIp()} --ssh-user root --earmark greenwave`);
-    await net.celilo('machine add 192.168.0.60 --ssh-user root');
+    await net.celilo('machine add 10.226.1.60 --ssh-user root');
     await net.celilo('module import greenwave');
     await net.celilo(`module config set greenwave router_ip ${greenwaveRouterIp()}`);
     await net.celilo('module secret set greenwave router_username admin');
@@ -46,7 +46,7 @@ describe('wireguard against a firewall that cannot grant reach', () => {
     progress('publishing + configuring wireguard', 'wireguard configured');
     await net.publishModule(WIREGUARD_MODULE_DIR);
     await net.celilo('module import wireguard');
-    await net.celilo('module config set wireguard host_ip 192.168.0.60');
+    await net.celilo('module config set wireguard host_ip 10.226.1.60');
     await net.celilo('module config set wireguard interface wg0');
     await net.celilo('module config set wireguard listen_port 51820');
     await net.celilo(`module config set wireguard client_subnet ${VPN_SUBNET}`);

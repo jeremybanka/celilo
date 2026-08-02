@@ -40,7 +40,7 @@ describe('caddy uninstall round-trip', () => {
     try {
       net = await network()
         .topology('direct-internet')
-        .dmz({ caddy: '10.0.10.10' })
+        .dmz({ caddy: '10.226.10.10' })
         .observe('publicInternet')
         .start();
 
@@ -50,7 +50,7 @@ describe('caddy uninstall round-trip', () => {
       await net.deployFirewall({ zones: ['dmz'] });
 
       progress('adding machines', 'machines added');
-      await net.celilo('machine add 10.0.10.10 --ssh-user root');
+      await net.celilo('machine add 10.226.10.10 --ssh-user root');
 
       progress('importing modules', 'modules imported');
       await net.celilo('module import namecheap');
@@ -106,7 +106,7 @@ describe('caddy uninstall round-trip', () => {
     // unrelated reason, the post-remove "no DNAT" check would pass
     // vacuously).
     const preRules = await net.exec('fw-main', 'iptables -t nat -L PREROUTING -n');
-    expect(preRules.stdout).toContain('10.0.10.10');
+    expect(preRules.stdout).toContain('10.226.10.10');
 
     progress('removing caddy', 'caddy removed');
     // --force: skip the non-TTY "continue removing despite hook failure?"
@@ -119,12 +119,12 @@ describe('caddy uninstall round-trip', () => {
     // 1. iptables DNAT for caddy's ports gone from fw-main.
     progress('asserting DNAT rules removed', 'DNAT rules removed');
     const postRules = await net.exec('fw-main', 'iptables -t nat -L PREROUTING -n');
-    // The exact `--to-destination 10.0.10.10:80` and `:443` lines
+    // The exact `--to-destination 10.226.10.10:80` and `:443` lines
     // installed by iptables.exposeService should be gone. (Unrelated
-    // 10.0.10.10 mentions could remain if some other rule references
+    // 10.226.10.10 mentions could remain if some other rule references
     // it; we look for the destination-port shape specifically.)
-    expect(postRules.stdout).not.toMatch(/10\.0\.10\.10:80\b/);
-    expect(postRules.stdout).not.toMatch(/10\.0\.10\.10:443\b/);
+    expect(postRules.stdout).not.toMatch(/10\.226\.10\.10:80\b/);
+    expect(postRules.stdout).not.toMatch(/10\.226\.10\.10:443\b/);
 
     // 2. caddy systemd service stopped on the caddy host.
     progress('asserting caddy service stopped', 'caddy stopped');

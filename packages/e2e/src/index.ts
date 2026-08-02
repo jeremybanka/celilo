@@ -12,8 +12,8 @@
  *   import { network } from '@celilo/e2e';
  *
  *   const net = await network()
- *     .dmz({ caddy: '10.0.10.10' })
- *     .app({ myapp: '10.0.20.10' })
+ *     .dmz({ caddy: '10.226.10.10' })
+ *     .app({ myapp: '10.226.20.10' })
  *     .start();
  *
  *   await net.celilo('module deploy myapp');

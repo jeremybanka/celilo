@@ -1,6 +1,6 @@
 #!/bin/bash
 # Generic startup for target machines (dmz/app/secure).
-# The default gateway is passed as $1 (e.g., 10.0.10.1 for dmz).
+# The default gateway is passed as $1 (e.g., 10.226.10.1 for dmz).
 set -e
 
 GATEWAY="${1:?Usage: target-routes.sh <gateway-ip>}"

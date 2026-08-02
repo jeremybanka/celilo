@@ -10,7 +10,7 @@ describe('e2e smoke test', () => {
 
   test('starts the network and verifies basic connectivity', async () => {
     net = await network()
-      .dmz({ caddy: '10.0.10.10' })
+      .dmz({ caddy: '10.226.10.10' })
       .withRoutingVerification()
       .start();
 
@@ -21,7 +21,7 @@ describe('e2e smoke test', () => {
 
     // Management can reach dmz machine
     progress('pinging caddy from management', 'caddy reachable');
-    const pingCaddy = await net.exec('management', 'ping -c1 -W3 10.0.10.10');
+    const pingCaddy = await net.exec('management', 'ping -c1 -W3 10.226.10.10');
     expect(pingCaddy.exitCode).toBe(0);
 
     // Management can reach internet DNS
