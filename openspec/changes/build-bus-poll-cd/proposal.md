@@ -1,3 +1,16 @@
+> **Status (2026-08-01): the PULL half now works and is specified separately.**
+> The registry poll → posture → deploy → verify path was proven unattended on the
+> production fleet (tasks 3.2 and 3.3) and is now a shipped capability at
+> [`openspec/specs/module-auto-upgrade/spec.md`](../../specs/module-auto-upgrade/spec.md).
+> It had never actually run: the subscription's handler omitted `--poll`, so the
+> dispatcher's positionally-appended event id was consumed as the optional module
+> name and every tick failed — 3108 abandoned deliveries, 0 successes, with nothing
+> reporting it. This change stays OPEN for the **build** half (task 3.1, the builder
+> publishing a `.netapp` on merge) and for the unattended-publish staleness question
+> (tasks 2.1b / 2.3), which is tracked as issue #548 — `--allow-stale` is currently
+> passed unconditionally by `release.yml`, disabling both publish safeguards, against
+> 21 of 21 modules with stale manifests.
+
 ## Why
 
 The build bus makes a fix flow autonomously from a merged PR to the live fleet:
