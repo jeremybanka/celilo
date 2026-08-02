@@ -44,6 +44,35 @@ export interface TransportFailure {
   error: string;
 }
 
+/**
+ * The outcome of one attempt to read a transport, as recorded for later.
+ *
+ * Written on EVERY attempt, including failures — which is the whole point. The
+ * only per-transport state celilo persisted before this was the cursor, and a
+ * failed read produces no cursor, so `writeCursor` returned early and nothing
+ * was written. The store could not REPRESENT a failure, so an absence of
+ * recorded failures was never evidence there had been none: a transport that
+ * had not been readable for a week looked identical to one nobody had replied
+ * on (#501).
+ */
+export interface TransportReadRecord {
+  /** When the attempt happened, ISO-8601. */
+  at: string;
+  outcome: 'received' | 'unidirectional' | 'failed';
+  /** Present only when `failed`. */
+  error?: string;
+  /** How many messages the read returned. Zero is not the same as failure. */
+  messages: number;
+  /**
+   * When a read last SUCCEEDED, carried forward across failures.
+   *
+   * This is the field that answers the question the old state could not: a
+   * transport reporting "0 messages" for a week and one that has not been
+   * readable for a week are the same picture until you can see this.
+   */
+  lastSuccessAt?: string;
+}
+
 /** A message that was read but not acted on, and why. */
 export interface UnheardMessage {
   senderAddress: string;
@@ -65,6 +94,13 @@ export interface InboundPollDeps {
   /** Persisted receive cursor per transport. */
   readCursor(transportModuleId: string): string | null;
   writeCursor(transportModuleId: string, cursor: string | null): void;
+  /**
+   * Record what one read attempt produced. Called for EVERY attempt — a failed
+   * read must leave a trace, or "we could not read this transport" stays
+   * indistinguishable from "nobody replied". Optional so a caller that does not
+   * care (tests, one-off invocations) need not supply it.
+   */
+  recordRead?(transportModuleId: string, record: TransportReadRecord): void;
   now(): Date;
   /**
    * Transport for a route, so an ack can be broadcast to everyone else paged.
@@ -131,6 +167,12 @@ export async function pollInbound(db: DbClient, deps: InboundPollDeps): Promise<
   for (const transportId of transportsWithRoutes(db)) {
     const received = await deps.receiveFrom(transportId, deps.readCursor(transportId));
     report.transportsPolled++;
+    deps.recordRead?.(transportId, {
+      at: deps.now().toISOString(),
+      outcome: received.status,
+      ...(received.status === 'failed' ? { error: received.error } : {}),
+      messages: received.status === 'received' ? received.messages.length : 0,
+    });
     // One dead transport must not stop the others being read — but it is
     // RECORDED rather than skipped in silence, because "cannot read" and
     // "nothing to read" are the two things an operator most needs to tell

@@ -35,6 +35,7 @@ import type { ModuleManifest } from '../../manifest/schema';
 import { RegistryClient } from '../../registry/client';
 import { decryptSecret } from '../../secrets/encryption';
 import { getOrCreateMasterKey } from '../../secrets/master-key';
+import { readAllTransportStatuses } from '../../services/alerting/read-records';
 import { runAudit } from '../../services/audit';
 import type { DriftFinding, SystemAuditReport } from '../../services/audit';
 import { loadBackupAuditInfo } from '../../services/audit/backup-source';
@@ -378,6 +379,17 @@ async function buildAuditDeps(onProgress?: (msg: string) => void) {
     secretsDecryptable: { results: secretResults },
     servicesReachable: { results: serviceReachableResults },
     machinesReachable: { results: machineReachableResults },
+    // Reads the record the poller already writes — this check never performs a
+    // read of its own. One that did would drain the queue and eat the
+    // acknowledgement it exists to protect (#541).
+    transportReads: {
+      statuses: readAllTransportStatuses(db),
+      now: new Date(),
+      // Six missed polls. The poller runs every five minutes, so this absorbs a
+      // slow sweep, a restart, and a missed tick without crying wolf — while
+      // still catching a transport that has genuinely stopped being readable.
+      staleAfterMs: 30 * 60_000,
+    },
     trustedSources: { firewalls: collectFirewallReach(db) },
   };
 }

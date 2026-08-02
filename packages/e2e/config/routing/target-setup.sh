@@ -63,21 +63,23 @@ echo "nameserver 100.100.0.1" > /etc/resolv.conf
   done
 ) &
 
-# Pre-warm apt cache before reporting "ready". Direct upstream (no
-# apt-cacher-ng) is less forgiving: the very first Ansible apt-update
-# was returning success with partially-fetched indexes (universe
-# missing), making "apt install knot" fail with "No package matching
-# 'knot' is available". Running update here, *before* the
-# target-setup service completes, guarantees Ansible finds populated
-# lists when it later connects via SSH.
-echo "Pre-warming apt cache..."
-for attempt in 1 2 3; do
-  if apt-get update -qq; then
-    echo "apt-cache ready (attempt $attempt)"
-    break
-  fi
-  echo "apt-update attempt $attempt failed, retrying in 5s..."
-  sleep 5
-done
+# NOTHING BELOW MAY DEPEND ON EGRESS. Readiness is gated on this script
+# (`systemctl is-active target-setup`, 60s), and this script runs the moment the
+# container does — BEFORE fw-ext has installed its NAT. Until it does, a packet
+# for the real internet is not refused, it is blackholed, so anything fetched
+# here pays a full connect timeout rather than failing fast.
+#
+# This used to pre-warm the apt cache, whose sources include dl.cloudsmith.io:
+# four IPs, each timing out, 64s against a 60s budget. Measured both ways on a
+# live stack — from a converged target that same fetch is 302 in 0.19s; with
+# fw-ext's NAT flushed it hangs past 70s. So the failure was never a slow CDN or
+# a broken simulator, which is exactly what "Timeout waiting for caddy
+# target-setup" sent everyone looking for, twice in one day.
+#
+# The apt lists it was warming are now populated at IMAGE BUILD time (see
+# docker/Dockerfile.target-*): Ansible still gets complete indexes on first
+# connect, and readiness no longer races the firewall. Egress itself is
+# untouched — the topology still NATs out, and pebble/apt still use it at deploy
+# time, by which point the firewall has long converged. See #560.
 
 echo "Target machine ready: $(hostname)"

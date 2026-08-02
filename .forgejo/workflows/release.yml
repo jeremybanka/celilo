@@ -230,7 +230,13 @@ jobs:
           FORGEJO_TOKEN: ${{ secrets.RELEASE_PAT }}
         run: |
           set -eu
-          VERSION=$(node -p "require('./apps/celilo/package.json').version")
+          # PINNED at Detect-release-state time, NOT re-read here. The version
+          # step above runs `changeset version`, which rewrites this file in the
+          # working tree — so re-reading it yields a version that exists only on
+          # the unmerged changeset-release branch. That shipped a .deb for 0.16.2
+          # while npm had 0.16.1; its postinst `bun add @celilo/cli@0.16.2` could
+          # not resolve, and the run went green. See scripts/release-state.ts.
+          VERSION="${{ steps.changesets.outputs.deliver_version }}"
           CODE=$(curl -s -o /dev/null -w '%{http_code}' \
             -H "Authorization: token ${FORGEJO_TOKEN}" \
             "${GITHUB_SERVER_URL}/api/v1/repos/${GITHUB_REPOSITORY}/tags/v${VERSION}")
@@ -270,7 +276,13 @@ jobs:
           export PATH="${HOME}/.local/bin:${PATH}"
           mise trust
           mise install nfpm
-          VERSION=$(node -p "require('./apps/celilo/package.json').version")
+          # PINNED at Detect-release-state time, NOT re-read here. The version
+          # step above runs `changeset version`, which rewrites this file in the
+          # working tree — so re-reading it yields a version that exists only on
+          # the unmerged changeset-release branch. That shipped a .deb for 0.16.2
+          # while npm had 0.16.1; its postinst `bun add @celilo/cli@0.16.2` could
+          # not resolve, and the run went green. See scripts/release-state.ts.
+          VERSION="${{ steps.changesets.outputs.deliver_version }}"
           CELILO_VERSION="${VERSION}" CELILO_EPOCH=1 \
             mise exec -- bash packaging/celilo/scripts/build-deb.sh arm64
           # build-deb.sh writes to <repo-root>/dist/ and names the file with the
@@ -314,7 +326,13 @@ jobs:
           FORGEJO_TOKEN: ${{ secrets.RELEASE_PAT }}
         run: |
           set -eu
-          VERSION=$(node -p "require('./apps/celilo/package.json').version")
+          # PINNED at Detect-release-state time, NOT re-read here. The version
+          # step above runs `changeset version`, which rewrites this file in the
+          # working tree — so re-reading it yields a version that exists only on
+          # the unmerged changeset-release branch. That shipped a .deb for 0.16.2
+          # while npm had 0.16.1; its postinst `bun add @celilo/cli@0.16.2` could
+          # not resolve, and the run went green. See scripts/release-state.ts.
+          VERSION="${{ steps.changesets.outputs.deliver_version }}"
           TAG="v${VERSION}"
           # Extract the top CHANGELOG entry for the release body.
           BODY=$(awk '/^## / { if (found) exit; found=1; next } found { print }' \

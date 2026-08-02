@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import type { DriftFinding, SystemAuditReport } from '../../services/audit/types';
+import type { DriftCategory, DriftFinding, SystemAuditReport } from '../../services/audit/types';
 import {
+  ALL_CATEGORIES,
   type AuditTuiState,
+  CATEGORY_LABELS,
   groupFindings,
   initState,
   reducer,
@@ -242,5 +244,17 @@ describe('selectedFinding', () => {
 
   test('returns null with no selection', () => {
     expect(selectedFinding(initState(report([])))).toBeNull();
+  });
+});
+
+// ALL_CATEGORIES is a plain array, so the type system cannot require every
+// DriftCategory to appear in it — a new category compiles fine and then never
+// shows up in the TUI. CATEGORY_LABELS is a Record and IS exhaustive, so it is
+// the honest source of truth to compare against.
+describe('ALL_CATEGORIES covers every category', () => {
+  test('every labelled category is listed, and vice versa', () => {
+    expect([...ALL_CATEGORIES].sort()).toEqual(
+      (Object.keys(CATEGORY_LABELS) as DriftCategory[]).sort(),
+    );
   });
 });

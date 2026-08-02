@@ -87,7 +87,21 @@ RUN curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | \
     gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
 RUN curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' | \
     tee /etc/apt/sources.list.d/caddy-stable.list
-RUN apt-get update && apt-get install -y caddy && rm -rf /var/lib/apt/lists/*
+# Once caddy is installed the cloudsmith source has no job left — but the file
+# must STAY: the Ansible role skips re-adding it on `creates:`, so deleting it
+# only moves the curl into the deploy. Neutered to a comment instead, so no
+# `apt-get update` in the sim waits on a repo whose only package is already
+# installed here.
+#
+# The lists are deliberately NOT cleaned afterwards. target-setup used to run
+# `apt-get update` at boot to guarantee Ansible found complete indexes, paying
+# an external round-trip inside the 60s readiness budget for it; baking the
+# indexes here buys the same guarantee off that path. A source that fails to
+# refresh at deploy time keeps this copy. See #560.
+RUN apt-get update && apt-get install -y caddy \
+ && printf '# neutered at image build: caddy is pre-installed (see #560)\n' \
+      > /etc/apt/sources.list.d/caddy-stable.list \
+ && apt-get update
 
 STOPSIGNAL SIGRTMIN+3
 ENTRYPOINT ["/sbin/init"]

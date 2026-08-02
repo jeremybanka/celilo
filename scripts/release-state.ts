@@ -20,7 +20,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { type WorkspacePackage, publishableSet, readWorkspace } from './workspace-graph';
 
@@ -84,10 +84,38 @@ export function findStranded(
   return pkgs.filter((p) => !isPublished(p.name, p.version)).map((p) => `${p.name}@${p.version}`);
 }
 
+/**
+ * The version the fleet should be DELIVERED, read here and nowhere else.
+ *
+ * This step is the last point in a release run at which apps/celilo/package.json
+ * still reflects what is actually on `main`. The version-PR step that may follow
+ * runs `changeset version`, which REWRITES that file in the working tree — so
+ * any later step that re-reads it sees a version that exists only on the
+ * unmerged changeset-release branch.
+ *
+ * That happened: a run bumped the tree to 0.16.2, and the delivery steps then
+ * built, published and tagged a .deb for 0.16.2 while npm had only 0.16.1. The
+ * postinst runs `bun add @celilo/cli@<version>`, so the artifact was installable
+ * nowhere; installing it would have left dpkg in `iF` on celilo-mgr. The run
+ * reported success.
+ *
+ * Pinning it here makes the delivery version a decision, taken once against an
+ * unmutated tree, rather than a re-read of state that something upstream is
+ * allowed to change underneath.
+ */
+function deliveryVersion(): string {
+  const pkg = JSON.parse(readFileSync(join(REPO_ROOT, 'apps/celilo/package.json'), 'utf-8')) as {
+    version?: string;
+  };
+  if (!pkg.version) throw new Error('apps/celilo/package.json has no version');
+  return pkg.version;
+}
+
 function main(): void {
   const pkgs = publishableSet(readWorkspace(REPO_ROOT));
   const stranded = findStranded(pkgs);
   const state = decideReleaseState(stranded, countPendingChangesets(join(REPO_ROOT, '.changeset')));
+  const deliverVersion = deliveryVersion();
 
   if (state.stranded.length > 0) {
     process.stdout.write(`unpublished in main (${state.stranded.length}): will PUBLISH\n`);
@@ -101,11 +129,13 @@ function main(): void {
       : 'no pending changesets — no version PR needed\n',
   );
 
+  process.stdout.write(`delivery version pinned at ${deliverVersion} (before any tree mutation)\n`);
+
   const out = process.env.GITHUB_OUTPUT;
   if (out) {
-    const { appendFileSync } = require('node:fs') as typeof import('node:fs');
     appendFileSync(out, `should_publish=${state.shouldPublish}\n`);
     appendFileSync(out, `should_version=${state.shouldVersion}\n`);
+    appendFileSync(out, `deliver_version=${deliverVersion}\n`);
   }
 }
 

@@ -963,6 +963,21 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
       // in ~2-5s).
       60_000,
       `${machine.name} target-setup`,
+      // Self-diagnosing via waitFor's onTimeout (e2e-confidence #255). This
+      // timeout has twice been read as a simulator or deployment bug when the
+      // real cause was inside the unit — target-setup fetching from a slow
+      // third party (#560). The unit's own journal says which line it is on.
+      () => {
+        const dump = (label: string, cmd: string): string => {
+          const r = dockerExec(projectName, composeDir, machine.name, cmd);
+          return `--- ${label} ---\n${(r.stdout || r.stderr || '(no output)').trim()}`;
+        };
+        return [
+          `=== target-setup diagnostics (${machine.name}) ===`,
+          dump('systemctl status', 'systemctl status target-setup --no-pager 2>&1 | head -20'),
+          dump('journal', 'journalctl -u target-setup --no-pager 2>&1 | tail -30'),
+        ].join('\n');
+      },
     );
   }
 

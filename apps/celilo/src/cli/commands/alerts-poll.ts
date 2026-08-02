@@ -17,6 +17,7 @@ import { systemConfig } from '../../db/schema';
 import { makeReceiver, pollInbound } from '../../services/alerting/inbound-poller';
 import { startNotificationResponder } from '../../services/alerting/notification-responder';
 import { listRoutes } from '../../services/alerting/people';
+import { readLastRead, writeLastRead } from '../../services/alerting/read-records';
 import { loadNotificationTransport } from '../../services/alerting/transport-loader';
 import type { CommandResult } from '../types';
 
@@ -50,6 +51,26 @@ function writeCursor(
       })
       .run();
   }
+}
+
+/**
+ * " (last read OK 3h ago)" or " (never read successfully)".
+ *
+ * Appended to a read failure because the failure alone does not say how bad it
+ * is. One failed poll is a blip; a transport that has not been readable since
+ * Tuesday is an outage nobody was told about, and those two produced identical
+ * output until this record existed.
+ */
+function sinceLastSuccess(db: ReturnType<typeof getDb>, transportModuleId: string): string {
+  const last = readLastRead(db, transportModuleId)?.lastSuccessAt;
+  if (!last) return ' (never read successfully)';
+  const ms = Date.now() - new Date(last).getTime();
+  const mins = Math.floor(ms / 60_000);
+  if (mins < 60) return ` (last read OK ${mins}m ago)`;
+  const hours = Math.floor(mins / 60);
+  return hours < 48
+    ? ` (last read OK ${hours}h ago)`
+    : ` (last read OK ${Math.floor(hours / 24)}d ago)`;
 }
 
 export async function handleAlertsPoll(
@@ -97,6 +118,7 @@ export async function handleAlertsPoll(
     receiveFrom: makeReceiver(db),
     readCursor: (t) => readCursor(db, t),
     writeCursor: (t, c) => writeCursor(db, t, c),
+    recordRead: (t, r) => writeLastRead(db, t, r),
     now: () => new Date(),
     transportFor: (route) => loadNotificationTransport(db, route.transportModuleId),
     answerInterview: (eventId, value) => responder.answer(eventId, value),
@@ -122,7 +144,10 @@ export async function handleAlertsPoll(
   // an operator has no way to tell which — the ambiguity that made the Signal
   // ack path take a week to diagnose.
   const detail = [
-    ...report.failures.map((f) => `${f.transportModuleId} COULD NOT BE READ: ${f.error}`),
+    ...report.failures.map(
+      (f) =>
+        `${f.transportModuleId} COULD NOT BE READ: ${f.error}${sinceLastSuccess(db, f.transportModuleId)}`,
+    ),
     ...report.unheard.map((u) => `not heard from ${u.senderAddress}: ${u.reason}`),
     ...askErrors,
   ];
