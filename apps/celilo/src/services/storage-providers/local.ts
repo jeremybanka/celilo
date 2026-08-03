@@ -14,7 +14,8 @@ import {
 import { dirname, join, relative } from 'node:path';
 import type { StorageProvider, StorageVerifyResult } from './types';
 
-const BACKUP_PREFIX = 'celilo-backups';
+/** Subdirectory of the configured path that actually holds archives. */
+export const BACKUP_PREFIX = 'celilo-backups';
 
 export interface LocalStorageConfig {
   path: string;

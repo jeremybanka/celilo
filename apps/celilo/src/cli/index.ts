@@ -839,6 +839,9 @@ Subcommands:
   list                  List all configured storage destinations
   verify <storage-id>   Test storage connectivity and permissions
   set-default <id>      Set the default backup storage destination
+  set-path <id> <path>  Relocate a local destination to a new directory
+    Options:
+      --no-migrate      Change the path without moving existing archives
   remove <storage-id>   Remove a storage destination
     Options:
       --force           Skip confirmation prompts
@@ -859,6 +862,10 @@ Examples:
 
   # Set default destination
   celilo storage set-default local-backups
+
+  # Move a local destination (archives at the old path are moved too;
+  # if that path is gone, the change proceeds with nothing to migrate)
+  celilo storage set-path local-backups /var/lib/celilo/backups
 
   # Remove storage
   celilo storage remove local-backups --force
@@ -1834,6 +1841,11 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     if (parsed.subcommand === 'set-default') {
       const { handleStorageSetDefault } = await import('./commands/storage-set-default');
       return handleStorageSetDefault(parsed.args, parsed.flags);
+    }
+
+    if (parsed.subcommand === 'set-path') {
+      const { handleStorageSetPath } = await import('./commands/storage-set-path');
+      return handleStorageSetPath(parsed.args, parsed.flags);
     }
 
     return {

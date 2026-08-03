@@ -105,6 +105,35 @@ export async function addBackupStorage(params: {
 }
 
 /**
+ * Replace a storage destination's credentials.
+ *
+ * Clears the verification stamp in the same statement. A `verified`
+ * flag describes the destination the credentials pointed at; once they
+ * change it describes somewhere else, and carrying it forward is how
+ * celilo-mgr ended up reporting `✓ Verified` for a macOS path on a
+ * Linux host (#566). Callers re-verify against the new destination.
+ */
+export async function updateStorageCredentials(
+  id: string,
+  credentials: Record<string, unknown>,
+): Promise<void> {
+  const masterKey = await getOrCreateMasterKey();
+  const encrypted = encryptSecret(JSON.stringify(credentials), masterKey);
+
+  getDb()
+    .update(backupStorages)
+    .set({
+      credentialsEncrypted: JSON.stringify(encrypted),
+      verified: false,
+      verifiedAt: null,
+      verificationError: null,
+      updatedAt: new Date(),
+    })
+    .where(eq(backupStorages.id, id))
+    .run();
+}
+
+/**
  * Get backup storage by storage ID (user-facing identifier)
  */
 export function getBackupStorageByStorageId(storageId: string): BackupStorage | null {

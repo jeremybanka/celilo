@@ -781,7 +781,11 @@ export const COMMANDS: CommandDef[] = [
           },
           { name: 'lines', description: 'Lines to return (default 100)', takesValue: true },
           { name: 'since', description: "Time window, e.g. '30 min ago'", takesValue: true },
-          { name: 'grep', description: 'Only lines containing this fixed string', takesValue: true },
+          {
+            name: 'grep',
+            description: 'Only lines containing this fixed string',
+            takesValue: true,
+          },
           { name: 'json', description: 'Machine-readable JSON output', takesValue: false },
         ],
       },
@@ -1680,6 +1684,21 @@ export const COMMANDS: CommandDef[] = [
         name: 'set-default',
         description: 'Set the default storage destination',
         args: [{ name: 'storage-id', description: 'Storage ID', completion: 'storage_ids' }],
+      },
+      {
+        name: 'set-path',
+        description: 'Relocate a local storage destination to a new directory',
+        args: [
+          { name: 'storage-id', description: 'Storage ID', completion: 'storage_ids' },
+          { name: 'new-path', description: 'New storage directory path' },
+        ],
+        flags: [
+          {
+            name: 'no-migrate',
+            description: 'Change the path without moving existing archives',
+            takesValue: false,
+          },
+        ],
       },
     ],
   },
