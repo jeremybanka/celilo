@@ -128,14 +128,28 @@ export function dhcpDivergenceFindings(state: SystemState): Finding[] {
         rung: RUNG,
         key: findingKey(RUNG, service.name, 'dhcp-divergence'),
         severity: 'warn',
-        title: `"${service.name}" is configured with a resolver DHCP did not offer`,
+        // Deliberately symmetric. The earlier wording called the host-side
+        // value an "override" and offered only the revert, which frames DHCP as
+        // authoritative — and that is an assumption, not an observation. On the
+        // machine this tool was built against, the host-side resolver was a
+        // deliberately configured internal split-horizon resolver and the DHCP
+        // server was the side that was wrong; reverting would have destroyed
+        // internal name resolution AND silenced this finding, since the two
+        // would then agree. A tool that talks an operator into breaking
+        // something and then reports clean is worse than one that says nothing.
+        title: `"${service.name}" and its DHCP lease disagree about which resolver to use`,
         detail: [
           `Configured on the service: ${configured.join(', ')}.`,
           `Offered by the DHCP lease on ${service.device}: ${offered.join(', ')}.`,
-          `Not in the offer: ${extra.join(', ')}.`,
-          'A manual override outlives the network it was set for, and nothing on the machine records when or why it was set.',
+          `Only on the service, not in the offer: ${extra.join(', ')}.`,
+          'Which side is wrong depends on intent, which is not readable from the machine.',
+          `If ${extra.join(', ')} is deliberate — an internal or split-horizon resolver — then the DHCP server is the side to fix, so that every device on this network gets it.`,
+          'If it is a leftover from some other network, the service is the side to fix. An override outlives the network it was set for, and nothing here records when or why it was set.',
         ].join(' '),
-        remediation: `networksetup -setdnsservers ${JSON.stringify(service.name)} Empty   # revert to the DHCP-supplied resolvers`,
+        remediation: [
+          `Fix the DHCP server to offer ${extra.join(', ')} — if the resolver is deliberate.`,
+          `OR: networksetup -setdnsservers ${JSON.stringify(service.name)} Empty — if it is a leftover. This DROPS ${extra.join(', ')}; check what resolves only through it first.`,
+        ].join('\n      '),
       }),
     );
   }

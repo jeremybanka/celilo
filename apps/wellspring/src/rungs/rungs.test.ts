@@ -370,6 +370,23 @@ describe('resolver rung', () => {
     expect(f?.detail).toContain('without a clean teardown');
   });
 
+  test('§3.5 — the divergence is stated symmetrically, not as "the host is wrong"', async () => {
+    // The host-side resolver was a deliberate internal one on the machine this
+    // was built against, and the DHCP server was the side that was wrong.
+    // Offering only the revert would have destroyed internal name resolution
+    // AND silenced this finding, since the two would then agree.
+    const f = dhcpDivergenceFindings(await fixtureState()).find((x) => x.key.includes('Wi-Fi'));
+    expect(f?.title).toContain('disagree');
+    expect(f?.title).not.toContain('override');
+    // Both directions offered, host-side one carrying its consequence.
+    expect(f?.remediation).toContain('Fix the DHCP server');
+    expect(f?.remediation).toContain('setdnsservers');
+    expect(f?.remediation).toContain('DROPS');
+    expect(f?.detail).toContain('depends on intent');
+    // Not runnable as a single command, so it must not be offered as one.
+    expect(f?.actionable).toBe(false);
+  });
+
   test('§3.5 — with no wg-quick tunnel up, the same state IS a forgotten override', async () => {
     const state = await fixtureState();
     const handSet: SystemState = {
