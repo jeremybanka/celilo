@@ -1,0 +1,199 @@
+# wellspring — tasks
+
+> **Phase 1 (§1–§6) is the rollout kit.** It is read-only and is what the
+> operator takes into the `wireguard-module` rollout. **Phase 2 (§7–§8)** adds
+> mutation. The journal and the ambient daemon are out of scope — see
+> [design.md](./design.md) § Deferred.
+>
+> Build order within Phase 1 is deliberately **not** rung order: the overlay,
+> resolver, resolution and fleet rungs are the ones the wireguard rollout will
+> turn red, so they land first and the cheap lower rungs follow.
+
+## 0. Prerequisite: migrate WireGuard tunnels to `wg-quick`
+
+> Blocks §3.1–§3.3. The overlay rung is built against handshake age and byte
+> counters; those do not exist for app-managed tunnels. See
+> [design.md](./design.md) § The GUI-WireGuard blind spot for the tradeoffs
+> accepted here.
+
+- [ ] 0.1 Export each tunnel from the WireGuard app and place the `.conf` files
+      in the Homebrew `wireguard` config directory with owner-only permissions —
+      these files contain private keys
+- [ ] 0.2 Verify `wg-quick up <name>` establishes each tunnel and `wg show`
+      reports peers, handshake age and byte counters
+- [ ] 0.3 Remove the app-managed profiles only after the CLI-managed equivalents
+      are confirmed working, so there is a way back at every point
+- [ ] 0.4 Capture real `wg show` output as a parser fixture for §3.8
+- [ ] 0.5 Record in the README that tunnel toggling now requires privilege, and
+      that it is a manual `sudo wg-quick` invocation until §8 lands
+
+## 1. Package skeleton
+
+- [ ] 1.1 Create `apps/wellspring` with its own `package.json`, binary name `ws`,
+      and a `bun build --compile` target producing a self-contained binary
+- [ ] 1.2 Confirm the package has **no runtime dependency** on `@celilo/*` — add
+      a test or build assertion that fails if one is introduced, since the
+      offline requirement dies quietly otherwise
+- [ ] 1.3 Publish wellspring publicly. `.changeset/config.json` was read on
+      2026-08-04: `ignore` is empty and `access` is `public`, so the package
+      takes an ordinary changeset with no ignore-list handling. Re-read the file
+      rather than trusting this note if the release workflow behaves unexpectedly
+- [ ] 1.4 Wire `bunx tsc --noEmit` and `bunx biome check` coverage for the new
+      package into the existing validate workflow
+
+## 2. The depth primitive
+
+> The core mechanism. Everything else consumes it.
+
+- [ ] 2.1 Implement L3 / L4 / L7 probing with a per-probe timeout and a total run
+      budget, returning a typed result carrying each depth's outcome
+      independently — not a collapsed boolean
+- [ ] 2.2 Implement the depth-disagreement verdict table from
+      [design.md](./design.md), including the ICMP-filtered-but-healthy case
+- [ ] 2.3 Add a lint rule or test that fails if any rung derives a reachability
+      verdict from the L3 result alone — the recurrence gate for the tool's
+      central claim
+- [ ] 2.4 L7 protocol probes: DNS via `/usr/bin/dig` (rcode, latency, `+tcp` /
+      `+notcp`, truncation), TLS handshake with chain verification, HTTP status
+      and body assertion
+- [ ] 2.5 Unit tests for every row of the verdict table, including both false-
+      alarm and false-reassurance rows
+
+## 3. Rungs the wireguard rollout will exercise
+
+- [ ] 3.1 **overlay** — enumerate tunnels and connection state via
+      `scutil --nc list`; read installed routes from `netstat -rn`; read
+      handshake age and byte counters via `wg show` where available
+- [ ] 3.2 **overlay** — egress-identity probe over the default path and bound to
+      the physical interface; report indeterminate when they agree and the
+      tunnel terminates on the same carrier
+- [ ] 3.3 **overlay** — raise the blind-spot finding when handshake and counters
+      are unavailable, with migration to `wg-quick` as its remediation. §0 means
+      this should not fire on the operator's own machine; it is the regression
+      guard for a tunnel drifting back to app management. Verify the overlay rung
+      still reports installed routes in that state
+- [ ] 3.4 **resolver** — parse the effective resolver set and precedence from
+      `scutil --dns`, including scoping domains and interface binding
+- [ ] 3.5 **resolver** — read DHCP-offered resolvers from
+      `ipconfig getsummary <iface>` and configured resolvers from
+      `networksetup -getdnsservers <service>`; raise the divergence finding
+- [ ] 3.6 **resolver** — surface an overlay-supplied resolver that outranks the
+      configured one, naming what it displaces and for which domains
+- [ ] 3.7 **resolution** — L7-query every resolver in the effective set for a
+      name it is expected to answer; distinguish `NXDOMAIN` / `SERVFAIL` /
+      `REFUSED` / empty `NOERROR`
+- [ ] 3.8 Fixture-driven parser tests for `scutil --dns`, `scutil --nc list`,
+      `ipconfig getsummary`, `netstat -rn` and `wg show`, captured from real
+      output. These parsers are the tool's largest correctness surface
+
+## 4. Remaining rungs
+
+- [ ] 4.1 **link** — interface state, SSID/BSSID, whether a hotspot is being
+      served
+- [ ] 4.2 **address** — address assignment, self-assigned-address detection,
+      DHCP lease state
+- [ ] 4.3 **gateway** — default gateway from `route -n get default`, L2
+      resolution via `arp -n <gateway>`, depth-probed
+- [ ] 4.4 **transit** — depth-probed reachability to fixed off-net targets over
+      the default path and bound to the physical interface
+- [ ] 4.5 **captive** — captive-portal detection by the standard probe URL,
+      asserting on the response body rather than the status code, since an
+      intercepting portal returns a success status
+- [ ] 4.6 **app** — TLS chain verification against well-known destinations;
+      report a chain that verifies against an unexpected issuer as an
+      interception finding, not a failure
+- [ ] 4.7 **posture** — application-firewall state and read-only packet-filter
+      rules; note where a rule would explain a filtered-port verdict from §2
+
+## 5. Findings model, ladder and suppression
+
+- [ ] 5.1 Define the finding type — rung, key, severity, depths, suppression
+      state, suppressor, remediation, actionability. Copy the *shape* of
+      celilo's audit finding; do not import it
+- [ ] 5.2 Implement the rung ancestry graph and the suppression pass; suppressed
+      findings remain listed and name their suppressor
+- [ ] 5.3 Implement the finding key grammar `<source>:<target>[/check:<name>]`
+      with stability across runs
+- [ ] 5.4 Implement the grace window before a finding is treated as actionable,
+      so posture flap during a Wi-Fi roam or DHCP renew is not reported as a
+      fault
+- [ ] 5.5 Local alert store with `ack` / `silence` / `resolve` kept distinct, per
+      celilo's alerting semantics
+- [ ] 5.6 Tests: ancestor suppression, non-suppression of siblings and
+      ancestors, suppressor attribution, key stability
+
+## 6. Output surfaces
+
+- [ ] 6.1 `ws --json` — complete structured findings, the shared source of truth
+      for every other surface
+- [ ] 6.2 `ws` — static rendered report: the first failing rung, what it
+      explains, and the evidence
+- [ ] 6.3 `ws watch` — Ink TUI with live re-probe and drill-in to per-depth
+      evidence. Copy the interaction patterns from celilo's audit TUI; do not
+      import it
+- [ ] 6.4 Test that structured output and the rendered report agree on findings,
+      suppression relationships, and verdict
+
+## 7. Fleet rung
+
+- [ ] 7.1 Add a remote-API grant for `alerts list` against a wellspring
+      principal; confirm the grant family and record the grant command in the
+      README
+- [ ] 7.2 Fetch `alerts list --json` opportunistically, cache locally, and read
+      from cache when celilo is unreachable
+- [ ] 7.3 Report the fleet rung as unknown with cache age when unreachable —
+      never as a failure of the run
+- [ ] 7.4 Assert in test that wellspring issues **no** celilo request that alters
+      state. This is a stated non-goal, so it needs a gate, not a convention
+- [ ] 7.5 Implement the me-or-the-fleet verdict table from
+      [design.md](./design.md)
+
+## 8. Privileged helper
+
+> Security boundary. Every item here is load-bearing; none of it is where to be
+> brief.
+
+- [ ] 8.1 Implement `ws-helper` as a **separate** artifact from the `ws` binary,
+      with the closed verb set: `dns-set`, `vpn-up`, `vpn-down`, `pf-show`
+- [ ] 8.2 No shell invocation anywhere in the helper — dispatch through `execve`
+      with argument arrays
+- [ ] 8.3 Validate every argument against a strict pattern **and** against live
+      system state: the service appears in the current service list, the tunnel
+      name matches a config file, addresses are literals
+- [ ] 8.4 `ws install-helper` — install to the fixed path as `root:wheel` `0755`,
+      generate the `sudoers` entry naming the helper path with no argument
+      wildcards, validate with `visudo -c -f` **before** placing it, and abort
+      without modifying `sudoers` state if validation fails
+- [ ] 8.5 Verify at install time that `/etc/sudoers` actually includes
+      `/etc/sudoers.d` — the include directive is unreadable without privilege,
+      so it cannot be confirmed beforehand
+- [ ] 8.6 Verify helper ownership and mode before every privileged invocation;
+      refuse a helper the invoking user could modify, and report it as a security
+      fault
+- [ ] 8.7 Negative tests: argument injection attempts per verb, a user-writable
+      helper, a verb invoked with a service or tunnel that does not exist, a
+      malformed `sudoers` file
+- [ ] 8.8 Confirm no packet-filter mutation verb exists, and that `scutil --nc`
+      tunnel toggling does not route through the helper
+
+## 9. Actions and undo
+
+- [ ] 9.1 Record prior state and the restoring invocation before every mutation;
+      persist across runs
+- [ ] 9.2 Wire fireable remediations into the TUI for findings marked actionable
+- [ ] 9.3 Suppress the one-keypress path for any action whose prior state could
+      not be read; present it as a command instead
+- [ ] 9.4 `ws undo` — reverse the most recent action
+- [ ] 9.5 Tests: an action round-trips, an uncapturable inverse is not offered as
+      a button
+
+## 10. Documentation and close-out
+
+- [ ] 10.1 `apps/wellspring/README.md` — the ladder, the depth table, the verb
+      set, the grant command, and the stated residual risk of the helper
+- [ ] 10.2 Document the macOS command inventory the tool wraps, so the knowledge
+      survives independently of the code — the operator's stated gap
+- [ ] 10.3 Add an ordinary changeset for the new public `wellspring` package
+- [ ] 10.4 Run the new package's tests plus `bunx tsc --noEmit` and
+      `bunx biome check` before opening the PR
+- [ ] 10.5 Validate the change: `openspec validate wellspring-network-doctor`
