@@ -1,13 +1,24 @@
 {
   "name": "@celilo/wellspring",
   "version": "0.1.0",
-  "description": "wellspring — a macOS network diagnostic that tells you which question to ask next",
+  "description": "wellspring \u2014 a macOS network diagnostic that tells you which question to ask next",
   "type": "module",
   "bin": {
     "ws": "./bin/ws"
   },
-  "files": ["bin/", "src/", "tsconfig.json", "README.md"],
-  "keywords": ["network", "diagnostics", "macos", "dns", "wireguard"],
+  "files": [
+    "bin/",
+    "src/",
+    "tsconfig.json",
+    "README.md"
+  ],
+  "keywords": [
+    "network",
+    "diagnostics",
+    "macos",
+    "dns",
+    "wireguard"
+  ],
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -25,6 +36,13 @@
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",
     "@types/bun": "^1.1.14",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "@types/react": "^19.2.14",
+    "ink-testing-library": "^4.0.0",
+    "react-devtools-core": "^6.1.1"
+  },
+  "dependencies": {
+    "ink": "^7.0.1",
+    "react": "^19.2.5"
   }
 }

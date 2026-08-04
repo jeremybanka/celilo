@@ -140,6 +140,23 @@ function render(report: Report): string {
 }
 
 if (import.meta.main) {
+  // `ws watch` loads Ink lazily: the static report and --json must not pay for
+  // a React runtime, and must still work if the TUI cannot start.
+  if (process.argv.includes('watch')) {
+    // Ink needs a TTY for raw-mode input. Piped or redirected, it throws a
+    // stack trace and exits 0 — a failure that looks like success. Fall back
+    // to the static report, which is the same evaluation anyway.
+    if (!process.stdin.isTTY) {
+      process.stderr.write(
+        'ws watch needs an interactive terminal; printing the static report instead.\n',
+      );
+    } else {
+      const { renderWatch } = await import('./watch');
+      await renderWatch();
+      process.exit(0);
+    }
+  }
+
   const report = await runReport();
   const wantsJson = process.argv.includes('--json');
   process.stdout.write(wantsJson ? `${JSON.stringify(report, null, 2)}\n` : `${render(report)}\n`);

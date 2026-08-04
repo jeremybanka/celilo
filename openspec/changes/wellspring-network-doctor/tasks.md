@@ -131,14 +131,14 @@
 
 ## 6. Output surfaces
 
-- [ ] 6.1 `ws --json` — complete structured findings, the shared source of truth
+- [x] 6.1 `ws --json` — complete structured findings, the shared source of truth
       for every other surface
-- [ ] 6.2 `ws` — static rendered report: the first failing rung, what it
+- [x] 6.2 `ws` — static rendered report: the first failing rung, what it
       explains, and the evidence
-- [ ] 6.3 `ws watch` — Ink TUI with live re-probe and drill-in to per-depth
+- [x] 6.3 `ws watch` — Ink TUI with live re-probe and drill-in to per-depth
       evidence. Copy the interaction patterns from celilo's audit TUI; do not
       import it
-- [ ] 6.4 Test that structured output and the rendered report agree on findings,
+- [x] 6.4 Test that structured output and the rendered report agree on findings,
       suppression relationships, and verdict
 
 ## 7. Fleet rung

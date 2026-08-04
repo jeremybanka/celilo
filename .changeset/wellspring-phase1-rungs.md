@@ -20,3 +20,10 @@ verdict from the L3 result alone; a test enforces that structurally.
 Also has no runtime dependency on `@celilo/*` — enforced by a test, since a
 diagnostic that depends on the thing it diagnoses is useless exactly when it is
 needed.
+
+Completes Phase 1: all ten ladder rungs plus posture, the suppression pass
+(a failing lower rung explains and suppresses the faults above it, which stay
+listed and name their suppressor), a grace window so a Wi-Fi roam is not
+reported as a fault, a local ack/silence/resolve store, and three output
+surfaces — `ws`, `ws --json` and `ws watch` — that all derive from one
+evaluation, with a test that fails if they start to disagree.

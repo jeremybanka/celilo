@@ -63,11 +63,17 @@ jobs:
       # `test:unit` (it is an `@celilo/*` workspace member, so the `--filter`
       # picks it up) — these two steps are the gates that would otherwise have
       # no coverage at all.
-      - name: wellspring (lint + typecheck)
+      - name: wellspring (lint + typecheck + compiled binary)
         run: |
           cd apps/wellspring
-          mise exec -- bunx biome check .
+          mise exec -- bunx biome check ./src
           mise exec -- bunx tsc --noEmit
+          # The binary is the deliverable, and `bun build --compile` broke
+          # silently the moment Ink was added (its reconciler resolves
+          # react-devtools-core inside a branch Bun will not eliminate). tsc and
+          # biome were both green throughout. So build it and RUN it.
+          mise exec -- bun run build
+          mise exec -- ./dist/ws --json > /dev/null
 
       - name: Unit tests
         run: mise exec -- bun run test:unit
