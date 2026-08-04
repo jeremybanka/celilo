@@ -95,21 +95,21 @@
 
 ## 4. Remaining rungs
 
-- [ ] 4.1 **link** — interface state, SSID/BSSID, whether a hotspot is being
+- [x] 4.1 **link** — interface state, SSID/BSSID, whether a hotspot is being
       served
-- [ ] 4.2 **address** — address assignment, self-assigned-address detection,
+- [x] 4.2 **address** — address assignment, self-assigned-address detection,
       DHCP lease state
-- [ ] 4.3 **gateway** — default gateway from `route -n get default`, L2
+- [x] 4.3 **gateway** — default gateway from `route -n get default`, L2
       resolution via `arp -n <gateway>`, depth-probed
-- [ ] 4.4 **transit** — depth-probed reachability to fixed off-net targets over
+- [x] 4.4 **transit** — depth-probed reachability to fixed off-net targets over
       the default path and bound to the physical interface
-- [ ] 4.5 **captive** — captive-portal detection by the standard probe URL,
+- [x] 4.5 **captive** — captive-portal detection by the standard probe URL,
       asserting on the response body rather than the status code, since an
       intercepting portal returns a success status
-- [ ] 4.6 **app** — TLS chain verification against well-known destinations;
+- [x] 4.6 **app** — TLS chain verification against well-known destinations;
       report a chain that verifies against an unexpected issuer as an
       interception finding, not a failure
-- [ ] 4.7 **posture** — application-firewall state and read-only packet-filter
+- [x] 4.7 **posture** — application-firewall state and read-only packet-filter
       rules; note where a rule would explain a filtered-port verdict from §2
 
 ## 5. Findings model, ladder and suppression

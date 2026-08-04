@@ -464,3 +464,69 @@ export function parseDnsServers(stdout: string): string[] {
   if (lines.some((l) => /aren't any DNS Servers/i.test(l))) return [];
   return lines.filter((l) => /^[0-9a-fA-F.:]+$/.test(l));
 }
+
+// ---------------------------------------------------------------------------
+// ifconfig / arp / socketfilterfw
+// ---------------------------------------------------------------------------
+
+export interface InterfaceState {
+  name: string;
+  /** `status: active` — the link is up and carrying. */
+  active: boolean;
+  /** UP and RUNNING in the flags word. */
+  up: boolean;
+  macAddress?: string;
+  /** IPv4 addresses assigned to the interface. */
+  addresses: string[];
+  mtu?: number;
+}
+
+/**
+ * True for a link-local address macOS assigns itself when DHCP fails.
+ *
+ * This is the single clearest "your network handed you nothing" signal on the
+ * platform, and it is trivially detectable — 169.254.0.0/16, RFC 3927.
+ */
+export function isSelfAssigned(address: string): boolean {
+  return address.startsWith('169.254.');
+}
+
+/** PURE — `ifconfig <iface>` for one interface. */
+export function parseIfconfig(stdout: string): InterfaceState | null {
+  const header = /^([a-z0-9]+):\s*flags=\d+<([^>]*)>(?:.*\bmtu\s+(\d+))?/m.exec(stdout);
+  if (!header) return null;
+  const flags = (header[2] ?? '').split(',');
+  const addresses: string[] = [];
+  for (const m of stdout.matchAll(/^\s*inet\s+(\d+\.\d+\.\d+\.\d+)/gm)) {
+    if (m[1]) addresses.push(m[1]);
+  }
+  const mtu = header[3];
+  return {
+    name: header[1] ?? '',
+    active: /^\s*status:\s*active\s*$/m.test(stdout),
+    up: flags.includes('UP') && flags.includes('RUNNING'),
+    macAddress: /^\s*ether\s+([0-9a-f:]+)/m.exec(stdout)?.[1],
+    addresses,
+    mtu: mtu === undefined ? undefined : Number(mtu),
+  };
+}
+
+/**
+ * PURE — `arp -n <address>`.
+ *
+ * Returns the hardware address, or null when the entry is `(incomplete)`. An
+ * incomplete entry means the host never answered at layer 2 — which is a
+ * different fault from "the gateway is the wrong address", and worth keeping
+ * distinct.
+ */
+export function parseArp(stdout: string): string | null {
+  const m = /\bat\s+([0-9a-f]{1,2}(?::[0-9a-f]{1,2}){5})\b/i.exec(stdout);
+  return m?.[1] ?? null;
+}
+
+/** PURE — `socketfilterfw --getglobalstate`. Null when it could not be read. */
+export function parseFirewallState(stdout: string): boolean | null {
+  if (/State\s*=\s*1/.test(stdout) || /Firewall is enabled/i.test(stdout)) return true;
+  if (/State\s*=\s*0/.test(stdout) || /Firewall is disabled/i.test(stdout)) return false;
+  return null;
+}

@@ -15,6 +15,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { type CommandRunner, type Deadline, TOOL } from './exec';
 import {
+  type InterfaceState,
   type IpconfigSummary,
   type NetworkConnection,
   type NetworkService,
@@ -22,6 +23,7 @@ import {
   type ScutilDns,
   type WgInterface,
   parseDnsServers,
+  parseIfconfig,
   parseIpconfigSummary,
   parseNetstatRoutes,
   parseNetworkServiceOrder,
@@ -70,6 +72,8 @@ export interface SystemState {
    * spot rather than as silence.
    */
   wgQuickTunnels: string[];
+  /** BSD device → its live interface state, for every service that has one. */
+  interfaces: Map<string, InterfaceState>;
 }
 
 /** Where `wg-quick` records which `utun` a named tunnel actually got. */
@@ -140,6 +144,7 @@ export async function readSystemState(
   // other.
   const configuredDns = new Map<string, string[]>();
   const dhcp = new Map<string, IpconfigSummary>();
+  const interfaces = new Map<string, InterfaceState>();
   await Promise.all([
     ...services.map(async (service) => {
       const out = await read([TOOL.networksetup, '-getdnsservers', service.name]);
@@ -151,6 +156,20 @@ export async function readSystemState(
         const out = await read([TOOL.ipconfig, 'getsummary', service.device]);
         dhcp.set(service.device, parseIpconfigSummary(out.stdout));
       }),
+    ...services
+      .filter((service) => service.device !== '')
+      .map(async (service) => {
+        const out = await read([TOOL.ifconfig, service.device]);
+        const iface = parseIfconfig(out.stdout);
+        if (iface) interfaces.set(service.device, iface);
+      }),
+    // Internet Sharing's bridge is not a network service, so it is looked up
+    // by name rather than discovered. Its presence is the hotspot signal.
+    (async () => {
+      const out = await read([TOOL.ifconfig, 'bridge100']);
+      const iface = out.code === 0 ? parseIfconfig(out.stdout) : null;
+      if (iface) interfaces.set('bridge100', iface);
+    })(),
   ]);
 
   return {
@@ -164,6 +183,7 @@ export async function readSystemState(
     wgAccess: wgAccessFrom(wgOut),
     wgNames: wgQuick.names,
     wgQuickTunnels: wgQuick.tunnels,
+    interfaces,
   };
 }
 

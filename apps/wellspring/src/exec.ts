@@ -26,6 +26,9 @@ export const TOOL = {
   ipconfig: '/usr/sbin/ipconfig',
   networksetup: '/usr/sbin/networksetup',
   route: '/sbin/route',
+  arp: '/usr/sbin/arp',
+  ifconfig: '/sbin/ifconfig',
+  pfctl: '/sbin/pfctl',
   /** Homebrew, not base macOS. Absence is the §3.3 blind spot, not an error. */
   wg: 'wg',
 } as const;

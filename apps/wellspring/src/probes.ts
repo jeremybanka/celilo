@@ -169,17 +169,25 @@ export async function tcpProbe(
   host: string,
   port: number,
   timeoutMs: number,
+  /**
+   * Local source address to bind. macOS uses *scoped routing* — binding the
+   * source to an interface's own address makes the kernel consult that
+   * interface's scoped route table (the `ifscope` entries in `netstat -rn`),
+   * which is how a probe can bypass an overlay holding the default route.
+   * Verified working against an off-net target while a tunnel was up.
+   */
+  sourceAddress?: string,
 ): Promise<DepthResult> {
   const timeoutSec = Math.max(1, Math.ceil(timeoutMs / 1000));
-  const result = await run(
-    [TOOL.nc, '-z', '-n', '-G', String(timeoutSec), '-w', String(timeoutSec), host, String(port)],
-    timeoutMs,
-  );
+  const argv = [TOOL.nc, '-z', '-n', '-G', String(timeoutSec), '-w', String(timeoutSec)];
+  if (sourceAddress) argv.push('-s', sourceAddress);
+  argv.push(host, String(port));
+  const result = await run(argv, timeoutMs);
   if (result.code === 0) {
     return {
       depth: 'l4',
       outcome: 'ok',
-      detail: `connected to ${host}:${port}`,
+      detail: `connected to ${host}:${port}${sourceAddress ? ` from ${sourceAddress}` : ''}`,
       latencyMs: result.durationMs,
     };
   }

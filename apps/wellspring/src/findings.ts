@@ -30,6 +30,13 @@ export const RUNGS = [
   'captive',
   'app',
   'fleet',
+  /**
+   * Context, NOT a step in the causal chain. A firewall being enabled is normal
+   * and explains nothing on its own; it is what you want to know the moment a
+   * port comes back filtered. It neither suppresses nor is suppressed — see the
+   * ancestry graph in `ladder.ts`.
+   */
+  'posture',
 ] as const;
 
 export type Rung = (typeof RUNGS)[number];

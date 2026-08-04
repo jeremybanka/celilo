@@ -1,0 +1,9 @@
+en0: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500
+	options=6460<TSO4,TSO6,CHANNEL_IO,PARTIAL_CSUM,ZEROINVERT_CSUM>
+	ether 02:00:00:00:00:aa
+	inet6 fe80::8ac:f681:8210:90da%en0 prefixlen 64 secured scopeid 0xe 
+	inet 192.0.2.105 netmask 0xffffff00 broadcast 192.0.2.255
+	inet6 fdab:a822:19c6:1721:c9:f66d:b9f3:3aba prefixlen 64 autoconf secured 
+	nd6 options=201<PERFORMNUD,DAD>
+	media: autoselect
+	status: active

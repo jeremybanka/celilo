@@ -11,7 +11,10 @@
 import { explainDepths } from './depth';
 import { Deadline, run } from './exec';
 import { type Finding, RUNGS } from './findings';
+import { appRung, postureRung } from './rungs/app';
+import { addressFindings, linkFindings } from './rungs/local';
 import { overlayRung } from './rungs/overlay';
+import { captiveRung, gatewayRung, transitRung } from './rungs/path';
 import { resolutionRung } from './rungs/resolution';
 import { resolverRung } from './rungs/resolver';
 import { readSystemState } from './state';
@@ -32,18 +35,43 @@ export async function runReport(budgetMs = RUN_BUDGET_MS): Promise<Report> {
   const state = await readSystemState(run, deadline);
   const deps = { run, deadline };
 
-  const [overlay, resolution] = await Promise.all([
+  const [overlay, resolution, gateway, transit, captive, app, posture] = await Promise.all([
     overlayRung(state, deps),
     resolutionRung(state, deps),
+    gatewayRung(state, deps),
+    transitRung(state, deps),
+    captiveRung(deps),
+    appRung(deps),
+    postureRung(deps),
   ]);
-  const findings = [...overlay, ...resolverRung(state), ...resolution].sort(
-    (a, b) => RUNGS.indexOf(a.rung) - RUNGS.indexOf(b.rung),
-  );
+  const findings = [
+    ...linkFindings(state),
+    ...addressFindings(state),
+    ...gateway,
+    ...overlay,
+    ...resolverRung(state),
+    ...resolution,
+    ...transit,
+    ...captive,
+    ...app,
+    ...posture,
+  ].sort((a, b) => RUNGS.indexOf(a.rung) - RUNGS.indexOf(b.rung));
 
   return {
     version: 1,
     generatedAt: new Date().toISOString(),
-    rungsEvaluated: ['overlay', 'resolver', 'resolution'],
+    rungsEvaluated: [
+      'link',
+      'address',
+      'gateway',
+      'overlay',
+      'resolver',
+      'resolution',
+      'transit',
+      'captive',
+      'app',
+      'posture',
+    ],
     findings,
   };
 }
@@ -53,7 +81,7 @@ const SEVERITY_MARK = { fault: '✗', warn: '!', info: '·' } as const;
 function render(report: Report): string {
   const lines = [
     `wellspring — ${report.generatedAt}`,
-    `rungs evaluated: ${report.rungsEvaluated.join(', ')} (link, address, gateway, transit, captive, app and fleet are not built yet — treat them as unknown, not green)`,
+    `rungs evaluated: ${report.rungsEvaluated.join(', ')} (the fleet rung is not built yet — treat it as unknown, not green; suppression is not applied yet, so findings are listed in rung order)`,
     '',
   ];
   for (const f of report.findings) {
