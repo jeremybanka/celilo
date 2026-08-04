@@ -457,6 +457,62 @@ describe('resolution rung', () => {
     expect(configured?.depths?.verdict).toBe('healthy');
   });
 
+  test('a PUBLIC resolver is not faulted for a private zone it never claimed', async () => {
+    // Observed on a hotspot: wg-quick sets `search domain lunacycle.net` on
+    // every service via networksetup, which made every resolver on the machine
+    // look scoped to it — so the tool asked Cloudflare for the SOA of a private
+    // zone and would have called the NXDOMAIN a fault. A search domain is a
+    // name-completion suffix, NOT a claim of authority.
+    const state = await fixtureState();
+    const searchListEverywhere: SystemState = {
+      ...state,
+      dns: {
+        ...state.dns,
+        // A plain primary resolver: no interface, no Supplemental/Scoped flag,
+        // just a system-wide search domain sitting next to it.
+        resolvers: [
+          {
+            index: 1,
+            nameservers: ['198.51.100.1'],
+            searchDomains: ['overlay.example'],
+            flags: ['Request A records'],
+          },
+        ],
+        scoped: [],
+      },
+    };
+    const findings = await resolutionRung(searchListEverywhere, {
+      run: fakeRunner({
+        ping: { code: 0, stdout: 'time=1.0 ms' },
+        nc: { code: 0 },
+        'overlay.example SOA': { stdout: fixture('dig-empty-noerror.txt') },
+        dig: { stdout: fixture('dig-answer.txt') },
+      }),
+      deadline: Deadline.in(10_000),
+    });
+    const f = findings[0];
+    expect(f?.severity).not.toBe('fault');
+    expect(f?.detail).toContain('not declared to serve that domain');
+    expect(f?.detail).toContain('NOT a fault');
+  });
+
+  test('a DECLARED resolver IS faulted for the same failure', async () => {
+    // Same zone, same empty answer — the only difference is that this resolver
+    // is scoped to it. That difference is the whole point.
+    const findings = await resolutionRung(await fixtureState(), {
+      run: fakeRunner({
+        ping: { code: 0, stdout: 'time=1.0 ms' },
+        nc: { code: 0 },
+        'overlay.example SOA': { stdout: fixture('dig-empty-noerror.txt') },
+        dig: { stdout: fixture('dig-answer.txt') },
+      }),
+      deadline: Deadline.in(10_000),
+    });
+    const overlay = findings.find((f) => f.key.includes('203.0.113.13'));
+    expect(overlay?.severity).toBe('fault');
+    expect(overlay?.title).toContain('the zone it is installed for');
+  });
+
   test('faults sort ahead of healthy resolvers', async () => {
     const findings = await resolutionRung(
       await fixtureState(),

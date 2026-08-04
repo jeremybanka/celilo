@@ -14,7 +14,7 @@
 import { type DepthProbe, assess, isFault } from '../depth';
 import type { CommandRunner, Deadline } from '../exec';
 import { type Finding, finding, findingKey } from '../findings';
-import { type Resolver, scopingDomains } from '../parsers';
+import { type Resolver, isTunnelInterface, scopingDomains } from '../parsers';
 import { PROBE_TIMEOUT_MS, dnsProbe, icmpProbe, tcpProbe } from '../probes';
 import type { SystemState } from '../state';
 import { effectiveResolvers, isOverlaySupplied } from './resolver';
@@ -71,50 +71,89 @@ export function scopeByNameserver(state: SystemState): Map<string, string[]> {
 }
 
 /**
- * PURE — pick a name the resolver is *expected to be able to answer*.
+ * PURE — is this resolver *declared* to handle its domains, or merely sitting
+ * next to a search list?
  *
- * A domain-scoped resolver is asked for its own zone as SOA, not A: an A query
- * for a zone apex can legitimately return an empty NOERROR, which would be a
- * false alarm from the one check that exists to catch a real empty answer.
+ * `domain :` on a Supplemental or Scoped resolver is a scoping statement: macOS
+ * will send that domain's queries here. `search domain[n] :` on a plain primary
+ * resolver is **name completion** — a suffix tried for unqualified names — and
+ * says nothing about what the resolver serves.
  *
- * `alsoScopedTo` carries domains found for the same nameserver elsewhere in the
- * resolver configuration — see `scopeByNameserver`.
+ * Conflating them means asking a public recursive resolver for the SOA of a
+ * private zone and calling the NXDOMAIN a fault. Observed: `wg-quick` sets a
+ * search domain system-wide via `networksetup`, so every resolver on the
+ * machine appears "scoped" to it, including `1.1.1.1`.
  */
-export function queryFor(
-  resolver: Resolver,
-  fallbackName: string,
-  alsoScopedTo: readonly string[] = [],
-): ResolverQuery {
-  const own = scopingDomains(resolver).filter((d) => !d.endsWith('.arpa'));
-  const borrowed = alsoScopedTo.filter((d) => !d.endsWith('.arpa'));
-  const domain = own[0] ?? borrowed[0];
-  if (domain !== undefined) {
-    const source =
-      own[0] !== undefined
-        ? `this resolver is scoped to ${domain}`
-        : `this resolver is installed for ${domain} on its interface`;
-    return {
-      name: domain,
-      type: 'SOA',
-      because: `${source}, so it is expected to answer for it`,
-    };
+export function isDeclaredForItsDomains(resolver: Resolver): boolean {
+  if (resolver.domain !== undefined) return true;
+  if (resolver.ifName !== undefined && isTunnelInterface(resolver.ifName)) return true;
+  return resolver.flags.some((f) => f === 'Supplemental' || f === 'Scoped');
+}
+
+/** PURE — how the zone check went, for the evidence line. */
+function describeZone(zone: ZoneCheck | null): string {
+  if (!zone) return '';
+  if (zone.probe.l7.outcome === 'ok') return ` Also answered for ${zone.domain}.`;
+  if (zone.declared) {
+    return ` It is declared for ${zone.domain} and did NOT answer for it: ${zone.probe.l7.detail}.`;
   }
+  // The distinction that stops a public resolver being faulted for a private
+  // zone it never claimed.
+  return ` It did not answer for ${zone.domain}, but it is not declared to serve that domain — the name is only a search-list suffix, so this is expected and is NOT a fault.`;
+}
+
+/** PURE — the domains worth asking this resolver about, `.arpa` excluded. */
+export function probeDomains(resolver: Resolver, alsoScopedTo: readonly string[] = []): string[] {
+  const all = [...scopingDomains(resolver), ...alsoScopedTo];
+  return [...new Set(all.filter((d) => !d.endsWith('.arpa')))];
+}
+
+/**
+ * PURE — the question every resolver gets asked, regardless of scope.
+ *
+ * A general name any resolver should be able to answer. The zone-specific
+ * question is asked separately, so a resolver is never judged solely on a
+ * domain it never claimed to serve.
+ */
+export function queryFor(resolver: Resolver, fallbackName: string): ResolverQuery {
+  const declared = isDeclaredForItsDomains(resolver) ? 'declared for specific domains, and ' : '';
   return {
     name: fallbackName,
     type: 'A',
-    because: 'this resolver is not domain-scoped, so it is expected to answer for anything',
+    because: `${declared}expected to resolve a general name`,
   };
 }
 
-/** Probe one resolver at all three depths. */
+/**
+ * The zone-specific question, asked separately from the general one.
+ *
+ * `declared` records whether the resolver actually claims this domain. Failing
+ * a zone you serve is a fault; failing a zone that merely appears in the
+ * system's search list is not, because you were never asked to serve it.
+ */
+export interface ZoneCheck {
+  domain: string;
+  declared: boolean;
+  /**
+   * The zone query at full depth: the SAME L3/L4 results as the general probe
+   * (it is the same host), with the zone's L7 answer. So a resolver that pings,
+   * accepts TCP/53 and returns nothing for its own zone produces
+   * `service-misconfigured` here — the founding observation, exactly.
+   */
+  probe: DepthProbe;
+}
+
+/** Probe one resolver at all three depths, plus its zone where it has one. */
 export async function probeResolver(
   resolver: Resolver,
   server: string,
   deps: ResolutionDeps,
   alsoScopedTo: readonly string[] = [],
-): Promise<{ probe: DepthProbe; query: ResolverQuery }> {
-  const query = queryFor(resolver, deps.probeName ?? DEFAULT_PROBE_NAME, alsoScopedTo);
-  const [l3, l4, l7] = await Promise.all([
+): Promise<{ probe: DepthProbe; query: ResolverQuery; zone: ZoneCheck | null }> {
+  const query = queryFor(resolver, deps.probeName ?? DEFAULT_PROBE_NAME);
+  const domain = probeDomains(resolver, alsoScopedTo)[0];
+
+  const [l3, l4, l7, zoneResult] = await Promise.all([
     icmpProbe(deps.run, server, deps.deadline.clamp(PROBE_TIMEOUT_MS.icmp)),
     tcpProbe(deps.run, server, DNS_PORT, deps.deadline.clamp(PROBE_TIMEOUT_MS.tcp)),
     dnsProbe(
@@ -122,8 +161,26 @@ export async function probeResolver(
       { server, name: query.name, type: query.type },
       deps.deadline.clamp(PROBE_TIMEOUT_MS.dns),
     ),
+    // SOA, not A: a zone apex can legitimately have no A record, and an empty
+    // NOERROR from that would false-alarm the check that catches a real one.
+    domain === undefined
+      ? Promise.resolve(null)
+      : dnsProbe(
+          deps.run,
+          { server, name: domain, type: 'SOA' },
+          deps.deadline.clamp(PROBE_TIMEOUT_MS.dns),
+        ),
   ]);
-  return { probe: assess(server, l3, l4, l7), query };
+
+  const zone: ZoneCheck | null =
+    domain === undefined || zoneResult === null
+      ? null
+      : {
+          domain,
+          declared: isDeclaredForItsDomains(resolver),
+          probe: assess(server, l3, l4, zoneResult),
+        };
+  return { probe: assess(server, l3, l4, l7), query, zone };
 }
 
 /**
@@ -137,10 +194,24 @@ export function resolutionFinding(
   resolver: Resolver,
   probe: DepthProbe,
   query: ResolverQuery,
+  zone: ZoneCheck | null = null,
 ): Finding {
   const origin = isOverlaySupplied(resolver) ? 'overlay-supplied' : 'host-configured';
   const key = findingKey(RUNG, server, 'answers');
-  const evidence = `Asked ${query.name} ${query.type} — ${query.because}.`;
+  const evidence = `Asked ${query.name} ${query.type} — ${query.because}.${describeZone(zone)}`;
+
+  // A resolver that answers generally but not for a zone it is DECLARED to
+  // serve is the founding observation, and outranks a healthy general answer.
+  if (zone?.declared && zone.probe.l7.outcome !== 'ok' && !isFault(probe.verdict)) {
+    return finding({
+      rung: RUNG,
+      key,
+      severity: 'fault',
+      title: `The ${origin} resolver ${server} does not answer for ${zone.domain}, the zone it is installed for`,
+      detail: `${evidence} It resolves general names correctly, so it is neither unreachable nor dead — it is not serving the zone it was put there to serve.`,
+      depths: zone.probe,
+    });
+  }
 
   switch (probe.verdict) {
     case 'service-misconfigured':
@@ -225,13 +296,13 @@ export async function resolutionRung(state: SystemState, deps: ResolutionDeps): 
   const scopes = scopeByNameserver(state);
   const findings = await Promise.all(
     targets.map(async ({ resolver, server }) => {
-      const { probe, query } = await probeResolver(
+      const { probe, query, zone } = await probeResolver(
         resolver,
         server,
         deps,
         scopes.get(server) ?? [],
       );
-      return resolutionFinding(server, resolver, probe, query);
+      return resolutionFinding(server, resolver, probe, query, zone);
     }),
   );
 
