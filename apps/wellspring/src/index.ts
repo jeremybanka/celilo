@@ -11,6 +11,7 @@
 import { explainDepths } from './depth';
 import { Deadline, run } from './exec';
 import { type Finding, RUNGS } from './findings';
+import { applySuppression, isActionable, rootCause } from './ladder';
 import { appRung, postureRung } from './rungs/app';
 import { addressFindings, linkFindings } from './rungs/local';
 import { overlayRung } from './rungs/overlay';
@@ -18,6 +19,7 @@ import { captiveRung, gatewayRung, transitRung } from './rungs/path';
 import { resolutionRung } from './rungs/resolution';
 import { resolverRung } from './rungs/resolver';
 import { readSystemState } from './state';
+import { isSilenced, loadStore, observe, saveStore } from './store';
 
 /** Total run budget. Every probe timeout is clamped to what remains of it. */
 const RUN_BUDGET_MS = 30_000;
@@ -27,6 +29,8 @@ export interface Report {
   generatedAt: string;
   /** Rungs this build actually evaluates. Absent rungs are absent, not green. */
   rungsEvaluated: readonly string[];
+  /** The lowest failing rung — the one thing to fix. Null when nothing fails. */
+  rootCause: Finding | null;
   findings: Finding[];
 }
 
@@ -44,7 +48,7 @@ export async function runReport(budgetMs = RUN_BUDGET_MS): Promise<Report> {
     appRung(deps),
     postureRung(deps),
   ]);
-  const findings = [
+  const raw = [
     ...linkFindings(state),
     ...addressFindings(state),
     ...gateway,
@@ -57,9 +61,26 @@ export async function runReport(budgetMs = RUN_BUDGET_MS): Promise<Report> {
     ...posture,
   ].sort((a, b) => RUNGS.indexOf(a.rung) - RUNGS.indexOf(b.rung));
 
+  // §5: fold this run into the local store (for the grace window), apply
+  // suppression, and drop anything the operator has silenced.
+  const now = Date.now();
+  const store = observe(
+    loadStore(),
+    raw.map((f) => f.key),
+    now,
+  );
+  saveStore(store);
+
+  const suppressed = applySuppression(raw).filter((f) => !isSilenced(store, f.key, now));
+  const findings = suppressed.map((f) => ({
+    ...f,
+    actionable: isActionable(f, store.findings[f.key]?.firstSeen, now),
+  }));
+
   return {
     version: 1,
     generatedAt: new Date().toISOString(),
+    rootCause: rootCause(findings),
     rungsEvaluated: [
       'link',
       'address',
@@ -79,13 +100,34 @@ export async function runReport(budgetMs = RUN_BUDGET_MS): Promise<Report> {
 const SEVERITY_MARK = { fault: '✗', warn: '!', info: '·' } as const;
 
 function render(report: Report): string {
+  const suppressedCount = report.findings.filter((f) => f.suppressedBy !== null).length;
   const lines = [
     `wellspring — ${report.generatedAt}`,
-    `rungs evaluated: ${report.rungsEvaluated.join(', ')} (the fleet rung is not built yet — treat it as unknown, not green; suppression is not applied yet, so findings are listed in rung order)`,
+    `rungs evaluated: ${report.rungsEvaluated.join(', ')} (the fleet rung is not built yet — treat it as unknown, not green)`,
     '',
   ];
+
+  // Lead with the one thing to fix. Everything else is context for it.
+  if (report.rootCause) {
+    lines.push(`FIX THIS FIRST — [${report.rootCause.rung}] ${report.rootCause.title}`);
+    if (report.rootCause.detail) lines.push(`    ${report.rootCause.detail}`);
+    if (report.rootCause.remediation) lines.push(`    → ${report.rootCause.remediation}`);
+    if (suppressedCount > 0) {
+      lines.push(
+        `    It explains ${suppressedCount} finding(s) above it, listed below and marked.`,
+      );
+    }
+    lines.push('');
+  } else {
+    lines.push('No failing rung.', '');
+  }
+
   for (const f of report.findings) {
-    lines.push(`${SEVERITY_MARK[f.severity]} [${f.rung}] ${f.title}`);
+    const mark = f.suppressedBy ? '·' : SEVERITY_MARK[f.severity];
+    lines.push(`${mark} [${f.rung}] ${f.title}`);
+    if (f.suppressedBy) {
+      lines.push(`    SUPPRESSED — explained by ${f.suppressedBy}. Fix that first.`);
+    }
     if (f.detail) lines.push(`    ${f.detail.replace(/\n/g, '\n    ')}`);
     // The depth disagreement IS the diagnosis, so it is evidence, not a detail.
     if (f.depths) lines.push(`    evidence: ${explainDepths(f.depths)}`);

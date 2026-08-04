@@ -49,7 +49,7 @@ export function linkFindings(state: SystemState): Finding[] {
             ? `${device} carries the default route and has no carrier`
             : `${device} is idle (no carrier)`,
           detail: carriesDefault
-            ? `The interface the default route points at reports status inactive. Nothing above this rung can work.`
+            ? 'The interface the default route points at reports status inactive. Nothing above this rung can work.'
             : 'Not carrying a link and not the default path — an unused interface, which is expected on a machine with several.',
         }),
       );

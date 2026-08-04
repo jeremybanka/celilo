@@ -114,19 +114,19 @@
 
 ## 5. Findings model, ladder and suppression
 
-- [ ] 5.1 Define the finding type — rung, key, severity, depths, suppression
+- [x] 5.1 Define the finding type — rung, key, severity, depths, suppression
       state, suppressor, remediation, actionability. Copy the *shape* of
       celilo's audit finding; do not import it
-- [ ] 5.2 Implement the rung ancestry graph and the suppression pass; suppressed
+- [x] 5.2 Implement the rung ancestry graph and the suppression pass; suppressed
       findings remain listed and name their suppressor
-- [ ] 5.3 Implement the finding key grammar `<source>:<target>[/check:<name>]`
+- [x] 5.3 Implement the finding key grammar `<source>:<target>[/check:<name>]`
       with stability across runs
-- [ ] 5.4 Implement the grace window before a finding is treated as actionable,
+- [x] 5.4 Implement the grace window before a finding is treated as actionable,
       so posture flap during a Wi-Fi roam or DHCP renew is not reported as a
       fault
-- [ ] 5.5 Local alert store with `ack` / `silence` / `resolve` kept distinct, per
+- [x] 5.5 Local alert store with `ack` / `silence` / `resolve` kept distinct, per
       celilo's alerting semantics
-- [ ] 5.6 Tests: ancestor suppression, non-suppression of siblings and
+- [x] 5.6 Tests: ancestor suppression, non-suppression of siblings and
       ancestors, suppressor attribution, key stability
 
 ## 6. Output surfaces
