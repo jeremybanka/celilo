@@ -22,6 +22,7 @@ import type { CommandRunner, Deadline } from '../exec';
 import { type Finding, finding, findingKey } from '../findings';
 import {
   type NetworkConnection,
+  type WgInterface,
   type WgPeer,
   isTunnelInterface,
   physicalDefaultRoute,
@@ -57,13 +58,58 @@ export interface OverlayDeps {
   egressUrl?: string;
 }
 
-export function overlayFindings(state: SystemState): Finding[] {
-  const connected = state.connections.filter((c) => c.state === 'Connected');
-  const findings: Finding[] = [];
+/**
+ * The name to report a tunnel by, and to key its findings on.
+ *
+ * `wg show` reports the REAL interface (`utun5`), because that is the device
+ * the socket belongs to. `wg-quick` records the logical name alongside it in
+ * `/var/run/wireguard/<name>.name`. Reporting the real interface would be worse
+ * than ugly: utun numbering shifts with the order tunnels came up, so the same
+ * tunnel would produce a different finding key on the next run, and the key
+ * grammar requires stability across runs.
+ */
+function tunnelName(state: SystemState, iface: WgInterface): string {
+  return state.wgNames.get(iface.name) ?? iface.name;
+}
 
-  findings.push(...routeClaimFindings(state));
+/**
+ * Tunnels come from two sources that only partly overlap, and the rung has to
+ * walk BOTH:
+ *
+ * - `scutil --nc list` sees Network-Extension tunnels (the GUI app's) and knows
+ *   their connection state, but has no handshake or counters for them.
+ * - `wg show` sees `wg-quick`-managed tunnels, with handshake and counters —
+ *   and those do not appear in `scutil --nc list` at all, because they are
+ *   plain `utun` devices, not network services.
+ *
+ * Driving this loop from `scutil` alone means the handshake check silently
+ * stops running the moment a tunnel is migrated to `wg-quick` — the tool would
+ * report nothing about the very signal the migration was performed to obtain.
+ * That is the "healthy because it never looked" failure this rung exists to
+ * prevent, so the union is not a nicety.
+ */
+export function overlayFindings(state: SystemState): Finding[] {
+  const findings: Finding[] = [...routeClaimFindings(state)];
+  const connected = state.connections.filter((c) => c.state === 'Connected');
+  const inspected = new Set<string>();
+
   for (const connection of connected) {
-    findings.push(...tunnelFindings(state, connection));
+    // Matched by name ONLY. There used to be a positional fallback here
+    // (`?? state.wg[0]`); with one GUI tunnel and one wg-quick tunnel up, it
+    // attributed the wg-quick tunnel's healthy handshake to the GUI tunnel it
+    // knows nothing about — inventing health out of a different tunnel's data.
+    const iface = state.wg.find((i) => tunnelName(state, i) === connection.name);
+    if (!iface) {
+      findings.push(blindSpotFinding(state, connection));
+      continue;
+    }
+    inspected.add(iface.name);
+    findings.push(...interfaceFindings(state, iface));
+  }
+
+  for (const iface of state.wg) {
+    if (inspected.has(iface.name)) continue;
+    findings.push(...interfaceFindings(state, iface));
   }
   return findings;
 }
@@ -94,18 +140,22 @@ function routeClaimFindings(state: SystemState): Finding[] {
   ];
 }
 
-/** Per-tunnel health, or an explicit statement that it cannot be assessed. */
-function tunnelFindings(state: SystemState, connection: NetworkConnection): Finding[] {
-  // macOS does not expose which utun a Network-Extension tunnel owns, so a
-  // connected connection is matched to wg data by name where wg can see it at
-  // all. When wg sees nothing, that IS the finding.
-  const wgIface = state.wg.find((i) => i.name === connection.name) ?? state.wg[0];
-
-  if (!wgIface) {
-    return [blindSpotFinding(state, connection)];
+/** Per-tunnel health from `wg show` data. */
+function interfaceFindings(state: SystemState, iface: WgInterface): Finding[] {
+  const name = tunnelName(state, iface);
+  if (iface.peers.length === 0) {
+    return [
+      finding({
+        rung: RUNG,
+        key: findingKey(RUNG, name, 'peers'),
+        severity: 'fault',
+        title: `"${name}" is up with no peers configured`,
+        detail:
+          'The interface exists and `wg show` can see it, but it has no peers, so there is nothing for it to carry traffic to.',
+      }),
+    ];
   }
-
-  return wgIface.peers.map((peer, index) => peerFinding(connection, peer, index));
+  return iface.peers.map((peer, index) => peerFinding(name, peer, index));
 }
 
 /**
@@ -134,10 +184,10 @@ function blindSpotFinding(state: SystemState, connection: NetworkConnection): Fi
   });
 }
 
-function peerFinding(connection: NetworkConnection, peer: WgPeer, index: number): Finding {
+function peerFinding(name: string, peer: WgPeer, index: number): Finding {
   // The peer's public key is stable across runs and unique within the tunnel,
   // which is what the key grammar needs; the index is only a fallback.
-  const target = `${connection.name}/${peer.publicKey || `peer${index}`}`;
+  const target = `${name}/${peer.publicKey || `peer${index}`}`;
   const transfer = `rx ${peer.transferRx ?? 'unknown'}, tx ${peer.transferTx ?? 'unknown'}`;
 
   if (peer.latestHandshakeSec === undefined) {
@@ -145,7 +195,7 @@ function peerFinding(connection: NetworkConnection, peer: WgPeer, index: number)
       rung: RUNG,
       key: findingKey(RUNG, target, 'handshake'),
       severity: 'fault',
-      title: `Peer on "${connection.name}" has never completed a handshake`,
+      title: `Peer on "${name}" has never completed a handshake`,
       detail: `The tunnel reports Connected and its routes are installed, but this peer has no handshake at all (${transfer}). It is not carrying traffic.`,
     });
   }
@@ -155,9 +205,9 @@ function peerFinding(connection: NetworkConnection, peer: WgPeer, index: number)
       rung: RUNG,
       key: findingKey(RUNG, target, 'handshake'),
       severity: 'fault',
-      title: `"${connection.name}" appears up but is not passing traffic`,
+      title: `"${name}" appears up but is not passing traffic`,
       detail: `Last handshake was ${peer.latestHandshakeSec}s ago (threshold ${STALE_HANDSHAKE_SEC}s); ${transfer}. Interface up, routes installed, connection state Connected — and no traffic.`,
-      remediation: `sudo wg-quick down ${connection.name} && sudo wg-quick up ${connection.name}`,
+      remediation: `sudo wg-quick down ${name} && sudo wg-quick up ${name}`,
     });
   }
 
@@ -165,7 +215,7 @@ function peerFinding(connection: NetworkConnection, peer: WgPeer, index: number)
     rung: RUNG,
     key: findingKey(RUNG, target, 'handshake'),
     severity: 'info',
-    title: `"${connection.name}" handshook ${peer.latestHandshakeSec}s ago`,
+    title: `"${name}" handshook ${peer.latestHandshakeSec}s ago`,
     detail: `${transfer}. Endpoint ${peer.endpoint ?? 'unknown'}; allowed IPs ${peer.allowedIps.join(', ') || 'none'}.`,
   });
 }

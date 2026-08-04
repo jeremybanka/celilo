@@ -39,8 +39,12 @@ const BASE_COMMANDS: Record<string, FakeResponse> = {
   getsummary: { stdout: '' },
 };
 
-async function fixtureState(): Promise<SystemState> {
-  return readSystemState(fakeRunner(BASE_COMMANDS), Deadline.in(10_000));
+async function fixtureState(wgNames: Record<string, string> = {}): Promise<SystemState> {
+  return readSystemState(
+    fakeRunner(BASE_COMMANDS),
+    Deadline.in(10_000),
+    () => new Map(Object.entries(wgNames)),
+  );
 }
 
 const titles = (findings: Finding[]): string => findings.map((f) => f.title).join('\n');
@@ -120,6 +124,75 @@ describe('overlay rung', () => {
     expect(handshake?.title).toContain('not passing traffic');
     // And the blind-spot finding must be gone: the data is there now.
     expect(byCheck(overlayFindings(withWg), 'inspectable')).toBeUndefined();
+  });
+
+  test('a wg-quick tunnel is assessed even though scutil cannot see it', async () => {
+    // THE POST-MIGRATION CASE. `wg-quick` tunnels are plain utun devices, not
+    // network services, so they never appear in `scutil --nc list`. Walking
+    // only the scutil list means the handshake check silently stops running the
+    // moment a tunnel is migrated — reporting nothing about the exact signal
+    // the migration was performed to obtain.
+    const state = await fixtureState({ utun9: 'wg-local' });
+    const migrated: SystemState = {
+      ...state,
+      // No scutil connection for it at all, as after a real migration.
+      connections: state.connections.filter((c) => c.state !== 'Connected'),
+      wg: [
+        {
+          name: 'utun9',
+          peers: [{ publicKey: 'k=', allowedIps: ['0.0.0.0/0'], latestHandshakeSec: 4 * 3600 }],
+        },
+      ],
+    };
+    const handshake = byCheck(overlayFindings(migrated), 'handshake');
+    expect(handshake?.severity).toBe('fault');
+    expect(handshake?.title).toContain('not passing traffic');
+  });
+
+  test('findings are keyed by the LOGICAL tunnel name, not the utun number', async () => {
+    // utun numbering shifts with the order tunnels came up, so keying on it
+    // would break key stability across runs.
+    const state = await fixtureState({ utun9: 'wg-local' });
+    const migrated: SystemState = {
+      ...state,
+      connections: [],
+      wg: [{ name: 'utun9', peers: [{ publicKey: 'k=', allowedIps: [], latestHandshakeSec: 30 }] }],
+    };
+    const handshake = byCheck(overlayFindings(migrated), 'handshake');
+    expect(handshake?.key).toContain('wg-local');
+    expect(handshake?.key).not.toContain('utun9');
+    expect(handshake?.title).toContain('wg-local');
+  });
+
+  test('a GUI tunnel NEVER borrows another tunnel’s handshake', async () => {
+    // There used to be a positional `?? state.wg[0]` fallback here. With a GUI
+    // tunnel connected and an unrelated wg-quick tunnel up, it attributed the
+    // wg-quick tunnel's healthy handshake to the GUI tunnel — inventing health
+    // out of a different tunnel's data.
+    const state = await fixtureState({ utun9: 'wg-something-else' });
+    const mixed: SystemState = {
+      ...state,
+      wg: [{ name: 'utun9', peers: [{ publicKey: 'k=', allowedIps: [], latestHandshakeSec: 5 }] }],
+    };
+    const findings = overlayFindings(mixed);
+    // The GUI tunnel is still a blind spot...
+    expect(byCheck(findings, 'inspectable')?.title).toContain('overlay-local');
+    // ...and the wg-quick tunnel is reported under its OWN name.
+    const handshake = findings.find((f) => f.key.includes('wg-something-else'));
+    expect(handshake?.title).toContain('wg-something-else');
+    expect(titles(findings)).not.toContain('"overlay-local" handshook');
+  });
+
+  test('an interface with no peers is a fault, not silence', async () => {
+    const state = await fixtureState({ utun9: 'wg-local' });
+    const noPeers: SystemState = {
+      ...state,
+      connections: [],
+      wg: [{ name: 'utun9', peers: [] }],
+    };
+    const peers = byCheck(overlayFindings(noPeers), 'peers');
+    expect(peers?.severity).toBe('fault');
+    expect(peers?.title).toContain('no peers configured');
   });
 
   test('a fresh handshake is reported, and is not a fault', async () => {

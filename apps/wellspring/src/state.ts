@@ -11,6 +11,8 @@
  * never a silent substitution of "no data" for "nothing wrong".
  */
 
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { type CommandRunner, type Deadline, TOOL } from './exec';
 import {
   type IpconfigSummary,
@@ -47,11 +49,43 @@ export interface SystemState {
    * have different remediations, so they are not collapsed.
    */
   wgAvailable: boolean;
+  /** Real interface (`utun5`) → the logical `wg-quick` name (`wg-local`). */
+  wgNames: Map<string, string>;
+}
+
+/** Where `wg-quick` records which `utun` a named tunnel actually got. */
+const WG_RUN_DIR = '/var/run/wireguard';
+
+/**
+ * I/O: read `wg-quick`'s name mapping.
+ *
+ * `wg show` reports the real device, because that is what the socket belongs
+ * to. Without this mapping a tunnel is identified by a `utun` number that
+ * changes with the order tunnels came up, so its finding key would differ run
+ * to run — and stable keys are a requirement, not a preference.
+ *
+ * Absent directory, unreadable file, or no wg-quick tunnels at all: an empty
+ * map. Never an error.
+ */
+export function readWgQuickNames(): Map<string, string> {
+  const names = new Map<string, string>();
+  try {
+    for (const entry of readdirSync(WG_RUN_DIR)) {
+      if (!entry.endsWith('.name')) continue;
+      const real = readFileSync(join(WG_RUN_DIR, entry), 'utf-8').trim();
+      if (real) names.set(real, entry.slice(0, -'.name'.length));
+    }
+  } catch {
+    // No wg-quick tunnels up, or the directory is not readable. Both mean the
+    // same thing here: nothing to map.
+  }
+  return names;
 }
 
 export async function readSystemState(
   run: CommandRunner,
   deadline: Deadline,
+  readWgNames: () => Map<string, string> = readWgQuickNames,
 ): Promise<SystemState> {
   const read = (argv: readonly string[]) => run(argv, deadline.clamp(READ_TIMEOUT_MS));
 
@@ -91,5 +125,6 @@ export async function readSystemState(
     dhcp,
     wg: parseWgShow(wgOut.stdout),
     wgAvailable: wgOut.code === 0,
+    wgNames: readWgNames(),
   };
 }
