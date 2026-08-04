@@ -1,0 +1,116 @@
+/**
+ * Bounded, shell-free command execution.
+ *
+ * Every external command wellspring runs goes through `run`. Two properties
+ * matter and neither is negotiable:
+ *
+ * - **No shell.** Commands are argument arrays handed to `execve`. There is no
+ *   string to escape and therefore no escaping bug.
+ * - **Bounded.** Every invocation has its own timeout, and the whole run shares
+ *   a `Deadline` so one wedged probe cannot eat the run budget. A probe that
+ *   does not answer is a *result* (`timedOut`), never a hang.
+ *
+ * `CommandRunner` is the single injected I/O seam for the rungs. Every rung
+ * takes one, so every rung is testable against captured fixtures with no
+ * network and no macOS.
+ */
+
+/** Absolute paths to the base-macOS tools wellspring wraps. */
+export const TOOL = {
+  ping: '/sbin/ping',
+  nc: '/usr/bin/nc',
+  dig: '/usr/bin/dig',
+  curl: '/usr/bin/curl',
+  scutil: '/usr/sbin/scutil',
+  netstat: '/usr/sbin/netstat',
+  ipconfig: '/usr/sbin/ipconfig',
+  networksetup: '/usr/sbin/networksetup',
+  route: '/sbin/route',
+  /** Homebrew, not base macOS. Absence is the §3.3 blind spot, not an error. */
+  wg: 'wg',
+} as const;
+
+export interface RunResult {
+  argv: readonly string[];
+  code: number;
+  stdout: string;
+  stderr: string;
+  timedOut: boolean;
+  durationMs: number;
+}
+
+export type CommandRunner = (argv: readonly string[], timeoutMs: number) => Promise<RunResult>;
+
+/**
+ * The total run budget. Per-probe timeouts are clamped to whatever is left, so
+ * the sum of probes cannot exceed the budget the operator asked for.
+ */
+export class Deadline {
+  private constructor(private readonly endsAtMs: number) {}
+
+  static in(ms: number): Deadline {
+    return new Deadline(Date.now() + ms);
+  }
+
+  remainingMs(): number {
+    return Math.max(0, this.endsAtMs - Date.now());
+  }
+
+  expired(): boolean {
+    return this.remainingMs() === 0;
+  }
+
+  /** The timeout to actually use for a probe that wants `wantMs`. */
+  clamp(wantMs: number): number {
+    return Math.min(wantMs, this.remainingMs());
+  }
+}
+
+const DECODER = new TextDecoder();
+
+async function readAll(stream: ReadableStream<Uint8Array> | number | undefined): Promise<string> {
+  if (!stream || typeof stream === 'number') return '';
+  return DECODER.decode(await new Response(stream).arrayBuffer());
+}
+
+/** Spawn `argv` with no shell, killing it after `timeoutMs`. Never throws. */
+export const run: CommandRunner = async (argv, timeoutMs) => {
+  const startedAt = Date.now();
+  const fail = (stderr: string): RunResult => ({
+    argv,
+    code: -1,
+    stdout: '',
+    stderr,
+    timedOut: false,
+    durationMs: Date.now() - startedAt,
+  });
+
+  if (timeoutMs <= 0) return { ...fail('run budget exhausted'), timedOut: true };
+
+  let proc: Bun.Subprocess<'ignore', 'pipe', 'pipe'>;
+  try {
+    proc = Bun.spawn({
+      cmd: [...argv],
+      stdin: 'ignore',
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+  } catch (error) {
+    // Missing binary, EPERM, … — a result, not an exception the caller handles.
+    return fail(error instanceof Error ? error.message : String(error));
+  }
+
+  let timedOut = false;
+  const killer = setTimeout(() => {
+    timedOut = true;
+    proc.kill('SIGKILL');
+  }, timeoutMs);
+
+  try {
+    const [stdout, stderr] = await Promise.all([readAll(proc.stdout), readAll(proc.stderr)]);
+    const code = await proc.exited;
+    return { argv, code, stdout, stderr, timedOut, durationMs: Date.now() - startedAt };
+  } finally {
+    clearTimeout(killer);
+  }
+};

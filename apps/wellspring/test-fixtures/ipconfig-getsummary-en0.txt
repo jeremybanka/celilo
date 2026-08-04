@@ -1,0 +1,59 @@
+<dictionary> {
+  BSSID : <redacted>
+  ConnectionID : 7
+  IPv4 : <array> {
+    0 : <dictionary> {
+      Addresses : <array> {
+        0 : 192.0.2.105
+      }
+      ChildServiceID : LINKLOCAL-en0
+      ConfigMethod : DHCP
+      DHCP : <dictionary> {
+        LeaseExpirationTime : 08/04/2026 14:07:22
+        LeaseStartTime : 08/04/2026 13:07:22
+        Packet : op = BOOTREPLY
+htype = 1
+flags = 0x0
+hlen = 6
+hops = 0
+xid = 0x1554aa99
+secs = 0
+ciaddr = 192.0.2.105
+yiaddr = 192.0.2.105
+siaddr = 192.0.2.1
+giaddr = 0.0.0.0
+chaddr = 02:00:00:00:00:aa
+sname =
+file =
+options:
+Options count is 10
+dhcp_message_type (uint8): ACK 0x5
+server_identifier (ip): 192.0.2.1
+lease_time (uint32): 0xe10
+renewal_t1_time_value (uint32): 0x695
+rebinding_t2_time_value (uint32): 0xbdb
+broadcast_address (ip): 192.0.2.255
+subnet_mask (ip): 255.255.255.0
+domain_name_server (ip_mult): {192.0.2.1, 198.51.100.65}
+router (ip_mult): {192.0.2.1}
+end (none):
+
+        State : BOUND
+      }
+      IsPublished : TRUE
+      Router : 192.0.2.1
+      RouterARPVerified : TRUE
+      ServiceID : 78F77450-6052-430F-9A5B-37A396C430A8
+      SubnetMasks : <array> {
+        0 : 255.255.255.0
+      }
+    }
+    1 : <dictionary> {
+      ConfigMethod : LinkLocal
+      IsPublished : TRUE
+      ParentServiceID : 78F77450-6052-430F-9A5B-37A396C430A8
+      ServiceID : LINKLOCAL-en0
+    }
+  }
+  SSID : example-ssid
+}

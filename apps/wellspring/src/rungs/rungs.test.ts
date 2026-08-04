@@ -1,0 +1,415 @@
+/**
+ * §3 — the overlay, resolver and resolution rungs, driven end to end from the
+ * captured fixtures through the real parsers.
+ *
+ * The state these fixtures encode is the founding observation, so these tests
+ * are also the record of what wellspring is supposed to say about it:
+ *
+ * - an overlay-supplied resolver outranks a configured one nobody remembers
+ *   setting,
+ * - the configured one is not what DHCP offered,
+ * - the overlay resolver answers nothing,
+ * - and `wg show` cannot see the tunnel at all.
+ */
+
+import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Deadline } from '../exec';
+import type { Finding } from '../findings';
+import { type SystemState, readSystemState } from '../state';
+import { type FakeResponse, fakeRunner } from '../test-support';
+import { egressIdentityFinding, overlayFindings, overlayRung } from './overlay';
+import { resolutionRung, scopeByNameserver } from './resolution';
+import { dhcpDivergenceFindings, effectiveResolvers, overlayPrecedenceFindings } from './resolver';
+
+const FIXTURES = join(import.meta.dir, '..', '..', 'test-fixtures');
+const fixture = (name: string): string => readFileSync(join(FIXTURES, name), 'utf-8');
+
+/** The machine the fixtures came from, as the state readers see it. */
+const BASE_COMMANDS: Record<string, FakeResponse> = {
+  'scutil --nc list': { stdout: fixture('scutil-nc-list.txt') },
+  'scutil --dns': { stdout: fixture('scutil-dns.txt') },
+  'netstat -rn': { stdout: fixture('netstat-rn.txt') },
+  '-listnetworkserviceorder': { stdout: fixture('networksetup-serviceorder.txt') },
+  'wg show': { stdout: fixture('wg-show-empty.txt') },
+  '-getdnsservers Wi-Fi': { stdout: '192.0.2.151\n' },
+  '-getdnsservers': { stdout: "There aren't any DNS Servers set on that service.\n" },
+  'getsummary en0': { stdout: fixture('ipconfig-getsummary-en0.txt') },
+  getsummary: { stdout: '' },
+};
+
+async function fixtureState(): Promise<SystemState> {
+  return readSystemState(fakeRunner(BASE_COMMANDS), Deadline.in(10_000));
+}
+
+const titles = (findings: Finding[]): string => findings.map((f) => f.title).join('\n');
+const byCheck = (findings: Finding[], check: string): Finding | undefined =>
+  findings.find((f) => f.key.endsWith(`/check:${check}`));
+
+describe('state is read once and parsed consistently', () => {
+  test('every source parses', async () => {
+    const state = await fixtureState();
+    expect(state.connections).toHaveLength(3);
+    expect(state.dns.resolvers).toHaveLength(5);
+    expect(state.routes.length).toBeGreaterThan(0);
+    expect(state.services).toHaveLength(6);
+    expect(state.configuredDns.get('Wi-Fi')).toEqual(['192.0.2.151']);
+    expect(state.dhcp.get('en0')?.dhcpNameservers).toEqual(['192.0.2.1', '198.51.100.65']);
+  });
+
+  test('wg ran and saw nothing — available, but blind', async () => {
+    const state = await fixtureState();
+    expect(state.wgAvailable).toBe(true);
+    expect(state.wg).toEqual([]);
+  });
+});
+
+describe('overlay rung', () => {
+  test('§3.3 — the blind spot is reported as a blind spot, not as health', async () => {
+    const findings = overlayFindings(await fixtureState());
+    const blindSpot = byCheck(findings, 'inspectable');
+    expect(blindSpot?.severity).toBe('warn');
+    expect(blindSpot?.title).toContain('Cannot verify');
+    expect(blindSpot?.detail).toContain('GUI application');
+    expect(blindSpot?.remediation).toContain('wg-quick');
+  });
+
+  test('§3.3 — routes are STILL reported while the tunnel is uninspectable', async () => {
+    // The blind spot must not swallow the evidence that does exist.
+    const findings = overlayFindings(await fixtureState());
+    const claim = byCheck(findings, 'route-claim');
+    expect(claim?.title).toContain('default route');
+    expect(claim?.detail).toContain('utun4');
+  });
+
+  test('the route claim is stated as a claim, not as carriage', async () => {
+    const claim = byCheck(overlayFindings(await fixtureState()), 'route-claim');
+    expect(claim?.detail).toContain('not evidence that traffic moves');
+    expect(claim?.severity).toBe('info');
+  });
+
+  test('only connected tunnels are assessed', async () => {
+    const findings = overlayFindings(await fixtureState());
+    expect(titles(findings)).toContain('overlay-local');
+    expect(titles(findings)).not.toContain('overlay-remote');
+    expect(titles(findings)).not.toContain('MeshVPN');
+  });
+
+  test('a stale handshake is a fault even though everything else looks up', async () => {
+    const state = await fixtureState();
+    const withWg: SystemState = {
+      ...state,
+      wg: [
+        {
+          name: 'overlay-local',
+          peers: [
+            {
+              publicKey: 'PEERkeyAAA=',
+              allowedIps: ['0.0.0.0/0'],
+              latestHandshakeSec: 4 * 3600,
+              transferRx: '0 B',
+              transferTx: '148 B',
+            },
+          ],
+        },
+      ],
+    };
+    const handshake = byCheck(overlayFindings(withWg), 'handshake');
+    expect(handshake?.severity).toBe('fault');
+    expect(handshake?.title).toContain('not passing traffic');
+    // And the blind-spot finding must be gone: the data is there now.
+    expect(byCheck(overlayFindings(withWg), 'inspectable')).toBeUndefined();
+  });
+
+  test('a fresh handshake is reported, and is not a fault', async () => {
+    const state = await fixtureState();
+    const withWg: SystemState = {
+      ...state,
+      wg: [
+        {
+          name: 'overlay-local',
+          peers: [{ publicKey: 'k=', allowedIps: [], latestHandshakeSec: 30 }],
+        },
+      ],
+    };
+    expect(byCheck(overlayFindings(withWg), 'handshake')?.severity).toBe('info');
+  });
+
+  test('§3.2 — matching egress identities are INDETERMINATE, not corroboration', async () => {
+    const state = await fixtureState();
+    const sameEitherWay = fakeRunner({
+      curl: { stdout: '198.51.100.7\n__ws__:200 0 198.51.100.7' },
+    });
+    const egress = await egressIdentityFinding(state, {
+      run: sameEitherWay,
+      deadline: Deadline.in(10_000),
+      egressUrl: 'https://egress.example',
+    });
+    expect(egress?.title).toContain('indeterminate');
+    expect(egress?.detail).toContain('NOT evidence');
+  });
+
+  test('§3.2 — differing egress identities do corroborate the overlay', async () => {
+    const state = await fixtureState();
+    let call = 0;
+    const differing = async (argv: readonly string[]) => {
+      const bound = argv.includes('--interface');
+      call += 1;
+      return {
+        argv,
+        code: 0,
+        stdout: `${bound ? '198.51.100.9' : '198.51.100.7'}\n__ws__:200 0 198.51.100.1`,
+        stderr: '',
+        timedOut: false,
+        durationMs: call,
+      };
+    };
+    const egress = await egressIdentityFinding(state, {
+      run: differing,
+      deadline: Deadline.in(10_000),
+      egressUrl: 'https://egress.example',
+    });
+    expect(egress?.title).toContain('corroborates');
+  });
+
+  test('§3.2 — the probe binds to the PHYSICAL default route, not the tunnel', async () => {
+    const state = await fixtureState();
+    const runner = fakeRunner({ curl: { stdout: '198.51.100.7\n__ws__:200 0 198.51.100.7' } });
+    await egressIdentityFinding(state, {
+      run: runner,
+      deadline: Deadline.in(10_000),
+      egressUrl: 'https://egress.example',
+    });
+    expect(runner.calls.join('\n')).toContain('--interface en0');
+    expect(runner.calls.join('\n')).not.toContain('--interface utun4');
+  });
+
+  test('a failed egress probe claims nothing in either direction', async () => {
+    const state = await fixtureState();
+    const egress = await egressIdentityFinding(state, {
+      run: fakeRunner({ curl: { code: 6, stderr: 'could not resolve host' } }),
+      deadline: Deadline.in(10_000),
+      egressUrl: 'https://egress.example',
+    });
+    expect(egress?.severity).toBe('info');
+    expect(egress?.title).toContain('could not be determined');
+  });
+
+  test('the whole rung runs without touching the network beyond the egress probe', async () => {
+    const runner = fakeRunner({ curl: { stdout: '198.51.100.7\n__ws__:200 0 198.51.100.7' } });
+    const findings = await overlayRung(await fixtureState(), {
+      run: runner,
+      deadline: Deadline.in(10_000),
+      egressUrl: 'https://egress.example',
+    });
+    expect(findings.length).toBeGreaterThanOrEqual(3);
+    expect(runner.calls.every((c) => c.includes('curl'))).toBe(true);
+  });
+});
+
+describe('resolver rung', () => {
+  test('§3.4 — the effective set is ordered by precedence, mdns excluded', async () => {
+    const effective = effectiveResolvers(await fixtureState());
+    expect(effective.map((r) => r.nameservers.join(','))).toEqual(['203.0.113.13', '192.0.2.151']);
+    expect(effective[0]?.order).toBeLessThan(effective[1]?.order ?? 0);
+  });
+
+  test('§3.5 — a configured resolver DHCP never offered is reported, with both values', async () => {
+    const divergence = dhcpDivergenceFindings(await fixtureState());
+    expect(divergence).toHaveLength(1);
+    const wifi = divergence[0];
+    expect(wifi?.key).toBe('resolver:Wi-Fi/check:dhcp-divergence');
+    expect(wifi?.detail).toContain('192.0.2.151');
+    expect(wifi?.detail).toContain('198.51.100.65');
+    expect(wifi?.remediation).toContain('Empty');
+  });
+
+  test('§3.5 — the check is stateless: it needs only the current lease and config', async () => {
+    // Same inputs twice, same finding key. Nothing here consults history.
+    const a = dhcpDivergenceFindings(await fixtureState());
+    const b = dhcpDivergenceFindings(await fixtureState());
+    expect(a.map((f) => f.key)).toEqual(b.map((f) => f.key));
+  });
+
+  test('§3.5 — a service that defers to DHCP is not a divergence', async () => {
+    const state = await fixtureState();
+    const deferring: SystemState = { ...state, configuredDns: new Map([['Wi-Fi', []]]) };
+    expect(dhcpDivergenceFindings(deferring)).toEqual([]);
+  });
+
+  test('§3.5 — configured resolvers matching the offer is not a divergence', async () => {
+    const state = await fixtureState();
+    const matching: SystemState = {
+      ...state,
+      configuredDns: new Map([['Wi-Fi', ['192.0.2.1', '198.51.100.65']]]),
+    };
+    expect(dhcpDivergenceFindings(matching)).toEqual([]);
+  });
+
+  test('§3.6 — the overlay resolver is named as displacing the configured one', async () => {
+    const findings = overlayPrecedenceFindings(await fixtureState());
+    expect(findings).toHaveLength(1);
+    const f = findings[0];
+    expect(f?.title).toContain('answers before the configured one');
+    expect(f?.detail).toContain('203.0.113.13');
+    expect(f?.detail).toContain('utun4');
+    // It must name what it displaces, and for which domains.
+    expect(f?.detail).toContain('192.0.2.151');
+    expect(f?.title).toContain('all queries');
+  });
+
+  test('§3.6 — no finding when no overlay resolver outranks anything', async () => {
+    const state = await fixtureState();
+    const noOverlay: SystemState = {
+      ...state,
+      dns: { ...state.dns, resolvers: state.dns.resolvers.filter((r) => r.ifName !== 'utun4') },
+    };
+    expect(overlayPrecedenceFindings(noOverlay)).toEqual([]);
+  });
+});
+
+describe('resolution rung', () => {
+  const deps = (dig: Record<string, FakeResponse>) => ({
+    run: fakeRunner({ ...dig, ping: { code: 0, stdout: 'time=1.0 ms' }, nc: { code: 0 } }),
+    deadline: Deadline.in(10_000),
+  });
+
+  test('§3.7 — THE FOUNDING OBSERVATION: two green depths above a dead service', async () => {
+    const findings = await resolutionRung(
+      await fixtureState(),
+      deps({
+        '@203.0.113.13': { stdout: fixture('dig-empty-noerror.txt') },
+        '@192.0.2.151': { stdout: fixture('dig-answer.txt') },
+      }),
+    );
+    const overlay = findings.find((f) => f.key.includes('203.0.113.13'));
+    const configured = findings.find((f) => f.key.includes('192.0.2.151'));
+
+    expect(overlay?.severity).toBe('fault');
+    expect(overlay?.title).toContain('reachable but does not answer');
+    expect(overlay?.depths?.verdict).toBe('service-misconfigured');
+    // The distinction the whole tool turns on:
+    expect(overlay?.detail).toContain('NOT unreachable');
+
+    expect(configured?.severity).toBe('info');
+    expect(configured?.depths?.verdict).toBe('healthy');
+  });
+
+  test('faults sort ahead of healthy resolvers', async () => {
+    const findings = await resolutionRung(
+      await fixtureState(),
+      deps({
+        '@203.0.113.13': { stdout: fixture('dig-empty-noerror.txt') },
+        '@192.0.2.151': { stdout: fixture('dig-answer.txt') },
+      }),
+    );
+    expect(findings[0]?.severity).toBe('fault');
+  });
+
+  test('§3.7 — response codes are distinguished, not collapsed into "failed"', async () => {
+    const findings = await resolutionRung(
+      await fixtureState(),
+      deps({ dig: { stdout: fixture('dig-servfail.txt') } }),
+    );
+    expect(titles(findings)).toContain('reachable but does not answer');
+    expect(findings.every((f) => f.detail?.includes('SOA') || f.detail?.includes('A —'))).toBe(
+      true,
+    );
+  });
+
+  test('a resolver that drops ICMP but answers is HEALTHY', async () => {
+    const findings = await resolutionRung(await fixtureState(), {
+      run: fakeRunner({
+        ping: { code: 2 },
+        nc: { code: 0 },
+        dig: { stdout: fixture('dig-answer.txt') },
+      }),
+      deadline: Deadline.in(10_000),
+    });
+    expect(findings.every((f) => f.severity === 'info')).toBe(true);
+    expect(titles(findings)).toContain('ICMP filtered');
+  });
+
+  test('a filtered port is reported as filtered, not as a dead host', async () => {
+    const findings = await resolutionRung(await fixtureState(), {
+      run: fakeRunner({
+        ping: { code: 0, stdout: 'time=1.0 ms' },
+        nc: { code: 1 },
+        dig: { stdout: fixture('dig-no-reply.txt'), code: 9 },
+      }),
+      deadline: Deadline.in(10_000),
+    });
+    expect(titles(findings)).toContain('is filtered');
+    expect(titles(findings)).not.toContain('unreachable');
+  });
+
+  test('a resolver scoped ONLY in the interface-scoped section is still asked its own domain', async () => {
+    // The overlay resolver appears twice in `scutil --dns`: unscoped in the
+    // default set (where it outranks everything) and scoped to its domain in
+    // the scoped section. Asking it about `example.com` — which it forwards
+    // correctly — reports it healthy; asking it about the domain it was
+    // installed for is what catches the founding observation.
+    const runner = fakeRunner({
+      ping: { code: 0, stdout: 'time=1.0 ms' },
+      nc: { code: 0 },
+      dig: { stdout: fixture('dig-answer.txt') },
+    });
+    await resolutionRung(await fixtureState(), { run: runner, deadline: Deadline.in(10_000) });
+    const digCalls = runner.calls.filter((c) => c.includes('dig'));
+    expect(digCalls.some((c) => c.includes('@203.0.113.13 overlay.example SOA'))).toBe(true);
+    // The host-configured resolver has no scope, so it keeps the fallback name.
+    expect(digCalls.some((c) => c.includes('@192.0.2.151 example.com A'))).toBe(true);
+  });
+
+  test('the scope index only borrows a domain for the SAME nameserver', () => {
+    const empty = scopeByNameserver({
+      dns: { resolvers: [], scoped: [] },
+    } as unknown as SystemState);
+    expect(empty.size).toBe(0);
+  });
+
+  test('an .arpa scope is not used as a probe name', async () => {
+    const state = await fixtureState();
+    const arpaOnly: SystemState = {
+      ...state,
+      dns: {
+        ...state.dns,
+        scoped: state.dns.scoped.map((r) => ({ ...r, searchDomains: ['10.in-addr.arpa'] })),
+      },
+    };
+    const runner = fakeRunner({
+      ping: { code: 0, stdout: 'time=1.0 ms' },
+      nc: { code: 0 },
+      dig: { stdout: fixture('dig-answer.txt') },
+    });
+    await resolutionRung(arpaOnly, { run: runner, deadline: Deadline.in(10_000) });
+    expect(runner.calls.join('\n')).not.toContain('in-addr.arpa SOA');
+  });
+
+  test('THE FOUNDING OBSERVATION, exactly — the scoped domain returns nothing', async () => {
+    const findings = await resolutionRung(await fixtureState(), {
+      run: fakeRunner({
+        ping: { code: 0, stdout: 'time=1.0 ms' },
+        nc: { code: 0 },
+        'overlay.example SOA': { stdout: fixture('dig-empty-noerror.txt') },
+        dig: { stdout: fixture('dig-answer.txt') },
+      }),
+      deadline: Deadline.in(10_000),
+    });
+    const overlay = findings.find((f) => f.key.includes('203.0.113.13'));
+    expect(overlay?.severity).toBe('fault');
+    expect(overlay?.depths?.verdict).toBe('service-misconfigured');
+    expect(overlay?.detail).toContain('overlay.example');
+  });
+
+  test('each resolver address produces exactly one finding, with a stable key', async () => {
+    const run = async () =>
+      resolutionRung(await fixtureState(), deps({ dig: { stdout: fixture('dig-answer.txt') } }));
+    const first = await run();
+    const second = await run();
+    expect(first).toHaveLength(2);
+    expect(first.map((f) => f.key).sort()).toEqual(second.map((f) => f.key).sort());
+    expect(new Set(first.map((f) => f.key)).size).toBe(2);
+  });
+});

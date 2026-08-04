@@ -58,6 +58,17 @@ jobs:
       - name: Typecheck
         run: cd apps/celilo && mise exec -- bunx tsc --noEmit
 
+      # apps/wellspring is a second app with its own tsconfig, so the celilo
+      # lint/typecheck steps above do not reach it. Its unit tests DO run in
+      # `test:unit` (it is an `@celilo/*` workspace member, so the `--filter`
+      # picks it up) — these two steps are the gates that would otherwise have
+      # no coverage at all.
+      - name: wellspring (lint + typecheck)
+        run: |
+          cd apps/wellspring
+          mise exec -- bunx biome check .
+          mise exec -- bunx tsc --noEmit
+
       - name: Unit tests
         run: mise exec -- bun run test:unit
 

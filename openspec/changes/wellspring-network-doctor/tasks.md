@@ -29,60 +29,67 @@
 
 ## 1. Package skeleton
 
-- [ ] 1.1 Create `apps/wellspring` with its own `package.json`, binary name `ws`,
+- [x] 1.1 Create `apps/wellspring` with its own `package.json`, binary name `ws`,
       and a `bun build --compile` target producing a self-contained binary
-- [ ] 1.2 Confirm the package has **no runtime dependency** on `@celilo/*` — add
+- [x] 1.2 Confirm the package has **no runtime dependency** on `@celilo/*` — add
       a test or build assertion that fails if one is introduced, since the
       offline requirement dies quietly otherwise
-- [ ] 1.3 Publish wellspring publicly. `.changeset/config.json` was read on
+- [x] 1.3 Publish wellspring publicly. `.changeset/config.json` was read on
       2026-08-04: `ignore` is empty and `access` is `public`, so the package
       takes an ordinary changeset with no ignore-list handling. Re-read the file
-      rather than trusting this note if the release workflow behaves unexpectedly
-- [ ] 1.4 Wire `bunx tsc --noEmit` and `bunx biome check` coverage for the new
+      rather than trusting this note if the release workflow behaves unexpectedly.
+      **Correction on landing:** the unscoped npm name `wellspring` is already
+      taken (registry returns 200), so the package ships as `@celilo/wellspring`
+      with `access: public`. The binary is still `ws` and the tool is still
+      called wellspring. The name is a package identifier, not a dependency — the
+      no-`@celilo/*`-at-runtime constraint in §1.2 is untouched, and being an
+      `@celilo/*` workspace member means the root `--filter` test script picks
+      its tests up for free
+- [x] 1.4 Wire `bunx tsc --noEmit` and `bunx biome check` coverage for the new
       package into the existing validate workflow
 
 ## 2. The depth primitive
 
 > The core mechanism. Everything else consumes it.
 
-- [ ] 2.1 Implement L3 / L4 / L7 probing with a per-probe timeout and a total run
+- [x] 2.1 Implement L3 / L4 / L7 probing with a per-probe timeout and a total run
       budget, returning a typed result carrying each depth's outcome
       independently — not a collapsed boolean
-- [ ] 2.2 Implement the depth-disagreement verdict table from
+- [x] 2.2 Implement the depth-disagreement verdict table from
       [design.md](./design.md), including the ICMP-filtered-but-healthy case
-- [ ] 2.3 Add a lint rule or test that fails if any rung derives a reachability
+- [x] 2.3 Add a lint rule or test that fails if any rung derives a reachability
       verdict from the L3 result alone — the recurrence gate for the tool's
       central claim
-- [ ] 2.4 L7 protocol probes: DNS via `/usr/bin/dig` (rcode, latency, `+tcp` /
+- [x] 2.4 L7 protocol probes: DNS via `/usr/bin/dig` (rcode, latency, `+tcp` /
       `+notcp`, truncation), TLS handshake with chain verification, HTTP status
       and body assertion
-- [ ] 2.5 Unit tests for every row of the verdict table, including both false-
+- [x] 2.5 Unit tests for every row of the verdict table, including both false-
       alarm and false-reassurance rows
 
 ## 3. Rungs the wireguard rollout will exercise
 
-- [ ] 3.1 **overlay** — enumerate tunnels and connection state via
+- [x] 3.1 **overlay** — enumerate tunnels and connection state via
       `scutil --nc list`; read installed routes from `netstat -rn`; read
       handshake age and byte counters via `wg show` where available
-- [ ] 3.2 **overlay** — egress-identity probe over the default path and bound to
+- [x] 3.2 **overlay** — egress-identity probe over the default path and bound to
       the physical interface; report indeterminate when they agree and the
       tunnel terminates on the same carrier
-- [ ] 3.3 **overlay** — raise the blind-spot finding when handshake and counters
+- [x] 3.3 **overlay** — raise the blind-spot finding when handshake and counters
       are unavailable, with migration to `wg-quick` as its remediation. §0 means
       this should not fire on the operator's own machine; it is the regression
       guard for a tunnel drifting back to app management. Verify the overlay rung
       still reports installed routes in that state
-- [ ] 3.4 **resolver** — parse the effective resolver set and precedence from
+- [x] 3.4 **resolver** — parse the effective resolver set and precedence from
       `scutil --dns`, including scoping domains and interface binding
-- [ ] 3.5 **resolver** — read DHCP-offered resolvers from
+- [x] 3.5 **resolver** — read DHCP-offered resolvers from
       `ipconfig getsummary <iface>` and configured resolvers from
       `networksetup -getdnsservers <service>`; raise the divergence finding
-- [ ] 3.6 **resolver** — surface an overlay-supplied resolver that outranks the
+- [x] 3.6 **resolver** — surface an overlay-supplied resolver that outranks the
       configured one, naming what it displaces and for which domains
-- [ ] 3.7 **resolution** — L7-query every resolver in the effective set for a
+- [x] 3.7 **resolution** — L7-query every resolver in the effective set for a
       name it is expected to answer; distinguish `NXDOMAIN` / `SERVFAIL` /
       `REFUSED` / empty `NOERROR`
-- [ ] 3.8 Fixture-driven parser tests for `scutil --dns`, `scutil --nc list`,
+- [x] 3.8 Fixture-driven parser tests for `scutil --dns`, `scutil --nc list`,
       `ipconfig getsummary`, `netstat -rn` and `wg show`, captured from real
       output. These parsers are the tool's largest correctness surface
 
