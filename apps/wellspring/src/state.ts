@@ -44,13 +44,32 @@ export interface SystemState {
   dhcp: Map<string, IpconfigSummary>;
   wg: WgInterface[];
   /**
-   * Whether `wg(8)` ran at all. `wgAvailable` with an empty `wg` is the GUI
-   * blind spot; `!wgAvailable` is simply no WireGuard CLI installed. The two
-   * have different remediations, so they are not collapsed.
+   * Why `wg show` produced what it produced. Three outcomes that look identical
+   * in the data (`wg` is empty) and have completely different remediations:
+   *
+   * - `ok` — `wg` ran and reported. An empty list then means the tunnels are
+   *   GUI-managed and genuinely invisible to the CLI.
+   * - `denied` — `wg` ran and was refused. `/var/run/wireguard/<iface>.sock` is
+   *   `root:daemon 0600`, so an unprivileged run cannot read handshake age or
+   *   counters **even for tunnels it manages itself**.
+   * - `unavailable` — no `wg(8)` on the machine at all.
+   *
+   * Collapsing these is how a tool tells an operator to perform a migration
+   * they have already completed.
    */
-  wgAvailable: boolean;
+  wgAccess: 'ok' | 'denied' | 'unavailable';
   /** Real interface (`utun5`) → the logical `wg-quick` name (`wg-local`). */
   wgNames: Map<string, string>;
+  /**
+   * Logical names of the `wg-quick` tunnels that are currently up.
+   *
+   * Derived from the *filenames* in `/var/run/wireguard`, which are listable
+   * even when their contents are not readable. So wellspring knows a tunnel
+   * exists and what it is called while being unable to say anything about its
+   * health — which is exactly the state that has to be reported as a blind
+   * spot rather than as silence.
+   */
+  wgQuickTunnels: string[];
 }
 
 /** Where `wg-quick` records which `utun` a named tunnel actually got. */
@@ -67,25 +86,42 @@ const WG_RUN_DIR = '/var/run/wireguard';
  * Absent directory, unreadable file, or no wg-quick tunnels at all: an empty
  * map. Never an error.
  */
-export function readWgQuickNames(): Map<string, string> {
+export interface WgQuickRuntime {
+  /** Real interface → logical name. Empty when the files cannot be read. */
+  names: Map<string, string>;
+  /** Logical names of tunnels that are up. Available even without privilege. */
+  tunnels: string[];
+}
+
+export function readWgQuickNames(): WgQuickRuntime {
   const names = new Map<string, string>();
+  const tunnels: string[] = [];
+  let entries: string[];
   try {
-    for (const entry of readdirSync(WG_RUN_DIR)) {
-      if (!entry.endsWith('.name')) continue;
-      const real = readFileSync(join(WG_RUN_DIR, entry), 'utf-8').trim();
-      if (real) names.set(real, entry.slice(0, -'.name'.length));
-    }
+    entries = readdirSync(WG_RUN_DIR);
   } catch {
-    // No wg-quick tunnels up, or the directory is not readable. Both mean the
-    // same thing here: nothing to map.
+    // No wg-quick tunnels have ever been up on this boot.
+    return { names, tunnels };
   }
-  return names;
+  for (const entry of entries) {
+    if (!entry.endsWith('.name')) continue;
+    const logical = entry.slice(0, -'.name'.length);
+    tunnels.push(logical);
+    try {
+      // Readable only as root — the LIST above still tells us the tunnel is up.
+      const real = readFileSync(join(WG_RUN_DIR, entry), 'utf-8').trim();
+      if (real) names.set(real, logical);
+    } catch {
+      // Known and expected unprivileged. Not an error, and not health.
+    }
+  }
+  return { names, tunnels };
 }
 
 export async function readSystemState(
   run: CommandRunner,
   deadline: Deadline,
-  readWgNames: () => Map<string, string> = readWgQuickNames,
+  readWgNames: () => WgQuickRuntime = readWgQuickNames,
 ): Promise<SystemState> {
   const read = (argv: readonly string[]) => run(argv, deadline.clamp(READ_TIMEOUT_MS));
 
@@ -98,6 +134,7 @@ export async function readSystemState(
   ]);
 
   const services = parseNetworkServiceOrder(serviceOrder.stdout);
+  const wgQuick = readWgNames();
 
   // Per-service reads have to come after the service list, but not after each
   // other.
@@ -124,7 +161,24 @@ export async function readSystemState(
     configuredDns,
     dhcp,
     wg: parseWgShow(wgOut.stdout),
-    wgAvailable: wgOut.code === 0,
-    wgNames: readWgNames(),
+    wgAccess: wgAccessFrom(wgOut),
+    wgNames: wgQuick.names,
+    wgQuickTunnels: wgQuick.tunnels,
   };
+}
+
+/**
+ * PURE — classify what `wg show` actually did.
+ *
+ * A permission refusal is reported by `wg(8)` on stderr ("Unable to access
+ * interface utun4: Permission denied") with a non-zero exit, which is otherwise
+ * indistinguishable from the binary being absent.
+ */
+export function wgAccessFrom(result: {
+  code: number;
+  stderr: string;
+}): SystemState['wgAccess'] {
+  if (result.code === 0) return 'ok';
+  if (/permission denied|operation not permitted/i.test(result.stderr)) return 'denied';
+  return 'unavailable';
 }

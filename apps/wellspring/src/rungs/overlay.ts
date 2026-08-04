@@ -109,7 +109,18 @@ export function overlayFindings(state: SystemState): Finding[] {
 
   for (const iface of state.wg) {
     if (inspected.has(iface.name)) continue;
+    inspected.add(tunnelName(state, iface));
     findings.push(...interfaceFindings(state, iface));
+  }
+
+  // A wg-quick tunnel wellspring can see is up but cannot read. Its socket in
+  // /var/run/wireguard is root:daemon 0600, so an unprivileged run gets nothing
+  // from `wg show` — for a tunnel it manages itself. Reporting silence here
+  // would mean the migration to wg-quick appeared to deliver the handshake
+  // signal while delivering nothing.
+  for (const name of state.wgQuickTunnels) {
+    if (inspected.has(name)) continue;
+    findings.push(unreadableTunnelFinding(state, name));
   }
   return findings;
 }
@@ -167,9 +178,7 @@ function interfaceFindings(state: SystemState, iface: WgInterface): Finding[] {
  * management, and for a second GUI-managed tunnel ever being added.
  */
 function blindSpotFinding(state: SystemState, connection: NetworkConnection): Finding {
-  const why = state.wgAvailable
-    ? 'the tunnel is managed by a GUI application (a Network Extension configuration with no command-line presence), so `wg show` cannot see it'
-    : 'the WireGuard command-line tools are not installed';
+  const { why, remediation } = blindSpotCause(state);
   return finding({
     rung: RUNG,
     key: findingKey(RUNG, connection.name, 'inspectable'),
@@ -179,8 +188,53 @@ function blindSpotFinding(state: SystemState, connection: NetworkConnection): Fi
       `The tunnel reports Connected and its routes are listed separately on this rung, but handshake age and byte counters are unavailable: ${why}.`,
       'Latest-handshake age is the single highest-value tunnel health signal. Without it, a tunnel that stopped passing traffic hours ago is indistinguishable from a working one.',
     ].join(' '),
-    remediation:
-      'Migrate the tunnel to `wg-quick` management (export the profile from the app, place the .conf with owner-only permissions, `wg-quick up <name>`) so handshake age and counters become visible.',
+    remediation,
+  });
+}
+
+/**
+ * PURE — why the handshake signal is missing, and what to do about it.
+ *
+ * Getting this wrong is worse than saying nothing. Blaming GUI management when
+ * the real cause is a permission refusal tells an operator to perform a
+ * migration they have already completed — confidently, and in the tool's own
+ * remediation field.
+ */
+export function blindSpotCause(state: SystemState): { why: string; remediation: string } {
+  switch (state.wgAccess) {
+    case 'denied':
+      return {
+        why: '`wg show` was refused — its control socket in /var/run/wireguard is owned by root and not group- or world-readable, so an unprivileged run cannot read handshake age or counters for ANY tunnel, including wg-quick tunnels',
+        remediation:
+          'Run `sudo wg show` to read it by hand for now. A `wg-show` read verb on the privileged helper (§8) is what makes this available to an ordinary `ws` run.',
+      };
+    case 'unavailable':
+      return {
+        why: 'the WireGuard command-line tools are not installed',
+        remediation: 'Install wireguard-tools (`brew install wireguard-tools`).',
+      };
+    default:
+      return {
+        why: 'the tunnel is managed by a GUI application (a Network Extension configuration with no command-line presence), so `wg show` cannot see it',
+        remediation:
+          'Migrate the tunnel to `wg-quick` management (export the profile from the app, place the .conf with owner-only permissions, `wg-quick up <name>`) so handshake age and counters become visible.',
+      };
+  }
+}
+
+/** A `wg-quick` tunnel that is demonstrably up but cannot be inspected. */
+function unreadableTunnelFinding(state: SystemState, name: string): Finding {
+  const { why, remediation } = blindSpotCause(state);
+  return finding({
+    rung: RUNG,
+    key: findingKey(RUNG, name, 'inspectable'),
+    severity: 'warn',
+    title: `Cannot verify that the wg-quick tunnel "${name}" is passing traffic`,
+    detail: [
+      `"${name}" is up — wg-quick has it registered in /var/run/wireguard — but its handshake age and byte counters could not be read: ${why}.`,
+      'This tunnel is already CLI-managed, so migrating it is not the answer; the signal exists and is simply not readable at this privilege level.',
+    ].join(' '),
+    remediation,
   });
 }
 

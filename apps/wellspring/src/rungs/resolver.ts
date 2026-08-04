@@ -77,6 +77,7 @@ function precedenceFinding(state: SystemState): Finding[] {
  * DHCP, which is the *absence* of a divergence, not a divergence.
  */
 export function dhcpDivergenceFindings(state: SystemState): Finding[] {
+  const byTunnel = wgQuickImposedResolvers(state);
   const findings: Finding[] = [];
   for (const service of state.services) {
     if (service.device === '') continue;
@@ -88,6 +89,29 @@ export function dhcpDivergenceFindings(state: SystemState): Finding[] {
 
     const extra = configured.filter((address) => !offered.includes(address));
     if (extra.length === 0) continue;
+
+    // An override an active tunnel imposed is not a forgotten one, and the
+    // revert below would break it. Say who set it and how to undo it properly.
+    // The tunnel NAME, not the resolver address — this string goes into a
+    // command the operator is invited to run.
+    const imposedBy = extra.every((a) => byTunnel.has(a)) ? state.wgQuickTunnels.join(' ') : null;
+    if (imposedBy) {
+      findings.push(
+        finding({
+          rung: RUNG,
+          key: findingKey(RUNG, service.name, 'dhcp-divergence'),
+          severity: 'info',
+          title: `"${service.name}" uses a resolver imposed by an active wg-quick tunnel`,
+          detail: [
+            `Configured on the service: ${configured.join(', ')}; the DHCP lease on ${service.device} offered ${offered.join(', ')}.`,
+            `The difference (${extra.join(', ')}) was applied by wg-quick when the tunnel came up — it rewrites the configured resolver on EVERY network service and restores the previous value on \`wg-quick down\`.`,
+            'Expected while the tunnel is up. It becomes a real fault if the tunnel goes down without a clean teardown, since the restore never runs.',
+          ].join(' '),
+          remediation: `sudo wg-quick down ${imposedBy}   # restores the previous resolvers; do NOT clear them by hand while the tunnel is up`,
+        }),
+      );
+      continue;
+    }
 
     findings.push(
       finding({
@@ -106,6 +130,33 @@ export function dhcpDivergenceFindings(state: SystemState): Finding[] {
     );
   }
   return findings;
+}
+
+/**
+ * PURE — resolvers that an active `wg-quick` tunnel put there.
+ *
+ * `wg-quick`'s macOS `set_dns` applies the config's `DNS =` to **every** network
+ * service via `networksetup`, and `del_dns` puts the originals back on `down`.
+ * The config itself is root-readable only, so the signature is used instead: a
+ * tunnel is up, and one identical resolver set has been applied across every
+ * service that has a device. A hand-set override is normally on one service.
+ *
+ * ponytail: signature-matching, because the authoritative answer lives in a
+ * root-only file. Read the `DNS =` line directly once the §8 helper can.
+ */
+export function wgQuickImposedResolvers(state: SystemState): Set<string> {
+  const imposed = new Set<string>();
+  if (state.wgQuickTunnels.length === 0) return imposed;
+
+  const withDevice = state.services.filter((s) => s.device !== '');
+  if (withDevice.length < 2) return imposed;
+
+  const sets = withDevice.map((s) => [...(state.configuredDns.get(s.name) ?? [])].sort().join(','));
+  const first = sets[0];
+  if (!first || sets.some((s) => s !== first)) return imposed;
+
+  for (const address of first.split(',').filter(Boolean)) imposed.add(address);
+  return imposed;
 }
 
 /**

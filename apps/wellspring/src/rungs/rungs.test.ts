@@ -19,7 +19,7 @@ import { Deadline } from '../exec';
 import type { Finding } from '../findings';
 import { type SystemState, readSystemState } from '../state';
 import { type FakeResponse, fakeRunner } from '../test-support';
-import { egressIdentityFinding, overlayFindings, overlayRung } from './overlay';
+import { blindSpotCause, egressIdentityFinding, overlayFindings, overlayRung } from './overlay';
 import { resolutionRung, scopeByNameserver } from './resolution';
 import { dhcpDivergenceFindings, effectiveResolvers, overlayPrecedenceFindings } from './resolver';
 
@@ -39,12 +39,14 @@ const BASE_COMMANDS: Record<string, FakeResponse> = {
   getsummary: { stdout: '' },
 };
 
-async function fixtureState(wgNames: Record<string, string> = {}): Promise<SystemState> {
-  return readSystemState(
-    fakeRunner(BASE_COMMANDS),
-    Deadline.in(10_000),
-    () => new Map(Object.entries(wgNames)),
-  );
+async function fixtureState(
+  wgNames: Record<string, string> = {},
+  tunnels: string[] = [],
+): Promise<SystemState> {
+  return readSystemState(fakeRunner(BASE_COMMANDS), Deadline.in(10_000), () => ({
+    names: new Map(Object.entries(wgNames)),
+    tunnels,
+  }));
 }
 
 const titles = (findings: Finding[]): string => findings.map((f) => f.title).join('\n');
@@ -62,9 +64,9 @@ describe('state is read once and parsed consistently', () => {
     expect(state.dhcp.get('en0')?.dhcpNameservers).toEqual(['192.0.2.1', '198.51.100.65']);
   });
 
-  test('wg ran and saw nothing — available, but blind', async () => {
+  test('wg ran and saw nothing — access ok, but blind', async () => {
     const state = await fixtureState();
-    expect(state.wgAvailable).toBe(true);
+    expect(state.wgAccess).toBe('ok');
     expect(state.wg).toEqual([]);
   });
 });
@@ -181,6 +183,51 @@ describe('overlay rung', () => {
     const handshake = findings.find((f) => f.key.includes('wg-something-else'));
     expect(handshake?.title).toContain('wg-something-else');
     expect(titles(findings)).not.toContain('"overlay-local" handshook');
+  });
+
+  test('a wg-quick tunnel that is up but UNREADABLE is reported, with the right cause', async () => {
+    // `wg show` is refused unprivileged: /var/run/wireguard/<iface>.sock is
+    // root-owned and not group-readable. wellspring can still LIST the run
+    // directory, so it knows the tunnel is up and what it is called.
+    const state = await fixtureState({}, ['wg-local']);
+    const denied: SystemState = {
+      ...state,
+      connections: [],
+      wg: [],
+      wgAccess: 'denied',
+    };
+    const f = byCheck(overlayFindings(denied), 'inspectable');
+    expect(f?.title).toContain('wg-local');
+    expect(f?.detail).toContain('refused');
+    // The cause must NOT be misattributed to GUI management: telling the
+    // operator to migrate a tunnel that is already wg-quick-managed sends them
+    // to redo work they have finished.
+    expect(f?.detail).not.toContain('GUI application');
+    expect(f?.detail).toContain('already CLI-managed');
+    expect(f?.remediation).toContain('sudo wg show');
+  });
+
+  test('a readable wg-quick tunnel does not also produce an unreadable finding', async () => {
+    const state = await fixtureState({ utun9: 'wg-local' }, ['wg-local']);
+    const readable: SystemState = {
+      ...state,
+      connections: [],
+      wg: [{ name: 'utun9', peers: [{ publicKey: 'k=', allowedIps: [], latestHandshakeSec: 20 }] }],
+    };
+    const findings = overlayFindings(readable);
+    expect(byCheck(findings, 'inspectable')).toBeUndefined();
+    expect(byCheck(findings, 'handshake')?.severity).toBe('info');
+  });
+
+  test('the three reasons the handshake can be missing are kept distinct', async () => {
+    const base = await fixtureState();
+    const denied = blindSpotCause({ ...base, wgAccess: 'denied' });
+    const missing = blindSpotCause({ ...base, wgAccess: 'unavailable' });
+    const gui = blindSpotCause({ ...base, wgAccess: 'ok' });
+    expect(denied.remediation).toContain('sudo wg show');
+    expect(missing.remediation).toContain('brew install');
+    expect(gui.remediation).toContain('Migrate the tunnel');
+    expect(new Set([denied.why, missing.why, gui.why]).size).toBe(3);
   });
 
   test('an interface with no peers is a fault, not silence', async () => {
@@ -303,6 +350,47 @@ describe('resolver rung', () => {
     const a = dhcpDivergenceFindings(await fixtureState());
     const b = dhcpDivergenceFindings(await fixtureState());
     expect(a.map((f) => f.key)).toEqual(b.map((f) => f.key));
+  });
+
+  test('§3.5 — a wg-quick-imposed resolver is NOT reported as a forgotten override', async () => {
+    // wg-quick rewrites the configured resolver on EVERY service and restores
+    // it on `down`. Offering `networksetup -setdnsservers … Empty` here would
+    // break the tunnel's DNS — a harmful remediation is worse than none.
+    const state = await fixtureState({}, ['wg-local']);
+    const imposed: SystemState = {
+      ...state,
+      configuredDns: new Map(state.services.map((s) => [s.name, ['203.0.113.13']])),
+    };
+    const f = dhcpDivergenceFindings(imposed).find((x) => x.key.includes('Wi-Fi'));
+    expect(f?.severity).toBe('info');
+    expect(f?.title).toContain('imposed by an active wg-quick tunnel');
+    expect(f?.remediation).toContain('wg-quick down wg-local');
+    expect(f?.remediation).not.toContain('setdnsservers');
+    // And it must still say why this becomes a real fault later.
+    expect(f?.detail).toContain('without a clean teardown');
+  });
+
+  test('§3.5 — with no wg-quick tunnel up, the same state IS a forgotten override', async () => {
+    const state = await fixtureState();
+    const handSet: SystemState = {
+      ...state,
+      configuredDns: new Map(state.services.map((s) => [s.name, ['203.0.113.13']])),
+    };
+    const f = dhcpDivergenceFindings(handSet).find((x) => x.key.includes('Wi-Fi'));
+    expect(f?.severity).toBe('warn');
+    expect(f?.remediation).toContain('setdnsservers');
+  });
+
+  test('§3.5 — an override on ONE service is a hand-set override even with a tunnel up', async () => {
+    // The wg-quick signature is "identical across every service". A single
+    // service diverging is a person, not the tunnel.
+    const state = await fixtureState({}, ['wg-local']);
+    const oneOff: SystemState = {
+      ...state,
+      configuredDns: new Map([['Wi-Fi', ['203.0.113.99']]]),
+    };
+    const f = dhcpDivergenceFindings(oneOff).find((x) => x.key.includes('Wi-Fi'));
+    expect(f?.severity).toBe('warn');
   });
 
   test('§3.5 — a service that defers to DHCP is not a divergence', async () => {
