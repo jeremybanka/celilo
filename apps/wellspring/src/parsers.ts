@@ -79,8 +79,14 @@ export interface Resolver {
   ifIndex?: number;
   ifName?: string;
   flags: string[];
-  /** Lower wins. This is the number that decides who actually answers. */
-  order: number;
+  /**
+   * Lower wins — the number that decides who actually answers.
+   *
+   * Optional because macOS omits it for the primary resolver, and a defaulted
+   * value rendered as evidence is a fabricated observation. Absent sorts first
+   * and is reported as absent.
+   */
+  order?: number;
   options?: string;
   timeoutSec?: number;
 }
@@ -128,13 +134,7 @@ export function parseScutilDns(stdout: string): ScutilDns {
     const header = /^resolver #(\d+)$/.exec(trimmed);
     if (header) {
       commit();
-      current = {
-        index: Number(header[1]),
-        nameservers: [],
-        searchDomains: [],
-        flags: [],
-        order: 0,
-      };
+      current = { index: Number(header[1]), nameservers: [], searchDomains: [], flags: [] };
       continue;
     }
     if (!current) continue;

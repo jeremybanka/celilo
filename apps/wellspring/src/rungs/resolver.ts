@@ -31,7 +31,17 @@ export function isOverlaySupplied(resolver: Resolver): boolean {
  * decides who answers.
  */
 export function effectiveResolvers(state: SystemState): Resolver[] {
-  return state.dns.resolvers.filter(isEffective).sort((a, b) => a.order - b.order);
+  return state.dns.resolvers.filter(isEffective).sort((a, b) => rank(a) - rank(b));
+}
+
+/** An omitted `order` means macOS did not rank it — it is the primary. */
+function rank(resolver: Resolver): number {
+  return resolver.order ?? 0;
+}
+
+/** How to state a resolver's precedence without inventing a number for it. */
+function describeOrder(resolver: Resolver): string {
+  return resolver.order === undefined ? 'no order given (primary)' : `order ${resolver.order}`;
 }
 
 function describeScope(resolver: Resolver): string {
@@ -55,7 +65,7 @@ function precedenceFinding(state: SystemState): Finding[] {
 
   const lines = effective.map((r) => {
     const via = r.ifName ? ` via ${r.ifName}` : '';
-    return `order ${r.order}: ${r.nameservers.join(', ')}${via} for ${describeScope(r)}`;
+    return `${describeOrder(r)}: ${r.nameservers.join(', ')}${via} for ${describeScope(r)}`;
   });
   const first = effective[0];
 
@@ -174,7 +184,7 @@ export function overlayPrecedenceFindings(state: SystemState): Finding[] {
 
   const findings: Finding[] = [];
   for (const overlay of overlaySupplied) {
-    const displaced = hostConfigured.filter((r) => r.order > overlay.order);
+    const displaced = hostConfigured.filter((r) => rank(r) > rank(overlay));
     if (displaced.length === 0) continue;
 
     // The overlay resolver's own scope, from the scoped section where macOS
@@ -198,8 +208,8 @@ export function overlayPrecedenceFindings(state: SystemState): Finding[] {
         severity: 'warn',
         title: `An overlay-supplied resolver answers before the configured one, ${scopeText}`,
         detail: [
-          `${overlay.nameservers.join(', ')} arrived via ${overlay.ifName ?? 'an overlay'} at order ${overlay.order}.`,
-          `It displaces ${displaced.map((r) => `${r.nameservers.join(', ')} (order ${r.order})`).join('; ')}.`,
+          `${overlay.nameservers.join(', ')} arrived via ${overlay.ifName ?? 'an overlay'} at ${describeOrder(overlay)}.`,
+          `It displaces ${displaced.map((r) => `${r.nameservers.join(', ')} (${describeOrder(r)})`).join('; ')}.`,
           "Nothing in the host's own DNS configuration reveals this — the displaced resolver is what `networksetup -getdnsservers` reports.",
         ].join(' '),
       }),

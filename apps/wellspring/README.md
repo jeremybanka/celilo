@@ -213,6 +213,23 @@ traffic.
 
 Both are accepted deliberately — see `design.md` § The GUI-WireGuard blind spot.
 
+Two further consequences found by actually doing the migration, neither of which
+is in `design.md`:
+
+- **`wg show` requires root.** The control socket
+  (`/var/run/wireguard/<iface>.sock`) is `root:daemon 0600`, so an unprivileged
+  run is refused **even for tunnels `wg-quick` manages itself**. Migrating makes
+  handshake age and byte counters *exist*; it does not make them readable by
+  `ws`. Until §8 ships a `wg-show` **read** verb — which the design's verb list
+  does not currently include — `ws` reports the tunnel as a blind spot and names
+  permission as the cause. `sudo wg show` reads it by hand.
+
+- **You cannot change DNS by hand while the tunnel is up.** `wg-quick`
+  backgrounds a route monitor that re-applies the config's `DNS =` on every
+  routing event and re-arms every 2 seconds, so a manual
+  `networksetup -setdnsservers` is reverted within seconds and appears to have
+  done nothing. Bring the tunnel down first.
+
 ---
 
 ## The macOS commands `ws` wraps
