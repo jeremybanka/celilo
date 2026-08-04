@@ -153,3 +153,53 @@ export function renderPlan(plan: InstallPlan): string {
   ];
   return lines.join('\n');
 }
+
+/** One executed step, for reporting what actually happened. */
+export interface StepOutcome {
+  step: InstallStep;
+  code: number;
+  stderr: string;
+}
+
+export type InstallOutcome =
+  | { ok: true; performed: StepOutcome[] }
+  | { ok: false; reason: string; performed: StepOutcome[] };
+
+/**
+ * I/O — run the plan. Must already be root.
+ *
+ * Aborts on the FIRST failure and reports exactly which steps ran, because a
+ * partially-applied install is a state the operator has to be able to reason
+ * about. In particular: if validation fails, no sudoers file was placed, and
+ * saying so plainly is the difference between "nothing happened" and a quiet
+ * afternoon wondering.
+ */
+export async function runInstall(plan: InstallPlan): Promise<InstallOutcome> {
+  const performed: StepOutcome[] = [];
+  if (!plan.ok) return { ok: false, reason: plan.reason, performed };
+
+  for (const step of plan.steps) {
+    const needsStdin = step.argv.includes('/dev/stdin');
+    const proc = Bun.spawn({
+      cmd: [...step.argv],
+      stdin: needsStdin ? new TextEncoder().encode(plan.sudoersContent) : 'ignore',
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    const stderr = await new Response(proc.stderr).text();
+    const code = await proc.exited;
+    performed.push({ step, code, stderr });
+
+    if (code !== 0) {
+      const isIncludeCheck = step.argv.includes('/etc/sudoers');
+      return {
+        ok: false,
+        performed,
+        reason: isIncludeCheck
+          ? '/etc/sudoers does not include /etc/sudoers.d, so a file placed there would never be read. Nothing was changed.'
+          : `step failed: ${step.describe} (exit ${code})${stderr.trim() ? ` — ${stderr.trim()}` : ''}`,
+      };
+    }
+  }
+  return { ok: true, performed };
+}

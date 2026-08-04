@@ -12,10 +12,12 @@
 import { describe, expect, test } from 'bun:test';
 import { HELPER_PATH, checkHelper, includesDropInDir, isSafeUsername, sudoersLine } from './guard';
 import {
+  type InstallStep,
   SUDOERS_STAGING,
   placementStepIndex,
   planInstall,
   renderPlan,
+  runInstall,
   validationStepIndex,
 } from './install';
 import { type LiveState, READ_ONLY_VERBS, VERBS, mutates, validate } from './verbs';
@@ -337,5 +339,24 @@ describe('§8.4 / §8.5 — the installer never risks locking you out of sudo', 
     const rendered = renderPlan(plan);
     expect(rendered).toContain('PERMANENT passwordless-root');
     expect(rendered).toContain(sudoersLine('pbanka').trim());
+  });
+});
+
+describe('--commit aborts safely', () => {
+  test('a failing include check reports that nothing was changed', async () => {
+    const plan = planInstall('pbanka', '/tmp/ws-helper');
+    if (!plan.ok) throw new Error('plan failed');
+    // Only the first step runs, and it fails.
+    const onlyIncludeCheck = { ...plan, steps: [plan.steps[0] as InstallStep] };
+    const outcome = await runInstall({ ...onlyIncludeCheck, ok: true });
+    if (outcome.ok) return; // this machine really does include the dir
+    expect(outcome.reason).toContain('Nothing was changed');
+    expect(outcome.performed).toHaveLength(1);
+  });
+
+  test('a rejected plan performs no steps at all', async () => {
+    const outcome = await runInstall(planInstall('not a username', '/tmp/x'));
+    expect(outcome.ok).toBe(false);
+    expect(outcome.performed).toEqual([]);
   });
 });

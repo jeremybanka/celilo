@@ -68,8 +68,15 @@ export interface FleetDeps {
 
 /** PURE — celilo's `alerts list --json`, defensively. Never throws. */
 export function parseAlerts(stdout: string): FleetAlert[] | null {
+  // celilo prefixes an audit line ("[api-audit] principal=… decision=allow").
+  // It lands on stderr today, but parsing the whole of stdout would break
+  // silently the day it does not — and a parse failure here degrades the rung
+  // to unknown, which reads like celilo being unreachable. Start at the first
+  // structural character instead.
+  const start = stdout.search(/[[{]/);
+  if (start === -1) return null;
   try {
-    const parsed: unknown = JSON.parse(stdout);
+    const parsed: unknown = JSON.parse(stdout.slice(start));
     if (Array.isArray(parsed)) return parsed as FleetAlert[];
     // celilo may wrap the list; accept the common shapes rather than guessing
     // one and reporting "no alerts" when there are some.

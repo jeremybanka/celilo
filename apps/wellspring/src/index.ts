@@ -159,7 +159,7 @@ if (import.meta.main) {
   // This installs a permanent passwordless-root path; the operator reads
   // exactly what that means and agrees to it explicitly, or nothing happens.
   if (process.argv.includes('install-helper')) {
-    const { planInstall, renderPlan } = await import('./helper/install');
+    const { planInstall, renderPlan, runInstall } = await import('./helper/install');
     const username = process.env.SUDO_USER ?? process.env.USER ?? '';
     // Resolve from the EXECUTABLE, not import.meta.dir: inside a compiled Bun
     // binary the latter is the virtual `/$bunfs/root`, which is not a path
@@ -167,12 +167,35 @@ if (import.meta.main) {
     const { dirname, join } = await import('node:path');
     const plan = planInstall(username, join(dirname(process.execPath), 'ws-helper'));
     process.stdout.write(`${renderPlan(plan)}\n\n`);
+
+    if (!plan.ok || !process.argv.includes('--commit')) {
+      process.stdout.write(
+        plan.ok
+          ? 'Nothing has been changed. Re-run as root with --commit to apply:\n  sudo ws install-helper --commit\n'
+          : 'Nothing has been changed.\n',
+      );
+      process.exit(plan.ok ? 0 : 1);
+    }
+
+    if (process.getuid?.() !== 0) {
+      process.stderr.write(
+        'install-helper --commit must run as root. Nothing has been changed.\n  sudo ws install-helper --commit\n',
+      );
+      process.exit(1);
+    }
+
+    const outcome = await runInstall(plan);
+    for (const done of outcome.performed) {
+      process.stdout.write(`  ${done.code === 0 ? 'ok  ' : 'FAIL'} ${done.step.describe}\n`);
+    }
+    if (!outcome.ok) {
+      process.stderr.write(`\ninstall-helper aborted: ${outcome.reason}\n`);
+      process.exit(1);
+    }
     process.stdout.write(
-      plan.ok
-        ? 'Nothing has been changed. Re-run with --commit to apply.\n'
-        : 'Nothing has been changed.\n',
+      '\nHelper installed. `ws` re-verifies its ownership and mode on every use.\n',
     );
-    process.exit(plan.ok ? 0 : 1);
+    process.exit(0);
   }
 
   if (process.argv.includes('watch')) {
