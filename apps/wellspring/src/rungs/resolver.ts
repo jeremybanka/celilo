@@ -111,7 +111,7 @@ export function dhcpDivergenceFindings(state: SystemState): Finding[] {
           rung: RUNG,
           key: findingKey(RUNG, service.name, 'dhcp-divergence'),
           severity: 'info',
-          title: `"${service.name}" uses a resolver imposed by an active wg-quick tunnel`,
+          title: `"${service.name}" uses ${configured.join(', ')}, imposed by the active wg-quick tunnel (DHCP offers ${offered.join(', ')})`,
           detail: [
             `Configured on the service: ${configured.join(', ')}; the DHCP lease on ${service.device} offered ${offered.join(', ')}.`,
             `The difference (${extra.join(', ')}) was applied by wg-quick when the tunnel came up — it rewrites the configured resolver on EVERY network service and restores the previous value on \`wg-quick down\`.`,
@@ -137,7 +137,10 @@ export function dhcpDivergenceFindings(state: SystemState): Finding[] {
         // internal name resolution AND silenced this finding, since the two
         // would then agree. A tool that talks an operator into breaking
         // something and then reports clean is worse than one that says nothing.
-        title: `"${service.name}" and its DHCP lease disagree about which resolver to use`,
+        // The values go in the TITLE, not only the detail. The question this
+        // finding provokes is "disagree how?", and a list view that cannot
+        // answer it makes the operator go looking.
+        title: `"${service.name}" uses ${configured.join(', ')} but its DHCP lease offers ${offered.join(', ')}`,
         detail: [
           `Configured on the service: ${configured.join(', ')}.`,
           `Offered by the DHCP lease on ${service.device}: ${offered.join(', ')}.`,

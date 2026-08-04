@@ -13,8 +13,10 @@
 
 import { Box, Text, useApp, useInput } from 'ink';
 import type { ReactElement } from 'react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Deadline } from './exec';
 import type { Finding } from './findings';
+import { gaugeLine } from './gauge';
 import { type Report, runReport } from './index';
 
 const MARK: Record<Finding['severity'], string> = { fault: '✗', warn: '!', info: '·' };
@@ -36,11 +38,27 @@ export function WatchTui(): ReactElement {
   const [error, setError] = useState<string | null>(null);
   const [cursor, setCursor] = useState(0);
   const [detail, setDetail] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const [tick, setTick] = useState(0);
+  const [active, setActive] = useState<string[]>([]);
+  const [skipped, setSkipped] = useState(false);
+  const deadlineRef = useRef<Deadline | null>(null);
 
   const probe = useCallback(() => {
     setRunning(true);
+    setElapsed(0);
+    setActive([]);
+    setSkipped(false);
     setError(null);
-    runReport()
+    const deadline = Deadline.in(30_000);
+    deadlineRef.current = deadline;
+    runReport({
+      deadline,
+      onProgress: ({ rung, phase }) =>
+        setActive((current) =>
+          phase === 'start' ? [...current, rung] : current.filter((r) => r !== rung),
+        ),
+    })
       .then((r) => {
         setReport(r);
         // Keep the cursor in range across re-probes; the finding set can shrink.
@@ -51,6 +69,18 @@ export function WatchTui(): ReactElement {
   }, []);
 
   useEffect(probe, [probe]);
+
+  // A broken network means every probe runs to its timeout, so a first run can
+  // take most of the budget. With no feedback that is indistinguishable from a
+  // hang — reported as one. Tick the elapsed seconds so it is visibly working.
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => {
+      setTick((t) => t + 1);
+      setElapsed((e) => e + 0.1);
+    }, 100);
+    return () => clearInterval(timer);
+  }, [running]);
 
   useInput((input, key) => {
     if (input === 'q' || (key.ctrl && input === 'c')) {
@@ -63,6 +93,14 @@ export function WatchTui(): ReactElement {
     }
     if (input === 'r' || input === 'R') {
       probe();
+      return;
+    }
+    // esc while probing: cut the budget short. Pending probes clamp to zero and
+    // return immediately, in-flight ones were already bounded, and the report
+    // still assembles from whatever completed — abandoned cleanly, not killed.
+    if (key.escape && running) {
+      deadlineRef.current?.expire();
+      setSkipped(true);
       return;
     }
     if (key.return) {
@@ -85,7 +123,18 @@ export function WatchTui(): ReactElement {
   }
 
   if (!report) {
-    return <Text>probing…</Text>;
+    return (
+      <Box flexDirection="column">
+        <Text>
+          {gaugeLine(tick, active, elapsed * 1000, deadlineRef.current?.remainingMs() ?? 0)}
+        </Text>
+        <Text dimColor>
+          {skipped
+            ? 'skipping remaining probes — assembling the report from what completed'
+            : 'esc skip slow probes · q quit'}
+        </Text>
+      </Box>
+    );
   }
 
   const selected = report.findings[cursor];
@@ -133,7 +182,12 @@ export function WatchTui(): ReactElement {
 
   return (
     <Box flexDirection="column">
-      <Text bold>wellspring{running ? ' — probing…' : ''}</Text>
+      <Text bold>wellspring</Text>
+      {running ? (
+        <Text>
+          {gaugeLine(tick, active, elapsed * 1000, deadlineRef.current?.remainingMs() ?? 0)}
+        </Text>
+      ) : null}
       {report.rootCause ? (
         <Text color="red">
           FIX FIRST [{report.rootCause.rung}] {report.rootCause.title}
@@ -141,7 +195,6 @@ export function WatchTui(): ReactElement {
       ) : (
         <Text color="green">No failing rung.</Text>
       )}
-      <Text dimColor>fleet rung not built — unknown, not green</Text>
       <Text> </Text>
       {report.findings.map((f, i) => (
         <Text key={f.key} color={severityColor(f)} inverse={i === cursor}>
@@ -150,7 +203,9 @@ export function WatchTui(): ReactElement {
         </Text>
       ))}
       <Text> </Text>
-      <Text dimColor>↑↓ move · enter evidence · r re-probe · q quit</Text>
+      <Text dimColor>
+        ↑↓ move · enter evidence · r re-probe{running ? ' · esc skip slow probes' : ''} · q quit
+      </Text>
     </Box>
   );
 }

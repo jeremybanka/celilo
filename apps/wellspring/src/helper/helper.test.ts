@@ -217,6 +217,9 @@ describe('the sudoers entry', () => {
     // and a file in a directory nothing reads is a helper that silently
     // never works.
     expect(includesDropInDir('@includedir /etc/sudoers.d')).toBe(true);
+    // macOS's actual spelling. Demanding /etc/sudoers.d refused a correct
+    // machine — observed live.
+    expect(includesDropInDir('@includedir /private/etc/sudoers.d')).toBe(true);
     expect(includesDropInDir('#includedir /etc/sudoers.d')).toBe(true);
     expect(includesDropInDir('Defaults env_reset\n@includedir /etc/sudoers.d\n')).toBe(true);
     expect(includesDropInDir('Defaults env_reset')).toBe(false);

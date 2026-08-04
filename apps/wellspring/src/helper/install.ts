@@ -51,7 +51,16 @@ export function planInstall(username: string, builtHelperPath: string): InstallP
     steps: [
       {
         describe: 'Confirm /etc/sudoers includes the drop-in directory (needs root to read)',
-        argv: ['/usr/bin/grep', '-qE', '^[@#]includedir[[:space:]]+/etc/sudoers.d', '/etc/sudoers'],
+        // Any path ending in sudoers.d. macOS spells it `/private/etc/sudoers.d`
+        // (/etc is a symlink to /private/etc), and demanding the literal
+        // `/etc/sudoers.d` refuses a perfectly good install — observed on the
+        // operator's machine. Matching the suffix survives either spelling.
+        argv: [
+          '/usr/bin/grep',
+          '-qE',
+          '^[[:space:]]*[@#]includedir[[:space:]]+[^[:space:]]*/sudoers\\.d[[:space:]]*$',
+          '/etc/sudoers',
+        ],
         mutates: false,
       },
       {

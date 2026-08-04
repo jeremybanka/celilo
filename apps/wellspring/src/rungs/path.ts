@@ -29,6 +29,12 @@ export interface TransitTarget {
   host: string;
   port: number;
   label: string;
+  /**
+   * An L7 URL for the SAME host, addressed by IP so no DNS is involved — this
+   * rung must not depend on a rung above it. Both of these serve TLS with the
+   * literal address in the certificate's SANs, so the chain verifies.
+   */
+  url: string;
 }
 
 /**
@@ -38,8 +44,21 @@ export interface TransitTarget {
  * day is a false alarm nobody forgives twice.
  */
 export const DEFAULT_TRANSIT_TARGETS: readonly TransitTarget[] = [
-  { host: '1.1.1.1', port: 443, label: 'a public resolver' },
-  { host: '8.8.8.8', port: 443, label: 'a second public resolver' },
+  // Addressed by IP: catches "DNS works but routing does not".
+  { host: '1.1.1.1', port: 443, label: 'a public resolver', url: 'https://1.1.1.1/' },
+  { host: '8.8.8.8', port: 443, label: 'a second public resolver', url: 'https://8.8.8.8/' },
+  // Addressed by NAME, and deliberately not a DNS resolver. Captive networks
+  // and phone hotspots routinely block the public resolvers above wholesale —
+  // observed live, refused in 27ms — and with only those two this rung called a
+  // perfectly good carrier dead while the app rung was fetching over the same
+  // path in the same run. `resolution` is this rung's ancestor, so depending on
+  // a name is fine: if DNS is broken, that rung fails first and suppresses this.
+  {
+    host: 'example.com',
+    port: 443,
+    label: 'a well-known host by name',
+    url: 'https://example.com/',
+  },
 ];
 
 /**
@@ -133,45 +152,70 @@ export async function gatewayRung(state: SystemState, deps: PathDeps): Promise<F
 export async function transitRung(state: SystemState, deps: PathDeps): Promise<Finding[]> {
   const targets = deps.transitTargets ?? DEFAULT_TRANSIT_TARGETS;
   const physical = physicalDefaultRoute(state.routes);
-  // The physical interface's OWN address. Binding to it is what makes macOS
-  // use that interface's scoped route table instead of the default route an
-  // overlay may be holding. Without it the "bound" probe is byte-identical to
-  // the default-path probe and the comparison means nothing.
-  const physicalAddress = physical
-    ? state.interfaces.get(physical.netif)?.addresses.find((a) => !a.startsWith('169.254.'))
-    : undefined;
 
   const results = await Promise.all(
     targets.map(async (target) => {
-      const [l3, l4] = await Promise.all([
+      // L7 is NOT optional here. Stopping at L4 made this rung conclude
+      // "transit fails everywhere" on a hotspot that refuses TCP/443 to a
+      // public resolver — while the captive and app rungs were reaching the
+      // internet over that same path in the same run. A rung that reaches a
+      // reachability verdict without a protocol exchange is making exactly the
+      // mistake the depth primitive exists to prevent, one layer up.
+      // `nc -n` disables name resolution, so an L4 probe of a NAME cannot
+      // succeed however healthy the network is. Running it anyway reported
+      // "no transport answer on example.com:443" — a failure the probe never
+      // actually established. Skip it and say why.
+      const isLiteral = /^[\d.]+$|:/.test(target.host);
+      const [l3, l4, l7] = await Promise.all([
         icmpProbe(deps.run, target.host, deps.deadline.clamp(PROBE_TIMEOUT_MS.icmp)),
-        tcpProbe(deps.run, target.host, target.port, deps.deadline.clamp(PROBE_TIMEOUT_MS.tcp)),
+        isLiteral
+          ? tcpProbe(deps.run, target.host, target.port, deps.deadline.clamp(PROBE_TIMEOUT_MS.tcp))
+          : Promise.resolve(
+              skipped('l4', 'target is a name; the transport probe does not resolve'),
+            ),
+        httpProbe(deps.run, { url: target.url }, deps.deadline.clamp(PROBE_TIMEOUT_MS.http)),
       ]);
-      const viaDefault = assess(target.host, l3, l4, skipped('l7', 'transit probes stop at L4'));
+      const viaDefault = assess(target.host, l3, l4, l7);
 
-      const bound = physicalAddress
-        ? await tcpProbe(
+      // The bound comparison also goes to L7 — for the same reason, and so the
+      // overlay-versus-carrier attribution is not decided by a transport probe
+      // a network may simply refuse.
+      const bound = physical
+        ? await httpProbe(
             deps.run,
-            target.host,
-            target.port,
-            deps.deadline.clamp(PROBE_TIMEOUT_MS.tcp),
-            physicalAddress,
+            { url: target.url, boundTo: physical.netif },
+            deps.deadline.clamp(PROBE_TIMEOUT_MS.http),
           )
         : null;
       return { target, viaDefault, boundOk: bound === null ? null : bound.outcome === 'ok' };
     }),
   );
 
-  const anyDefaultOk = results.some((r) => !isFault(r.viaDefault.verdict));
+  // A POSITIVE result, not merely "not a fault". `unknown` is not a fault — and
+  // with L4 skipped for a name-addressed target, a run where nothing answered
+  // at all produces exactly that. Treating it as success reported "off-net
+  // transit works" on a network where every probe failed, which is worse than
+  // the false alarm it replaced.
+  const reached = (verdict: string): boolean =>
+    verdict === 'healthy' || verdict === 'healthy-icmp-filtered';
+  const anyDefaultOk = results.some((r) => reached(r.viaDefault.verdict));
+  const blocked = results.filter((r) => !reached(r.viaDefault.verdict)).map((r) => r.target.host);
   if (anyDefaultOk) {
-    const first = results.find((r) => !isFault(r.viaDefault.verdict));
+    const first = results.find((r) => reached(r.viaDefault.verdict));
     return [
       finding({
         rung: 'transit',
         key: findingKey('transit', 'offnet', 'reachable'),
         severity: 'info',
         title: 'Off-net transit works',
-        detail: `Reached ${first?.target.label} over the default path.`,
+        detail: [
+          `Reached ${first?.target.label} over the default path.`,
+          blocked.length > 0
+            ? `Note: ${blocked.join(', ')} did not answer. That is common on hotspots and captive networks, which block the public resolvers wholesale — it is not an outage while another target answers.`
+            : '',
+        ]
+          .filter(Boolean)
+          .join(' '),
         depths: first?.viaDefault,
       }),
     ];
@@ -193,10 +237,10 @@ export async function transitRung(state: SystemState, deps: PathDeps): Promise<F
         ? 'Off-net transit fails over the default path but works on the physical interface'
         : 'Off-net transit fails everywhere',
       detail: boundWorks
-        ? `Every off-net target failed over the default path and at least one succeeded bound to ${physical?.netif} (${physicalAddress}). The fault is in whatever holds the default route${overlayHoldsDefault ? ' — an overlay does' : ''}, not in the carrier.`
-        : physicalAddress === undefined
-          ? 'Every off-net target failed over the default path. The physical interface has no usable address to bind a comparison probe to, so this run CANNOT say whether an overlay or the carrier is at fault.'
-          : 'Every off-net target failed both over the default path and bound to the physical interface. The fault is the carrier or upstream of it, not an overlay.',
+        ? `Every off-net target failed over the default path and at least one succeeded bound to ${physical?.netif}. The fault is in whatever holds the default route${overlayHoldsDefault ? ' — an overlay does' : ''}, not in the carrier.`
+        : physical === undefined
+          ? 'Every off-net target failed over the default path. There is no physical default route to bind a comparison probe to, so this run CANNOT say whether an overlay or the carrier is at fault.'
+          : `Every off-net target failed at every depth (${blocked.join(', ')}), both over the default path and bound to the physical interface. The fault is the carrier or upstream of it, not an overlay.`,
       depths: results[0]?.viaDefault,
     }),
   ];

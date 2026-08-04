@@ -96,7 +96,9 @@ describe('link rung', () => {
   const active = parseIfconfig(fixture('ifconfig-en0.txt')) as InterfaceState;
   const idle = { ...(parseIfconfig(fixture('ifconfig-en0-down.txt')) as InterfaceState) };
 
-  test('an IDLE interface is not a fault — a laptop has several', () => {
+  test('an IDLE interface is NOT REPORTED — it is neither a fault nor context', () => {
+    // A laptop has several. A line each pushes the finding that matters down
+    // the screen; demoting them to `info` was still noise in a quieter colour.
     const findings = linkFindings(
       stateWith({
         interfaces: new Map([
@@ -105,9 +107,8 @@ describe('link rung', () => {
         ]),
       }),
     );
-    const bridge = findings.find((f) => f.key.includes('bridge0'));
-    expect(bridge?.severity).toBe('info');
-    expect(bridge?.title).toContain('idle');
+    expect(findings.find((f) => f.key.includes('bridge0'))).toBeUndefined();
+    expect(findings.find((f) => f.key.includes('en0'))).toBeDefined();
   });
 
   test('but the interface carrying the default route IS a fault when dead', () => {
@@ -216,11 +217,13 @@ describe('transit rung', () => {
     // default route. Without the -s the two probes are identical and this
     // distinction is impossible.
     const run = async (argv: readonly string[]) => {
-      const bound = argv.includes('-s');
+      const bound = argv.includes('--interface');
+      const isCurl = argv[0]?.includes('curl') ?? false;
       return {
         argv,
-        code: argv[0]?.includes('nc') ? (bound ? 0 : 1) : 1,
-        stdout: '',
+        // Only the interface-bound L7 probe succeeds.
+        code: isCurl && bound ? 0 : 1,
+        stdout: isCurl && bound ? 'ok\n__ws__:200 0 198.51.100.7' : '',
         stderr: '',
         timedOut: false,
         durationMs: 1,
@@ -232,28 +235,47 @@ describe('transit rung', () => {
     expect(findings[0]?.detail).toContain('an overlay does');
   });
 
+  test('nothing answers ANYWHERE is not "works" — unknown is not success', async () => {
+    // With L4 skipped for a name target, a total failure produced verdict
+    // `unknown`, which is not a fault — and a "not a fault" test called it
+    // success. False reassurance is worse than the false alarm it replaced.
+    const findings = await transitRung(
+      withIface,
+      deps({ ping: { code: 2 }, nc: { code: 1 }, curl: { code: 7 } }),
+    );
+    expect(findings[0]?.severity).toBe('fault');
+    expect(findings[0]?.title).not.toContain('works');
+  });
+
   test('both fail -> blame the carrier, explicitly not an overlay', async () => {
-    const findings = await transitRung(withIface, deps({ ping: { code: 2 }, nc: { code: 1 } }));
+    const findings = await transitRung(
+      withIface,
+      deps({ ping: { code: 2 }, nc: { code: 1 }, curl: { code: 7 } }),
+    );
     expect(findings[0]?.title).toContain('fails everywhere');
     expect(findings[0]?.detail).toContain('not an overlay');
   });
 
-  test('with no address to bind to, it says it CANNOT tell rather than guessing', async () => {
+  test('with no physical default route, it says it CANNOT tell rather than guessing', async () => {
     const findings = await transitRung(
-      stateWith({ interfaces: new Map() }),
-      deps({ ping: { code: 2 }, nc: { code: 1 } }),
+      // Only a tunnel default route: nothing to bind a comparison probe to.
+      stateWith({
+        routes: [{ destination: 'default', gateway: 'link#27', flags: 'UCSIg', netif: 'utun4' }],
+      }),
+      deps({ ping: { code: 2 }, nc: { code: 1 }, curl: { code: 7 } }),
     );
     expect(findings[0]?.detail).toContain('CANNOT say');
   });
 
   test('one target answering is enough — a single dead host is not an outage', async () => {
-    let call = 0;
     const run = async (argv: readonly string[]) => {
-      call += 1;
+      const isCurl = argv[0]?.includes('curl') ?? false;
+      const isSecondTarget = argv.join(' ').includes('8.8.8.8');
+      const ok = isCurl && isSecondTarget;
       return {
         argv,
-        code: argv[0]?.includes('nc') && call > 2 ? 0 : 1,
-        stdout: '',
+        code: ok ? 0 : 1,
+        stdout: ok ? 'ok\n__ws__:200 0 8.8.8.8' : '',
         stderr: '',
         timedOut: false,
         durationMs: 1,
@@ -261,6 +283,25 @@ describe('transit rung', () => {
     };
     const findings = await transitRung(withIface, { run, deadline: Deadline.in(10_000) });
     expect(findings[0]?.severity).toBe('info');
+  });
+
+  test('THE LIE: L4 refused but L7 works is NOT an outage', async () => {
+    // Observed live on a hotspot that refuses TCP/443 to a public resolver.
+    // The rung reported "off-net transit fails everywhere" as the headline
+    // while the captive and app rungs were reaching the internet over the same
+    // path in the same run. Stopping at L4 is the mistake the depth primitive
+    // exists to prevent, made one layer up.
+    const findings = await transitRung(
+      withIface,
+      deps({
+        ping: { code: 0, stdout: 'time=26.5 ms' },
+        nc: { code: 1 },
+        curl: { code: 0, stdout: 'ok\n__ws__:200 0 1.1.1.1' },
+      }),
+    );
+    expect(findings[0]?.severity).toBe('info');
+    expect(findings[0]?.title).toContain('works');
+    expect(findings[0]?.depths?.verdict).not.toBe('port-filtered');
   });
 });
 

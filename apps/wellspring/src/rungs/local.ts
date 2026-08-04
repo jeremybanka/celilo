@@ -34,25 +34,26 @@ export function linkFindings(state: SystemState): Finding[] {
       .join(', ');
 
     if (!iface.active) {
-      // An idle interface with no carrier is NORMAL — a laptop has several
-      // (Thunderbolt bridges, unplugged adapters) and faulting every one of
-      // them buries the single interface that matters under noise. It is only
-      // a fault when it is the interface the machine is actually trying to
-      // route through.
-      const carriesDefault = device === defaultDevice;
-      findings.push(
-        finding({
-          rung: 'link',
-          key: findingKey('link', device, 'carrier'),
-          severity: carriesDefault ? 'fault' : 'info',
-          title: carriesDefault
-            ? `${device} carries the default route and has no carrier`
-            : `${device} is idle (no carrier)`,
-          detail: carriesDefault
-            ? 'The interface the default route points at reports status inactive. Nothing above this rung can work.'
-            : 'Not carrying a link and not the default path — an unused interface, which is expected on a machine with several.',
-        }),
-      );
+      // An idle interface is NOT REPORTED AT ALL. A laptop has several
+      // (Thunderbolt bridges, unplugged adapters); they are neither a fault nor
+      // useful context, and a line each pushes the finding that matters down
+      // the screen. Demoting them to `info` — the first attempt — was still
+      // noise wearing a quieter colour.
+      //
+      // The exception is the interface the machine is actually routing
+      // through, where no carrier explains everything above it.
+      if (device === defaultDevice) {
+        findings.push(
+          finding({
+            rung: 'link',
+            key: findingKey('link', device, 'carrier'),
+            severity: 'fault',
+            title: `${device} carries the default route and has no carrier`,
+            detail:
+              'The interface the default route points at reports status inactive. Nothing above this rung can work.',
+          }),
+        );
+      }
       continue;
     }
 

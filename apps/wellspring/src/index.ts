@@ -35,19 +35,44 @@ export interface Report {
   findings: Finding[];
 }
 
-export async function runReport(budgetMs = RUN_BUDGET_MS): Promise<Report> {
-  const deadline = Deadline.in(budgetMs);
+/** Progress events, so a caller can say what is being probed right now. */
+export type ProgressEvent = { rung: string; phase: 'start' | 'done' };
+
+export interface ReportOptions {
+  budgetMs?: number;
+  /** Pass one in to be able to cut the run short — see `Deadline.expire()`. */
+  deadline?: Deadline;
+  onProgress?: (event: ProgressEvent) => void;
+}
+
+export async function runReport(options: ReportOptions | number = {}): Promise<Report> {
+  const opts: ReportOptions = typeof options === 'number' ? { budgetMs: options } : options;
+  const deadline = opts.deadline ?? Deadline.in(opts.budgetMs ?? RUN_BUDGET_MS);
+  const notify = opts.onProgress ?? (() => {});
+
+  /** Announce a rung, run it, announce it finished. */
+  const step = async <T>(rung: string, work: () => Promise<T>): Promise<T> => {
+    notify({ rung, phase: 'start' });
+    try {
+      return await work();
+    } finally {
+      notify({ rung, phase: 'done' });
+    }
+  };
+
+  notify({ rung: 'reading system state', phase: 'start' });
   const state = await readSystemState(run, deadline);
+  notify({ rung: 'reading system state', phase: 'done' });
   const deps = { run, deadline };
 
   const [overlay, resolution, gateway, transit, captive, app, posture] = await Promise.all([
-    overlayRung(state, deps),
-    resolutionRung(state, deps),
-    gatewayRung(state, deps),
-    transitRung(state, deps),
-    captiveRung(deps),
-    appRung(deps),
-    postureRung(deps),
+    step('overlay', () => overlayRung(state, deps)),
+    step('resolution', () => resolutionRung(state, deps)),
+    step('gateway', () => gatewayRung(state, deps)),
+    step('transit', () => transitRung(state, deps)),
+    step('captive', () => captiveRung(deps)),
+    step('app', () => appRung(deps)),
+    step('posture', () => postureRung(deps)),
   ]);
   const raw = [
     ...linkFindings(state),
@@ -66,11 +91,13 @@ export async function runReport(budgetMs = RUN_BUDGET_MS): Promise<Report> {
   // given their findings.
   const cache = cachePath(defaultStorePath());
   raw.push(
-    ...(await fleetRung(raw, {
-      ...deps,
-      readCache: () => readCacheFile(cache),
-      writeCache: (c) => writeCacheFile(cache, c),
-    })),
+    ...(await step('fleet', () =>
+      fleetRung(raw, {
+        ...deps,
+        readCache: () => readCacheFile(cache),
+        writeCache: (c) => writeCacheFile(cache, c),
+      }),
+    )),
   );
 
   // §5: fold this run into the local store (for the grace window), apply

@@ -49,7 +49,7 @@ export type CommandRunner = (argv: readonly string[], timeoutMs: number) => Prom
  * the sum of probes cannot exceed the budget the operator asked for.
  */
 export class Deadline {
-  private constructor(private readonly endsAtMs: number) {}
+  private constructor(private endsAtMs: number) {}
 
   static in(ms: number): Deadline {
     return new Deadline(Date.now() + ms);
@@ -66,6 +66,18 @@ export class Deadline {
   /** The timeout to actually use for a probe that wants `wantMs`. */
   clamp(wantMs: number): number {
     return Math.min(wantMs, this.remainingMs());
+  }
+
+  /**
+   * Cut the budget short, now.
+   *
+   * Every pending probe then clamps to 0 and returns immediately as timed out,
+   * and in-flight ones were already bounded. This is what `esc` uses to skip
+   * slow probes: a run that is taking too long is abandoned cleanly rather
+   * than killed, so the report still assembles from what completed.
+   */
+  expire(): void {
+    this.endsAtMs = Date.now();
   }
 }
 

@@ -93,5 +93,8 @@ export function isSafeUsername(username: string): boolean {
  * with privilege and says so rather than assuming.
  */
 export function includesDropInDir(sudoersText: string): boolean {
-  return /^\s*[@#]include(?:dir)?\s+\/etc\/sudoers\.d\s*$/m.test(sudoersText);
+  // Suffix match, not an exact path: macOS writes `/private/etc/sudoers.d`
+  // because /etc is a symlink to /private/etc. Demanding one spelling rejects
+  // a machine whose sudoers is entirely correct.
+  return /^\s*[@#]include(?:dir)?\s+\S*\/sudoers\.d\s*$/m.test(sudoersText);
 }

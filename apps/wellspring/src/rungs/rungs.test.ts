@@ -363,7 +363,9 @@ describe('resolver rung', () => {
     };
     const f = dhcpDivergenceFindings(imposed).find((x) => x.key.includes('Wi-Fi'));
     expect(f?.severity).toBe('info');
-    expect(f?.title).toContain('imposed by an active wg-quick tunnel');
+    expect(f?.title).toContain('imposed by the active wg-quick tunnel');
+    // The values belong in the title: a list view has to answer "disagree how?"
+    expect(f?.title).toContain('203.0.113.13');
     expect(f?.remediation).toContain('wg-quick down wg-local');
     expect(f?.remediation).not.toContain('setdnsservers');
     // And it must still say why this becomes a real fault later.
@@ -376,7 +378,9 @@ describe('resolver rung', () => {
     // Offering only the revert would have destroyed internal name resolution
     // AND silenced this finding, since the two would then agree.
     const f = dhcpDivergenceFindings(await fixtureState()).find((x) => x.key.includes('Wi-Fi'));
-    expect(f?.title).toContain('disagree');
+    // Symmetric wording, and the actual values, both in the title.
+    expect(f?.title).toContain('192.0.2.151');
+    expect(f?.title).toContain('DHCP lease offers');
     expect(f?.title).not.toContain('override');
     // Both directions offered, host-side one carrying its consequence.
     expect(f?.remediation).toContain('Fix the DHCP server');
