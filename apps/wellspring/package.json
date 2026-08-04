@@ -27,11 +27,12 @@
   },
   "scripts": {
     "dev": "bun run src/index.ts",
-    "build": "bun build --compile --outfile dist/ws src/index.ts",
+    "build": "bun build --compile --outfile dist/ws src/index.ts && bun run build:helper",
     "test": "bun test --timeout 60000 src/",
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
-    "check": "bun run typecheck && bun run lint && bun run test"
+    "check": "bun run typecheck && bun run lint && bun run test",
+    "build:helper": "bun build --compile --outfile dist/ws-helper src/helper/main.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",

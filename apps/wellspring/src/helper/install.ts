@@ -1,0 +1,155 @@
+/**
+ * §8.4 / §8.5 — `ws install-helper`.
+ *
+ * A malformed `sudoers` file can lock the operator out of `sudo` entirely, so
+ * the ordering here is the whole point and is not negotiable:
+ *
+ *   1. write the candidate entry to a TEMPORARY file;
+ *   2. `visudo -c -f` that temporary file;
+ *   3. only on success, place it in `/etc/sudoers.d`.
+ *
+ * At no point is an unvalidated file in `/etc/sudoers.d`. If validation fails,
+ * `sudoers` state is untouched and the install aborts.
+ *
+ * The plan is a pure function so the ordering is testable without root, and so
+ * the operator can be shown exactly what will run before anything runs.
+ */
+
+import { HELPER_PATH, SUDOERS_PATH, isSafeUsername, sudoersLine } from './guard';
+
+export interface InstallStep {
+  /** What this step is for, in the operator's terms. */
+  describe: string;
+  argv: readonly string[];
+  /** True when this step changes system state. */
+  mutates: boolean;
+}
+
+export type InstallPlan =
+  | { ok: true; steps: InstallStep[]; sudoersContent: string }
+  | { ok: false; reason: string };
+
+/** Temp location for the candidate entry. Never inside /etc/sudoers.d. */
+export const SUDOERS_STAGING = '/tmp/wellspring-sudoers-candidate';
+
+/**
+ * PURE — the exact sequence `install-helper` will run.
+ *
+ * `builtHelperPath` is the compiled `ws-helper` produced by the build; it is
+ * installed rather than copied so ownership and mode are set atomically by
+ * `install(1)` instead of in a window where the file exists writable.
+ */
+export function planInstall(username: string, builtHelperPath: string): InstallPlan {
+  if (!isSafeUsername(username)) {
+    return { ok: false, reason: `refusing to write an unsafe username into sudoers: ${username}` };
+  }
+  const sudoersContent = sudoersLine(username);
+
+  return {
+    ok: true,
+    sudoersContent,
+    steps: [
+      {
+        describe: 'Confirm /etc/sudoers includes the drop-in directory (needs root to read)',
+        argv: ['/usr/bin/grep', '-qE', '^[@#]includedir[[:space:]]+/etc/sudoers.d', '/etc/sudoers'],
+        mutates: false,
+      },
+      {
+        describe: `Install the helper root-owned and not user-writable at ${HELPER_PATH}`,
+        argv: [
+          '/usr/bin/install',
+          '-d',
+          '-o',
+          'root',
+          '-g',
+          'wheel',
+          '-m',
+          '0755',
+          '/usr/local/libexec',
+        ],
+        mutates: true,
+      },
+      {
+        describe: 'Place the helper binary',
+        argv: [
+          '/usr/bin/install',
+          '-o',
+          'root',
+          '-g',
+          'wheel',
+          '-m',
+          '0755',
+          builtHelperPath,
+          HELPER_PATH,
+        ],
+        mutates: true,
+      },
+      {
+        // Staged OUTSIDE /etc/sudoers.d — an unvalidated file in that directory
+        // is read by sudo, and a malformed one can lock the operator out.
+        describe: 'Stage the sudoers entry outside /etc/sudoers.d',
+        argv: [
+          '/usr/bin/install',
+          '-o',
+          'root',
+          '-g',
+          'wheel',
+          '-m',
+          '0440',
+          '/dev/stdin',
+          SUDOERS_STAGING,
+        ],
+        mutates: true,
+      },
+      {
+        describe: 'VALIDATE the staged entry before it can affect sudo',
+        argv: ['/usr/sbin/visudo', '-c', '-f', SUDOERS_STAGING],
+        mutates: false,
+      },
+      {
+        describe: `Place the validated entry at ${SUDOERS_PATH}`,
+        argv: ['/bin/mv', SUDOERS_STAGING, SUDOERS_PATH],
+        mutates: true,
+      },
+    ],
+  };
+}
+
+/** PURE — the index of the validation step, so tests can assert the ordering. */
+export function validationStepIndex(steps: readonly InstallStep[]): number {
+  // endsWith, not includes: argv[0] is the absolute path `/usr/sbin/visudo`,
+  // and Array.includes is an exact-element match.
+  return steps.findIndex((s) => s.argv.some((a) => a.endsWith('/visudo')));
+}
+
+/** PURE — the index of the step that puts the entry where sudo reads it. */
+export function placementStepIndex(steps: readonly InstallStep[]): number {
+  return steps.findIndex((s) => s.mutates && s.argv.includes(SUDOERS_PATH));
+}
+
+/**
+ * PURE — a human-readable rendering of the plan.
+ *
+ * Shown before anything runs. This installs a permanent passwordless-root path;
+ * the operator gets to read exactly what that means before agreeing to it, not
+ * a summary of it.
+ */
+export function renderPlan(plan: InstallPlan): string {
+  if (!plan.ok) return `Cannot install: ${plan.reason}`;
+  const lines = [
+    'ws install-helper will run, as root:',
+    '',
+    ...plan.steps.map((s, i) => `  ${i + 1}. ${s.describe}\n     ${s.argv.join(' ')}`),
+    '',
+    'The sudoers entry it installs is exactly:',
+    '',
+    `  ${plan.sudoersContent.trim()}`,
+    '',
+    'RESIDUAL RISK, stated rather than buried: this is a PERMANENT passwordless-root',
+    "path on this machine. Its safety rests entirely on the helper's argument",
+    'validation and on the helper file staying root-owned and not user-writable.',
+    'That is why the verb set is closed and small, the helper never invokes a shell,',
+    'and `ws` re-verifies ownership and mode before every privileged call.',
+  ];
+  return lines.join('\n');
+}

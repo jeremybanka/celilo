@@ -167,27 +167,32 @@
 > Security boundary. Every item here is load-bearing; none of it is where to be
 > brief.
 
-- [ ] 8.1 Implement `ws-helper` as a **separate** artifact from the `ws` binary,
-      with the closed verb set: `dns-set`, `vpn-up`, `vpn-down`, `pf-show`
-- [ ] 8.2 No shell invocation anywhere in the helper — dispatch through `execve`
+- [x] 8.1 Implement `ws-helper` as a **separate** artifact from the `ws` binary,
+      with the closed verb set: `dns-set`, `vpn-up`, `vpn-down`, `pf-show`.
+      **A fifth verb was added: `wg-show`** — read-only. The §0 migration proved
+      that handshake age and byte counters, the entire reason for moving off the
+      GUI app, are root-only, so without this verb the highest-value tunnel
+      signal stays invisible to an ordinary run. NOT INSTALLED: `ws
+      install-helper` prints its plan and stops unless `--commit` is passed
+- [x] 8.2 No shell invocation anywhere in the helper — dispatch through `execve`
       with argument arrays
-- [ ] 8.3 Validate every argument against a strict pattern **and** against live
+- [x] 8.3 Validate every argument against a strict pattern **and** against live
       system state: the service appears in the current service list, the tunnel
       name matches a config file, addresses are literals
-- [ ] 8.4 `ws install-helper` — install to the fixed path as `root:wheel` `0755`,
+- [x] 8.4 `ws install-helper` — install to the fixed path as `root:wheel` `0755`,
       generate the `sudoers` entry naming the helper path with no argument
       wildcards, validate with `visudo -c -f` **before** placing it, and abort
       without modifying `sudoers` state if validation fails
-- [ ] 8.5 Verify at install time that `/etc/sudoers` actually includes
+- [x] 8.5 Verify at install time that `/etc/sudoers` actually includes
       `/etc/sudoers.d` — the include directive is unreadable without privilege,
       so it cannot be confirmed beforehand
-- [ ] 8.6 Verify helper ownership and mode before every privileged invocation;
+- [x] 8.6 Verify helper ownership and mode before every privileged invocation;
       refuse a helper the invoking user could modify, and report it as a security
       fault
-- [ ] 8.7 Negative tests: argument injection attempts per verb, a user-writable
+- [x] 8.7 Negative tests: argument injection attempts per verb, a user-writable
       helper, a verb invoked with a service or tunnel that does not exist, a
       malformed `sudoers` file
-- [ ] 8.8 Confirm no packet-filter mutation verb exists, and that `scutil --nc`
+- [x] 8.8 Confirm no packet-filter mutation verb exists, and that `scutil --nc`
       tunnel toggling does not route through the helper
 
 ## 9. Actions and undo

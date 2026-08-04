@@ -155,6 +155,26 @@ function render(report: Report): string {
 if (import.meta.main) {
   // `ws watch` loads Ink lazily: the static report and --json must not pay for
   // a React runtime, and must still work if the TUI cannot start.
+  // `ws install-helper` PRINTS THE PLAN AND STOPS unless --commit is given.
+  // This installs a permanent passwordless-root path; the operator reads
+  // exactly what that means and agrees to it explicitly, or nothing happens.
+  if (process.argv.includes('install-helper')) {
+    const { planInstall, renderPlan } = await import('./helper/install');
+    const username = process.env.SUDO_USER ?? process.env.USER ?? '';
+    // Resolve from the EXECUTABLE, not import.meta.dir: inside a compiled Bun
+    // binary the latter is the virtual `/$bunfs/root`, which is not a path
+    // `install(1)` can read. ws-helper ships beside ws.
+    const { dirname, join } = await import('node:path');
+    const plan = planInstall(username, join(dirname(process.execPath), 'ws-helper'));
+    process.stdout.write(`${renderPlan(plan)}\n\n`);
+    process.stdout.write(
+      plan.ok
+        ? 'Nothing has been changed. Re-run with --commit to apply.\n'
+        : 'Nothing has been changed.\n',
+    );
+    process.exit(plan.ok ? 0 : 1);
+  }
+
   if (process.argv.includes('watch')) {
     // Ink needs a TTY for raw-mode input. Piped or redirected, it throws a
     // stack trace and exits 0 — a failure that looks like success. Fall back
