@@ -115,15 +115,41 @@ export const run: CommandRunner = async (argv, timeoutMs) => {
     return fail(error instanceof Error ? error.message : String(error));
   }
 
+  // The timeout must bound the CALL, not just signal the child.
+  //
+  // Killing the process and then awaiting its output streams is not bounded:
+  // a grandchild inherits the pipe's write end, so SIGKILL on the parent leaves
+  // the stream open and the await never returns. Observed with
+  // `celilo --remote`, which spawns ssh — an 8s probe sat for 29s and the run
+  // looked hung. "Every probe is bounded" was a claim, not a property.
+  //
+  // So the drain RACES the timeout, and a timed-out call returns whatever it
+  // has rather than waiting for a stream nobody will close.
   let timedOut = false;
-  const killer = setTimeout(() => {
-    timedOut = true;
-    proc.kill('SIGKILL');
-  }, timeoutMs);
+  let killer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<'timeout'>((resolve) => {
+    killer = setTimeout(() => {
+      timedOut = true;
+      proc.kill('SIGKILL');
+      resolve('timeout');
+    }, timeoutMs);
+  });
+
+  const drained = Promise.all([readAll(proc.stdout), readAll(proc.stderr), proc.exited]);
 
   try {
-    const [stdout, stderr] = await Promise.all([readAll(proc.stdout), readAll(proc.stderr)]);
-    const code = await proc.exited;
+    const settled = await Promise.race([drained, expired]);
+    if (settled === 'timeout') {
+      return {
+        argv,
+        code: -1,
+        stdout: '',
+        stderr: 'timed out',
+        timedOut: true,
+        durationMs: Date.now() - startedAt,
+      };
+    }
+    const [stdout, stderr, code] = settled;
     return { argv, code, stdout, stderr, timedOut, durationMs: Date.now() - startedAt };
   } finally {
     clearTimeout(killer);

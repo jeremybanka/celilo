@@ -88,8 +88,11 @@ describe('§7.4 — no write path exists', () => {
 describe('§7.3 — unreachable is UNKNOWN, never a failure of the run', () => {
   test('no celilo, no cache: unknown, not a fault', async () => {
     const findings = await fleetRung([localOk], deps('', 127));
-    expect(findings[0]?.severity).toBe('info');
-    expect(findings[0]?.title).toContain('unknown');
+    // WARN: every local rung passing while the fleet is unknown is not an
+    // all-clear, and reporting it at info let the headline say "No failing
+    // rung" over a genuine blind spot.
+    expect(findings[0]?.severity).toBe('warn');
+    expect(findings[0]?.title).toContain('UNKNOWN');
     expect(findings[0]?.detail).toContain('Unknown, not green');
     expect(findings[0]?.detail).toContain('does NOT fail the run');
   });
@@ -109,7 +112,7 @@ describe('§7.3 — unreachable is UNKNOWN, never a failure of the run', () => {
     const findings = await fleetRung([localOk], deps('', 127, { readCache: () => cache }));
     // Cached data is evidence about the PAST. It must not read as a live
     // all-clear, so reachability stays false and the verdict stays unknown.
-    expect(findings[0]?.title).toContain('unknown');
+    expect(findings[0]?.title).toContain('UNKNOWN');
     expect(findings[0]?.detail).toContain('3 hour(s) old');
   });
 

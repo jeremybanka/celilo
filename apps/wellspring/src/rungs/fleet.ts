@@ -100,7 +100,10 @@ export async function fetchAlerts(deps: FleetDeps): Promise<FleetAlert[] | null>
   const endpoint = deps.endpoint ?? DEFAULT_ENDPOINT;
   const result = await deps.run(
     ['celilo', '--remote', endpoint, ...FLEET_COMMAND],
-    deps.deadline.clamp(8000),
+    // Deliberately short. This is the only probe that leaves the machine over
+    // ssh, it is opportunistic by design, and it degrades to cache — so waiting
+    // on it is the worst trade in the run.
+    deps.deadline.clamp(4000),
   );
   if (result.code !== 0) return null;
   return parseAlerts(result.stdout);
@@ -231,8 +234,12 @@ export async function fleetRung(
         finding({
           rung: RUNG,
           key,
-          severity: 'info',
-          title: 'Fleet health is unknown — celilo could not be reached',
+          // WARN, not info. Every local rung passing while the fleet is
+          // unknown is not an all-clear — it is an all-clear about the half of
+          // the picture this machine can see. Reporting it at info let the
+          // headline say "No failing rung" over a genuine blind spot.
+          severity: 'warn',
+          title: 'Fleet health is UNKNOWN — celilo could not be reached',
           detail: `No local rung is failing, and celilo did not answer, so this run cannot say anything about the fleet.${age || ' No cached data either.'} Unknown, not green. This does NOT fail the run.`,
           remediation: `celilo api grant wellspring --key <pubkey> --can alerts:list   # run on celilo-mgr, then: celilo --remote ${deps.endpoint ?? DEFAULT_ENDPOINT} alerts list --json`,
         }),

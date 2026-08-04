@@ -159,7 +159,17 @@ function render(report: Report): string {
     }
     lines.push('');
   } else {
-    lines.push('No failing rung.', '');
+    // "No failing rung" alone overstates it when something is unknown: an
+    // unknown is not a pass, and the report must not read as an all-clear
+    // about a picture it only half has.
+    const unknowns = report.findings.filter((f) => f.severity === 'warn');
+    lines.push(
+      unknowns.length === 0
+        ? 'No failing rung.'
+        : `No failing rung — but ${unknowns.length} thing(s) could not be established:`,
+      ...unknowns.map((f) => `    ? [${f.rung}] ${f.title}`),
+      '',
+    );
   }
 
   for (const f of report.findings) {

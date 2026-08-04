@@ -192,6 +192,11 @@ export function WatchTui(): ReactElement {
         <Text color="red">
           FIX FIRST [{report.rootCause.rung}] {report.rootCause.title}
         </Text>
+      ) : report.findings.some((f) => f.severity === 'warn') ? (
+        <Text color="yellow">
+          No failing rung — but {report.findings.filter((f) => f.severity === 'warn').length}{' '}
+          thing(s) could not be established
+        </Text>
       ) : (
         <Text color="green">No failing rung.</Text>
       )}

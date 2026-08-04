@@ -69,7 +69,9 @@ describe('one evaluation, several views', () => {
     // --json. A `.filter(` over findings here is how the two surfaces drift.
     const tui = source('watch.tsx');
     expect(tui).toMatch(/report\.findings\.map\(/);
-    expect(tui).not.toMatch(/report\.findings\.filter\(/);
+    // The LIST must be an unfiltered map. Counting warns for the header is a
+    // different thing, so the ban is on a filtered list, not on filter itself.
+    expect(tui).not.toMatch(/report\.findings\.filter\([^)]*\)\.map\(/);
   });
 
   test('the rendered report reads the same fields as --json', () => {
