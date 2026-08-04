@@ -13,13 +13,14 @@ import { Deadline, run } from './exec';
 import { type Finding, RUNGS } from './findings';
 import { applySuppression, isActionable, rootCause } from './ladder';
 import { appRung, postureRung } from './rungs/app';
+import { cachePath, fleetRung, readCacheFile, writeCacheFile } from './rungs/fleet';
 import { addressFindings, linkFindings } from './rungs/local';
 import { overlayRung } from './rungs/overlay';
 import { captiveRung, gatewayRung, transitRung } from './rungs/path';
 import { resolutionRung } from './rungs/resolution';
 import { resolverRung } from './rungs/resolver';
 import { readSystemState } from './state';
-import { isSilenced, loadStore, observe, saveStore } from './store';
+import { defaultStorePath, isSilenced, loadStore, observe, saveStore } from './store';
 
 /** Total run budget. Every probe timeout is clamped to what remains of it. */
 const RUN_BUDGET_MS = 30_000;
@@ -61,6 +62,17 @@ export async function runReport(budgetMs = RUN_BUDGET_MS): Promise<Report> {
     ...posture,
   ].sort((a, b) => RUNGS.indexOf(a.rung) - RUNGS.indexOf(b.rung));
 
+  // The fleet rung interprets every rung below it, so it runs last and is
+  // given their findings.
+  const cache = cachePath(defaultStorePath());
+  raw.push(
+    ...(await fleetRung(raw, {
+      ...deps,
+      readCache: () => readCacheFile(cache),
+      writeCache: (c) => writeCacheFile(cache, c),
+    })),
+  );
+
   // §5: fold this run into the local store (for the grace window), apply
   // suppression, and drop anything the operator has silenced.
   const now = Date.now();
@@ -92,6 +104,7 @@ export async function runReport(budgetMs = RUN_BUDGET_MS): Promise<Report> {
       'captive',
       'app',
       'posture',
+      'fleet',
     ],
     findings,
   };
@@ -103,7 +116,7 @@ function render(report: Report): string {
   const suppressedCount = report.findings.filter((f) => f.suppressedBy !== null).length;
   const lines = [
     `wellspring — ${report.generatedAt}`,
-    `rungs evaluated: ${report.rungsEvaluated.join(', ')} (the fleet rung is not built yet — treat it as unknown, not green)`,
+    `rungs evaluated: ${report.rungsEvaluated.join(', ')} every rung is built`,
     '',
   ];
 

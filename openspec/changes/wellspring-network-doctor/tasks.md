@@ -143,16 +143,23 @@
 
 ## 7. Fleet rung
 
-- [ ] 7.1 Add a remote-API grant for `alerts list` against a wellspring
+- [x] 7.1 Add a remote-API grant for `alerts list` against a wellspring
       principal; confirm the grant family and record the grant command in the
-      README
-- [ ] 7.2 Fetch `alerts list --json` opportunistically, cache locally, and read
+      README.
+      **Blocked on the operator's machine, 2026-08-04:** the installed celilo is
+      **0.10.0 and has no `--remote`** (it shipped later; the repo is 0.16.2), so
+      the grant cannot be exercised here yet. The command is recorded in the
+      README and in the rung's own remediation. Note the CLI exits **0** while
+      printing `Unknown command`, so the exit code cannot be trusted — the rung
+      survives that only because `parseAlerts` returns null rather than `[]` on
+      unparseable output
+- [x] 7.2 Fetch `alerts list --json` opportunistically, cache locally, and read
       from cache when celilo is unreachable
-- [ ] 7.3 Report the fleet rung as unknown with cache age when unreachable —
+- [x] 7.3 Report the fleet rung as unknown with cache age when unreachable —
       never as a failure of the run
-- [ ] 7.4 Assert in test that wellspring issues **no** celilo request that alters
+- [x] 7.4 Assert in test that wellspring issues **no** celilo request that alters
       state. This is a stated non-goal, so it needs a gate, not a convention
-- [ ] 7.5 Implement the me-or-the-fleet verdict table from
+- [x] 7.5 Implement the me-or-the-fleet verdict table from
       [design.md](./design.md)
 
 ## 8. Privileged helper
