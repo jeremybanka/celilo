@@ -6,19 +6,19 @@
 
 ## 1. The quick tier
 
-- [ ] 1.1 Split `gatewayRung` into its state-only half (default route present,
+- [x] 1.1 Split `gatewayRung` into its state-only half (default route present,
       ARP-cache resolution) and its probing half. `linkFindings`,
       `addressFindings`, `resolverRung` and `overlayFindings` are already pure
       over `SystemState`; `postureRung` runs only local commands and is quick
       despite being async
-- [ ] 1.2 Add a `quick` evaluation to `runReport` that runs only those, and add
+- [x] 1.2 Add a `quick` evaluation to `runReport` that runs only those, and add
       `rungsEvaluated` / `rungsSkipped` to the report so the distinction is in
       the data rather than inferred by a surface
-- [ ] 1.3 `ws --quick` — useful on its own as a sub-second `ws`
-- [ ] 1.4 Test that the quick evaluation issues NO off-host probe. Assert on the
+- [x] 1.3 `ws --quick` — useful on its own as a sub-second `ws`
+- [x] 1.4 Test that the quick evaluation issues NO off-host probe. Assert on the
       commands actually spawned, not on the absence of a finding — a rung that
       probes and discards the result would pass the weaker check
-- [ ] 1.5 Test that the quick evaluation still produces the configuration
+- [x] 1.5 Test that the quick evaluation still produces the configuration
       findings that have caught real faults: the DHCP divergence, the
       overlay-supplied resolver outranking the configured one, a tunnel down,
       and `wg-quick` imposing a resolver

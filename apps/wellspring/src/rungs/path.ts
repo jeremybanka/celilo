@@ -68,8 +68,19 @@ export const DEFAULT_TRANSIT_TARGETS: readonly TransitTarget[] = [
 export const CAPTIVE_URL = 'http://captive.apple.com/hotspot-detect.html';
 export const CAPTIVE_EXPECT = 'Success';
 
-/** §4.3 — the default gateway, resolved at layer 2 and depth-probed. */
-export async function gatewayRung(state: SystemState, deps: PathDeps): Promise<Finding[]> {
+/**
+ * §4.3, the half that costs nothing: is there a default route, and does the
+ * gateway resolve at layer 2?
+ *
+ * Split out so the quick tier can run it. `arp -n` READS THE CACHE — it does
+ * not send a request — so this issues no traffic, while still catching the two
+ * gateway faults that matter most: no default route at all, and an address
+ * nothing on the segment answers for.
+ */
+export async function gatewayConfigFindings(
+  state: SystemState,
+  deps: PathDeps,
+): Promise<Finding[]> {
   const physical = physicalDefaultRoute(state.routes);
   if (!physical) {
     return [
@@ -114,9 +125,19 @@ export async function gatewayRung(state: SystemState, deps: PathDeps): Promise<F
     );
   }
 
-  // Depth-probed. A gateway that drops ICMP is extremely common and must not
-  // be reported as down for it — hence L4 against a port routers usually hold
-  // open, and no verdict from ICMP alone.
+  return findings;
+}
+
+/** §4.3, the half that probes. Depth-probed; not part of the quick tier. */
+export async function gatewayProbeFindings(state: SystemState, deps: PathDeps): Promise<Finding[]> {
+  const physical = physicalDefaultRoute(state.routes);
+  if (!physical) return [];
+  const gateway = physical.gateway;
+  const findings: Finding[] = [];
+
+  // A gateway that drops ICMP is extremely common and must not be reported as
+  // down for it — hence L4 against a port routers usually hold open, and no
+  // verdict from ICMP alone.
   const [l3, l4] = await Promise.all([
     icmpProbe(deps.run, gateway, deps.deadline.clamp(PROBE_TIMEOUT_MS.icmp)),
     tcpProbe(deps.run, gateway, 53, deps.deadline.clamp(PROBE_TIMEOUT_MS.tcp)),
@@ -140,6 +161,15 @@ export async function gatewayRung(state: SystemState, deps: PathDeps): Promise<F
     }),
   );
   return findings;
+}
+
+/** The whole gateway rung: configuration plus probes. */
+export async function gatewayRung(state: SystemState, deps: PathDeps): Promise<Finding[]> {
+  const [config, probes] = await Promise.all([
+    gatewayConfigFindings(state, deps),
+    gatewayProbeFindings(state, deps),
+  ]);
+  return [...config, ...probes];
 }
 
 /**

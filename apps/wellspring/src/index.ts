@@ -1,28 +1,60 @@
 /**
  * `ws` — the entry point.
  *
- * Phase 1 §1–§3 only: the depth primitive and the overlay / resolver /
- * resolution rungs, which are the rungs a WireGuard rollout turns red. The
- * remaining rungs (§4), the suppression pass (§5) and the real report and TUI
- * (§6) are not built yet, so this prints findings in rung order with no
- * suppression applied and says so.
+ * Two evaluation tiers. The QUICK one runs only what is answerable from state
+ * already read — no probe leaves the host, and it costs milliseconds. The full
+ * one adds everything that talks to something. Both produce the same `Report`,
+ * and the report names what it did NOT evaluate, because that is the only way a
+ * surface can be honest about its coverage.
  */
 
 import { ACTION_LEGEND, type Action, actionFor, actionMarker } from './actions';
 import { type WellspringConfig, loadConfig } from './config';
 import { explainDepths } from './depth';
-import { Deadline, run } from './exec';
+import { type CommandRunner, Deadline, run as systemRun } from './exec';
 import { type Finding, RUNGS } from './findings';
 import { applySuppression, isActionable, rootCause } from './ladder';
 import { appRung, postureRung } from './rungs/app';
 import { cachePath, fleetRung, readCacheFile, writeCacheFile } from './rungs/fleet';
 import { addressFindings, linkFindings } from './rungs/local';
-import { overlayRung } from './rungs/overlay';
-import { captiveRung, gatewayRung, transitRung } from './rungs/path';
+import { egressIdentityFinding, overlayFindings } from './rungs/overlay';
+import {
+  captiveRung,
+  gatewayConfigFindings,
+  gatewayProbeFindings,
+  transitRung,
+} from './rungs/path';
 import { resolutionRung } from './rungs/resolution';
 import { resolverRung } from './rungs/resolver';
 import { readSystemState } from './state';
 import { defaultStorePath, isSilenced, loadStore, observe, saveStore } from './store';
+
+/**
+ * What the quick tier covers, and what it does not.
+ *
+ * The split is not arbitrary and it is not even: everything in QUICK is
+ * answerable from configuration already read, at a cost of milliseconds and no
+ * traffic. Everything in PROBING leaves the host. Naming both, in the report,
+ * is what lets a surface say honestly what it did not look at.
+ */
+export const QUICK_RUNGS = [
+  'link',
+  'address',
+  'gateway (config)',
+  'overlay (config)',
+  'resolver',
+  'posture',
+] as const;
+
+export const PROBING_RUNGS = [
+  'gateway (probes)',
+  'overlay (egress)',
+  'resolution',
+  'transit',
+  'captive',
+  'app',
+  'fleet',
+] as const;
 
 /** Total run budget. Every probe timeout is clamped to what remains of it. */
 const RUN_BUDGET_MS = 30_000;
@@ -30,8 +62,19 @@ const RUN_BUDGET_MS = 30_000;
 export interface Report {
   version: 1;
   generatedAt: string;
-  /** Rungs this build actually evaluates. Absent rungs are absent, not green. */
+  /** Rungs this run actually evaluated. Absent rungs are absent, not green. */
   rungsEvaluated: readonly string[];
+  /**
+   * Rungs this run did NOT evaluate, and why they were skipped.
+   *
+   * In the report DATA rather than inferred by a surface, because the one thing
+   * every surface must be able to say honestly is what it did not look at. A
+   * quick run that rendered like a full one would assert five rungs it never
+   * ran — at the surface glanced at most often and read fastest.
+   */
+  rungsSkipped: readonly string[];
+  /** True when only the no-cost rungs ran. */
+  quick: boolean;
   /** The lowest failing rung — the one thing to fix. Null when nothing fails. */
   rootCause: Finding | null;
   findings: Finding[];
@@ -50,6 +93,15 @@ export type ProgressEvent = { rung: string; phase: 'start' | 'done' };
 export interface ReportOptions {
   budgetMs?: number;
   config?: WellspringConfig;
+  /**
+   * Run ONLY the rungs answerable from already-collected state, issuing no
+   * probe that leaves the host. Sub-second, and enough for every fault this
+   * tool has caught in practice — all of which were configuration
+   * disagreements.
+   */
+  quick?: boolean;
+  /** Injected for tests, which assert on the commands actually spawned. */
+  run?: CommandRunner;
   /** Pass one in to be able to cut the run short — see `Deadline.expire()`. */
   deadline?: Deadline;
   onProgress?: (event: ProgressEvent) => void;
@@ -58,6 +110,8 @@ export interface ReportOptions {
 export async function runReport(options: ReportOptions | number = {}): Promise<Report> {
   const opts: ReportOptions = typeof options === 'number' ? { budgetMs: options } : options;
   const config = opts.config ?? loadConfig().config;
+  const run = opts.run ?? systemRun;
+  const quick = opts.quick === true;
   const deadline = opts.deadline ?? Deadline.in(opts.budgetMs ?? config.runBudgetMs);
   const notify = opts.onProgress ?? (() => {});
 
@@ -87,40 +141,58 @@ export async function runReport(options: ReportOptions | number = {}): Promise<R
     staleHandshakeSec: config.staleHandshakeSec,
   };
 
-  const [overlay, resolution, gateway, transit, captive, app, posture] = await Promise.all([
-    step('overlay', () => overlayRung(state, deps)),
-    step('resolution', () => resolutionRung(state, deps)),
-    step('gateway', () => gatewayRung(state, deps)),
-    step('transit', () => transitRung(state, deps)),
-    step('captive', () => captiveRung(deps)),
-    step('app', () => appRung(deps)),
+  // The quick tier: everything answerable from state already collected, plus
+  // the two rungs whose commands read local tables (`arp` reads the cache, it
+  // does not send a request; `socketfilterfw`/`pfctl` are local). No probe here
+  // leaves the host.
+  const [gatewayConfig, posture] = await Promise.all([
+    step('gateway', () => gatewayConfigFindings(state, deps)),
     step('posture', () => postureRung(deps)),
   ]);
-  const raw = [
+  const quickFindings = [
     ...linkFindings(state),
     ...addressFindings(state),
-    ...gateway,
-    ...overlay,
+    ...gatewayConfig,
+    ...overlayFindings(state),
     ...resolverRung(state),
-    ...resolution,
-    ...transit,
-    ...captive,
-    ...app,
     ...posture,
-  ].sort((a, b) => RUNGS.indexOf(a.rung) - RUNGS.indexOf(b.rung));
+  ];
 
-  // The fleet rung interprets every rung below it, so it runs last and is
-  // given their findings.
-  const cache = cachePath(defaultStorePath());
-  raw.push(
-    ...(await step('fleet', () =>
-      fleetRung(raw, {
-        ...deps,
-        readCache: () => readCacheFile(cache),
-        writeCache: (c) => writeCacheFile(cache, c),
-      }),
-    )),
-  );
+  const raw = [...quickFindings];
+
+  if (!quick) {
+    const [gatewayProbes, egress, resolution, transit, captive, app] = await Promise.all([
+      step('gateway', () => gatewayProbeFindings(state, deps)),
+      step('overlay', () => egressIdentityFinding(state, deps)),
+      step('resolution', () => resolutionRung(state, deps)),
+      step('transit', () => transitRung(state, deps)),
+      step('captive', () => captiveRung(deps)),
+      step('app', () => appRung(deps)),
+    ]);
+    raw.push(
+      ...gatewayProbes,
+      ...(egress ? [egress] : []),
+      ...resolution,
+      ...transit,
+      ...captive,
+      ...app,
+    );
+
+    // The fleet rung interprets every rung below it, so it runs last and is
+    // given their findings.
+    const cache = cachePath(defaultStorePath());
+    raw.push(
+      ...(await step('fleet', () =>
+        fleetRung(raw, {
+          ...deps,
+          readCache: () => readCacheFile(cache),
+          writeCache: (c) => writeCacheFile(cache, c),
+        }),
+      )),
+    );
+  }
+
+  raw.sort((a, b) => RUNGS.indexOf(a.rung) - RUNGS.indexOf(b.rung));
 
   // §5: fold this run into the local store (for the grace window), apply
   // suppression, and drop anything the operator has silenced.
@@ -149,19 +221,9 @@ export async function runReport(options: ReportOptions | number = {}): Promise<R
     generatedAt: new Date().toISOString(),
     actions,
     rootCause: rootCause(findings),
-    rungsEvaluated: [
-      'link',
-      'address',
-      'gateway',
-      'overlay',
-      'resolver',
-      'resolution',
-      'transit',
-      'captive',
-      'app',
-      'posture',
-      'fleet',
-    ],
+    quick,
+    rungsEvaluated: quick ? QUICK_RUNGS : [...QUICK_RUNGS, ...PROBING_RUNGS],
+    rungsSkipped: quick ? PROBING_RUNGS : [],
     findings,
   };
 }
@@ -172,7 +234,10 @@ function render(report: Report): string {
   const suppressedCount = report.findings.filter((f) => f.suppressedBy !== null).length;
   const lines = [
     `wellspring — ${report.generatedAt}`,
-    `rungs evaluated: ${report.rungsEvaluated.join(', ')} every rung is built`,
+    `evaluated: ${report.rungsEvaluated.join(', ')}`,
+    ...(report.rungsSkipped.length > 0
+      ? [`NOT evaluated: ${report.rungsSkipped.join(', ')} — unknown, not green`]
+      : []),
     '',
   ];
 
@@ -192,10 +257,13 @@ function render(report: Report): string {
     // unknown is not a pass, and the report must not read as an all-clear
     // about a picture it only half has.
     const unknowns = report.findings.filter((f) => f.severity === 'warn');
+    const partial = report.rungsSkipped.length > 0;
     lines.push(
       unknowns.length === 0
-        ? 'No failing rung.'
-        : `No failing rung — but ${unknowns.length} thing(s) could not be established:`,
+        ? partial
+          ? `No failing rung in what was evaluated — ${report.rungsSkipped.length} rung(s) were NOT run.`
+          : 'No failing rung.'
+        : `No failing rung in what was evaluated — but ${unknowns.length} thing(s) could not be established:`,
       ...unknowns.map((f) => `    ? [${f.rung}] ${f.title}`),
       '',
     );
@@ -267,7 +335,7 @@ if (import.meta.main) {
 
   if (process.argv.includes('undo')) {
     const { undoLast, undoPath } = await import('./actions');
-    const result = await undoLast(run, undoPath(defaultStorePath()));
+    const result = await undoLast(systemRun, undoPath(defaultStorePath()));
     process.stdout.write(`${result.ok ? `undone: ${result.message}` : result.message}\n`);
     process.exit(result.ok ? 0 : 1);
   }
@@ -294,7 +362,10 @@ if (import.meta.main) {
     process.stderr.write(`config: ${problem}\n`);
   }
 
-  const report = await runReport({ config: loaded.config });
+  const report = await runReport({
+    config: loaded.config,
+    quick: process.argv.includes('--quick'),
+  });
   const wantsJson = process.argv.includes('--json');
   process.stdout.write(wantsJson ? `${JSON.stringify(report, null, 2)}\n` : `${render(report)}\n`);
   process.exit(report.findings.some((f) => f.severity === 'fault') ? 1 : 0);
