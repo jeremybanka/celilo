@@ -1,0 +1,4 @@
+en0: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500
+	ether 02:00:00:00:00:aa
+	media: autoselect (<unknown type>)
+	status: inactive

@@ -1,0 +1,5 @@
+en0: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500
+	ether 02:00:00:00:00:aa
+	inet 169.254.113.7 netmask 0xffff0000 broadcast 169.254.255.255
+	media: autoselect
+	status: active

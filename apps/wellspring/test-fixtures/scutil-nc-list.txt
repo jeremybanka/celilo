@@ -1,0 +1,4 @@
+Available network connection services in the current set (*=enabled):
+* (Disconnected)   6C1A9E42-3B77-4E10-9C55-1D0F2A6B84E1 VPN (com.wireguard.macos) "overlay-remote"                 [VPN:com.wireguard.macos]
+* (Disconnected)   9F30B5D8-14C6-4A29-B7E3-52C8017DA96B VPN (io.tailscale.ipn.macos) "MeshVPN"                      [VPN:io.tailscale.ipn.macos]
+* (Connected)      2A7E64C0-8D51-4F3B-A0C9-73B1E5D2F408 VPN (com.wireguard.macos) "overlay-local"                  [VPN:com.wireguard.macos]

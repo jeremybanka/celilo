@@ -1,0 +1,15 @@
+
+; <<>> DiG 9.10.6 <<>> @203.0.113.13 host.overlay.example A +time=2 +tries=1
+; (1 server found)
+;; global options: +cmd
+;; Got answer:
+;; ->>HEADER<<- opcode: QUERY, status: SERVFAIL, id: 5512
+;; flags: qr rd ra tc; QUERY: 1, ANSWER: 0, AUTHORITY: 0, ADDITIONAL: 1
+
+;; QUESTION SECTION:
+;host.overlay.example.		IN	A
+
+;; Query time: 2003 msec
+;; SERVER: 203.0.113.13#53(203.0.113.13)
+;; WHEN: Tue Aug 04 13:41:04 PDT 2026
+;; MSG SIZE  rcvd: 40

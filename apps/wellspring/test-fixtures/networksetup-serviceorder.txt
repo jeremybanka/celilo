@@ -1,0 +1,19 @@
+An asterisk (*) denotes that a network service is disabled.
+(1) USB-C LAN
+(Hardware Port: USB-C LAN, Device: en7)
+
+(2) Thunderbolt Bridge
+(Hardware Port: Thunderbolt Bridge, Device: bridge0)
+
+(3) Wi-Fi
+(Hardware Port: Wi-Fi, Device: en0)
+
+(4) overlay-remote
+(Hardware Port: com.wireguard.macos, Device: )
+
+(5) MeshVPN
+(Hardware Port: io.tailscale.ipn.macos, Device: )
+
+(6) overlay-local
+(Hardware Port: com.wireguard.macos, Device: )
+

@@ -1,0 +1,129 @@
+/**
+ * §5.5 — the local alert store.
+ *
+ * Keeps `ack`, `silence` and `resolve` distinct, per celilo's alerting
+ * semantics, because collapsing them loses the operator's actual intent:
+ *
+ * - **ack** — "I have seen this and I am dealing with it." Stops it leading the
+ *   report; does NOT stop it being a fault.
+ * - **silence** — "do not tell me about this until <when>." Time-bounded on
+ *   purpose: an unbounded silence is how a real fault disappears forever.
+ * - **resolve** — "this is fixed." If it recurs it comes back as new, with a
+ *   fresh `firstSeen`, so the grace window applies again.
+ *
+ * It also carries `firstSeen`, which is what makes §5.4's grace window possible
+ * at all — the only piece of history wellspring keeps, and the reason it can be
+ * a file rather than a database.
+ */
+
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+export interface StoredFinding {
+  /** Epoch ms when this key was first observed in a run that still shows it. */
+  firstSeen: number;
+  /** Epoch ms of the most recent run that observed it. */
+  lastSeen: number;
+  acknowledgedAt?: number;
+  /** Epoch ms until which this key is silenced. Always bounded. */
+  silencedUntil?: number;
+  resolvedAt?: number;
+}
+
+export interface Store {
+  version: 1;
+  findings: Record<string, StoredFinding>;
+}
+
+const EMPTY: Store = { version: 1, findings: {} };
+
+export function defaultStorePath(): string {
+  return join(homedir(), '.local', 'state', 'wellspring', 'findings.json');
+}
+
+/** I/O — never throws. An unreadable or corrupt store is an empty one. */
+export function loadStore(path: string = defaultStorePath()): Store {
+  try {
+    const parsed = JSON.parse(readFileSync(path, 'utf-8')) as Store;
+    if (parsed.version !== 1 || typeof parsed.findings !== 'object') return { ...EMPTY };
+    return parsed;
+  } catch {
+    // No store yet, or one written by a version that shaped it differently.
+    // Losing history degrades the grace window; it never breaks a run.
+    return { ...EMPTY };
+  }
+}
+
+/** I/O — best effort. A store that cannot be written must not fail the run. */
+export function saveStore(store: Store, path: string = defaultStorePath()): boolean {
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, `${JSON.stringify(store, null, 2)}\n`, { mode: 0o600 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * PURE — fold this run's keys into the store.
+ *
+ * A key absent from this run keeps its record (so a flapping fault does not
+ * reset its `firstSeen` every time it blinks) but is not touched. A key that
+ * was resolved and has come back gets a fresh `firstSeen`, so the grace window
+ * applies to the recurrence rather than to the original sighting.
+ */
+export function observe(store: Store, keys: readonly string[], nowMs: number): Store {
+  const findings: Record<string, StoredFinding> = { ...store.findings };
+  for (const key of keys) {
+    const prior = findings[key];
+    if (!prior || prior.resolvedAt !== undefined) {
+      findings[key] = { firstSeen: nowMs, lastSeen: nowMs };
+      continue;
+    }
+    findings[key] = { ...prior, lastSeen: nowMs };
+  }
+  return { version: 1, findings };
+}
+
+/** PURE — is this key currently silenced? */
+export function isSilenced(store: Store, key: string, nowMs: number): boolean {
+  const until = store.findings[key]?.silencedUntil;
+  return until !== undefined && until > nowMs;
+}
+
+/** PURE — has the operator acknowledged this key? */
+export function isAcknowledged(store: Store, key: string): boolean {
+  return store.findings[key]?.acknowledgedAt !== undefined;
+}
+
+/** PURE — "I have seen it." Does not stop it being a fault. */
+export function acknowledge(store: Store, key: string, nowMs: number): Store {
+  const prior = store.findings[key] ?? { firstSeen: nowMs, lastSeen: nowMs };
+  return {
+    version: 1,
+    findings: { ...store.findings, [key]: { ...prior, acknowledgedAt: nowMs } },
+  };
+}
+
+/**
+ * PURE — "do not tell me until then." Bounded by requirement: an unbounded
+ * silence is indistinguishable from deleting the check.
+ */
+export function silence(store: Store, key: string, untilMs: number, nowMs: number): Store {
+  const prior = store.findings[key] ?? { firstSeen: nowMs, lastSeen: nowMs };
+  return {
+    version: 1,
+    findings: { ...store.findings, [key]: { ...prior, silencedUntil: untilMs } },
+  };
+}
+
+/** PURE — "this is fixed." A recurrence returns as new. */
+export function resolve(store: Store, key: string, nowMs: number): Store {
+  const prior = store.findings[key] ?? { firstSeen: nowMs, lastSeen: nowMs };
+  return {
+    version: 1,
+    findings: { ...store.findings, [key]: { ...prior, resolvedAt: nowMs } },
+  };
+}

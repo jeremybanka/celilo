@@ -1,0 +1,10 @@
+interface: utun7
+  public key: PUBLICkeyCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC=
+  private key: (hidden)
+  listening port: 51820
+
+peer: PEERkeyDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD=
+  endpoint: 198.51.100.9:51820
+  allowed ips: 203.0.113.128/25
+  latest handshake: 4 hours, 6 minutes, 31 seconds ago
+  transfer: 0 B received, 148 B sent

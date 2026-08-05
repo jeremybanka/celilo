@@ -1,0 +1,11 @@
+interface: utun4
+  public key: PUBLICkeyAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+  private key: (hidden)
+  listening port: 63668
+
+peer: PEERkeyBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=
+  endpoint: 192.0.2.254:51820
+  allowed ips: 203.0.113.0/24, 203.0.113.32/27, 203.0.113.64/27, 198.51.100.0/24, 203.0.113.128/25
+  latest handshake: 34 seconds ago
+  transfer: 68.46 KiB received, 46.54 KiB sent
+  persistent keepalive: every 25 seconds
