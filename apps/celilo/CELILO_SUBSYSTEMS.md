@@ -92,7 +92,7 @@ Module hooks reach a remote box ONLY through these typed primitives
 - **`runAppCommand` / `runAppCommandWithSecret`** — escape-hatch on-box command; the secret variant feeds the secret on **stdin** (`$SECRET`), never argv.
 - **`streamBackup` / `streamRestore` / `fetchFile` / `pushFile`** — binary-safe streaming via local shell redirect/pipe.
 - **`waitFor`** — predicate-poll combinator.
-- **`applyRenderedConfig`** — converge: write rendered config → validate → apply → rollback (one round-trip). Used by caddy (Caddyfile), knot (views), iptables (ruleset).
+- **`applyRenderedConfig`** — converge: write rendered config → validate → apply → rollback (one round-trip). Used by caddy (Caddyfile), knot (views), iptables (ruleset). On success it RETAINS the file it replaced as `<path>.celilo-prev` — the durable "what celilo last rendered" record a whole-file converge diffs against.
 - **`installAuthorizedKey`** — ONE-TIME credential bootstrap for an off-fleet account: `ssh-copy-id` under a password taken from the child ENV (`SSH_ASKPASS_REQUIRE=force`, so no `sshpass` dependency and the password never lands in a command string). Idempotent; used by `external_web` onboarding so every later publish is key-based.
 - **`tailLog` / `grepLog`** — journald reads (regex / ignoreCase).
 
@@ -112,10 +112,28 @@ runner seam (`execRunner` real / `createMockRunner` for tests) lives in
   (`renderRuleset`): registry + firewall state → a complete `iptables-restore`
   file. Default-DROP FORWARD + established/related + egress + the coarse
   zone-tier matrix (dmz→app, app→secure from `network.<zone>.subnet`) + per-service DNAT allows.
+  Egress permission and egress TRANSLATION are emitted together or neither: a
+  blanket `-o <wan>` MASQUERADE on a leaf, one `-s <zone> -o <uplink>` rule per
+  zone on a DOWNSTREAM firewall (no external edge). An upstream does not
+  translate on a downstream firewall's behalf.
 - **Converge** — `modules/iptables/scripts/firewall-functions.ts` (`converge`):
-  `exposeService`/`unexposeService` register into the store, then render + apply
-  atomically via `applyRenderedConfig` (`iptables-restore`). Replaces the old
-  per-rule `iptables -A`; the registry (not `iptables -L`) is the source of truth.
+  `exposeService`/`unexposeService` register into the store, then render, CHECK,
+  DIFF, and only then apply atomically via `applyRenderedConfig`
+  (`iptables-restore`). Replaces the old per-rule `iptables -A`; the registry
+  (not `iptables -L`) is the source of truth. It does NOT apply unconditionally:
+  a failing check or an unexplainable removal throws, leaving the working
+  ruleset in place (`config.force` overrides, on the record).
+- **Render-time completeness checks (pure)** — `modules/iptables/scripts/ruleset-checks.ts`
+  (`checkRenderedSet`, `blockingFindings`, `formatConvergeRefusal`): the SEMANTIC
+  counterpart to `iptables-restore --test`, which only validates syntax. Reports
+  a zone permitted to egress with no translation covering it, a control plane
+  that cannot reach a zone it manages, and an unknown control plane (a warning,
+  distinct from "known and absent"). Runs under `config.dryRun` too.
+- **Pre-apply ruleset diff (pure)** — `modules/iptables/scripts/ruleset-diff.ts`
+  (`parseRuleset`, `diffRuleset`, `driftAgainstLive`, `snapshotCommand`,
+  `parseSnapshot`): what the converge would remove, and whether a registry change
+  explains it. Exact set algebra against the retained previous render, not a
+  heuristic. Live-vs-persisted drift is reported, never decided on.
 - **Trusted-source registry (desired state)** — `trusted_sources` DB table
   (migration `0016`) + `apps/celilo/src/services/trusted-sources.ts`
   (`buildTrustedSourceStore`, `composeTrustedSubnets`). The sibling primitive to

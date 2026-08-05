@@ -56,10 +56,26 @@ function memTrustedStore(registeredBy = 'wireguard'): TrustedSourceStore {
 function fwMock() {
   return createMockRunner([
     {
+      // The pre-apply snapshot read (openspec/changes/firewall-converge-safety):
+      // an empty box, so every converge here is a clean apply with no removals.
+      match: '#CELILO-SECTION',
+      result: {
+        ok: true,
+        stdout: [
+          '#CELILO-SECTION persisted',
+          '#CELILO-SECTION previous',
+          '#CELILO-PREV-PRESENT',
+          '#CELILO-SECTION live',
+        ].join('\n'),
+        stderr: '',
+      },
+    },
+    {
       match: 'ip -o addr show scope global',
       result: {
         ok: true,
-        stdout: '2: eth0 inet 192.168.0.254/24 scope global eth0\n3: eth1 inet 203.0.113.5/24 scope global eth1',
+        stdout:
+          '2: eth0 inet 192.168.0.254/24 scope global eth0\n3: eth1 inet 203.0.113.5/24 scope global eth1',
         stderr: '',
       },
     },

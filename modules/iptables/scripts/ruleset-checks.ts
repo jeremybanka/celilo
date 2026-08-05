@@ -1,0 +1,161 @@
+/**
+ * SEMANTIC validation of a rendered ruleset, run before it is applied
+ * (openspec/changes/firewall-converge-safety).
+ *
+ * The converge pipeline already validates the rendered set with
+ * `iptables-restore --test`. That checks SYNTAX. The ruleset that took the
+ * fleet offline was syntactically perfect — it simply did not say what it
+ * needed to say, so nothing failed and nothing rolled back. These checks are
+ * the semantic counterpart: they read the rendered text and ask whether the
+ * properties the fleet depends on actually survived the render.
+ *
+ * Pure (rendered text + the state it was rendered from → findings), so every
+ * finding is testable without a firewall, and so the same checks can run under
+ * `config.dryRun` — a preview that says "this would strand the control plane"
+ * is worth more than one that only prints rules the operator must read
+ * correctly.
+ */
+
+import type { FirewallRenderState } from './ruleset-renderer';
+
+export type FindingSeverity = 'error' | 'warning';
+
+export type FindingCode =
+  /** A zone is permitted to egress but nothing translates its source. */
+  | 'egress-without-translation'
+  /** celilo's control plane cannot reach a zone it manages. */
+  | 'control-plane-unreachable'
+  /** celilo's control-plane network could not be determined at all. */
+  | 'control-plane-unknown';
+
+export interface RenderFinding {
+  code: FindingCode;
+  /** `error` blocks the apply; `warning` is reported and applied. */
+  severity: FindingSeverity;
+  /** One line, interpretable without reading the rendered rules. */
+  message: string;
+  /** The subnets the finding is about — named so a refusal is actionable. */
+  subnets: string[];
+}
+
+/** Does the rendered text contain this exact rule line? */
+function hasRule(rendered: string, rule: string): boolean {
+  return rendered.split('\n').includes(rule);
+}
+
+/**
+ * Check a rendered ruleset against the properties the fleet depends on.
+ *
+ * Deliberately reads the rendered TEXT rather than re-deriving from `state`:
+ * the text is what will be applied, so a renderer bug is caught rather than
+ * reproduced.
+ */
+export function checkRenderedSet(rendered: string, state: FirewallRenderState): RenderFinding[] {
+  const findings: RenderFinding[] = [];
+  const tiers = state.zoneTiers ?? [];
+  const egressIface = state.egressIface ?? state.externalIface?.name;
+
+  // --- Permitted egress is translated egress ---
+  if (egressIface && hasRule(rendered, `-A FORWARD -o ${egressIface} -j ACCEPT`)) {
+    const blanket = hasRule(rendered, `-A POSTROUTING -o ${egressIface} -j MASQUERADE`);
+    const untranslated = blanket
+      ? []
+      : tiers
+          .filter(
+            (tier) =>
+              !hasRule(
+                rendered,
+                `-A POSTROUTING -s ${tier.subnet} -o ${egressIface} -j MASQUERADE`,
+              ),
+          )
+          .map((tier) => tier.subnet);
+
+    if (!blanket && tiers.length === 0) {
+      // Egress permitted, and not one zone known to translate for. Rendering
+      // this leaves every zone reaching the uplink with an un-SNAT'd source.
+      findings.push({
+        code: 'egress-without-translation',
+        severity: 'error',
+        message: `Egress is permitted out ${egressIface} but no zone subnets are configured, so no source translation was rendered — zone traffic would leave un-SNAT'd and never be answered.`,
+        subnets: [],
+      });
+    } else if (untranslated.length > 0) {
+      findings.push({
+        code: 'egress-without-translation',
+        severity: 'error',
+        message: `Egress is permitted out ${egressIface} for ${untranslated.join(', ')} but no POSTROUTING translation covers them — their traffic would leave with un-SNAT'd sources and never be answered.`,
+        subnets: untranslated,
+      });
+    }
+  }
+
+  // --- The control plane can still reach the zones it manages ---
+  if (!state.controlPlaneSubnet) {
+    // Distinct from "known and absent": celilo cannot check a reachability it
+    // cannot name, and rendering silently past that is how the control plane
+    // got cut off from every zone it manages.
+    findings.push({
+      code: 'control-plane-unknown',
+      severity: 'warning',
+      message:
+        "celilo's control-plane network is unknown, so control-plane reachability " +
+        'could not be checked against this ruleset.',
+      subnets: [],
+    });
+  } else {
+    const cp = state.controlPlaneSubnet;
+    const unreachable = tiers
+      .filter((tier) => !hasRule(rendered, `-A FORWARD -s ${cp} -d ${tier.subnet} -j ACCEPT`))
+      .map((tier) => tier.subnet);
+    if (unreachable.length > 0) {
+      findings.push({
+        code: 'control-plane-unreachable',
+        severity: 'error',
+        message: `The control plane (${cp}) has no rule reaching ${unreachable.join(', ')}. celilo drives every deploy over SSH from there, so applying this would disable the mechanism needed to repair it.`,
+        subnets: unreachable,
+      });
+    }
+  }
+
+  return findings;
+}
+
+export function blockingFindings(findings: RenderFinding[]): RenderFinding[] {
+  return findings.filter((f) => f.severity === 'error');
+}
+
+/**
+ * The refusal message.
+ *
+ * In the incident this change exists to prevent, the firewall said nothing and
+ * the failure surfaced two modules away as a DDNS timeout. So this names the
+ * firewall, the property that failed, and the subnets or rules involved — enough
+ * to act on without reading the live iptables state, and enough that a later
+ * refactor cannot quietly reduce it to "converge failed".
+ */
+export function formatConvergeRefusal(
+  firewallIp: string,
+  findings: RenderFinding[],
+  unattributable: string[],
+): string {
+  const lines = [
+    `Firewall converge REFUSED for ${firewallIp} — the rendered ruleset was not applied.`,
+  ];
+
+  for (const finding of findings) {
+    lines.push(`  [${finding.code}] ${finding.message}`);
+  }
+
+  if (unattributable.length > 0) {
+    lines.push(
+      `  [unattributable-removal] Applying this would remove ${unattributable.length} rule(s) that celilo did not author and no registry change explains:`,
+    );
+    for (const rule of unattributable) lines.push(`      ${rule}`);
+    lines.push(
+      '  Register them (exposeService / registerTrustedSource) so the renderer emits them, ' +
+        'or set `force` on the firewall config to apply anyway and record the removal.',
+    );
+  }
+
+  return lines.join('\n');
+}

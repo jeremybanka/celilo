@@ -300,6 +300,10 @@ export function runAppCommandWithSecret(
  * run `validate`; if that fails, restore the backup and stop (a broken config is
  * never activated) → run `apply`; if that fails, restore the backup. `{path}` in
  * `validate`/`apply` is substituted with the (escaped) target path.
+ *
+ * On success the replaced file is RETAINED as `<path>.celilo-prev` — a durable
+ * record of what celilo last rendered, so a caller that renders a complete
+ * config can tell a removal it authored from one it cannot explain.
  */
 export interface ApplyRenderedConfigOptions {
   /** Which box to write to. */
@@ -331,6 +335,7 @@ export function applyRenderedConfig(o: ApplyRenderedConfigOptions): RunResult {
   const runner = o.runner ?? execRunner;
   const q = shellEscape(o.path);
   const bak = shellEscape(`${o.path}.celilo-bak`);
+  const prev = shellEscape(`${o.path}.celilo-prev`);
   const validate = o.validate.replaceAll('{path}', q);
   const apply = o.apply.replaceAll('{path}', q);
   // One-shot script: backup → write (stdin) → validate → apply, restoring the
@@ -342,7 +347,12 @@ export function applyRenderedConfig(o: ApplyRenderedConfigOptions): RunResult {
     `if ! cat > ${q}; then echo CELILO_WRITE_FAILED >&2; exit 2; fi`,
     `if ! { ${validate} ; }; then cp -a ${bak} ${q} 2>/dev/null || rm -f ${q}; echo CELILO_VALIDATE_FAILED >&2; exit 3; fi`,
     `if ! { ${apply} ; }; then cp -a ${bak} ${q} 2>/dev/null || true; echo CELILO_APPLY_FAILED >&2; exit 4; fi`,
-    `rm -f ${bak}`,
+    // Keep the replaced file as `.celilo-prev` instead of deleting it. A caller
+    // that renders the COMPLETE config (the firewall's whole iptables table)
+    // needs to know what it last rendered to tell a removal that follows from a
+    // registry change from one it cannot explain — this makes that exact set
+    // algebra rather than a heuristic (openspec/changes/firewall-converge-safety, D6).
+    `mv -f ${bak} ${prev} 2>/dev/null || rm -f ${bak}`,
     'echo CELILO_APPLY_OK',
   ].join('\n');
   return remoteExec(o.target, script, { input: o.content, timeoutMs: o.timeoutMs }, runner);

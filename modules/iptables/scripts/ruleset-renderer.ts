@@ -34,8 +34,17 @@ export interface FirewallRenderState {
   natIp: string;
   /**
    * The detected external interface, or null when this firewall has no external
-   * edge (the upstream-delegation topology — external DNAT + MASQUERADE live at
-   * the leaf). Drives MASQUERADE and the interface-scoped external DNAT.
+   * edge (the upstream-delegation topology — the external DNAT lives at the
+   * leaf). Drives the blanket egress MASQUERADE and the interface-scoped
+   * external DNAT.
+   *
+   * This field selects WHICH translation is rendered, never WHETHER one is.
+   * It used to gate egress translation entirely, on the reasoning that with no
+   * external edge "upstream does it" — and that assumption took the fleet
+   * offline. An upstream only translates on this firewall's behalf if it can
+   * route back to the zone subnets; a consumer ISP router NATs its own LAN and
+   * knows nothing of them, so it silently blackholes every reply. A downstream
+   * firewall translates for itself — see the egress block in `renderRuleset`.
    */
   externalIface?: { name: string; ip: string } | null;
   /**
@@ -144,11 +153,7 @@ export function renderRuleset(forwards: PortForward[], state: FirewallRenderStat
     '-A FORWARD -m state --state ESTABLISHED,RELATED -j ACCEPT',
   ];
 
-  // Egress NAT: MASQUERADE only on the external edge (never inter-zone) — matches
-  // ensureEgressNat. Absent when there's no external interface (upstream does it).
-  if (state.externalIface) {
-    natLines.push(`-A POSTROUTING -o ${state.externalIface.name} -j MASQUERADE`);
-  }
+  const tiers = state.zoneTiers ?? [];
 
   // Egress: zones may initiate out to the internet — permitted via the egress
   // (default-route) interface. On a leaf that's the external iface; on a
@@ -157,9 +162,27 @@ export function renderRuleset(forwards: PortForward[], state: FirewallRenderStat
   const egressIface = state.egressIface ?? state.externalIface?.name;
   if (egressIface) {
     forwardLines.push(`-A FORWARD -o ${egressIface} -j ACCEPT`);
-  }
 
-  const tiers = state.zoneTiers ?? [];
+    // …and the translation that makes the replies routable. PERMISSION AND
+    // TRANSLATION ARE EMITTED TOGETHER OR NEITHER — a FORWARD that lets a zone
+    // out without a matching POSTROUTING sends packets with un-SNAT'd private
+    // sources to a router that has no route home. They leave and are never
+    // answered; every zone loses internet while the ruleset looks fine.
+    if (state.externalIface) {
+      // Leaf: this firewall owns the external edge, so blanket-MASQUERADE the
+      // WAN. Never inter-zone (that traffic exits a zone interface, not this
+      // one) — matches ensureEgressNat.
+      natLines.push(`-A POSTROUTING -o ${state.externalIface.name} -j MASQUERADE`);
+    } else {
+      // Downstream: no external edge. Scoped `-s <zone>` rather than a blanket
+      // rule on the uplink, so traffic between LAN hosts crossing this firewall
+      // keeps its source (D1). A zone missing from `zoneTiers` gets no
+      // translation and no silent hole — `checkRenderedSet` reports it.
+      for (const tier of tiers) {
+        natLines.push(`-A POSTROUTING -s ${tier.subnet} -o ${egressIface} -j MASQUERADE`);
+      }
+    }
+  }
 
   // Control plane + admin: the trusted internal LAN reaches every segmented zone.
   // celilo's management box (in internal) SSHes to every deployed box to run
