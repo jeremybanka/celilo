@@ -386,3 +386,32 @@ describe('the staged file is written by a tool that accepts a pipe', () => {
     expect(chmod).toBeLessThan(placementStepIndex(plan.steps));
   });
 });
+
+describe('the installer verifies the OUTCOME, not the exit codes', () => {
+  const plan = planInstall('pbanka', '/tmp/ws-helper');
+
+  test('the staging step DECLARES that it needs stdin', () => {
+    // Inferring it from argv meant switching the staging tool silently stopped
+    // supplying stdin: tee wrote a ZERO-BYTE file, visudo validated it (an
+    // empty sudoers file is valid), every step exited 0, and the installer
+    // reported success over a rule that did not exist.
+    if (!plan.ok) throw new Error('plan failed');
+    const staging = plan.steps.filter((s) => s.stdin === true);
+    expect(staging).toHaveLength(1);
+    expect(staging[0]?.argv.join(' ')).toContain(SUDOERS_STAGING);
+  });
+
+  test('an emptiness check runs BEFORE validation — visudo cannot catch it', () => {
+    if (!plan.ok) throw new Error('plan failed');
+    const emptyCheck = plan.steps.findIndex((s) => s.argv.includes('-s'));
+    expect(emptyCheck).toBeGreaterThanOrEqual(0);
+    expect(emptyCheck).toBeLessThan(validationStepIndex(plan.steps));
+  });
+
+  test('no step infers stdin from an argv literal any more', () => {
+    if (!plan.ok) throw new Error('plan failed');
+    for (const step of plan.steps) {
+      expect(step.argv.join(' ')).not.toContain('/dev/stdin');
+    }
+  });
+});

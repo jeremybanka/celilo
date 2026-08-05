@@ -15,6 +15,7 @@
  * the operator can be shown exactly what will run before anything runs.
  */
 
+import { readFileSync } from 'node:fs';
 import { HELPER_PATH, SUDOERS_PATH, isSafeUsername, sudoersLine } from './guard';
 
 export interface InstallStep {
@@ -23,6 +24,16 @@ export interface InstallStep {
   argv: readonly string[];
   /** True when this step changes system state. */
   mutates: boolean;
+  /**
+   * Feed the sudoers content to this step's stdin.
+   *
+   * DECLARED, not inferred. The runner used to sniff argv for `/dev/stdin`,
+   * so switching the staging tool from `install` to `tee` silently stopped
+   * supplying stdin — `tee` wrote a ZERO-BYTE file, `visudo` validated it
+   * (an empty sudoers file is valid), every step exited 0, and the installer
+   * reported success over a rule that did not exist.
+   */
+  stdin?: boolean;
 }
 
 export type InstallPlan =
@@ -104,6 +115,14 @@ export function planInstall(username: string, builtHelperPath: string): InstallP
         describe: 'Stage the sudoers entry outside /etc/sudoers.d',
         argv: ['/usr/bin/tee', SUDOERS_STAGING],
         mutates: true,
+        stdin: true,
+      },
+      {
+        // `visudo -c` PASSES on an empty file, so it cannot catch a staging
+        // step that wrote nothing. This is the check that can.
+        describe: 'Confirm the staged entry is not empty (visudo accepts an empty file)',
+        argv: ['/usr/bin/test', '-s', SUDOERS_STAGING],
+        mutates: false,
       },
       {
         describe: 'Restrict the staged entry to root before it is validated',
@@ -188,7 +207,7 @@ export async function runInstall(plan: InstallPlan): Promise<InstallOutcome> {
   if (!plan.ok) return { ok: false, reason: plan.reason, performed };
 
   for (const step of plan.steps) {
-    const needsStdin = step.argv.includes('/dev/stdin');
+    const needsStdin = step.stdin === true;
     const proc = Bun.spawn({
       cmd: [...step.argv],
       stdin: needsStdin ? new TextEncoder().encode(plan.sudoersContent) : 'ignore',
@@ -210,5 +229,28 @@ export async function runInstall(plan: InstallPlan): Promise<InstallOutcome> {
       };
     }
   }
+  // VERIFY THE OUTCOME, not the exit codes. Every step above can succeed while
+  // the thing they exist to produce does not — which is exactly what happened:
+  // a zero-byte sudoers file that `visudo` was happy with.
+  const placed = readPlacedEntry();
+  if (placed === null) {
+    return { ok: false, performed, reason: `nothing was placed at ${SUDOERS_PATH}` };
+  }
+  if (placed.trim() !== plan.sudoersContent.trim()) {
+    return {
+      ok: false,
+      performed,
+      reason: `${SUDOERS_PATH} does not contain the expected entry (got ${placed.length} bytes). The rule is NOT in effect.`,
+    };
+  }
   return { ok: true, performed };
+}
+
+/** I/O — read back what actually landed. Null when absent or unreadable. */
+export function readPlacedEntry(): string | null {
+  try {
+    return readFileSync(SUDOERS_PATH, 'utf-8');
+  } catch {
+    return null;
+  }
 }
