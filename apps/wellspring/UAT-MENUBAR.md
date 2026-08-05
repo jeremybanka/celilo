@@ -2,25 +2,34 @@
 
 Working document for the `wellspring-menubar` change. Delete it when accepted.
 
-## ⚠ Read first: you cannot install this in SwiftBar yet
+## ⚠ Do this first: make sure the installed `ws` is current
 
-**§4 is not built.** There is no plugin file and no install path, so nothing
-appears in your menu bar. What §1–§3 deliver is the machinery underneath: the
-quick tier, the coverage model, the SwiftBar-format renderer, and the
-click-to-remediate entry point.
+The plugin runs the **installed** `ws`, never the one in `dist/`, because it
+lives in SwiftBar's plugin folder and must not assume a checkout exists. A `ws`
+predating `--menubar` ignores the flag and prints its ordinary report — so:
 
-So this UAT is about **reading `ws --menubar`'s output and checking the
-behaviour behind it**, not about looking at a menu. If the output is right, the
-plugin file is a thin wrapper over it.
+```bash
+cd apps/wellspring
+bun run build
+sudo install -o root -g wheel -m 0755 dist/ws /usr/local/bin/ws
+sudo install -o root -g wheel -m 0755 dist/ws-helper /usr/local/bin/ws-helper
+```
+
+Then set this for the rest of the document — it is SwiftBar's plugin folder,
+which it asked you for on first run, not an environment variable it exports:
+
+```bash
+export SWIFTBAR_PLUGIN_FOLDER="$HOME/.swiftbar"     # or wherever you pointed it
+```
 
 ## Scope
 
-**Built:** `ws --quick`; four icon states with `clear`/`partial` distinct;
-`ws --menubar`; `ws remediate <finding-key>`; `ws undo` as a menu item; the
-surfaces gate extended.
+**Built:** all of §1–§4 — `ws --quick`; four icon states with `clear`/`partial`
+distinct; `ws --menubar`; `ws remediate <finding-key>`; `ws undo` as a menu
+item; the surfaces gate; and the SwiftBar plugin itself.
 
-**Not built:** §4 (the plugin file, install path, README) and §5 (the periodic
-evaluation feeding the store, atomic writes).
+**Not built:** §5 (periodic evaluation feeding the store, atomic writes) and §6
+(changeset, close-out).
 
 ## Baseline, 2026-08-05, on the hotspot
 
@@ -173,7 +182,93 @@ would split the key and fire a different — or partial — action.
 
 ---
 
-## D. Remediation and undo
+## D. The plugin, in the actual menu bar
+
+### D1. Install it
+
+```bash
+brew install --cask swiftbar          # it asks for a plugin folder on first run
+cp swiftbar/wellspring.1m.sh "$SWIFTBAR_PLUGIN_FOLDER/"
+chmod +x "$SWIFTBAR_PLUGIN_FOLDER/wellspring.1m.sh"
+```
+
+- [ ] A glyph appears in your menu bar within a minute
+- [ ] Clicking it shows findings, not SwiftBar's own error text
+
+If SwiftBar shows `⚠` with "does not support --menubar", you skipped the
+reinstall at the top of this document. That is the guard working.
+
+### D2. **The tier split is real** — the headline for §4
+
+This is the one thing a unit test cannot check, because it depends on SwiftBar
+actually setting the environment variable it documents.
+
+Open the menu, watch the icon, then leave it alone for two minutes.
+
+- [ ] Opening the menu takes a beat (~5s) before it is populated — that is the
+      full ladder running on open
+- [ ] The scheduled ticks are **not** perceptible, and your Wi-Fi does not wake
+- [ ] After a tick with no recent full run, the icon is `◐` and the first menu
+      line says how many rungs went unevaluated
+
+Prove it directly if you want, by running the plugin the way SwiftBar does:
+
+```bash
+P="$SWIFTBAR_PLUGIN_FOLDER/wellspring.1m.sh"
+time SWIFTBAR_PLUGIN_REFRESH_REASON=Schedule "$P" | head -2
+time SWIFTBAR_PLUGIN_REFRESH_REASON=MenuOpen "$P" | head -2
+time SWIFTBAR_PLUGIN_REFRESH_REASON=Whatever "$P" | head -2
+```
+
+- [ ] `Schedule` ≈ 0.2s
+- [ ] `MenuOpen` ≈ 5s
+- [ ] An **unrecognised** reason takes the *fast* path
+
+That last one is deliberate. Guessing wrong toward quick makes the icon say
+`partial` more often, which is honest. Guessing wrong the other way would run
+the full ladder every minute forever — the exact cost the design exists to
+avoid.
+
+### D3. It refuses a binary that cannot answer it
+
+Worth doing once, because this guard was written for a real failure: a stale
+`ws` took `--menubar`, **ignored it, printed its ordinary report, and exited 0**.
+An exit code proves nothing here.
+
+```bash
+mkdir -p /tmp/fakebin
+printf '#!/bin/sh\necho hello\n' > /tmp/fakebin/ws && chmod +x /tmp/fakebin/ws
+PATH=/tmp/fakebin:$PATH "$SWIFTBAR_PLUGIN_FOLDER/wellspring.1m.sh"; echo "exit=$?"
+rm -rf /tmp/fakebin
+```
+
+- [ ] It prints `⚠`, names the path, and says to rebuild
+- [ ] `exit=0` — a non-zero exit would make SwiftBar hide our message behind
+      its own
+
+### D4. It finds `ws` under SwiftBar's minimal PATH
+
+SwiftBar does not run plugins with your login shell's environment, so a bare
+`command -v ws` is not enough on its own.
+
+```bash
+env -i HOME="$HOME" PATH=/usr/bin:/bin "$SWIFTBAR_PLUGIN_FOLDER/wellspring.1m.sh" | head -2
+```
+
+- [ ] A real menu, not the "not installed" message — the fallback found
+      `/usr/local/bin/ws` without help from `$PATH`
+
+### D5. Clicking a remediation works from the menu
+
+Read the warning on section E first — the same one applies.
+
+- [ ] A `↯` row is clickable; a `✎` row is not
+- [ ] Clicking one refreshes the menu afterwards
+- [ ] **Undo last action** appears and reverses it
+
+---
+
+## E. Remediation and undo
 
 > ### ⚠ Do this on home wifi, not a hotspot
 >
@@ -182,10 +277,10 @@ would split the key and fire a different — or partial — action.
 > your internet stops — which is what happened four times during development.
 > On the home LAN it costs nothing.
 >
-> **Skip section D entirely if you are not on home wifi.** Everything above is
+> **Skip section E entirely if you are not on home wifi.** Everything above is
 > safe anywhere.
 
-### D1. A non-existent key is refused
+### E1. A non-existent key is refused
 
 ```bash
 ./dist/ws remediate 'nope:x/check:y'; echo $?
@@ -193,7 +288,7 @@ would split the key and fire a different — or partial — action.
 
 - [ ] `no remediation for …`, exit `1`, nothing changed
 
-### D2. A real remediation runs, and states its way back
+### E2. A real remediation runs, and states its way back
 
 ```bash
 ./dist/ws --json | jq -r '.actions | keys[]'
@@ -203,7 +298,7 @@ would split the key and fire a different — or partial — action.
 - [ ] Reports what it did AND the recorded inverse
 - [ ] `sudo wg show` shows the tunnel, with a handshake
 
-### D3. **The unverified one** — does it persist?
+### E3. **The unverified one** — does it persist?
 
 ```bash
 sleep 30
@@ -219,7 +314,7 @@ time to get your internet back, which explains every observation I had. There
 may never have been a bug. This is the test that settles it, and it is the one
 thing in §3 that no unit test can cover.
 
-### D4. Undo reverses it, cleanly
+### E4. Undo reverses it, cleanly
 
 ```bash
 ./dist/ws undo
@@ -228,14 +323,14 @@ networksetup -getdnsservers Wi-Fi
 ```
 
 - [ ] The tunnel is down
-- [ ] Your resolver is back to what it was before D2
+- [ ] Your resolver is back to what it was before E2
 
 The last one matters: `wg-quick`'s `del_dns` only restores on a **clean**
 teardown. A tunnel killed untidily leaves every service pointing at a resolver
 that is gone — which is what happened to your Belkin and Thunderbolt services
 during development.
 
-### D5. `wg show` through the helper
+### E5. `wg show` through the helper
 
 ```bash
 sudo -n /usr/local/libexec/ws-helper wg-show      # no password prompt
@@ -248,7 +343,7 @@ sudo -n /usr/local/libexec/ws-helper wg-show      # no password prompt
 
 ---
 
-## E. The surfaces still agree
+## F. The surfaces still agree
 
 ```bash
 ./dist/ws --json | jq -r '.findings[].key' | sort > /tmp/a
@@ -273,5 +368,5 @@ Most valuable, in order:
    way back
 3. **A finding missing from the quick tier** that you would want in a
    per-minute tick
-4. **D3's answer**, whichever way it goes — it decides whether the tunnel
+4. **E3's answer**, whichever way it goes — it decides whether the tunnel
    remediations can be trusted from a menu at all
