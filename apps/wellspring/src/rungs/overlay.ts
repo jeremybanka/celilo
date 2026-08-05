@@ -233,10 +233,17 @@ function routeClaimFindings(state: SystemState): Finding[] {
   const tunnelRoutes = state.routes.filter((r) => isTunnelInterface(r.netif));
   if (tunnelRoutes.length === 0) return [];
 
-  const interfaces = [...new Set(tunnelRoutes.map((r) => r.netif))];
+  // Keyed and reported by the LOGICAL name wherever it is known, for the same
+  // reason `tunnelName` exists: `utun` numbering shifts with the order tunnels
+  // came up, so this finding's key changed across reboots for an unchanged
+  // machine. It kept doing so after the name mapping started working, because
+  // this one route reads the device straight out of the route table.
+  const interfaces = [...new Set(tunnelRoutes.map((r) => state.wgNames.get(r.netif) ?? r.netif))];
   const claim =
     tunnelDefaults.length > 0
-      ? `claims the default route (all traffic) on ${tunnelDefaults.map((r) => r.netif).join(', ')}`
+      ? `claims the default route (all traffic) on ${tunnelDefaults
+          .map((r) => state.wgNames.get(r.netif) ?? r.netif)
+          .join(', ')}`
       : `claims ${tunnelRoutes.length} specific route(s), not the default route`;
 
   return [

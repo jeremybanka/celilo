@@ -68,3 +68,18 @@ gone; `y` still confirms.)
 `bun run reinstall` (or `bun run wellspring:reinstall` from the repo root)
 rebuilds and replaces an installed wellspring — both binaries and the SwiftBar
 plugin — in one command with one `sudo`.
+
+Finally, the reason that unreadable-tunnel blind spot fired on machines where
+the tunnel was demonstrably carrying traffic: `wg-quick` records a tunnel's
+logical name in `/var/run/wireguard/<logical>.name`, which is `0400 root:daemon`
+— so unprivileged the real-interface mapping was always empty. A full run then
+read a fresh handshake through the helper, keyed it to `utun4`, and reported
+`wg-local` as never inspected, in the same report. Both FILENAMES are listable
+(`wg-local.name`, `utun4.sock`), and where exactly one of each is unpaired there
+is only one pairing they can have, so the mapping no longer needs privilege.
+Two unreadable tunnels at once stay unmapped: guessing there could attribute one
+tunnel's health to the other.
+
+That also makes two overlay finding keys stable across reboots that were not —
+they carried the `utun` number, which shifts with the order tunnels came up.
+
