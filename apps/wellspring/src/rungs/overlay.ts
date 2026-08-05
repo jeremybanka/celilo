@@ -56,6 +56,7 @@ export interface OverlayDeps {
   run: CommandRunner;
   deadline: Deadline;
   egressUrl?: string;
+  staleHandshakeSec?: number;
 }
 
 /**

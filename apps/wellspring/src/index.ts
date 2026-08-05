@@ -9,6 +9,7 @@
  */
 
 import { ACTION_LEGEND, type Action, actionFor, actionMarker } from './actions';
+import { type WellspringConfig, loadConfig } from './config';
 import { explainDepths } from './depth';
 import { Deadline, run } from './exec';
 import { type Finding, RUNGS } from './findings';
@@ -48,6 +49,7 @@ export type ProgressEvent = { rung: string; phase: 'start' | 'done' };
 
 export interface ReportOptions {
   budgetMs?: number;
+  config?: WellspringConfig;
   /** Pass one in to be able to cut the run short — see `Deadline.expire()`. */
   deadline?: Deadline;
   onProgress?: (event: ProgressEvent) => void;
@@ -55,7 +57,8 @@ export interface ReportOptions {
 
 export async function runReport(options: ReportOptions | number = {}): Promise<Report> {
   const opts: ReportOptions = typeof options === 'number' ? { budgetMs: options } : options;
-  const deadline = opts.deadline ?? Deadline.in(opts.budgetMs ?? RUN_BUDGET_MS);
+  const config = opts.config ?? loadConfig().config;
+  const deadline = opts.deadline ?? Deadline.in(opts.budgetMs ?? config.runBudgetMs);
   const notify = opts.onProgress ?? (() => {});
 
   /** Announce a rung, run it, announce it finished. */
@@ -71,7 +74,18 @@ export async function runReport(options: ReportOptions | number = {}): Promise<R
   notify({ rung: 'reading system state', phase: 'start' });
   const state = await readSystemState(run, deadline);
   notify({ rung: 'reading system state', phase: 'done' });
-  const deps = { run, deadline };
+  const deps = {
+    run,
+    deadline,
+    endpoint: config.celiloEndpoint,
+    probeName: config.probeName,
+    transitTargets: config.transitTargets,
+    captiveUrl: config.captiveUrl,
+    captiveExpect: config.captiveExpect,
+    egressUrl: config.egressUrl,
+    destinations: config.tlsDestinations,
+    staleHandshakeSec: config.staleHandshakeSec,
+  };
 
   const [overlay, resolution, gateway, transit, captive, app, posture] = await Promise.all([
     step('overlay', () => overlayRung(state, deps)),
@@ -121,7 +135,7 @@ export async function runReport(options: ReportOptions | number = {}): Promise<R
   const suppressed = applySuppression(raw).filter((f) => !isSilenced(store, f.key, now));
   const findings = suppressed.map((f) => ({
     ...f,
-    actionable: isActionable(f, store.findings[f.key]?.firstSeen, now),
+    actionable: isActionable(f, store.findings[f.key]?.firstSeen, now, config.graceWindowMs),
   }));
 
   const actions: Record<string, Action> = {};
@@ -273,7 +287,14 @@ if (import.meta.main) {
     }
   }
 
-  const report = await runReport();
+  // A config the operator wrote that is not taking effect must be LOUD. On
+  // stderr, so it never contaminates --json.
+  const loaded = loadConfig();
+  for (const problem of loaded.problems) {
+    process.stderr.write(`config: ${problem}\n`);
+  }
+
+  const report = await runReport({ config: loaded.config });
   const wantsJson = process.argv.includes('--json');
   process.stdout.write(wantsJson ? `${JSON.stringify(report, null, 2)}\n` : `${render(report)}\n`);
   process.exit(report.findings.some((f) => f.severity === 'fault') ? 1 : 0);

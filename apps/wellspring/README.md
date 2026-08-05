@@ -2,7 +2,7 @@
 
 A macOS network diagnostic that tells you **which question to ask next**.
 
-The problem this exists for is not "I cannot find the answer." It is "I do not
+The problem it exists for is not "I cannot find the answer." It is "I do not
 know what to look at." So `ws` does not print a dashboard — it prints a
 **ladder**, and a failing rung explains everything above it.
 
@@ -11,41 +11,62 @@ link → address → gateway → overlay → resolver → resolution
                                    → transit → captive → app → fleet
 ```
 
-Full design and rationale: `openspec/changes/wellspring-network-doctor/`
-(`proposal.md`, `design.md`, `specs/wellspring/spec.md`, `tasks.md`).
+Design and rationale: `openspec/changes/wellspring-network-doctor/`.
 
 ---
 
-## Status — what is built
-
-**Built (§1–§3):** the depth primitive, and the **overlay**, **resolver** and
-**resolution** rungs.
-
-**Not built yet:** the link / address / gateway / transit / captive / app /
-posture rungs (§4), the finding suppression pass (§5), the real report and the
-`ws watch` TUI (§6), the fleet rung (§7), the privileged helper (§8), and
-actions/undo (§9).
-
-`ws` says so in its own output. A rung that has not been built is reported as
-**not evaluated** — never as green. That distinction is the whole point of the
-tool and it applies to the tool's own coverage too.
+## Install
 
 ```bash
-bun run dev          # run from source
-bun run build        # -> dist/ws, a self-contained binary
-ws                   # rendered report
-ws --json            # complete structured findings
+cd apps/wellspring
+bun install
+bun run build            # -> dist/ws and dist/ws-helper
 ```
 
-Exit code is 1 when any finding is a fault, 0 otherwise.
+**System-wide** (both binaries; `ws-helper` must sit beside `ws` for
+`install-helper` to find it):
+
+```bash
+sudo install -o root -g wheel -m 0755 dist/ws /usr/local/bin/ws
+sudo install -o root -g wheel -m 0755 dist/ws-helper /usr/local/bin/ws-helper
+```
+
+Then, only if you want the privileged checks and remediations:
+
+```bash
+sudo ws install-helper --commit
+```
+
+It prints the full plan, the exact `sudoers` line and the residual risk, and
+does nothing without `--commit`. See **The privileged helper** below before you
+run it.
+
+Requires macOS. `wg`/`wg-quick` come from Homebrew (`brew install
+wireguard-tools`) and are optional — their absence is a reported blind spot,
+not an error. Everything else is in the base OS.
+
+## Use
+
+```bash
+ws                # the report: what to fix first, and what it explains
+ws --json         # complete structured findings
+ws watch          # live TUI: ↑↓ move · enter evidence · a remediate · r re-probe
+ws undo           # reverse the most recent action
+```
+
+Exit code is `1` when any finding is a fault, `0` otherwise.
+
+State lives in `~/.local/state/wellspring/` (`0600`): first/last sighting per
+finding, the ack/silence/resolve store, the fleet cache, and the undo stack.
+Deleting it is safe.
 
 ---
 
 ## The one thing to understand: `ping` is the least trustworthy signal
 
-`ping` is untrustworthy in **both** directions. It succeeds for hosts whose
-service is dead, and it fails for hosts that are perfectly healthy but drop
-ICMP. So `ws` never asks "is it up?" — it probes at three depths and reads the
+It is untrustworthy in **both** directions. It succeeds for hosts whose service
+is dead, and it fails for hosts that are perfectly healthy but drop ICMP. So
+`ws` never asks "is it up?" — it probes at three depths and reads the
 **disagreement between them** as the diagnosis.
 
 | L3 ICMP | L4 connect | L7 protocol | verdict |
@@ -57,235 +78,239 @@ ICMP. So `ws` never asks "is it up?" — it probes at three depths and reads the
 | ❌ | ❌ | — | routing failure or host down |
 | ✅ | ✅ | ⚠ wrong | intercepted — everything "succeeds", nothing works |
 
-Row 2 is why this tool exists. On the machine it was designed against, an
-overlay-supplied DNS resolver replied to ICMP, accepted TCP on port 53, and
-returned an **empty answer** for the very domain it was scoped to. Two green
-rungs above a dead service.
+Row 2 is why this exists: an overlay-supplied resolver that replied to ICMP,
+accepted TCP on port 53, and returned an **empty answer** for the very domain it
+was scoped to. Two green rungs above a dead service.
 
-Row 4 is why ICMP must never gate anything. Plenty of networks drop ICMP
-entirely and work perfectly; a tool that leads with `ping` calls them broken.
+**No rung may conclude reachability from the L3 result alone**, enforced by
+`src/gates.test.ts` rather than by convention. That gate does not look one layer
+up, and it showed: the transit rung once stopped at L4 and reported "off-net
+transit fails everywhere" on a hotspot that merely blocks port 443 to public
+resolvers — while the captive and app rungs were fetching over that same path in
+the same run. Every reachability rung now goes to L7.
 
-**No rung may conclude reachability from the L3 result alone.** This is enforced
-by `src/gates.test.ts`, not by convention: a rung may *run* an ICMP probe, but
-its result may only travel into the depth primitive, never into a branch.
+## Suppression
 
----
+A fault on a lower rung suppresses faults above it. The suppressor named is the
+**lowest** failing rung, not the nearest — the nearest is a symptom. Suppressed
+findings stay **listed** and name their suppressor, so the blast radius is
+visible; hiding them makes a diagnosis harder to trust, not easier to read.
 
-## What the built rungs check
+A healthy finding above a failure is never suppressed. "Transit works while the
+gateway is down" is surprising and worth seeing.
 
-### overlay
+`posture` is deliberately off-chain: the local firewall explains a filtered port
+but is not a step traffic passes through, and as an ancestor "the firewall is
+enabled" — the normal state — would suppress everything.
 
-Overlay truth has three sources and they disagree, so all three are reported and
-the disagreement is named rather than resolved:
+A fault is not **actionable** until it has persisted for the grace window (30s),
+so a Wi-Fi roam or DHCP renew is not reported as a fault.
 
-| source | what it tells you | availability |
-|---|---|---|
-| route table (`netstat -rn`) | what the tunnel **claims** to carry | always |
-| egress identity | where traffic **actually** exits | ambiguous when the tunnel terminates on the carrier you already use |
-| handshake + counters (`wg show`) | whether bytes actually **move** | only for `wg-quick`-managed tunnels |
+## Remediations
 
-- A tunnel holding the default route is reported as *claiming* all traffic —
-  never as carrying it.
-- The egress probe runs over the default path **and** bound to the physical
-  default route's interface. When both answers agree, that is reported as
-  **indeterminate**, not as corroboration.
-- A handshake older than 5 minutes is a fault even though the interface is up,
-  the routes are installed, and `scutil` reports Connected.
-- When handshake and counters are unavailable, that is reported as a **blind
-  spot**, with migration to `wg-quick` as the remediation — and the routes are
-  still reported.
+| glyph | meaning |
+|---|---|
+| `↯` | fire it with `a` — the way back is recorded before it runs |
+| `✎` | a command to run yourself — no recorded way back |
 
-### resolver
-
-- The effective resolver set and its **precedence**. `order` in `scutil --dns`,
-  not the host's own configuration, decides who answers.
-- **Configured versus DHCP-offered** resolvers. This is the highest-value check
-  in the tool and it is entirely stateless — it needs no history, which is why
-  it can catch an override whose origin has been forgotten.
-- An **overlay-supplied resolver that outranks the configured one**, naming what
-  it displaces and for which domains. `networksetup -getdnsservers` reports the
-  resolver being displaced, so this is not discoverable from host configuration.
-
-### resolution
-
-Every resolver in the effective set is asked a question **it is expected to be
-able to answer**, and `NXDOMAIN` / `SERVFAIL` / `REFUSED` / empty `NOERROR` are
-kept distinct because they imply different faults.
-
-A domain-scoped resolver is asked for its own zone as `SOA` — an `A` query
-against a zone apex can legitimately return an empty `NOERROR`, which would be a
-false alarm from the one check that exists to catch a real empty answer. The
-scope is taken from **both** sections of `scutil --dns`: an overlay resolver
-routinely appears unscoped in the default set (where it outranks everything) and
-scoped to its real domain in the interface-scoped section.
+Two glyphs and not one, because that distinction is the whole point. Every
+mutation records its inverse **first**, and if the undo record cannot be
+persisted the action does not run — a mutation whose way back was silently lost
+is worse than not acting, because you would believe there was one.
 
 ---
 
-## ⛔ Prerequisite blocked on the operator: migrate WireGuard to `wg-quick`
+## Configuration
 
-**Task §0 of `tasks.md` has NOT been done, and was not done by the agent that
-built §1–§3.** It requires exporting private keys from a GUI application and
-running privileged commands on the operator's personal laptop. It is the
-operator's to run.
+Optional. `~/.config/wellspring/config.json`; every field falls back to a
+default, and a bad value is **reported on stderr** rather than silently ignored.
 
-Until it is done, the overlay rung's blind-spot finding fires for every
-connected tunnel — correctly. `wg show` returns **empty output with exit 0** for
-tunnels created by the WireGuard macOS app: they are `com.wireguard.macos`
-Network Extension configurations with no `/etc/wireguard` presence, so the CLI
-cannot see them at all.
+```json
+{
+  "celiloEndpoint": "celilo-api@celilo-mgr",
+  "probeName": "example.com",
+  "transitTargets": [
+    { "host": "1.1.1.1", "port": 443, "url": "https://1.1.1.1/", "label": "a public resolver" },
+    { "host": "example.com", "port": 443, "url": "https://example.com/", "label": "by name" }
+  ],
+  "captiveUrl": "http://captive.apple.com/hotspot-detect.html",
+  "captiveExpect": "Success",
+  "egressUrl": "https://api.ipify.org",
+  "tlsDestinations": ["https://example.com"],
+  "runBudgetMs": 30000,
+  "graceWindowMs": 30000,
+  "staleHandshakeSec": 300
+}
+```
 
-### What is lost without the migration
+**`celiloEndpoint` is the only value that is genuinely about your site** — the
+rest are opinionated defaults you may want to change, not facts about your
+network. Keep at least one transit target addressed by IP and one by name: an
+IP-only set cannot distinguish "DNS works but routing does not" from a network
+that simply blocks the public resolvers.
 
-| signal | GUI app | `wg-quick` |
+**Not configurable, deliberately: the helper's binary paths.** A
+config-controlled path in a program that runs as root would let anyone who can
+write the config choose what root executes. `wg`/`wg-quick` are resolved from a
+fixed two-entry allowlist by existence, never from input or `$PATH`.
+
+## The fleet rung
+
+Reads `alerts list --json` over celilo's existing remote API and caches it, so a
+broken network still reads. It answers the discriminator nothing else can: is it
+this machine, the path, or the fleet?
+
+```bash
+celilo api grant wellspring --key <pubkey> --can alerts:list   # on celilo-mgr
+```
+
+The flow is **one-directional by requirement**: wellspring never writes to
+celilo, gated four ways in `src/rungs/fleet.test.ts`. An unreachable *or slow*
+celilo reports the rung as unknown with the cache age — never as a failure of
+the run, and never as green.
+
+---
+
+## The privileged helper
+
+Some remediations need root. `ws-helper` is a **separate** root-owned binary,
+because `ws` lives in a user-writable path and naming it in a `NOPASSWD` rule
+would hand root to anything able to write that file.
+
+```
+/usr/local/libexec/ws-helper   root:wheel 0755   ← not user-writable
+/etc/sudoers.d/wellspring      root:wheel 0440
+    <user> ALL=(root) NOPASSWD: /usr/local/libexec/ws-helper
+```
+
+| verb | mutates | |
 |---|---|---|
-| up/down, profile name | ✅ `scutil --nc list` | ✅ |
-| routes claimed | ✅ `netstat -rn` | ✅ |
-| **latest handshake** | ❌ | ✅ |
-| **rx/tx counters** | ❌ | ✅ |
-| peer endpoint, AllowedIPs | ❌ | ✅ |
-| toggle without sudo | ✅ | ❌ |
-| on-demand rules, survives reboot | ✅ | ❌ |
+| `dns-set <service> <addr…\|Empty>` | ✎ | set or clear a service's resolvers |
+| `vpn-up <tunnel>` | ✎ | `wg-quick up` |
+| `vpn-down <tunnel>` | ✎ | `wg-quick down` |
+| `pf-show` | read | packet-filter status and rules |
+| `wg-show` | read | handshake age and byte counters |
 
-Latest-handshake age is the single highest-value tunnel health signal and the
-one the GUI withholds. A stale-handshake tunnel presents as fully healthy —
-interface up, routes installed, `scutil` reporting Connected — while passing no
-traffic.
+- The `sudoers` entry names **no arguments and no wildcards** — argument
+  wildcards in sudoers are routinely bypassable, so all validation lives in the
+  helper.
+- It **never invokes a shell.** Verbs dispatch through `execve` with argument
+  arrays; there is no string to escape and therefore no escaping bug.
+- Every argument is validated against a strict pattern **and** against live
+  system state — the service must appear in the current service list, the tunnel
+  must have a config file. A pattern alone accepts a service that does not exist.
+- **`pf` is read-only.** `pfctl -f` loads an arbitrary ruleset, which is
+  passwordless root by another name.
+- `ws` re-verifies the helper's ownership and mode before **every** privileged
+  call. A helper that has become user-writable is a live vulnerability, not a
+  warning, and is refused.
 
-### The procedure
+**Residual risk, stated rather than buried:** this is a permanent
+passwordless-root path on the machine, and its safety rests entirely on the
+helper's argument validation and file ownership. That is why the verb set is
+closed and small, the helper is shell-free, and the negative tests in
+`src/helper/helper.test.ts` are the largest test block in the project.
 
-> These files contain **private keys**. Every step below assumes owner-only
-> permissions, and nothing here should be copied through a shared location, a
-> clipboard manager, or a terminal that is being recorded.
+`wg show` needs root even for `wg-quick`'s own tunnels (its control socket is
+`root:daemon 0600`), which is why `wg-show` exists as a read verb. Without the
+helper installed, handshake age is invisible and reported as a blind spot.
 
-1. **Export each tunnel from the WireGuard app.** In the app: select the tunnel
-   → *File → Export Tunnels to Zip…* (or *Edit* the tunnel and copy the config
-   text). Save to a directory only you can read.
+---
 
+## WireGuard: migrating from the GUI app to `wg-quick`
+
+`wg show` returns **empty with exit 0** for tunnels created by the WireGuard
+macOS app — they are `com.wireguard.macos` Network Extension configurations with
+no `/etc/wireguard` presence. Latest-handshake age is the single highest-value
+tunnel health signal and the one the GUI withholds: a stale-handshake tunnel
+presents as fully healthy — interface up, routes installed, `scutil` reporting
+Connected — while passing no traffic.
+
+1. Export each tunnel from the app (*File → Export Tunnels to Zip…*). **These
+   files contain private keys.**
+2. Place each `.conf` in `/etc/wireguard`, owner-only. **The filename is the
+   interface name and is capped at 15 characters.**
    ```bash
-   mkdir -p ~/wg-export && chmod 700 ~/wg-export
+   sudo install -m 600 -o root <name>.conf /etc/wireguard/<name>.conf
    ```
-
-2. **Place the `.conf` files** where `wg-quick` looks for them, owner-only. On
-   Homebrew's WireGuard that is `/opt/homebrew/etc/wireguard`:
-
-   ```bash
-   sudo mkdir -p /opt/homebrew/etc/wireguard
-   sudo chmod 700 /opt/homebrew/etc/wireguard
-   sudo install -m 600 -o root ~/wg-export/<name>.conf /opt/homebrew/etc/wireguard/<name>.conf
-   ```
-
-   The **file name is the interface name**, so keep it short and kebab-case.
-
-3. **Bring one tunnel up and confirm the signals appear.** Do this with the
-   app-managed profile still installed, so there is a way back:
-
+3. Bring one up and confirm the signals appear, *before* removing anything:
    ```bash
    sudo wg-quick up <name>
-   wg show                       # MUST now list the interface, its peers,
-                                 # `latest handshake` and `transfer`
-   ws                            # the blind-spot finding should be gone
+   sudo wg show      # must show peers, `latest handshake` and `transfer`
    ```
+4. Only then remove that tunnel's app profile. Repeat per tunnel.
 
-   If `wg show` is still empty, stop — the migration has not worked and removing
-   the app profile would leave you with neither.
+Consequences, accepted deliberately:
 
-4. **Only then remove the app-managed profile** for that tunnel, one tunnel at a
-   time. Repeat 2–4 for each.
-
-5. **Capture a real `wg show` fixture** for task §0.4 and drop it into
-   `test-fixtures/wg-show.txt`, replacing the documented-format placeholder that
-   is there now. Sanitize it the way `test-fixtures/README.md` describes:
-   **public keys and endpoints must not be committed verbatim.**
-
-### What changes for you afterwards
-
-- **Toggling a tunnel now requires privilege.** `scutil --nc start|stop` drives
-  app-managed tunnels without sudo; `wg-quick` does not. Until §8 (the
-  privileged helper) lands, toggling is a manual invocation:
-
-  ```bash
-  sudo wg-quick up <name>
-  sudo wg-quick down <name>
-  ```
-
+- **Toggling needs privilege.** `scutil --nc start|stop` drives app-managed
+  tunnels without sudo; `wg-quick` does not. That is what `vpn-up`/`vpn-down`
+  are for.
 - **On-demand rules and reboot persistence are lost.** The app reconnects on its
   own; `wg-quick` does not.
-
-Both are accepted deliberately — see `design.md` § The GUI-WireGuard blind spot.
-
-Two further consequences found by actually doing the migration, neither of which
-is in `design.md`:
-
-- **`wg show` requires root.** The control socket
-  (`/var/run/wireguard/<iface>.sock`) is `root:daemon 0600`, so an unprivileged
-  run is refused **even for tunnels `wg-quick` manages itself**. Migrating makes
-  handshake age and byte counters *exist*; it does not make them readable by
-  `ws`. Until §8 ships a `wg-show` **read** verb — which the design's verb list
-  does not currently include — `ws` reports the tunnel as a blind spot and names
-  permission as the cause. `sudo wg show` reads it by hand.
-
-- **You cannot change DNS by hand while the tunnel is up.** `wg-quick`
-  backgrounds a route monitor that re-applies the config's `DNS =` on every
-  routing event and re-arms every 2 seconds, so a manual
-  `networksetup -setdnsservers` is reverted within seconds and appears to have
-  done nothing. Bring the tunnel down first.
+- **You cannot change DNS by hand while a tunnel is up.** `wg-quick` backgrounds
+  a route monitor that re-applies the config's `DNS =` to every network service
+  every ~2s, so a manual `networksetup -setdnsservers` reverts within seconds and
+  appears to do nothing. Bring the tunnel down first.
+- **Never run two tunnels with overlapping `AllowedIPs`.** The second gets
+  `route: File exists` and installs almost none of its routes, leaving you on a
+  tunnel that cannot carry what it claims.
+- **A literal `Endpoint` address rots.** When your ISP address changes the tunnel
+  keeps dialling the old one and dies silently — interface up, routes installed,
+  zero traffic. `ws` catches it as a stale handshake. See
+  `openspec/changes/wellspring-network-doctor/WIREGUARD_ROLLOUT.md`.
 
 ---
 
-## The macOS commands `ws` wraps
+## The macOS commands this wraps
 
-All present in the base macOS install; **no Homebrew dependency** except `wg`
-itself, whose absence is a reported blind spot rather than an error.
+All in the base install except `wg`. Documented so the knowledge survives
+independently of the code.
 
 | command | what it gives | notes |
 |---|---|---|
 | `scutil --dns` | the effective resolver stack, with `order` and `if_index` | parsing precedence correctly is the whole game |
-| `scutil --nc list` | VPN profiles, connection state, managing extension | sees GUI tunnels that `wg show` cannot |
+| `scutil --nc list` | VPN profiles, connection state, managing extension | sees GUI tunnels `wg show` cannot |
 | `netstat -rn -f inet` | the route table | what a tunnel *claims* |
 | `route -n get default` | the default gateway | |
-| `arp -n <gateway>` | the gateway's MAC | §4.3 |
+| `arp -n <gateway>` | the gateway's MAC | layer 2, distinct from an IP fault |
+| `ifconfig <iface>` | carrier (`status:`), addresses, MTU | the flags word says UP on a dead link — read `status:` |
 | `ipconfig getsummary <iface>` | SSID, BSSID, **DHCP-offered DNS** | no sudo needed |
-| `networksetup -listnetworkserviceorder` | service name → BSD device | how a configured resolver is matched to a lease |
-| `networksetup -getdnsservers <service>` | the configured override | the diff against the DHCP offer is the tool's best check |
+| `networksetup -listnetworkserviceorder` | service name → BSD device | |
+| `networksetup -getdnsservers <service>` | the configured resolvers | the diff against the DHCP offer is the best stateless check here |
 | `dig` | rcode, latency, `+tcp`/`+notcp`, truncation | the L7 DNS probe |
-| `nc -z` | transport connect, refused-vs-silent | the L4 probe; it bounds its own connect |
-| `curl` | HTTP status, body, TLS chain verification, `--interface` | the L7 HTTP probe and the egress-identity probe |
-| `ping` | ICMP echo | recorded as **one input** to a verdict, never as a verdict |
-| `wg show` | handshake age, byte counters, peers | **empty for GUI-managed tunnels** |
-| `socketfilterfw`, `pfctl` | firewall posture | §4.7, not built |
+| `nc -z` | transport connect; refused vs silent | `-n` only for literals — it disables name resolution |
+| `curl` | HTTP status, body, TLS verification, `--interface` | the L7 HTTP and egress probes |
+| `ping` | ICMP echo | **one input to a verdict, never a verdict** |
+| `wg show` | handshake age, byte counters, peers | **empty for GUI tunnels; needs root otherwise** |
+| `socketfilterfw --getglobalstate` | application firewall | works unprivileged |
+| `pfctl -si -sr` | packet filter | **needs root**; unknown, never "no rules" |
 
-**Not present on this platform — do not depend on them:** `socat`, `nmap`,
-`mtr`. `airport` was removed in Sonoma; `wdutil info` needs sudo. Use
-`ipconfig getsummary`.
+**Not present on macOS — do not depend on them:** `socat`, `nmap`, `mtr`.
+`airport` was removed in Sonoma; `wdutil info` needs sudo. Use `ipconfig
+getsummary`.
 
----
-
-## Constraints this package holds to
+## Constraints
 
 - **No runtime dependency on `@celilo/*`.** A diagnostic must not depend on the
   thing it diagnoses, and a broken network is exactly when `bun install` cannot
-  run. Enforced by `src/gates.test.ts`, because the requirement dies quietly
-  otherwise.
-- **Offline is the design center.** Every rung runs, and a report is produced,
-  with no network and no reachable celilo.
+  run. Enforced by `src/gates.test.ts`.
+- **Offline is the design centre.** Every rung runs and a report is produced with
+  no network and no reachable celilo.
 - **Every probe is bounded**, and the whole run shares a budget. A probe that
   does not answer is a result, never a hang.
 - **No literal address is canonical.** Roles — gateway, configured resolver,
-  overlay-supplied resolver — are the durable names. Test fixtures use RFC 5737
-  documentation ranges so that no literal in the repo can be mistaken for real
-  infrastructure. See `test-fixtures/README.md`.
+  overlay-supplied resolver — are the durable names. Fixtures use RFC 5737
+  documentation ranges; see `test-fixtures/README.md`.
 - **The finding shape and TUI patterns are copied from celilo, never imported.**
 
 ## Tests
 
 ```bash
-bun test src/          # unit + fixture-driven parser tests
+bun test src/
 bunx tsc --noEmit
-bunx biome check .
+bunx biome check ./src
+bun run build && ./dist/ws --json > /dev/null   # the binary is the deliverable
 ```
 
-The parsers are the largest correctness surface in the tool — a parser that
-silently returns `[]` produces a diagnostic that confidently reports a healthy
-network it never looked at. They are tested against output captured from a real
-machine, and every test asserts on content, never merely that parsing did not
-throw.
+That last line is a gate, not a formality: `bun build --compile` once broke
+while tsc, biome and every test stayed green.

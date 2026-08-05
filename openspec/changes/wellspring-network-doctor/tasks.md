@@ -208,11 +208,11 @@
 
 ## 10. Documentation and close-out
 
-- [ ] 10.1 `apps/wellspring/README.md` — the ladder, the depth table, the verb
+- [x] 10.1 `apps/wellspring/README.md` — the ladder, the depth table, the verb
       set, the grant command, and the stated residual risk of the helper
-- [ ] 10.2 Document the macOS command inventory the tool wraps, so the knowledge
+- [x] 10.2 Document the macOS command inventory the tool wraps, so the knowledge
       survives independently of the code — the operator's stated gap
-- [ ] 10.3 Add an ordinary changeset for the new public `wellspring` package
-- [ ] 10.4 Run the new package's tests plus `bunx tsc --noEmit` and
+- [x] 10.3 Add an ordinary changeset for the new public `wellspring` package
+- [x] 10.4 Run the new package's tests plus `bunx tsc --noEmit` and
       `bunx biome check` before opening the PR
-- [ ] 10.5 Validate the change: `openspec validate wellspring-network-doctor`
+- [x] 10.5 Validate the change: `openspec validate wellspring-network-doctor`

@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+
 /**
  * The helper's closed verb set, and the validation every argument passes.
  *
@@ -16,6 +18,27 @@
  * Everything here is PURE except the `live` lookups, which are injected — so
  * the negative tests can drive every rejection path without a macOS.
  */
+
+/**
+ * Where `wg`/`wg-quick` may live. A FIXED ALLOWLIST, resolved by existence.
+ *
+ * Deliberately not configurable and deliberately not a $PATH lookup: this
+ * process runs as root, so a path that anything else can influence would let
+ * that thing choose what root executes. Two entries, both package-manager
+ * prefixes, chosen by which one is actually present (Apple Silicon Homebrew
+ * uses /opt/homebrew; Intel uses /usr/local).
+ */
+const WG_BIN_CANDIDATES = ['/opt/homebrew/bin', '/usr/local/bin'] as const;
+
+function resolveWgBinary(name: 'wg' | 'wg-quick'): string {
+  for (const dir of WG_BIN_CANDIDATES) {
+    const candidate = `${dir}/${name}`;
+    if (existsSync(candidate)) return candidate;
+  }
+  // Absent: return the first candidate so the failure is a clean "no such
+  // file" from execve rather than a $PATH lookup that could find anything.
+  return `${WG_BIN_CANDIDATES[0]}/${name}`;
+}
 
 /** The complete verb set. Adding to it is a security review, not a change. */
 export const VERBS = ['dns-set', 'vpn-up', 'vpn-down', 'pf-show', 'wg-show'] as const;
@@ -107,7 +130,7 @@ export function validate(verb: string, args: readonly string[], live: LiveState)
       }
       return {
         ok: true,
-        argv: ['/opt/homebrew/bin/wg-quick', verb === 'vpn-up' ? 'up' : 'down', tunnel],
+        argv: [resolveWgBinary('wg-quick'), verb === 'vpn-up' ? 'up' : 'down', tunnel],
       };
     }
 
@@ -124,7 +147,7 @@ export function validate(verb: string, args: readonly string[], live: LiveState)
       if (args.length > 0) return reject('wg-show takes no arguments');
       // Added after the migration proved that handshake age and byte counters —
       // the entire reason for moving off the GUI app — are root-only. Read-only.
-      return { ok: true, argv: ['/opt/homebrew/bin/wg', 'show'] };
+      return { ok: true, argv: [resolveWgBinary('wg'), 'show'] };
     }
   }
 }
