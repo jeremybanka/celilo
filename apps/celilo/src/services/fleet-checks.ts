@@ -208,6 +208,21 @@ export function checkDispatcher(bus: Bus, opts: DispatcherCheckOptions = {}): Fl
     remediations.push('`celilo events repair` to sweep stuck deliveries');
   }
 
+  // (1b) sole — a duplicate dispatcher can no longer START (it refuses), but one
+  // stranded before that shipped keeps running, and it makes every other check
+  // here ambiguous: `hb` is whichever of them wrote last. Fail rather than warn —
+  // celilo-mgr ran two for 40 days precisely because nothing reported it (#580).
+  if (health.dispatcherCount > 1) {
+    statuses.push('fail');
+    const pids = health.dispatchers.map((d) => d.pid).join(', ');
+    detail.push(
+      `${health.dispatcherCount} dispatchers are live on this bus (pids ${pids}) — only one may run`,
+    );
+    remediations.push(
+      'stop the unsupervised one: compare `systemctl show celilo-events.service -p MainPID` against those pids and kill the pid systemd does not own',
+    );
+  }
+
   // (2) supervised — a unit file exists (user or system scope). A
   // running dispatcher with NO unit is the orphan case: works now, gone
   // after reboot.
