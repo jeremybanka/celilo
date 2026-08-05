@@ -1,6 +1,6 @@
 {
   "name": "@celilo/visualizer",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Procedural, animated celilo brand mark — grows design-rule-correct PCB / TRON light-cycle trace fields around the celilo wordmark. Library + (Phase 2) embeddable browser widget.",
   "type": "module",
   "main": "./src/index.ts",

@@ -1,5 +1,80 @@
 # @celilo/cli
 
+## 0.17.0
+
+### Minor Changes
+
+- cdb7d7d: Add a `transport_reads` audit check that pages when celilo stops being able to
+  read replies off a notification transport.
+
+  Every other signal proves the wrong half: `send` succeeding proves outbound, a
+  daemon answering its API proves a socket. Neither can see the return leg fail,
+  and for a week none of them did. This asserts the contract from first-hand
+  evidence — the recorded outcome of the reads the poller already performs —
+  rather than probing, because a probe would drain the queue and eat the
+  acknowledgement it exists to protect.
+
+  Also fixes a silent gap: `ALL_CATEGORIES` is a plain array, so a new audit
+  category compiled fine and never appeared in the TUI. A test now asserts it
+  matches the exhaustive `CATEGORY_LABELS` record.
+
+### Patch Changes
+
+- 505d887: Document module auto-upgrade (registry-poll CD) as a shipped capability.
+
+  CD's pull half — the timer-driven registry poll that upgrades opted-in modules
+  unattended — has been working on the production fleet since 2026-08-01 but was
+  documented only inside `openspec/changes/build-bus-poll-cd`, i.e. as proposed
+  future work. Nothing in `openspec/specs/` covered it, and
+  `CELILO_SUBSYSTEMS.md` described `celilo apt-upgrade` (celilo upgrading itself)
+  with no entry for the loop that upgrades the modules celilo manages — two
+  different subsystems that are routinely confused.
+
+  Adds `openspec/specs/module-auto-upgrade/spec.md` and the corresponding
+  `CELILO_SUBSYSTEMS.md` entry. Patch rather than an empty changeset because
+  `CELILO_SUBSYSTEMS.md` is in `apps/celilo/package.json#files`, so the stale copy
+  ships to consumers of `@celilo/cli`.
+
+  The spec records two things that are easy to get wrong and cost real time:
+
+  - The subscription handler must pass `--poll` explicitly. The dispatcher appends
+    the event id positionally, and `module upgrade`'s module-name argument is
+    optional, so a bare handler consumed the id as a module name and failed every
+    tick — 3108 abandoned deliveries with nothing reporting it.
+  - `upgrade_policy=always-safe` guarantees safe _posture_, NOT a backup. The
+    backup additionally requires the target manifest to declare an `on_backup`
+    hook; without one the upgrade warns and proceeds. Harmless for a static site,
+    not harmless for a data-bearing module whose config reads `always-safe` and
+    looks protective.
+
+- ac1f712: Record what every inbound read attempt produced, including the failures.
+
+  The only per-transport state celilo persisted was the receive cursor, and a
+  failed read produces no cursor — so `writeCursor` returned early and nothing was
+  written. The store could not represent a failure at all, which is why "this
+  transport has not been readable for a week" and "nobody replied for a week" left
+  identical traces.
+
+  Every attempt is now recorded with its outcome, and the last SUCCESS is carried
+  forward across failures, so a read failure reports how long it has been since
+  one worked: `signal COULD NOT BE READ: … (last read OK 3h ago)`.
+
+- 9308e38: Add `celilo storage set-path <storage-id> <new-path>` to relocate a local backup
+  destination.
+
+  The command inspects the current archive directory and moves its contents to the
+  new location. If that directory is missing or unreadable — the celilo-mgr case in
+  #566, where a macOS path came across in a database restored onto a Linux host —
+  it says so and completes the path change rather than failing or pretending files
+  were moved. `--no-migrate` changes the path without touching archives.
+
+  Relocating always re-verifies against the new path. Underneath, any credential
+  change now clears the destination's verification stamp, so a `✓ Verified` can no
+  longer describe a destination it was never measured against.
+
+- Updated dependencies [9308e38]
+  - @celilo/core@0.3.1
+
 ## 0.16.2
 
 ### Patch Changes
