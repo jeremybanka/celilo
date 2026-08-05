@@ -122,7 +122,12 @@ export function endpointHost(endpoint: string): string {
 export async function celiloLooksReachable(deps: FleetDeps): Promise<boolean> {
   const host = endpointHost(deps.endpoint ?? DEFAULT_ENDPOINT);
   const probe = await tcpProbe(deps.run, host, SSH_PORT, deps.deadline.clamp(PRECHECK_TIMEOUT_MS));
-  return probe.outcome === 'ok';
+  // `ok` proceeds, obviously. So does `skipped` — which is what an unresolvable
+  // name produces, and ssh resolves names its own way (ssh_config aliases). The
+  // operator's endpoint is exactly that: `celilo-mgr` is not in DNS at all, and
+  // gating on the probe made this rung report UNKNOWN over a fleet that
+  // answered fine. Only a real transport FAILURE skips the call.
+  return probe.outcome !== 'fail';
 }
 
 /**
@@ -273,8 +278,8 @@ export async function fleetRung(
           // the picture this machine can see. Reporting it at info let the
           // headline say "No failing rung" over a genuine blind spot.
           severity: 'warn',
-          title: 'Fleet health is UNKNOWN — celilo could not be reached',
-          detail: `No local rung is failing, and celilo did not answer, so this run cannot say anything about the fleet.${age || ' No cached data either.'} Unknown, not green. This does NOT fail the run.`,
+          title: 'Fleet health is UNKNOWN — celilo did not answer in time',
+          detail: `No local rung is failing, and celilo did not answer within this rung's short budget, so this run cannot say anything about the fleet.${age || ' No cached data either.'} Unknown, not green — and note that a SLOW celilo produces this too, not only an unreachable one. This does NOT fail the run.`,
           remediation: `celilo api grant wellspring --key <pubkey> --can alerts:list   # run on celilo-mgr, then: celilo --remote ${deps.endpoint ?? DEFAULT_ENDPOINT} alerts list --json`,
         }),
       ];

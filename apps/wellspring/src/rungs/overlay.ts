@@ -89,7 +89,7 @@ function tunnelName(state: SystemState, iface: WgInterface): string {
  * prevent, so the union is not a nicety.
  */
 export function overlayFindings(state: SystemState): Finding[] {
-  const findings: Finding[] = [...routeClaimFindings(state)];
+  const findings: Finding[] = [overlayStatusFinding(state), ...routeClaimFindings(state)];
   const connected = state.connections.filter((c) => c.state === 'Connected');
   const inspected = new Set<string>();
 
@@ -123,6 +123,67 @@ export function overlayFindings(state: SystemState): Finding[] {
     findings.push(unreadableTunnelFinding(state, name));
   }
   return findings;
+}
+
+/**
+ * Is a VPN up, and which profile? ALWAYS emitted.
+ *
+ * Previously the rung said nothing at all when no tunnel was up, which for an
+ * operator who expects one is the least useful possible answer: silence reads
+ * as "fine". It also matters in the other direction — a `wg-quick` tunnel
+ * rewrites the resolver on every network service and re-applies it every two
+ * seconds, so "why does my DNS keep changing back?" has exactly one cause and
+ * the tool should name it without being asked.
+ *
+ * Both sources are readable unprivileged: `wg-quick` tunnels from the run
+ * directory's filenames, GUI tunnels from `scutil --nc list`.
+ */
+export function overlayStatusFinding(state: SystemState): Finding {
+  const cliTunnels = state.wgQuickTunnels;
+  const guiTunnels = state.connections
+    .filter((c) => c.state === 'Connected')
+    .map((c) => c.name)
+    .filter((name) => !cliTunnels.includes(name));
+  const all = [...cliTunnels, ...guiTunnels];
+  const key = findingKey(RUNG, 'tunnels', 'up');
+
+  if (all.length === 0) {
+    return finding({
+      rung: RUNG,
+      key,
+      severity: 'info',
+      title: 'No VPN tunnel is up',
+      detail:
+        'Neither wg-quick nor the system VPN list reports a connected tunnel. Anything that resolves or routes only over a tunnel is unreachable right now — and this is stated rather than left as silence, because an expected-but-absent tunnel is exactly what silence hides.',
+    });
+  }
+
+  const described = [
+    ...cliTunnels.map((n) => `${n} (wg-quick)`),
+    ...guiTunnels.map((n) => `${n} (GUI-managed)`),
+  ].join(', ');
+
+  // Which resolver the tunnel is imposing, if any — the answer to "why does my
+  // DNS keep changing back?".
+  const imposed = [
+    ...new Set(
+      state.services
+        .filter((svc) => svc.device !== '')
+        .flatMap((svc) => state.configuredDns.get(svc.name) ?? []),
+    ),
+  ];
+  const dnsNote =
+    cliTunnels.length > 0 && imposed.length > 0
+      ? ` While a wg-quick tunnel with a DNS line is up it re-applies its resolver (${imposed.join(', ')}) to EVERY network service every ~2s, so a hand-set resolver will not stick — bring the tunnel down first.`
+      : '';
+
+  return finding({
+    rung: RUNG,
+    key,
+    severity: 'info',
+    title: `VPN is UP: ${described}`,
+    detail: `${all.length} tunnel(s) connected.${dnsNote}`,
+  });
 }
 
 /** What the route table says the overlay has claimed. Always available. */

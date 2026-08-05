@@ -261,3 +261,22 @@ describe('the cheap pre-check', () => {
     expect(endpointHost('celilo-mgr')).toBe('celilo-mgr');
   });
 });
+
+describe('the pre-check must not suppress a call that would work', () => {
+  test('an UNRESOLVABLE endpoint still makes the real call', async () => {
+    // `celilo-mgr` is an ssh_config Host alias, not a DNS name. nc cannot
+    // resolve it; ssh reaches it fine. Gating on the probe reported UNKNOWN
+    // over a fleet that answered — an optimisation that invented a blind spot.
+    const runner = fakeRunner({
+      nc: { code: 1, stderr: 'nc: getaddrinfo: nodename nor servname provided, or not known' },
+      celilo: { stdout: '[]' },
+    });
+    const findings = await fleetRung([localOk], {
+      run: runner,
+      deadline: Deadline.in(10_000),
+      nowMs: 1,
+    });
+    expect(runner.calls.some((c) => c.includes('--remote'))).toBe(true);
+    expect(findings[0]?.title).toContain('quiet');
+  });
+});

@@ -196,6 +196,19 @@ export async function tcpProbe(
       latencyMs: result.durationMs,
     };
   }
+  // A name the prober cannot resolve is a probe that did not RUN. Reporting it
+  // as a transport failure is a failure never established — and callers that
+  // gate on it then skip work that would have succeeded. ssh, for one,
+  // resolves names its own way (ssh_config Host aliases, ProxyJump), so `nc`
+  // failing to resolve says nothing about whether ssh can reach it.
+  if (/getaddrinfo|nodename nor servname|Name or service not known/i.test(result.stderr)) {
+    return {
+      depth: 'l4',
+      outcome: 'skipped',
+      detail: `could not resolve ${host} — the transport probe did not run`,
+      latencyMs: result.durationMs,
+    };
+  }
   const refused = /refused/i.test(result.stderr);
   return {
     depth: 'l4',
