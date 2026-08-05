@@ -27,8 +27,12 @@ purpose:
   **outranks** the configured one.
 - `wg show` is empty, because the tunnels are GUI-managed — the blind spot.
 
-`wg-show.txt` is the documented `wg(8)` output format, **not** a capture: on the
-machine these came from `wg show` returns empty with exit 0 for every tunnel.
-See `wg-show-empty.txt`, which is the real capture, and task 0.4 in the change's
-`tasks.md` — a real `wg show` capture goes in here once the tunnels are migrated
-to `wg-quick`.
+`wg-show.txt` IS a real capture (task 0.4), taken from a `wg-quick`-managed
+tunnel with a live handshake, then sanitized: keys replaced with placeholders,
+endpoint and allowed-IPs moved into documentation ranges. The handshake age,
+counters and structure are exactly as `wg(8)` printed them.
+
+`wg-show-empty.txt` is also real — it is what `wg show` returns for a
+**GUI-app-managed** tunnel, and what it returns when no tunnel is up at all.
+Both produce no interfaces, and telling those two apart is why `wgAccess`
+exists.

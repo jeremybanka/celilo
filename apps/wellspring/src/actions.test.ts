@@ -262,3 +262,41 @@ describe('the list marker distinguishes fireable from print-only', () => {
     expect(ACTION_LEGEND).toContain('✎');
   });
 });
+
+describe('stopping a tunnel that is running', () => {
+  const running: Finding = finding({
+    rung: 'overlay',
+    key: findingKey('overlay', 'wg-local', 'running'),
+    severity: 'info',
+    title: 'is running',
+  });
+
+  test('a healthy up tunnel can be brought down, with bringing it up as the way back', () => {
+    // Previously `vpn-down` was only offered for a STALE handshake, so a
+    // working tunnel you simply wanted off had no handle at all.
+    const action = actionFor(running, stateWith({ wgQuickTunnels: ['wg-local'] }));
+    expect(action?.verb).toBe('vpn-down');
+    expect(action?.args).toEqual(['wg-local']);
+    expect(action?.inverse?.verb).toBe('vpn-up');
+    expect(isFireable(action)).toBe(true);
+  });
+
+  test('not offered for a tunnel that is not actually up', () => {
+    expect(actionFor(running, stateWith({ wgQuickTunnels: [] }))).toBeNull();
+  });
+
+  test('up and down are never both offered for the same tunnel', () => {
+    // The findings are emitted by disjoint branches — available only when
+    // nothing is up, running only for what IS up — so a tunnel can never
+    // present both handles at once.
+    const state = stateWith({ wgQuickTunnels: ['wg-local'], wgConfigured: ['wg-local'] });
+    const available: Finding = finding({
+      rung: 'overlay',
+      key: findingKey('overlay', 'wg-local', 'available'),
+      severity: 'info',
+      title: 'available',
+    });
+    expect(actionFor(available, state)).toBeNull();
+    expect(actionFor(running, state)?.verb).toBe('vpn-down');
+  });
+});

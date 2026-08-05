@@ -132,6 +132,24 @@ export function overlayFindings(state: SystemState): Finding[] {
     }
   }
 
+  // A running wg-quick tunnel gets its own per-tunnel finding, mirroring the
+  // `available` one, so stopping it has a stable key and an action. The
+  // per-peer handshake findings are health EVIDENCE; this is the handle.
+  // GUI-managed tunnels are deliberately absent: they toggle via
+  // `scutil --nc` with no privilege, so they never touch the helper.
+  for (const name of state.wgQuickTunnels) {
+    findings.push(
+      finding({
+        rung: RUNG,
+        key: findingKey(RUNG, name, 'running'),
+        severity: 'info',
+        title: `"${name}" is running`,
+        detail:
+          'A wg-quick tunnel. Stopping it needs privilege, which is what the helper is for — and while it is up it re-applies its own resolver to every network service every ~2s.',
+      }),
+    );
+  }
+
   // A wg-quick tunnel wellspring can see is up but cannot read. Its socket in
   // /var/run/wireguard is root:daemon 0600, so an unprivileged run gets nothing
   // from `wg show` — for a tunnel it manages itself. Reporting silence here

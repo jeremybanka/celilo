@@ -170,22 +170,28 @@ describe('wg show', () => {
   test('parses the interface and its peers', () => {
     expect(interfaces).toHaveLength(1);
     expect(interfaces[0]?.name).toBe('utun4');
-    expect(interfaces[0]?.listenPort).toBe(51820);
-    expect(interfaces[0]?.peers).toHaveLength(2);
+    expect(interfaces[0]?.listenPort).toBe(63668);
+    expect(interfaces[0]?.peers).toHaveLength(1);
   });
 
   test('parses handshake age and byte counters — the signals the GUI withholds', () => {
-    const [fresh, stale] = interfaces[0]?.peers ?? [];
-    expect(fresh?.latestHandshakeSec).toBe(72);
-    expect(fresh?.transferRx).toBe('3.21 MiB');
-    expect(fresh?.transferTx).toBe('812.44 KiB');
-    expect(stale?.latestHandshakeSec).toBe(4 * 3600 + 6 * 60 + 31);
+    const peer = interfaces[0]?.peers[0];
+    expect(peer?.latestHandshakeSec).toBe(34);
+    expect(peer?.transferRx).toBe('68.46 KiB');
+    expect(peer?.transferTx).toBe('46.54 KiB');
+  });
+
+  test('a STALE handshake parses — the case the fault depends on', () => {
+    const stale = parseWgShow(fixture('wg-show-stale.txt'));
+    expect(stale[0]?.peers[0]?.latestHandshakeSec).toBe(4 * 3600 + 6 * 60 + 31);
+    expect(stale[0]?.peers[0]?.transferRx).toBe('0 B');
   });
 
   test('parses endpoint and allowed IPs', () => {
     const peer = interfaces[0]?.peers[0];
-    expect(peer?.endpoint).toBe('198.51.100.7:51820');
-    expect(peer?.allowedIps).toEqual(['203.0.113.0/24', '0.0.0.0/0']);
+    expect(peer?.endpoint).toBe('192.0.2.254:51820');
+    expect(peer?.allowedIps).toHaveLength(5);
+    expect(peer?.allowedIps[0]).toBe('203.0.113.0/24');
   });
 
   test('handshake durations', () => {

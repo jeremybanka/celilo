@@ -99,6 +99,20 @@ export function actionFor(finding: Finding, state: SystemState): Action | null {
     };
   }
 
+  // Stop a tunnel that is running.
+  if (finding.key.endsWith('/check:running')) {
+    const tunnel = /^overlay:(.+)\/check:running$/.exec(finding.key)?.[1];
+    if (!tunnel || !state.wgQuickTunnels.includes(tunnel)) return null;
+    return {
+      findingKey: finding.key,
+      describe: `Bring the tunnel "${tunnel}" down`,
+      verb: 'vpn-down',
+      args: [tunnel],
+      // It was up before, so bringing it up again is the way back.
+      inverse: { describe: `Bring "${tunnel}" back up`, verb: 'vpn-up', args: [tunnel] },
+    };
+  }
+
   // Restart a tunnel whose handshake has gone stale.
   if (finding.key.endsWith('/check:handshake') && finding.severity === 'fault') {
     const tunnel = tunnelFromKey(finding.key);

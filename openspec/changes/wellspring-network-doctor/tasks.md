@@ -23,9 +23,10 @@
       reports peers, handshake age and byte counters
 - [ ] 0.3 Remove the app-managed profiles only after the CLI-managed equivalents
       are confirmed working, so there is a way back at every point
-- [ ] 0.4 Capture real `wg show` output as a parser fixture for §3.8
-- [ ] 0.5 Record in the README that tunnel toggling now requires privilege, and
-      that it is a manual `sudo wg-quick` invocation until §8 lands
+- [x] 0.4 Capture real `wg show` output as a parser fixture for §3.8
+- [x] 0.5 Record in the README that tunnel toggling now requires privilege.
+      §8 has since landed, so toggling is `vpn-up`/`vpn-down` through the
+      helper — from `ws watch` with `a`, or by hand
 
 ## 1. Package skeleton
 
