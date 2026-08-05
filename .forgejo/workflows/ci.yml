@@ -52,28 +52,66 @@ jobs:
 
       # Cheap checks first — fail fast. Lint (~200ms) before typecheck (seconds)
       # before the slow unit tests, so a style/type slip kills the PR in seconds.
+      # One lint for every app. There is no biome.json anywhere in the repo —
+      # biome runs on defaults — so a second, app-scoped invocation would apply
+      # the identical ruleset and exist only to be forgotten when a third app
+      # lands. Typecheck below cannot merge the same way: each app has its own
+      # tsconfig, and `tsc` takes its config from the directory it runs in.
       - name: Lint (biome)
-        run: cd apps/celilo && mise exec -- bunx biome check src/
+        run: mise exec -- bunx biome check apps/celilo/src apps/wellspring/src
 
       - name: Typecheck
         run: cd apps/celilo && mise exec -- bunx tsc --noEmit
 
-      # apps/wellspring is a second app with its own tsconfig, so the celilo
-      # lint/typecheck steps above do not reach it. Its unit tests DO run in
-      # `test:unit` (it is an `@celilo/*` workspace member, so the `--filter`
-      # picks it up) — these two steps are the gates that would otherwise have
-      # no coverage at all.
-      - name: wellspring (lint + typecheck + compiled binary)
+      # apps/wellspring has its own tsconfig, so the typecheck above does not
+      # reach it. Its unit tests DO run in `test:unit` (it is an `@celilo/*`
+      # workspace member, so the `--filter` picks it up); lint is folded into
+      # the single step above.
+      - name: wellspring (typecheck + compiled binary)
         run: |
           cd apps/wellspring
-          mise exec -- bunx biome check ./src
           mise exec -- bunx tsc --noEmit
           # The binary is the deliverable, and `bun build --compile` broke
           # silently the moment Ink was added (its reconciler resolves
           # react-devtools-core inside a branch Bun will not eliminate). tsc and
           # biome were both green throughout. So build it and RUN it.
           mise exec -- bun run build
-          mise exec -- ./dist/ws --json > /dev/null
+          # ...and check the ARTIFACT, not the exit code. `ws` exits 1 when it
+          # finds a fault, and a CI container is nothing BUT faults: no scutil,
+          # no networksetup, no /sbin/ping, no gateway. Exit 1 there is the
+          # binary working correctly. Only 0 and 1 are diagnoses — anything
+          # else is a crash.
+          set +e
+          mise exec -- ./dist/ws --json > /tmp/ws-report.json
+          code=$?
+          set -e
+          if [ "$code" -gt 1 ]; then
+            echo "ws exited $code — a crash, not a diagnosis"
+            exit 1
+          fi
+          # NOT `throw` — a gate has to be able to fail. `bun -e` (1.3.3) with a
+          # `require()` in it swallows an uncaught throw and exits 0, silently:
+          # `bun -e 'throw x'` exits 1, `bun -e 'require("node:fs"); throw x'`
+          # exits 0. So this reports and exits explicitly, which is what a gate
+          # should do anyway rather than trusting a runtime to translate an
+          # exception into a status code.
+          mise exec -- bun -e '
+            const fs = await import("node:fs");
+            const r = JSON.parse(fs.readFileSync("/tmp/ws-report.json", "utf8"));
+            const bad =
+              r.version !== 1
+                ? "stdout is not a wellspring report"
+                : !Array.isArray(r.rungsEvaluated) || r.rungsEvaluated.length === 0
+                  ? "the report evaluated no rungs"
+                  : !Array.isArray(r.findings) || r.findings.length === 0
+                    ? "the report has no findings — did anything actually run?"
+                    : null;
+            if (bad) {
+              console.error(`ws smoke check failed: ${bad}`);
+              process.exit(1);
+            }
+            console.log(`ws produced a report: ${r.rungsEvaluated.length} rungs, ${r.findings.length} findings`);
+          '
 
       - name: Unit tests
         run: mise exec -- bun run test:unit
