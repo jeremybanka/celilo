@@ -90,21 +90,46 @@ Two consequences to handle rather than discover:
   bounded (a `lastSeen` timestamp, or one `firstSeen` reset). Write atomically —
   temp file plus rename — so a torn file is impossible; do not add locking for a
   loss this small.
-- **A tick must never mutate.** It records observations. Actions require the
-  confirm gate.
+- **A tick must never mutate.** It records observations. Mutations happen only
+  when the operator selects one.
 
-## Decision: no mutation from the menu
+## Decision: mutation from the menu, but ONLY where an inverse is recorded
 
-SwiftBar can make a menu item run a command, so the `↯` remediations *could* be
-one click. They will not be.
+The first draft of this design forbade mutation from the menu entirely, on the
+grounds that a menu item is one click with no confirmation. That was the wrong
+line, and the operator's reason for rejecting it is the right one: **this is
+meant to replace the WireGuard GUI**, whose entire value is toggling a tunnel in
+one click. A menu bar item that cannot do the one thing the app it replaces
+does is not a replacement.
 
-§9.3 exists because a mutation with no recorded way back must not be one
-keypress, and §9's confirm gate states the inverse before running it. A menu
-item is one click with no confirm and no visible inverse — strictly worse than
-the TUI path it would bypass. Clicking a remediable finding opens `ws watch`
-instead, where the existing gate applies.
+Revisiting what §9's confirm gate is actually for shows the line is elsewhere.
+The safety property is **not** the prompt — it is that the inverse is captured
+and persisted *before* the mutation runs, and that the action refuses to run if
+that record cannot be written. The prompt is a second layer over the first.
 
-This costs one keystroke and preserves the property the whole section was for.
+And the `↯` / `✎` distinction already encodes exactly the right split:
+
+- **`↯` — an inverse was captured.** Reversible, with a recorded way back and
+  `ws undo` to take it. These are clickable from the menu.
+- **`✎` — no inverse could be captured.** These stay non-clickable and are
+  presented as a command, exactly as §9.3 requires. Nothing changes here.
+
+`vpn-up` and `vpn-down` sit squarely in the first group and always will: the
+inverse of bringing a tunnel up is bringing it down, it is capturable without
+reading anything, and no state is destroyed either way. `dns-set` is clickable
+only when the prior resolvers were readable — which is precisely the case where
+there is something to restore.
+
+Two properties this arrangement has that the GUI does not:
+
+- Every toggle is recorded with its inverse, so `ws undo` reverses the last one.
+  The WireGuard app has no undo at all.
+- The helper re-verifies its own ownership and mode before every call, so a
+  click cannot become a privilege escalation if the helper file has been
+  tampered with since install.
+
+`ws undo` is therefore a first-class menu item, not an afterthought: one click
+to act, one click to reverse, which is the whole reason clicking is acceptable.
 
 ## Decision: SwiftBar, not a native app
 

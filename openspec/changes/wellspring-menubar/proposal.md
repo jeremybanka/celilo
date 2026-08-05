@@ -56,8 +56,11 @@ all. So the cheap half can tick, and the expensive half can wait until asked.
   and a one-minute tick makes it newly *feasible* without making it *decided*.
   What is worth interrupting an operator for is a separate question, and
   answering it badly is how a tool gets muted.
-- **No mutation from the menu.** Remediations stay behind the confirm gate in
-  `ws watch`. A menu item is one click, and §9's whole point is that a root
-  mutation is not one keystroke.
+- **No mutation without a recorded inverse.** `↯` remediations — the ones whose
+  way back was captured — ARE clickable, because this is meant to replace the
+  WireGuard GUI and a one-click toggle is the thing it replaces. `✎` ones, whose
+  inverse could not be captured, stay non-clickable and are shown as a command.
+  §9.3's line is preserved; it just turns out to sit at "is there a way back",
+  not at "is there a prompt".
 - **No native app.** No Xcode, no signing, no notarization, no bundle. SwiftBar
   renders an executable's stdout; that is the entire integration.

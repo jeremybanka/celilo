@@ -68,17 +68,39 @@ compute its own suppression, root cause or remediation set.
 - **THEN** both SHALL contain the same findings, the same suppression
   relationships and the same root cause
 
-### Requirement: The menu bar performs no mutation
+### Requirement: The menu bar mutates only where a way back was recorded
 
-Selecting a finding that has a remediation SHALL open the interactive view
-rather than performing the remediation.
+A remediation SHALL be selectable from the menu only when its inverse was
+captured and persisted. A remediation whose inverse could not be captured SHALL
+NOT be selectable, and SHALL be presented as a command for the operator to run.
 
-#### Scenario: A remediable finding is selected
+Reversing the most recent action SHALL be available from the menu.
 
-- **WHEN** the operator selects a finding that has a fireable remediation
-- **THEN** the remediation SHALL NOT be performed by that selection
-- **AND** the interactive view SHALL be opened, where the existing confirmation
-  and recorded inverse apply
+#### Scenario: A remediation with a recorded inverse
+
+- **WHEN** the operator selects a remediation whose inverse was captured
+- **THEN** the inverse SHALL be persisted before the mutation runs
+- **AND** the mutation SHALL NOT run if that record could not be persisted
+
+#### Scenario: A remediation with no recorded inverse
+
+- **WHEN** a remediation's prior state could not be read
+- **THEN** it SHALL NOT be selectable from the menu
+- **AND** it SHALL be shown as a command to run
+
+#### Scenario: Reversing from the menu
+
+- **GIVEN** a remediation has been performed from the menu
+- **WHEN** the operator selects the reverse action
+- **THEN** the setting SHALL return to the value recorded before the change
+
+#### Scenario: Toggling a tunnel
+
+- **WHEN** a tunnel is up and the operator selects bringing it down, or it is
+  down and they select bringing it up
+- **THEN** the tunnel SHALL be toggled
+- **AND** the reverse SHALL be recorded, since it is capturable without reading
+  any prior state
 
 ### Requirement: The periodic evaluation observes without acting
 
