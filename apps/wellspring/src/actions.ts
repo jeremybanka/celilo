@@ -12,8 +12,9 @@
  * trap wearing the same colour as a safe one.
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { writeAtomic } from './atomic';
 import type { CommandRunner } from './exec';
 import type { Finding } from './findings';
 import { HELPER_PATH, checkHelper, helperFacts } from './helper/guard';
@@ -216,13 +217,7 @@ export function loadUndo(path: string): UndoStack {
 
 /** I/O — a FAILED WRITE MUST BLOCK THE ACTION. See `performAction`. */
 export function saveUndo(path: string, stack: UndoStack): boolean {
-  try {
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, `${JSON.stringify(stack, null, 2)}\n`, { mode: 0o600 });
-    return true;
-  } catch {
-    return false;
-  }
+  return writeAtomic(path, `${JSON.stringify(stack, null, 2)}\n`);
 }
 
 /** PURE — push an entry. Newest last. */

@@ -77,14 +77,29 @@
 
 ## 5. Observation
 
-- [ ] 5.1 The periodic evaluation records observations into the store, so the
+- [x] 5.1 The periodic evaluation records observations into the store, so the
       grace window reflects continuous observation rather than sampling at the
-      moments an operator happened to run the tool
-- [ ] 5.2 Make store writes atomic (temp file + rename). The tick and an
+      moments an operator happened to run the tool — this falls out of the tick
+      being the plugin's ONLY tier: it is the same `runReport`, which folds
+      every run's keys into the store. Covered by `src/observation.test.ts`
+      rather than assumed, since "it happens to work today" is not a
+      requirement anything would defend
+- [x] 5.2 Make store writes atomic (temp file + rename). The tick and an
       interactive run can write concurrently; last-write-wins loses at most one
-      `lastSeen`, which is acceptable — a torn file is not
-- [ ] 5.3 Test that a fault becomes actionable across the grace window without
+      `lastSeen`, which is acceptable — a torn file is not. One `writeAtomic`
+      for all THREE files that had this shape (store, undo stack, fleet cache),
+      not just the one named here
+- [x] 5.3 Test that a fault becomes actionable across the grace window without
       an operator running the tool
+
+> **Found while doing §5:** the test suite was writing the OPERATOR'S REAL
+> STORE. `runReport` saves unconditionally, so every test that evaluated a
+> fixture machine folded its findings into `~/.local/state/wellspring/` —
+> `gateway:192.0.2.1/check:l2`, a TEST-NET-1 address that exists nowhere but in
+> `test-fixtures/`, was sitting in the real store. A unit test could start the
+> grace window for a fault on a real network. Fixed at the root:
+> `WELLSPRING_STATE_DIR`, pointed at a temp directory by a `bunfig.toml`
+> preload, so no test can forget — including one written next year.
 
 ## 6. Close-out
 

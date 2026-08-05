@@ -16,9 +16,10 @@
  * a file rather than a database.
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
+import { writeAtomic } from './atomic';
 
 export interface StoredFinding {
   /** Epoch ms when this key was first observed in a run that still shows it. */
@@ -45,8 +46,26 @@ export interface Store {
 
 const EMPTY: Store = { version: 1, findings: {} };
 
+/**
+ * Where every persistent file lives — the undo stack and the fleet cache are
+ * both resolved from this one's directory.
+ *
+ * `WELLSPRING_STATE_DIR` overrides it, and the reason is not convenience: the
+ * test suite was writing the OPERATOR'S REAL STORE. `runReport` calls
+ * `saveStore()` unconditionally, so every test that evaluated a fixture machine
+ * folded that fixture's findings into `~/.local/state/wellspring/findings.json`
+ * — `gateway:192.0.2.1/check:l2` and friends, TEST-NET-1 addresses that exist
+ * nowhere but in `test-fixtures/`, were sitting in the real store. Harmless
+ * looking, and it means a fault's grace window could be started by a unit test.
+ *
+ * `src/test-setup.ts` (preloaded by `bunfig.toml`) points this at a temp
+ * directory for the whole suite, so no test has to remember to.
+ */
 export function defaultStorePath(): string {
-  return join(homedir(), '.local', 'state', 'wellspring', 'findings.json');
+  const override = process.env.WELLSPRING_STATE_DIR;
+  const dir =
+    override && override.length > 0 ? override : join(homedir(), '.local', 'state', 'wellspring');
+  return join(dir, 'findings.json');
 }
 
 /** I/O — never throws. An unreadable or corrupt store is an empty one. */
@@ -62,15 +81,15 @@ export function loadStore(path: string = defaultStorePath()): Store {
   }
 }
 
-/** I/O — best effort. A store that cannot be written must not fail the run. */
+/**
+ * I/O — best effort. A store that cannot be written must not fail the run.
+ *
+ * Atomic (§5.2), because the menu bar's per-minute tick and an interactive run
+ * write this path with no coordination. A torn store reads as an EMPTY one —
+ * see `loadStore` — so the grace window would silently restart from zero.
+ */
 export function saveStore(store: Store, path: string = defaultStorePath()): boolean {
-  try {
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, `${JSON.stringify(store, null, 2)}\n`, { mode: 0o600 });
-    return true;
-  } catch {
-    return false;
-  }
+  return writeAtomic(path, `${JSON.stringify(store, null, 2)}\n`);
 }
 
 /**

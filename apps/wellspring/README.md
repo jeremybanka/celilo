@@ -77,7 +77,14 @@ will be recorded first. `esc` cancels, `r` re-probes, `q` quits.
 
 State lives in `~/.local/state/wellspring/` (`0600`): first/last sighting per
 finding, the ack/silence/resolve store, the fleet cache, and the undo stack.
-Deleting it is safe.
+Deleting it is safe. `WELLSPRING_STATE_DIR` moves all of it somewhere else —
+which is how the test suite keeps out of yours.
+
+Every one of those files is replaced by write-to-temp-then-`rename`, because the
+menu bar's per-minute tick and an interactive run write them with no
+coordination. Last-write-wins is fine; a torn file is not, and it fails in the
+worst direction — an unparseable store reads as an *empty* one, silently
+restarting every fault's grace window.
 
 ---
 
