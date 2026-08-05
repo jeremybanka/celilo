@@ -118,3 +118,43 @@ describe('both surfaces mark remediable findings the same way', () => {
     }
   });
 });
+
+describe('the menu bar is a third view, not a third opinion', () => {
+  test('it recomputes neither suppression nor the root cause', () => {
+    const src = source('menubar.ts');
+    expect(src).toMatch(/report\.rootCause/);
+    expect(src).not.toMatch(/applySuppression\s*\(/);
+    expect(src).not.toMatch(/\brootCause\s*\(/);
+    expect(src).not.toMatch(/\bactionFor\s*\(/);
+  });
+
+  test('it renders the finding list unfiltered', () => {
+    const src = source('menubar.ts');
+    expect(src).toMatch(/for \(const f of report\.findings\)/);
+    expect(src).not.toMatch(/report\.findings\.filter\(/);
+  });
+
+  test('it defines no glyphs of its own', () => {
+    const src = source('menubar.ts').replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const glyph of ['↯', '✎', '●', '◐']) {
+      expect(src).not.toContain(`'${glyph}'`);
+    }
+  });
+
+  test('clickability is decided by isFireable, not re-derived', () => {
+    // If the menu decided for itself what was safe to click, §9.3's line would
+    // exist in two places and could disagree — with root on the other side.
+    const src = source('menubar.ts');
+    expect(src).toMatch(/isFireable\(/);
+    expect(src).not.toMatch(/\.inverse\s*!==\s*null/);
+  });
+
+  test('remediate reuses performAction rather than invoking the helper itself', () => {
+    // The inverse must be persisted before the mutation, and the mutation
+    // refused if that write fails. A second code path would not have that.
+    const index = source('index.ts');
+    expect(index).toMatch(/performAction\(/);
+    const remediateBlock = index.slice(index.indexOf("includes('remediate')"));
+    expect(remediateBlock.slice(0, 1200)).not.toMatch(/HELPER_PATH|ws-helper/);
+  });
+});

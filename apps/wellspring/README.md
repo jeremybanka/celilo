@@ -31,6 +31,16 @@ sudo install -o root -g wheel -m 0755 dist/ws /usr/local/bin/ws
 sudo install -o root -g wheel -m 0755 dist/ws-helper /usr/local/bin/ws-helper
 ```
 
+**Afterwards**, one command rebuilds and replaces all of it — both binaries and
+the SwiftBar plugin, if SwiftBar knows where its plugin folder is:
+
+```bash
+bun run reinstall                    # from apps/wellspring
+bun run wellspring:reinstall         # from the repo root
+```
+
+Either asks for `sudo` once.
+
 Then, only if you want the privileged checks and remediations:
 
 ```bash
@@ -50,11 +60,20 @@ not an error. Everything else is in the base OS.
 ```bash
 ws                # the report: what to fix first, and what it explains
 ws --json         # complete structured findings
-ws watch          # live TUI: ↑↓ move · enter evidence · a remediate · r re-probe
+ws watch          # live TUI: ↑↓ move · space evidence · enter remediate · r re-probe
+ws --quick        # local reads only: no probe leaves the host, ~0.2s
+ws --menubar      # SwiftBar plugin format (see Menu bar, below)
 ws undo           # reverse the most recent action
+ws remediate KEY  # run one finding's remediation, recording its inverse first
 ```
 
 Exit code is `1` when any finding is a fault, `0` otherwise.
+
+`ws watch` splits its two keys the way lazygit does: **`space` inspects** — drill
+into a finding's evidence and back out — and **`enter` acts**, arming the
+selected remediation so a second `enter` confirms it. Nothing mutates until
+`enter` has been pressed twice, and the screen in between names the inverse that
+will be recorded first. `esc` cancels, `r` re-probes, `q` quits.
 
 State lives in `~/.local/state/wellspring/` (`0600`): first/last sighting per
 finding, the ack/silence/resolve store, the fleet cache, and the undo stack.
@@ -110,8 +129,8 @@ so a Wi-Fi roam or DHCP renew is not reported as a fault.
 
 | glyph | meaning |
 |---|---|
-| `↯` | fire it with `a` — the way back is recorded before it runs |
-| `✎` | a command to run yourself — no recorded way back |
+| `↯` | reversible — the way back is recorded before it runs. `enter` twice in `ws watch`, a click in the menu bar |
+| `✎` | a command to run yourself — no recorded way back, so neither surface will fire it |
 
 Two glyphs and not one, because that distinction is the whole point. Every
 mutation records its inverse **first**, and if the undo record cannot be
@@ -119,6 +138,52 @@ persisted the action does not run — a mutation whose way back was silently los
 is worse than not acting, because you would believe there was one.
 
 ---
+
+## Menu bar (SwiftBar)
+
+```bash
+brew install --cask swiftbar          # once; it asks for a plugin folder
+cp swiftbar/wellspring.1m.sh "$SWIFTBAR_PLUGIN_FOLDER/"
+chmod +x "$SWIFTBAR_PLUGIN_FOLDER/wellspring.1m.sh"
+```
+
+The plugin finds an **installed** `ws` — on `$PATH`, or in `/usr/local/bin`,
+`/opt/homebrew/bin`, `~/.bun/bin` — so install `ws` first. It never assumes a
+checkout, and if it cannot find one it says so in the menu rather than failing
+silently.
+
+**The menu bar never probes.** The filename's `1m` sets the scheduled interval
+and `refreshOnOpen` re-runs it before the menu is presented; every one of those
+runs is `ws --menubar --quick`, ~0.2s and no traffic.
+
+Opening the menu used to run the full ladder. That is 5s on a healthy network
+and up to the whole 30s budget on a broken one — every probe runs to its
+timeout — and a broken network is precisely when you click the icon. So the
+expensive rungs are opt-in: **Run the full ladder** in the menu, which refreshes
+the menu when it finishes and keeps the icon at `●` for ten minutes.
+
+The cheap tier catches every fault this tool has actually found, because those
+were all configuration disagreements — a forgotten resolver, an overlay
+outranking it, a tunnel silently down — and its remediations fire from the menu
+in about a third of a second.
+
+### What the icon means
+
+| | |
+|---|---|
+| `✗` | an unsuppressed fault |
+| `!` | a warning, or something that could not be established |
+| `●` | everything evaluated passed, **and the full ladder ran recently** |
+| `◐` | everything evaluated passed, but **only the cheap tier has run** |
+
+`●` and `◐` differ in shape, not colour, because a menu bar renders light, dark
+or monochrome by theme. The distinction is the point: a quick tick has not
+looked at transit, captive, app, resolution or fleet, and an icon that implied
+otherwise would be asserting five rungs it never ran.
+
+Clicking a `↯` finding runs its remediation — the inverse is recorded first, and
+**Undo last action** is in the menu. `✎` findings are not clickable; their
+command is shown to run yourself.
 
 ## Configuration
 

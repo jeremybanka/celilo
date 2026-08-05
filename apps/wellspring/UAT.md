@@ -106,8 +106,12 @@ info  posture     posture:packet-filter/check:state
 
 - [ ] Renders, and the list matches `./dist/ws`
 - [ ] `↑`/`↓` (or `j`/`k`) moves the cursor
-- [ ] `Enter` shows per-depth evidence (L3/L4/L7 separately, plus the verdict)
-- [ ] `Esc` goes back, `r` re-probes, `q` quits
+- [ ] `space` shows per-depth evidence (L3/L4/L7 separately, plus the verdict),
+      and `space` again backs out
+- [ ] `enter` on a `↯` finding ARMS it — the screen names the inverse it will
+      record — and a second `enter` runs it; `esc` cancels without acting
+- [ ] `enter` on a finding with no remediation says so rather than doing nothing
+- [ ] `r` re-probes, `q` quits
 - [ ] Suppressed findings render dimmed and marked, not hidden
 - [ ] Piping it (`./dist/ws watch | cat`) falls back to the static report with a
       message rather than throwing

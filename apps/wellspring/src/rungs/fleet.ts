@@ -99,6 +99,25 @@ export const SSH_PORT = 22;
 /** How long the cheap pre-check gets. It is a LAN-or-tunnel hop or nothing. */
 export const PRECHECK_TIMEOUT_MS = 1500;
 
+/**
+ * How long the real call gets, once the transport pre-check has said it is
+ * worth making.
+ *
+ * This was 4000 on the reasoning that the rung is opportunistic and degrades to
+ * cache, so waiting on it is a bad trade. The reasoning was right and the
+ * number was wrong: `celilo --remote … alerts list --json` against a celilo
+ * that answers perfectly well measures 4.8s, 6.7s, 4.8s — ssh plus the CLI's
+ * own start-up on the far side. So the budget could never be met, and the rung
+ * reported "celilo did not answer in time" permanently, over a reachable fleet.
+ * A timeout shorter than the operation's floor is not a budget, it is an
+ * unconditional failure with a plausible message.
+ *
+ * ponytail: one number, sized from that measurement with headroom. The whole
+ * cost is paid only when the ssh port answered AND the operator asked for the
+ * full ladder — the menu bar never runs this rung.
+ */
+export const FETCH_TIMEOUT_MS = 12_000;
+
 /** PURE — the host out of a `user@host` endpoint. */
 export function endpointHost(endpoint: string): string {
   const at = endpoint.lastIndexOf('@');
@@ -139,10 +158,7 @@ export async function fetchAlerts(deps: FleetDeps): Promise<FleetAlert[] | null>
   const endpoint = deps.endpoint ?? DEFAULT_ENDPOINT;
   const result = await deps.run(
     ['celilo', '--remote', endpoint, ...FLEET_COMMAND],
-    // Deliberately short. This is the only probe that leaves the machine over
-    // ssh, it is opportunistic by design, and it degrades to cache — so waiting
-    // on it is the worst trade in the run.
-    deps.deadline.clamp(4000),
+    deps.deadline.clamp(FETCH_TIMEOUT_MS),
   );
   if (result.code !== 0) return null;
   return parseAlerts(result.stdout);

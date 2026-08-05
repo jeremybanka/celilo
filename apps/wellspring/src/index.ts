@@ -1,34 +1,79 @@
 /**
  * `ws` — the entry point.
  *
- * Phase 1 §1–§3 only: the depth primitive and the overlay / resolver /
- * resolution rungs, which are the rungs a WireGuard rollout turns red. The
- * remaining rungs (§4), the suppression pass (§5) and the real report and TUI
- * (§6) are not built yet, so this prints findings in rung order with no
- * suppression applied and says so.
+ * Two evaluation tiers. The QUICK one runs only what is answerable from state
+ * already read — no probe leaves the host, and it costs milliseconds. The full
+ * one adds everything that talks to something. Both produce the same `Report`,
+ * and the report names what it did NOT evaluate, because that is the only way a
+ * surface can be honest about its coverage.
  */
 
 import { ACTION_LEGEND, type Action, actionFor, actionMarker } from './actions';
 import { type WellspringConfig, loadConfig } from './config';
 import { explainDepths } from './depth';
-import { Deadline, run } from './exec';
+import { type CommandRunner, Deadline, run as systemRun } from './exec';
 import { type Finding, RUNGS } from './findings';
 import { applySuppression, isActionable, rootCause } from './ladder';
 import { appRung, postureRung } from './rungs/app';
 import { cachePath, fleetRung, readCacheFile, writeCacheFile } from './rungs/fleet';
 import { addressFindings, linkFindings } from './rungs/local';
-import { overlayRung } from './rungs/overlay';
-import { captiveRung, gatewayRung, transitRung } from './rungs/path';
+import { egressIdentityFinding, overlayFindings } from './rungs/overlay';
+import {
+  captiveRung,
+  gatewayConfigFindings,
+  gatewayProbeFindings,
+  transitRung,
+} from './rungs/path';
 import { resolutionRung } from './rungs/resolution';
 import { resolverRung } from './rungs/resolver';
 import { readSystemState } from './state';
-import { defaultStorePath, isSilenced, loadStore, observe, saveStore } from './store';
+import { defaultStorePath, isSilenced, loadStore, markFullRun, observe, saveStore } from './store';
+
+/**
+ * What the quick tier covers, and what it does not.
+ *
+ * The split is not arbitrary and it is not even: everything in QUICK is
+ * answerable from configuration already read, at a cost of milliseconds and no
+ * traffic. Everything in PROBING leaves the host. Naming both, in the report,
+ * is what lets a surface say honestly what it did not look at.
+ */
+export const QUICK_RUNGS = [
+  'link',
+  'address',
+  'gateway (config)',
+  'overlay (config)',
+  'resolver',
+  'posture',
+] as const;
+
+export const PROBING_RUNGS = [
+  'gateway (probes)',
+  'overlay (egress)',
+  'resolution',
+  'transit',
+  'captive',
+  'app',
+  'fleet',
+] as const;
 
 export interface Report {
   version: 1;
   generatedAt: string;
-  /** Rungs this build actually evaluates. Absent rungs are absent, not green. */
+  /** Rungs this run actually evaluated. Absent rungs are absent, not green. */
   rungsEvaluated: readonly string[];
+  /**
+   * Rungs this run did NOT evaluate, and why they were skipped.
+   *
+   * In the report DATA rather than inferred by a surface, because the one thing
+   * every surface must be able to say honestly is what it did not look at. A
+   * quick run that rendered like a full one would assert five rungs it never
+   * ran — at the surface glanced at most often and read fastest.
+   */
+  rungsSkipped: readonly string[];
+  /** True when only the no-cost rungs ran. */
+  quick: boolean;
+  /** When the full ladder last completed, epoch ms. Null if it never has. */
+  lastFullRunAt: number | null;
   /** The lowest failing rung — the one thing to fix. Null when nothing fails. */
   rootCause: Finding | null;
   findings: Finding[];
@@ -47,6 +92,15 @@ export type ProgressEvent = { rung: string; phase: 'start' | 'done' };
 export interface ReportOptions {
   budgetMs?: number;
   config?: WellspringConfig;
+  /**
+   * Run ONLY the rungs answerable from already-collected state, issuing no
+   * probe that leaves the host. Sub-second, and enough for every fault this
+   * tool has caught in practice — all of which were configuration
+   * disagreements.
+   */
+  quick?: boolean;
+  /** Injected for tests, which assert on the commands actually spawned. */
+  run?: CommandRunner;
   /** Pass one in to be able to cut the run short — see `Deadline.expire()`. */
   deadline?: Deadline;
   onProgress?: (event: ProgressEvent) => void;
@@ -55,6 +109,8 @@ export interface ReportOptions {
 export async function runReport(options: ReportOptions | number = {}): Promise<Report> {
   const opts: ReportOptions = typeof options === 'number' ? { budgetMs: options } : options;
   const config = opts.config ?? loadConfig().config;
+  const run = opts.run ?? systemRun;
+  const quick = opts.quick === true;
   const deadline = opts.deadline ?? Deadline.in(opts.budgetMs ?? config.runBudgetMs);
   const notify = opts.onProgress ?? (() => {});
 
@@ -69,7 +125,7 @@ export async function runReport(options: ReportOptions | number = {}): Promise<R
   };
 
   notify({ rung: 'reading system state', phase: 'start' });
-  const state = await readSystemState(run, deadline);
+  const state = await readSystemState(run, deadline, undefined, undefined, undefined, !quick);
   notify({ rung: 'reading system state', phase: 'done' });
   const deps = {
     run,
@@ -84,49 +140,69 @@ export async function runReport(options: ReportOptions | number = {}): Promise<R
     staleHandshakeSec: config.staleHandshakeSec,
   };
 
-  const [overlay, resolution, gateway, transit, captive, app, posture] = await Promise.all([
-    step('overlay', () => overlayRung(state, deps)),
-    step('resolution', () => resolutionRung(state, deps)),
-    step('gateway', () => gatewayRung(state, deps)),
-    step('transit', () => transitRung(state, deps)),
-    step('captive', () => captiveRung(deps)),
-    step('app', () => appRung(deps)),
+  // The quick tier: everything answerable from state already collected, plus
+  // the two rungs whose commands read local tables (`arp` reads the cache, it
+  // does not send a request; `socketfilterfw`/`pfctl` are local). No probe here
+  // leaves the host.
+  const [gatewayConfig, posture] = await Promise.all([
+    step('gateway', () => gatewayConfigFindings(state, deps)),
     step('posture', () => postureRung(deps)),
   ]);
-  const raw = [
+  const quickFindings = [
     ...linkFindings(state),
     ...addressFindings(state),
-    ...gateway,
-    ...overlay,
+    ...gatewayConfig,
+    ...overlayFindings(state),
     ...resolverRung(state),
-    ...resolution,
-    ...transit,
-    ...captive,
-    ...app,
     ...posture,
-  ].sort((a, b) => RUNGS.indexOf(a.rung) - RUNGS.indexOf(b.rung));
+  ];
 
-  // The fleet rung interprets every rung below it, so it runs last and is
-  // given their findings.
-  const cache = cachePath(defaultStorePath());
-  raw.push(
-    ...(await step('fleet', () =>
-      fleetRung(raw, {
-        ...deps,
-        readCache: () => readCacheFile(cache),
-        writeCache: (c) => writeCacheFile(cache, c),
-      }),
-    )),
-  );
+  const raw = [...quickFindings];
+
+  if (!quick) {
+    const [gatewayProbes, egress, resolution, transit, captive, app] = await Promise.all([
+      step('gateway', () => gatewayProbeFindings(state, deps)),
+      step('overlay', () => egressIdentityFinding(state, deps)),
+      step('resolution', () => resolutionRung(state, deps)),
+      step('transit', () => transitRung(state, deps)),
+      step('captive', () => captiveRung(deps)),
+      step('app', () => appRung(deps)),
+    ]);
+    raw.push(
+      ...gatewayProbes,
+      ...(egress ? [egress] : []),
+      ...resolution,
+      ...transit,
+      ...captive,
+      ...app,
+    );
+
+    // The fleet rung interprets every rung below it, so it runs last and is
+    // given their findings.
+    const cache = cachePath(defaultStorePath());
+    raw.push(
+      ...(await step('fleet', () =>
+        fleetRung(raw, {
+          ...deps,
+          readCache: () => readCacheFile(cache),
+          writeCache: (c) => writeCacheFile(cache, c),
+        }),
+      )),
+    );
+  }
+
+  raw.sort((a, b) => RUNGS.indexOf(a.rung) - RUNGS.indexOf(b.rung));
 
   // §5: fold this run into the local store (for the grace window), apply
   // suppression, and drop anything the operator has silenced.
   const now = Date.now();
-  const store = observe(
+  let store = observe(
     loadStore(),
     raw.map((f) => f.key),
     now,
   );
+  // Only a FULL run may claim the expensive rungs were checked.
+  if (!quick) store = markFullRun(store, now);
   saveStore(store);
 
   const suppressed = applySuppression(raw).filter((f) => !isSilenced(store, f.key, now));
@@ -146,19 +222,10 @@ export async function runReport(options: ReportOptions | number = {}): Promise<R
     generatedAt: new Date().toISOString(),
     actions,
     rootCause: rootCause(findings),
-    rungsEvaluated: [
-      'link',
-      'address',
-      'gateway',
-      'overlay',
-      'resolver',
-      'resolution',
-      'transit',
-      'captive',
-      'app',
-      'posture',
-      'fleet',
-    ],
+    quick,
+    lastFullRunAt: store.lastFullRunAt ?? null,
+    rungsEvaluated: quick ? QUICK_RUNGS : [...QUICK_RUNGS, ...PROBING_RUNGS],
+    rungsSkipped: quick ? PROBING_RUNGS : [],
     findings,
   };
 }
@@ -169,7 +236,10 @@ function render(report: Report): string {
   const suppressedCount = report.findings.filter((f) => f.suppressedBy !== null).length;
   const lines = [
     `wellspring — ${report.generatedAt}`,
-    `rungs evaluated: ${report.rungsEvaluated.join(', ')} every rung is built`,
+    `evaluated: ${report.rungsEvaluated.join(', ')}`,
+    ...(report.rungsSkipped.length > 0
+      ? [`NOT evaluated: ${report.rungsSkipped.join(', ')} — unknown, not green`]
+      : []),
     '',
   ];
 
@@ -189,10 +259,13 @@ function render(report: Report): string {
     // unknown is not a pass, and the report must not read as an all-clear
     // about a picture it only half has.
     const unknowns = report.findings.filter((f) => f.severity === 'warn');
+    const partial = report.rungsSkipped.length > 0;
     lines.push(
       unknowns.length === 0
-        ? 'No failing rung.'
-        : `No failing rung — but ${unknowns.length} thing(s) could not be established:`,
+        ? partial
+          ? `No failing rung in what was evaluated — ${report.rungsSkipped.length} rung(s) were NOT run.`
+          : 'No failing rung.'
+        : `No failing rung in what was evaluated — but ${unknowns.length} thing(s) could not be established:`,
       ...unknowns.map((f) => `    ? [${f.rung}] ${f.title}`),
       '',
     );
@@ -216,7 +289,34 @@ function render(report: Report): string {
   return lines.join('\n');
 }
 
+/**
+ * PURE — flags this build understands. Anything else is an ERROR, not silence.
+ *
+ * `ws` used to ignore unknown arguments, which meant an OLD binary handed
+ * `--menubar` printed a full plain report and exited 0. In the SwiftBar plugin
+ * that is the full ladder every minute AND garbage in the menu — a stale
+ * install doing the wrong thing at cost, with nothing anywhere saying so.
+ */
+export const KNOWN_FLAGS = ['--json', '--quick', '--menubar', '--commit'] as const;
+export const KNOWN_COMMANDS = ['watch', 'undo', 'remediate', 'install-helper'] as const;
+
+/** PURE — the unrecognised flags in an argv, if any. */
+export function unknownFlags(argv: readonly string[]): string[] {
+  return argv.filter(
+    (arg) => arg.startsWith('-') && !(KNOWN_FLAGS as readonly string[]).includes(arg),
+  );
+}
+
 if (import.meta.main) {
+  const unknown = unknownFlags(process.argv.slice(2));
+  if (unknown.length > 0) {
+    process.stderr.write(
+      `ws: unknown option(s): ${unknown.join(', ')}\n` +
+        `known: ${KNOWN_FLAGS.join(', ')} — commands: ${KNOWN_COMMANDS.join(', ')}\n`,
+    );
+    process.exit(2);
+  }
+
   // `ws watch` loads Ink lazily: the static report and --json must not pay for
   // a React runtime, and must still work if the TUI cannot start.
   // `ws install-helper` PRINTS THE PLAN AND STOPS unless --commit is given.
@@ -262,9 +362,51 @@ if (import.meta.main) {
     process.exit(0);
   }
 
+  // §3.5 — the non-interactive entry point the menu invokes. It MUST reuse
+  // performAction, so the inverse is persisted before the mutation and the
+  // mutation is refused if that write fails. A menu click gets exactly the same
+  // guarantees as the TUI's confirm path; only the prompt differs.
+  if (process.argv.includes('remediate')) {
+    const key = process.argv[process.argv.indexOf('remediate') + 1];
+    if (!key) {
+      process.stderr.write('remediate needs a finding key\n');
+      process.exit(2);
+    }
+    const { performAction, undoPath } = await import('./actions');
+    // The QUICK tier first. Every action it can offer — the DNS revert, both
+    // tunnel actions — is derived from local configuration, so the quick run
+    // knows them, and it is what the menu clicked FROM. Re-deriving them with a
+    // full ladder made a menu click sit for five seconds on a healthy network
+    // and for the whole budget on a broken one, before doing something that
+    // takes milliseconds.
+    //
+    // Fall back to a full run only when the key is not there: the
+    // stale-handshake action needs `wg show` through the helper, which the
+    // quick tier deliberately skips.
+    const config = loadConfig().config;
+    const quick = await runReport({ config, quick: true });
+    const action = quick.actions[key] ?? (await runReport({ config })).actions[key];
+    if (!action) {
+      process.stderr.write(`no remediation for ${key}\n`);
+      process.exit(1);
+    }
+    const outcome = await performAction(
+      action,
+      systemRun,
+      undoPath(defaultStorePath()),
+      Date.now(),
+    );
+    process.stdout.write(
+      outcome.ok
+        ? `done: ${action.describe}\nundo with \`ws undo\`: ${outcome.entry.inverse.describe}\n`
+        : `NOT performed: ${outcome.reason}\n`,
+    );
+    process.exit(outcome.ok ? 0 : 1);
+  }
+
   if (process.argv.includes('undo')) {
     const { undoLast, undoPath } = await import('./actions');
-    const result = await undoLast(run, undoPath(defaultStorePath()));
+    const result = await undoLast(systemRun, undoPath(defaultStorePath()));
     process.stdout.write(`${result.ok ? `undone: ${result.message}` : result.message}\n`);
     process.exit(result.ok ? 0 : 1);
   }
@@ -291,7 +433,22 @@ if (import.meta.main) {
     process.stderr.write(`config: ${problem}\n`);
   }
 
-  const report = await runReport({ config: loaded.config });
+  const report = await runReport({
+    config: loaded.config,
+    quick: process.argv.includes('--quick'),
+  });
+
+  if (process.argv.includes('--menubar')) {
+    const { renderMenubar } = await import('./menubar');
+    // Resolve from the EXECUTABLE: the plugin must invoke an installed `ws`,
+    // and inside a compiled binary `import.meta.dir` is a virtual path.
+    process.stdout.write(renderMenubar({ report, nowMs: Date.now(), wsPath: process.execPath }));
+    // Always 0: SwiftBar treats a non-zero exit as a broken plugin and shows
+    // its own error instead of ours, which would hide the very fault the icon
+    // exists to report.
+    process.exit(0);
+  }
+
   const wantsJson = process.argv.includes('--json');
   process.stdout.write(wantsJson ? `${JSON.stringify(report, null, 2)}\n` : `${render(report)}\n`);
   process.exit(report.findings.some((f) => f.severity === 'fault') ? 1 : 0);

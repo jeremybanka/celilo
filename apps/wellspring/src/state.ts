@@ -88,6 +88,16 @@ export interface SystemState {
    * that changes nothing — a mistake this rung has already made once.
    */
   helperStatus: 'installed' | 'absent' | 'unsafe';
+  /**
+   * True when the helper was deliberately not consulted for `wg show`.
+   *
+   * The quick tier skips it so a per-minute tick does not invoke `sudo` sixty
+   * times an hour. Recorded rather than inferred, because "denied and we chose
+   * not to ask" and "denied and there is nothing to ask" have different
+   * remediations, and this rung has already told an operator to install a
+   * helper they had installed once.
+   */
+  wgHelperSkipped: boolean;
   /** BSD device → its live interface state, for every service that has one. */
   interfaces: Map<string, InterfaceState>;
 }
@@ -130,8 +140,12 @@ export function readConfiguredTunnels(): string[] {
  * changes with the order tunnels came up, so its finding key would differ run
  * to run — and stable keys are a requirement, not a preference.
  *
- * Absent directory, unreadable file, or no wg-quick tunnels at all: an empty
- * map. Never an error.
+ * The `.name` file's CONTENTS need root. Its filename does not, and neither
+ * does the `<real>.sock` beside it — which is enough to pair them whenever the
+ * pairing is unambiguous. See the note in the function.
+ *
+ * Absent directory, or no wg-quick tunnels at all: an empty map. Never an
+ * error.
  */
 export interface WgQuickRuntime {
   /** Real interface → logical name. Empty when the files cannot be read. */
@@ -140,28 +154,61 @@ export interface WgQuickRuntime {
   tunnels: string[];
 }
 
-export function readWgQuickNames(): WgQuickRuntime {
+export function readWgQuickNames(dir: string = WG_RUN_DIR): WgQuickRuntime {
   const names = new Map<string, string>();
   const tunnels: string[] = [];
+  /** Real interfaces, from the socket FILENAMES — `utun4.sock` is `utun4`. */
+  const sockets: string[] = [];
   let entries: string[];
   try {
-    entries = readdirSync(WG_RUN_DIR);
+    entries = readdirSync(dir);
   } catch {
     // No wg-quick tunnels have ever been up on this boot.
     return { names, tunnels };
   }
   for (const entry of entries) {
+    if (entry.endsWith('.sock')) {
+      sockets.push(entry.slice(0, -'.sock'.length));
+      continue;
+    }
     if (!entry.endsWith('.name')) continue;
     const logical = entry.slice(0, -'.name'.length);
     tunnels.push(logical);
     try {
       // Readable only as root — the LIST above still tells us the tunnel is up.
-      const real = readFileSync(join(WG_RUN_DIR, entry), 'utf-8').trim();
+      const real = readFileSync(join(dir, entry), 'utf-8').trim();
       if (real) names.set(real, logical);
     } catch {
       // Known and expected unprivileged. Not an error, and not health.
     }
   }
+
+  // The mapping the DIRECTORY LISTING already proves.
+  //
+  // wg-quick writes two files per tunnel: `<logical>.name` holding the real
+  // interface, and `<real>.sock`. The `.name` file is `0400 root:daemon`, so
+  // unprivileged the CONTENTS are unreadable — but both FILENAMES are listable,
+  // and when exactly one of each is unpaired there is only one pairing they can
+  // have.
+  //
+  // Without this the mapping is empty on every unprivileged run, and the
+  // consequence is not cosmetic: the handshake read through the helper gets
+  // keyed to `utun4` while the tunnel the operator knows as `wg-local` is
+  // reported as never inspected. A machine that was routing DNS and ssh over
+  // that tunnel showed "Cannot verify that the wg-quick tunnel wg-local is
+  // passing traffic" permanently, in the same report as its own fresh
+  // handshake.
+  //
+  // ponytail: the unambiguous case only. Two unreadable tunnels at once stay
+  // unmapped — a guess between them could attribute one tunnel's health to the
+  // other, which is the exact failure the positional fallback in `overlay.ts`
+  // was deleted for.
+  const unpairedNames = tunnels.filter((logical) => ![...names.values()].includes(logical));
+  const unpairedSockets = sockets.filter((real) => !names.has(real));
+  if (unpairedNames.length === 1 && unpairedSockets.length === 1) {
+    names.set(unpairedSockets[0] as string, unpairedNames[0] as string);
+  }
+
   return { names, tunnels };
 }
 
@@ -182,6 +229,8 @@ export async function readSystemState(
   // moment the helper landed on the operator's box.
   checkTheHelper: () => SystemState['helperStatus'] = defaultHelperStatus,
   listConfigured: () => string[] = readConfiguredTunnels,
+  /** False on the quick tier: no `sudo`, at the cost of the handshake. */
+  useHelper = true,
 ): Promise<SystemState> {
   const read = (argv: readonly string[]) => run(argv, deadline.clamp(READ_TIMEOUT_MS));
 
@@ -208,7 +257,8 @@ export async function readSystemState(
   const helperStatus = checkTheHelper();
 
   let wg = wgDirect;
-  if (wgAccessFrom(wgDirect) === 'denied' && helperStatus === 'installed') {
+  const wouldUseHelper = wgAccessFrom(wgDirect) === 'denied' && helperStatus === 'installed';
+  if (wouldUseHelper && useHelper) {
     const viaHelper = await read(['sudo', '-n', HELPER_PATH, 'wg-show']);
     if (viaHelper.code === 0) wg = viaHelper;
   }
@@ -255,6 +305,7 @@ export async function readSystemState(
     wg: parseWgShow(wg.stdout),
     wgAccess: wgAccessFrom(wg),
     helperStatus,
+    wgHelperSkipped: wouldUseHelper && !useHelper,
     wgNames: wgQuick.names,
     wgQuickTunnels: wgQuick.tunnels,
     wgConfigured: listConfigured(),

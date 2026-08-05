@@ -34,6 +34,13 @@ export interface StoredFinding {
 export interface Store {
   version: 1;
   findings: Record<string, StoredFinding>;
+  /**
+   * When the FULL ladder last completed, epoch ms.
+   *
+   * Persisted because the icon's `clear` state means "the expensive rungs were
+   * checked recently", and a quick tick cannot know that from its own run.
+   */
+  lastFullRunAt?: number;
 }
 
 const EMPTY: Store = { version: 1, findings: {} };
@@ -84,7 +91,16 @@ export function observe(store: Store, keys: readonly string[], nowMs: number): S
     }
     findings[key] = { ...prior, lastSeen: nowMs };
   }
-  return { version: 1, findings };
+  // `...store`, not a fresh object: rebuilding it drops every field these
+  // functions do not know about. That erased `lastFullRunAt` on every quick
+  // tick, which would have pinned the icon to `partial` forever — a data loss
+  // with no error, visible only as an icon that never went clear.
+  return { ...store, findings };
+}
+
+/** PURE — record that a full ladder completed. */
+export function markFullRun(store: Store, nowMs: number): Store {
+  return { ...store, lastFullRunAt: nowMs };
 }
 
 /** PURE — is this key currently silenced? */
@@ -102,7 +118,7 @@ export function isAcknowledged(store: Store, key: string): boolean {
 export function acknowledge(store: Store, key: string, nowMs: number): Store {
   const prior = store.findings[key] ?? { firstSeen: nowMs, lastSeen: nowMs };
   return {
-    version: 1,
+    ...store,
     findings: { ...store.findings, [key]: { ...prior, acknowledgedAt: nowMs } },
   };
 }
@@ -114,7 +130,7 @@ export function acknowledge(store: Store, key: string, nowMs: number): Store {
 export function silence(store: Store, key: string, untilMs: number, nowMs: number): Store {
   const prior = store.findings[key] ?? { firstSeen: nowMs, lastSeen: nowMs };
   return {
-    version: 1,
+    ...store,
     findings: { ...store.findings, [key]: { ...prior, silencedUntil: untilMs } },
   };
 }
@@ -123,7 +139,7 @@ export function silence(store: Store, key: string, untilMs: number, nowMs: numbe
 export function resolve(store: Store, key: string, nowMs: number): Store {
   const prior = store.findings[key] ?? { firstSeen: nowMs, lastSeen: nowMs };
   return {
-    version: 1,
+    ...store,
     findings: { ...store.findings, [key]: { ...prior, resolvedAt: nowMs } },
   };
 }
