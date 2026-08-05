@@ -363,3 +363,26 @@ describe('--commit aborts safely', () => {
     expect(outcome.performed).toEqual([]);
   });
 });
+
+describe('the staged file is written by a tool that accepts a pipe', () => {
+  test('nothing reads /dev/stdin via install(1)', () => {
+    // install(1) requires a regular file and refuses a pipe with
+    // "Inappropriate file type or format" (exit 71). The install aborted on
+    // the operator's machine for exactly this.
+    const plan = planInstall('pbanka', '/tmp/ws-helper');
+    if (!plan.ok) throw new Error('plan failed');
+    for (const step of plan.steps) {
+      const argv = step.argv.join(' ');
+      if (argv.includes('/dev/stdin')) expect(argv).not.toContain('install');
+    }
+  });
+
+  test('the staged entry is restricted BEFORE it is validated or placed', () => {
+    const plan = planInstall('pbanka', '/tmp/ws-helper');
+    if (!plan.ok) throw new Error('plan failed');
+    const chmod = plan.steps.findIndex((s) => s.argv.includes('0440'));
+    expect(chmod).toBeGreaterThanOrEqual(0);
+    expect(chmod).toBeLessThan(validationStepIndex(plan.steps));
+    expect(chmod).toBeLessThan(placementStepIndex(plan.steps));
+  });
+});

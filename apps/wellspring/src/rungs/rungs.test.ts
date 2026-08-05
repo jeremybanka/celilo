@@ -43,10 +43,14 @@ async function fixtureState(
   wgNames: Record<string, string> = {},
   tunnels: string[] = [],
 ): Promise<SystemState> {
-  return readSystemState(fakeRunner(BASE_COMMANDS), Deadline.in(10_000), () => ({
-    names: new Map(Object.entries(wgNames)),
-    tunnels,
-  }));
+  return readSystemState(
+    fakeRunner(BASE_COMMANDS),
+    Deadline.in(10_000),
+    () => ({ names: new Map(Object.entries(wgNames)), tunnels }),
+    // Pinned: otherwise the result depends on whether the helper happens to be
+    // installed on the machine running the tests.
+    () => 'absent',
+  );
 }
 
 const titles = (findings: Finding[]): string => findings.map((f) => f.title).join('\n');

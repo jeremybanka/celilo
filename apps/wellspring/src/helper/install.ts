@@ -96,18 +96,18 @@ export function planInstall(username: string, builtHelperPath: string): InstallP
       {
         // Staged OUTSIDE /etc/sudoers.d — an unvalidated file in that directory
         // is read by sudo, and a malformed one can lock the operator out.
+        //
+        // `tee`, not `install /dev/stdin`: install(1) requires a regular file
+        // and refuses a pipe with "Inappropriate file type or format" (exit
+        // 71). Observed on the operator's machine, which is why the mode is
+        // set as a separate step below rather than by install's -m.
         describe: 'Stage the sudoers entry outside /etc/sudoers.d',
-        argv: [
-          '/usr/bin/install',
-          '-o',
-          'root',
-          '-g',
-          'wheel',
-          '-m',
-          '0440',
-          '/dev/stdin',
-          SUDOERS_STAGING,
-        ],
+        argv: ['/usr/bin/tee', SUDOERS_STAGING],
+        mutates: true,
+      },
+      {
+        describe: 'Restrict the staged entry to root before it is validated',
+        argv: ['/bin/chmod', '0440', SUDOERS_STAGING],
         mutates: true,
       },
       {

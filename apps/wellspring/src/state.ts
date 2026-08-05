@@ -131,10 +131,22 @@ export function readWgQuickNames(): WgQuickRuntime {
   return { names, tunnels };
 }
 
+/** I/O — the real helper check. Injectable so tests do not read the machine. */
+export function defaultHelperStatus(): SystemState['helperStatus'] {
+  const guard = checkHelper(helperFacts());
+  if (guard.ok) return 'installed';
+  return guard.reason.includes('not installed') ? 'absent' : 'unsafe';
+}
+
 export async function readSystemState(
   run: CommandRunner,
   deadline: Deadline,
   readWgNames: () => WgQuickRuntime = readWgQuickNames,
+  // Injected for the same reason as the wg names: a test whose result depends
+  // on whether the helper happens to be installed on the machine running it is
+  // not a test of anything. Two of them started passing/failing by accident the
+  // moment the helper landed on the operator's box.
+  checkTheHelper: () => SystemState['helperStatus'] = defaultHelperStatus,
 ): Promise<SystemState> {
   const read = (argv: readonly string[]) => run(argv, deadline.clamp(READ_TIMEOUT_MS));
 
@@ -158,12 +170,7 @@ export async function readSystemState(
   // so it succeeds silently when installed and fails IMMEDIATELY when not. A
   // plain `sudo` would sit on a password prompt inside a diagnostic, which is
   // the one place a blocking prompt is least acceptable.
-  const guard = checkHelper(helperFacts());
-  const helperStatus: SystemState['helperStatus'] = guard.ok
-    ? 'installed'
-    : guard.reason.includes('not installed')
-      ? 'absent'
-      : 'unsafe';
+  const helperStatus = checkTheHelper();
 
   let wg = wgDirect;
   if (wgAccessFrom(wgDirect) === 'denied' && helperStatus === 'installed') {
