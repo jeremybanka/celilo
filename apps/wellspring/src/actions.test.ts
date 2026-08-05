@@ -39,6 +39,7 @@ function stateWith(over: Partial<SystemState>): SystemState {
     wgAccess: 'ok',
     wgNames: new Map(),
     wgQuickTunnels: [],
+    wgConfigured: [],
     helperStatus: 'absent',
     interfaces: new Map(),
     ...over,
@@ -203,4 +204,35 @@ describe('§9.4 — the undo stack round-trips and survives a restart', () => {
   // afterAll, not the describe body — the body runs BEFORE the tests, so a
   // bare rmSync deleted the directory out from under them.
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
+});
+
+describe('starting a tunnel that is configured but not running', () => {
+  const available: Finding = finding({
+    rung: 'overlay',
+    key: findingKey('overlay', 'wg-local', 'available'),
+    severity: 'info',
+    title: 'configured but not running',
+  });
+
+  test('it is offered, with bringing it down as the way back', () => {
+    const action = actionFor(available, stateWith({ wgConfigured: ['wg-local', 'wg-remote'] }));
+    expect(action?.verb).toBe('vpn-up');
+    expect(action?.args).toEqual(['wg-local']);
+    expect(action?.inverse?.verb).toBe('vpn-down');
+    expect(isFireable(action)).toBe(true);
+  });
+
+  test('NOT offered while another tunnel is already up', () => {
+    // Two wg-quick tunnels with overlapping AllowedIPs fight over the same
+    // routes and the second silently gets almost none of them — observed live.
+    const action = actionFor(
+      available,
+      stateWith({ wgConfigured: ['wg-local'], wgQuickTunnels: ['wg-remote'] }),
+    );
+    expect(action).toBeNull();
+  });
+
+  test('not offered for a tunnel with no config', () => {
+    expect(actionFor(available, stateWith({ wgConfigured: [] }))).toBeNull();
+  });
 });

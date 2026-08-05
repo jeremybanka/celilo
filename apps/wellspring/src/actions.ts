@@ -81,6 +81,24 @@ export function actionFor(finding: Finding, state: SystemState): Action | null {
     };
   }
 
+  // Start a tunnel that is configured but not running.
+  if (finding.key.endsWith('/check:available')) {
+    const tunnel = /^overlay:(.+)\/check:available$/.exec(finding.key)?.[1];
+    if (!tunnel || !state.wgConfigured.includes(tunnel)) return null;
+    // Do not offer to start one while another is already up: two wg-quick
+    // tunnels with overlapping AllowedIPs fight over the same routes, and the
+    // second silently gets almost none of them.
+    if (state.wgQuickTunnels.length > 0) return null;
+    return {
+      findingKey: finding.key,
+      describe: `Bring the tunnel "${tunnel}" up`,
+      verb: 'vpn-up',
+      args: [tunnel],
+      // It was down before, so bringing it down again is the way back.
+      inverse: { describe: `Bring "${tunnel}" back down`, verb: 'vpn-down', args: [tunnel] },
+    };
+  }
+
   // Restart a tunnel whose handshake has gone stale.
   if (finding.key.endsWith('/check:handshake') && finding.severity === 'fault') {
     const tunnel = tunnelFromKey(finding.key);

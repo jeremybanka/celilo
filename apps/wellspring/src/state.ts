@@ -74,6 +74,13 @@ export interface SystemState {
    */
   wgQuickTunnels: string[];
   /**
+   * Tunnels that have a config and COULD be brought up, whether or not they
+   * are. Read from the wg-quick config directories, which are world-readable
+   * (the .conf files inside are not, and are never opened — only their names
+   * matter here).
+   */
+  wgConfigured: string[];
+  /**
    * Whether the privileged helper is usable, and why not when it is not.
    *
    * Needed because "wg show was denied" has three different remediations
@@ -87,6 +94,33 @@ export interface SystemState {
 
 /** Where `wg-quick` records which `utun` a named tunnel actually got. */
 const WG_RUN_DIR = '/var/run/wireguard';
+
+/** Where `wg-quick` looks for configs, in its own search order. */
+const WG_CONFIG_DIRS = [
+  '/etc/wireguard',
+  '/usr/local/etc/wireguard',
+  '/opt/homebrew/etc/wireguard',
+];
+
+/**
+ * I/O — the tunnels that COULD be started.
+ *
+ * Only filenames are read; the configs themselves hold private keys and are
+ * never opened. Never throws — an absent directory just means no configs.
+ */
+export function readConfiguredTunnels(): string[] {
+  const names = new Set<string>();
+  for (const dir of WG_CONFIG_DIRS) {
+    try {
+      for (const entry of readdirSync(dir)) {
+        if (entry.endsWith('.conf')) names.add(entry.slice(0, -'.conf'.length));
+      }
+    } catch {
+      // Not every machine has every config location.
+    }
+  }
+  return [...names].sort();
+}
 
 /**
  * I/O: read `wg-quick`'s name mapping.
@@ -147,6 +181,7 @@ export async function readSystemState(
   // not a test of anything. Two of them started passing/failing by accident the
   // moment the helper landed on the operator's box.
   checkTheHelper: () => SystemState['helperStatus'] = defaultHelperStatus,
+  listConfigured: () => string[] = readConfiguredTunnels,
 ): Promise<SystemState> {
   const read = (argv: readonly string[]) => run(argv, deadline.clamp(READ_TIMEOUT_MS));
 
@@ -222,6 +257,7 @@ export async function readSystemState(
     helperStatus,
     wgNames: wgQuick.names,
     wgQuickTunnels: wgQuick.tunnels,
+    wgConfigured: listConfigured(),
     interfaces,
   };
 }

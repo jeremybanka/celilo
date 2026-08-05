@@ -113,6 +113,24 @@ export function overlayFindings(state: SystemState): Finding[] {
     findings.push(...interfaceFindings(state, iface));
   }
 
+  // Nothing is up, but configs exist: offer each as something that CAN be
+  // started. One finding per config rather than one with a list, so each gets
+  // its own stable key and its own action — the finding model already does
+  // per-target, and a single finding cannot carry a choice.
+  if (state.wgQuickTunnels.length === 0 && connected.length === 0) {
+    for (const name of state.wgConfigured) {
+      findings.push(
+        finding({
+          rung: RUNG,
+          key: findingKey(RUNG, name, 'available'),
+          severity: 'info',
+          title: `"${name}" is configured but not running`,
+          detail: `A wg-quick config exists for it. Starting it needs privilege, which is what the helper is for.`,
+        }),
+      );
+    }
+  }
+
   // A wg-quick tunnel wellspring can see is up but cannot read. Its socket in
   // /var/run/wireguard is root:daemon 0600, so an unprivileged run gets nothing
   // from `wg show` — for a tunnel it manages itself. Reporting silence here
@@ -148,13 +166,16 @@ export function overlayStatusFinding(state: SystemState): Finding {
   const key = findingKey(RUNG, 'tunnels', 'up');
 
   if (all.length === 0) {
+    const available =
+      state.wgConfigured.length > 0
+        ? ` Configured and available to start: ${state.wgConfigured.join(', ')}.`
+        : ' No wg-quick configs are present either.';
     return finding({
       rung: RUNG,
       key,
       severity: 'info',
       title: 'No VPN tunnel is up',
-      detail:
-        'Neither wg-quick nor the system VPN list reports a connected tunnel. Anything that resolves or routes only over a tunnel is unreachable right now — and this is stated rather than left as silence, because an expected-but-absent tunnel is exactly what silence hides.',
+      detail: `Neither wg-quick nor the system VPN list reports a connected tunnel. Anything that resolves or routes only over a tunnel is unreachable right now — and this is stated rather than left as silence, because an expected-but-absent tunnel is exactly what silence hides.${available}`,
     });
   }
 
