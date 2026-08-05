@@ -14,10 +14,12 @@
 import { Box, Text, useApp, useInput } from 'ink';
 import type { ReactElement } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Deadline } from './exec';
+import { asCommand, isFireable, performAction, undoPath } from './actions';
+import { Deadline, run } from './exec';
 import type { Finding } from './findings';
 import { gaugeLine } from './gauge';
 import { type Report, runReport } from './index';
+import { defaultStorePath } from './store';
 
 const MARK: Record<Finding['severity'], string> = { fault: '✗', warn: '!', info: '·' };
 const COLOR: Record<Finding['severity'], string> = {
@@ -42,6 +44,8 @@ export function WatchTui(): ReactElement {
   const [tick, setTick] = useState(0);
   const [active, setActive] = useState<string[]>([]);
   const [skipped, setSkipped] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [actionResult, setActionResult] = useState<string | null>(null);
   const deadlineRef = useRef<Deadline | null>(null);
 
   const probe = useCallback(() => {
@@ -82,9 +86,40 @@ export function WatchTui(): ReactElement {
     return () => clearInterval(timer);
   }, [running]);
 
+  const selected = report?.findings[cursor];
+  const selectedAction = selected ? (report?.actions[selected.key] ?? null) : null;
+
   useInput((input, key) => {
     if (input === 'q' || (key.ctrl && input === 'c')) {
       exit();
+      return;
+    }
+    // The confirm gate. A mutation that runs as root does not happen on a
+    // single keystroke, and the prompt states the inverse that will be
+    // recorded — so the operator agrees to the way back, not just the change.
+    if (confirming) {
+      if (input === 'y' || input === 'Y') {
+        setConfirming(false);
+        const fire = selectedAction;
+        if (fire && isFireable(fire)) {
+          setActionResult('working…');
+          performAction(fire, run, undoPath(defaultStorePath()), Date.now())
+            .then((outcome) => {
+              setActionResult(
+                outcome.ok
+                  ? `done — undo with \`ws undo\`: ${outcome.entry.inverse.describe}`
+                  : `NOT performed: ${outcome.reason}`,
+              );
+              if (outcome.ok) probe();
+            })
+            .catch((e: unknown) => setActionResult(String(e)));
+        }
+        return;
+      }
+      if (input === 'n' || input === 'N' || key.escape) {
+        setConfirming(false);
+        setActionResult(null);
+      }
       return;
     }
     if (detail) {
@@ -105,6 +140,16 @@ export function WatchTui(): ReactElement {
     }
     if (key.return) {
       setDetail(true);
+      return;
+    }
+    if (input === 'a' && selectedAction) {
+      setActionResult(null);
+      if (isFireable(selectedAction)) {
+        setConfirming(true);
+      } else {
+        // §9.3: no recorded way back, so no one-keypress path. It is printed.
+        setActionResult(`no recorded inverse — run it yourself:\n  ${asCommand(selectedAction)}`);
+      }
       return;
     }
     const count = report?.findings.length ?? 0;
@@ -136,8 +181,6 @@ export function WatchTui(): ReactElement {
       </Box>
     );
   }
-
-  const selected = report.findings[cursor];
 
   if (detail && selected) {
     return (
@@ -180,6 +223,25 @@ export function WatchTui(): ReactElement {
     );
   }
 
+  if (confirming && selectedAction) {
+    return (
+      <Box flexDirection="column">
+        <Text bold color="yellow">
+          Run this as root?
+        </Text>
+        <Text> </Text>
+        <Text>{selectedAction.describe}</Text>
+        <Text dimColor> {asCommand(selectedAction)}</Text>
+        <Text> </Text>
+        <Text color="green">
+          Way back, recorded BEFORE it runs: {selectedAction.inverse?.describe} (`ws undo`)
+        </Text>
+        <Text> </Text>
+        <Text dimColor>y confirm · n cancel</Text>
+      </Box>
+    );
+  }
+
   return (
     <Box flexDirection="column">
       <Text bold>wellspring</Text>
@@ -208,8 +270,10 @@ export function WatchTui(): ReactElement {
         </Text>
       ))}
       <Text> </Text>
+      {actionResult ? <Text color="cyan">{actionResult}</Text> : null}
       <Text dimColor>
-        ↑↓ move · enter evidence · r re-probe{running ? ' · esc skip slow probes' : ''} · q quit
+        ↑↓ move · enter evidence{selectedAction ? ' · a remediate' : ''} · r re-probe
+        {running ? ' · esc skip slow probes' : ''} · q quit
       </Text>
     </Box>
   );

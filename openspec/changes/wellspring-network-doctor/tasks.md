@@ -197,13 +197,13 @@
 
 ## 9. Actions and undo
 
-- [ ] 9.1 Record prior state and the restoring invocation before every mutation;
+- [x] 9.1 Record prior state and the restoring invocation before every mutation;
       persist across runs
-- [ ] 9.2 Wire fireable remediations into the TUI for findings marked actionable
-- [ ] 9.3 Suppress the one-keypress path for any action whose prior state could
+- [x] 9.2 Wire fireable remediations into the TUI for findings marked actionable
+- [x] 9.3 Suppress the one-keypress path for any action whose prior state could
       not be read; present it as a command instead
-- [ ] 9.4 `ws undo` — reverse the most recent action
-- [ ] 9.5 Tests: an action round-trips, an uncapturable inverse is not offered as
+- [x] 9.4 `ws undo` — reverse the most recent action
+- [x] 9.5 Tests: an action round-trips, an uncapturable inverse is not offered as
       a button
 
 ## 10. Documentation and close-out

@@ -8,6 +8,7 @@
  * suppression applied and says so.
  */
 
+import { type Action, actionFor } from './actions';
 import { explainDepths } from './depth';
 import { Deadline, run } from './exec';
 import { type Finding, RUNGS } from './findings';
@@ -33,6 +34,13 @@ export interface Report {
   /** The lowest failing rung — the one thing to fix. Null when nothing fails. */
   rootCause: Finding | null;
   findings: Finding[];
+  /**
+   * Remediations, by finding key. Computed here because they need the system
+   * state, and exposed on the report so every surface offers the SAME ones —
+   * a TUI deriving its own would be free to offer a mutation `--json` never
+   * mentioned.
+   */
+  actions: Record<string, Action>;
 }
 
 /** Progress events, so a caller can say what is being probed right now. */
@@ -116,9 +124,16 @@ export async function runReport(options: ReportOptions | number = {}): Promise<R
     actionable: isActionable(f, store.findings[f.key]?.firstSeen, now),
   }));
 
+  const actions: Record<string, Action> = {};
+  for (const f of findings) {
+    const action = actionFor(f, state);
+    if (action) actions[f.key] = action;
+  }
+
   return {
     version: 1,
     generatedAt: new Date().toISOString(),
+    actions,
     rootCause: rootCause(findings),
     rungsEvaluated: [
       'link',
@@ -233,6 +248,13 @@ if (import.meta.main) {
       '\nHelper installed. `ws` re-verifies its ownership and mode on every use.\n',
     );
     process.exit(0);
+  }
+
+  if (process.argv.includes('undo')) {
+    const { undoLast, undoPath } = await import('./actions');
+    const result = await undoLast(run, undoPath(defaultStorePath()));
+    process.stdout.write(`${result.ok ? `undone: ${result.message}` : result.message}\n`);
+    process.exit(result.ok ? 0 : 1);
   }
 
   if (process.argv.includes('watch')) {
