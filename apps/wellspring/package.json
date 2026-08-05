@@ -6,19 +6,8 @@
   "bin": {
     "ws": "./bin/ws"
   },
-  "files": [
-    "bin/",
-    "src/",
-    "tsconfig.json",
-    "README.md"
-  ],
-  "keywords": [
-    "network",
-    "diagnostics",
-    "macos",
-    "dns",
-    "wireguard"
-  ],
+  "files": ["bin/", "src/", "tsconfig.json", "README.md"],
+  "keywords": ["network", "diagnostics", "macos", "dns", "wireguard"],
   "license": "MIT",
   "repository": {
     "type": "git",

@@ -373,11 +373,19 @@ if (import.meta.main) {
       process.exit(2);
     }
     const { performAction, undoPath } = await import('./actions');
-    // A FULL run: the stale-handshake action needs `wg show` data, which the
-    // quick tier deliberately skips. This is a deliberate operator action, so
-    // correctness outranks the four seconds.
-    const full = await runReport({ config: loadConfig().config });
-    const action = full.actions[key];
+    // The QUICK tier first. Every action it can offer — the DNS revert, both
+    // tunnel actions — is derived from local configuration, so the quick run
+    // knows them, and it is what the menu clicked FROM. Re-deriving them with a
+    // full ladder made a menu click sit for five seconds on a healthy network
+    // and for the whole budget on a broken one, before doing something that
+    // takes milliseconds.
+    //
+    // Fall back to a full run only when the key is not there: the
+    // stale-handshake action needs `wg show` through the helper, which the
+    // quick tier deliberately skips.
+    const config = loadConfig().config;
+    const quick = await runReport({ config, quick: true });
+    const action = quick.actions[key] ?? (await runReport({ config })).actions[key];
     if (!action) {
       process.stderr.write(`no remediation for ${key}\n`);
       process.exit(1);

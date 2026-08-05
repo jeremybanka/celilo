@@ -211,6 +211,29 @@ describe('overlay rung', () => {
     expect(f?.remediation).toContain('sudo wg show');
   });
 
+  test('a blind spot the QUICK TIER CHOSE is coverage, not a warning', async () => {
+    // The quick run already states, in rungsSkipped and in the coverage line,
+    // that it did not look at the expensive half. Reporting the consequence a
+    // second time as a `warn` drove the menu bar icon to `!` permanently on a
+    // machine whose tunnel was fine — over a remediation reading "Nothing to
+    // fix". Every OTHER cause is a blind spot nobody chose, and stays `warn`.
+    const state = await fixtureState({}, ['wg-local']);
+    const base: SystemState = { ...state, connections: [], wg: [], wgAccess: 'denied' };
+
+    const skipped = byCheck(
+      overlayFindings({ ...base, wgHelperSkipped: true, helperStatus: 'installed' }),
+      'inspectable',
+    );
+    expect(skipped?.severity).toBe('info');
+    expect(skipped?.remediation).toContain('Nothing to fix');
+
+    const notSkipped = byCheck(
+      overlayFindings({ ...base, wgHelperSkipped: false, helperStatus: 'absent' }),
+      'inspectable',
+    );
+    expect(notSkipped?.severity).toBe('warn');
+  });
+
   test('a readable wg-quick tunnel does not also produce an unreadable finding', async () => {
     const state = await fixtureState({ utun9: 'wg-local' }, ['wg-local']);
     const readable: SystemState = {

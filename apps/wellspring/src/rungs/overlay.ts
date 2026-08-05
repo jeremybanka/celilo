@@ -284,7 +284,7 @@ function blindSpotFinding(state: SystemState, connection: NetworkConnection): Fi
   return finding({
     rung: RUNG,
     key: findingKey(RUNG, connection.name, 'inspectable'),
-    severity: 'warn',
+    severity: blindSpotSeverity(state),
     title: `Cannot verify that "${connection.name}" is passing traffic`,
     detail: [
       `The tunnel reports Connected and its routes are listed separately on this rung, but handshake age and byte counters are unavailable: ${why}.`,
@@ -292,6 +292,26 @@ function blindSpotFinding(state: SystemState, connection: NetworkConnection): Fi
     ].join(' '),
     remediation,
   });
+}
+
+/**
+ * PURE — how loudly to report the missing handshake signal.
+ *
+ * A blind spot the QUICK TIER CHOSE is coverage, not a warning. The quick run
+ * already says, in `rungsSkipped` and in the coverage line, that it did not
+ * look at the expensive half — reporting the consequence of that choice a
+ * second time as a `warn` is the same fact twice, and the second telling drives
+ * the icon.
+ *
+ * That is not theoretical: with the menu bar on the quick tier, a machine with
+ * a healthy wg-quick tunnel up showed `!` permanently, over a remediation that
+ * reads "Nothing to fix". An icon that is always `!` says nothing when
+ * something is actually wrong.
+ *
+ * Every other cause stays `warn` — those are blind spots nobody chose.
+ */
+export function blindSpotSeverity(state: SystemState): 'warn' | 'info' {
+  return state.wgHelperSkipped ? 'info' : 'warn';
 }
 
 /**
@@ -356,7 +376,7 @@ function unreadableTunnelFinding(state: SystemState, name: string): Finding {
   return finding({
     rung: RUNG,
     key: findingKey(RUNG, name, 'inspectable'),
-    severity: 'warn',
+    severity: blindSpotSeverity(state),
     title: `Cannot verify that the wg-quick tunnel "${name}" is passing traffic`,
     detail: [
       `"${name}" is up — wg-quick has it registered in /var/run/wireguard — but its handshake age and byte counters could not be read: ${why}.`,

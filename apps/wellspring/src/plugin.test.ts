@@ -14,7 +14,7 @@ import { join } from 'node:path';
 const PLUGIN = join(import.meta.dir, '..', 'swiftbar', 'wellspring.1m.sh');
 const src = readFileSync(PLUGIN, 'utf-8');
 
-describe('the two tiers are wired to the right triggers', () => {
+describe('the menu bar never pays for a probe', () => {
   test('the filename carries the one-minute interval', () => {
     // SwiftBar reads the schedule from the FILENAME. Renaming it silently
     // changes how often this runs.
@@ -26,18 +26,18 @@ describe('the two tiers are wired to the right triggers', () => {
     expect(src).toContain('<swiftbar.refreshOnOpen>true</swiftbar.refreshOnOpen>');
   });
 
-  test('a menu OPEN runs the full ladder', () => {
-    expect(src).toMatch(/SWIFTBAR_PLUGIN_REFRESH_REASON.*=.*"MenuOpen"/);
-    expect(src).toContain('OUTPUT="$("$WS" --menubar 2>/dev/null)"');
+  test('every run is the QUICK tier, whatever the refresh reason', () => {
+    expect(src).toContain('OUTPUT="$("$WS" --menubar --quick 2>/dev/null)"');
   });
 
-  test('everything else runs the QUICK tier', () => {
-    // Including an unrecognised reason. Wrong this way makes the icon say
-    // `partial` more often, which is honest; wrong the other way runs the full
-    // ladder every minute, which is the cost this whole design avoids.
-    expect(src).toContain('OUTPUT="$("$WS" --menubar --quick 2>/dev/null)"');
-    const elseBranch = src.slice(src.indexOf('MenuOpen'));
-    expect(elseBranch).toMatch(/else\n\s*OUTPUT="\$\("\$WS" --menubar --quick/);
+  test('the full ladder is not invoked on any path', () => {
+    // The one that matters. A menu open used to run it, which cost 5s on a
+    // healthy network and the whole 30s budget on a broken one — and a broken
+    // network is when the icon gets clicked. Anything that reintroduces a
+    // `--menubar` without `--quick` here reintroduces that wait.
+    const invocations = [...src.matchAll(/"\$WS" --menubar[^)]*/g)].map((m) => m[0]);
+    expect(invocations.length).toBeGreaterThan(0);
+    for (const call of invocations) expect(call).toContain('--quick');
   });
 
   test('the plugin is executable', () => {

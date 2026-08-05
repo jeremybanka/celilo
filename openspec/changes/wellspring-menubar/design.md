@@ -40,7 +40,11 @@ coincidence: `design.md` already observed that the highest-value checks are
 stateless, which is why the journal was deferred. The same property is what
 makes a cheap tick worth having.
 
-So: the quick tier ticks the icon every minute; the full ladder runs on open.
+So: the quick tier is the ONLY thing the menu bar runs — on the tick and on
+open alike. The full ladder was originally wired to open, and that was wrong in
+the case that matters: on a broken network every probe runs to its timeout, so
+the menu took up to the whole 30s budget to appear, and a broken network is the
+only reason anyone clicks the icon. It is an explicit menu item instead.
 
 ### Consequence: rungs must separate state from probes
 

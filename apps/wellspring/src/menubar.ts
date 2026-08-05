@@ -59,18 +59,24 @@ function findingLine(f: Finding, action: Action | undefined, wsPath: string): st
   }
   const colour =
     f.severity === 'fault'
-      ? ` color=${COLOR.fault}`
+      ? `color=${COLOR.fault}`
       : f.severity === 'warn'
-        ? ` color=${COLOR.warn}`
+        ? `color=${COLOR.warn}`
         : '';
 
   // §3.3: only a remediation whose inverse was captured is CLICKABLE. One with
   // no recorded way back is shown as a command instead — the §9.3 line, which
   // sits at "is there a way back", not at "is there a prompt".
-  if (action && isFireable(action)) {
-    return `${label} | ${invocation(wsPath, ['remediate', f.key])}${colour}`;
-  }
-  return `${label}${colour}`;
+  //
+  // The params go behind ONE `|`, built as a list. Concatenating them onto the
+  // label worked for the clickable case (which brought its own `|`) and printed
+  // a bare `color=orange` as visible menu TEXT for every other warn — which is
+  // what a warning line actually looked like in the menu.
+  const params = [
+    ...(action && isFireable(action) ? [invocation(wsPath, ['remediate', f.key])] : []),
+    ...(colour ? [colour] : []),
+  ];
+  return params.length > 0 ? `${label} | ${params.join(' ')}` : label;
 }
 
 /** PURE — the whole menu. */

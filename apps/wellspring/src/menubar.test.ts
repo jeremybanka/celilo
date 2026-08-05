@@ -100,6 +100,50 @@ describe('§3.3 — only a recorded way back is clickable', () => {
   });
 });
 
+describe('every param sits behind the ONE separator SwiftBar expects', () => {
+  // `text | k=v k=v`. A param appended without a `|` is not a param — SwiftBar
+  // renders it as part of the label, so a warning line read
+  // "…passing traffic color=orange" in the menu, in the default colour.
+  const paramsOf = (line: string): string => line.split(' | ')[1] ?? '';
+
+  test('a coloured line with no action still separates its colour', () => {
+    const row =
+      render({ findings: [divergence] })
+        .split('\n')
+        .find((l) => l.includes('[resolver]')) ?? '';
+    expect(row.split(' | ').length).toBe(2);
+    expect(paramsOf(row)).toBe('color=orange');
+    expect(row).not.toContain('disagree color=');
+  });
+
+  test('a clickable coloured line carries both, behind one separator', () => {
+    const row =
+      render({ findings: [divergence], actions: { [divergence.key]: fireable } })
+        .split('\n')
+        .find((l) => l.includes('[resolver]')) ?? '';
+    expect(row.split(' | ').length).toBe(2);
+    expect(paramsOf(row)).toContain('bash=');
+    expect(paramsOf(row)).toContain('color=orange');
+  });
+
+  test('an info line with nothing to say has no separator at all', () => {
+    const row =
+      render({
+        findings: [
+          finding({
+            rung: 'link',
+            key: findingKey('link', 'en0', 'carrier'),
+            severity: 'info',
+            title: 'en0 is up',
+          }),
+        ],
+      })
+        .split('\n')
+        .find((l) => l.includes('[link]')) ?? '';
+    expect(row).not.toContain('|');
+  });
+});
+
 describe('a key with spaces cannot fire the wrong action', () => {
   test('params are quoted', () => {
     // macOS service names contain spaces ("Belkin USB-C LAN"). An unquoted

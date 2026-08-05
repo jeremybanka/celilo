@@ -136,19 +136,20 @@ The plugin finds an **installed** `ws` — on `$PATH`, or in `/usr/local/bin`,
 checkout, and if it cannot find one it says so in the menu rather than failing
 silently.
 
-**Two tiers, wired to two triggers.** The filename's `1m` sets the scheduled
-interval and `refreshOnOpen` re-runs it before the menu is presented:
+**The menu bar never probes.** The filename's `1m` sets the scheduled interval
+and `refreshOnOpen` re-runs it before the menu is presented; every one of those
+runs is `ws --menubar --quick`, ~0.2s and no traffic.
 
-| trigger | runs | cost |
-|---|---|---|
-| scheduled tick, wake, first launch | `ws --menubar --quick` | ~0.2s, no traffic |
-| you open the menu | `ws --menubar` | ~5s, the full ladder |
+Opening the menu used to run the full ladder. That is 5s on a healthy network
+and up to the whole 30s budget on a broken one — every probe runs to its
+timeout — and a broken network is precisely when you click the icon. So the
+expensive rungs are opt-in: **Run the full ladder** in the menu, which refreshes
+the menu when it finishes and keeps the icon at `●` for ten minutes.
 
-Polling the full ladder every minute would mean continuous ICMP, TCP and HTTPS
-to third parties forever, on a laptop that is usually fine. The cheap tier
-catches every fault this tool has actually found, because those were all
-configuration disagreements — a forgotten resolver, an overlay outranking it, a
-tunnel silently down.
+The cheap tier catches every fault this tool has actually found, because those
+were all configuration disagreements — a forgotten resolver, an overlay
+outranking it, a tunnel silently down — and its remediations fire from the menu
+in about a third of a second.
 
 ### What the icon means
 

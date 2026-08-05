@@ -198,20 +198,17 @@ chmod +x "$SWIFTBAR_PLUGIN_FOLDER/wellspring.1m.sh"
 If SwiftBar shows `⚠` with "does not support --menubar", you skipped the
 reinstall at the top of this document. That is the guard working.
 
-### D2. **The tier split is real** — the headline for §4
-
-This is the one thing a unit test cannot check, because it depends on SwiftBar
-actually setting the environment variable it documents.
+### D2. **The menu is fast, always** — the headline for §4
 
 Open the menu, watch the icon, then leave it alone for two minutes.
 
-- [ ] Opening the menu takes a beat (~5s) before it is populated — that is the
-      full ladder running on open
+- [ ] The menu is populated **immediately** on open — no beat, no spinner
 - [ ] The scheduled ticks are **not** perceptible, and your Wi-Fi does not wake
-- [ ] After a tick with no recent full run, the icon is `◐` and the first menu
-      line says how many rungs went unevaluated
+- [ ] The icon is `◐` once the last full ladder is over ten minutes old, and the
+      first menu line says how many rungs went unevaluated
 
-Prove it directly if you want, by running the plugin the way SwiftBar does:
+Prove it directly if you want, by running the plugin the way SwiftBar does —
+every reason should be equally fast, including the one that used to be slow:
 
 ```bash
 P="$SWIFTBAR_PLUGIN_FOLDER/wellspring.1m.sh"
@@ -220,14 +217,18 @@ time SWIFTBAR_PLUGIN_REFRESH_REASON=MenuOpen "$P" | head -2
 time SWIFTBAR_PLUGIN_REFRESH_REASON=Whatever "$P" | head -2
 ```
 
-- [ ] `Schedule` ≈ 0.2s
-- [ ] `MenuOpen` ≈ 5s
-- [ ] An **unrecognised** reason takes the *fast* path
+- [ ] All three ≈ 0.2s
 
-That last one is deliberate. Guessing wrong toward quick makes the icon say
-`partial` more often, which is honest. Guessing wrong the other way would run
-the full ladder every minute forever — the exact cost the design exists to
-avoid.
+Then take the expensive path deliberately:
+
+- [ ] **Run the full ladder** returns after a few seconds and the icon goes `●`
+- [ ] The first menu line now reads "full ladder — every rung evaluated" or
+      names an age in minutes
+
+Opening the menu used to run the ladder itself, and on a broken network — the
+only time anyone clicks the icon — that is up to the whole 30s budget, because
+every probe runs to its timeout. Fast and partial beats slow and complete for a
+surface you glance at.
 
 ### D3. It refuses a binary that cannot answer it
 

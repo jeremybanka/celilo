@@ -11,15 +11,19 @@
 # <swiftbar.hideDisablePlugin>true</swiftbar.hideDisablePlugin>
 #
 # The filename's `1m` sets the scheduled interval; `refreshOnOpen` re-runs this
-# before the menu is presented. Those are the two tiers:
+# before the menu is presented. EVERY run — tick or open — is the quick tier:
 #
-#   scheduled tick  ->  `ws --menubar --quick`   local reads only, ~0.2s
-#   menu opened     ->  `ws --menubar`           the full ladder, ~5s
+#   any refresh  ->  `ws --menubar --quick`   local reads only, ~0.2s
 #
-# Polling the full ladder every minute would mean continuous ICMP, TCP and
-# HTTPS to third parties forever, on a laptop that is usually fine. The cheap
-# tier catches every fault this tool has actually found, because those were all
-# configuration disagreements.
+# The menu USED to run the full ladder on open. It was measured at 5s on a
+# healthy network and up to the whole 30s budget on a broken one — because a
+# broken network means every probe runs to its timeout, and a broken network is
+# exactly when you click the icon. A menu that takes 20s to appear is not a
+# diagnostic, so the expensive rungs are opt-in: "Run the full ladder" in the
+# menu, which refreshes this when it finishes.
+#
+# The cheap tier catches every fault this tool has actually found, because
+# those were all configuration disagreements.
 
 set -u
 
@@ -48,19 +52,10 @@ if [ -z "$WS" ]; then
   exit 0
 fi
 
-# Only a menu OPEN pays for the full ladder. Every other reason SwiftBar has for
-# running us — Schedule, FirstLaunch, WakeFromSleep, a refresh after an action —
-# gets the cheap tier.
-#
-# Defaulting to quick on an UNRECOGNISED reason is deliberate: being wrong that
-# way makes the icon say `partial` more often, which is honest. Being wrong the
-# other way would run the full ladder on every tick, which is the exact cost
-# this design exists to avoid.
-if [ "${SWIFTBAR_PLUGIN_REFRESH_REASON:-}" = "MenuOpen" ]; then
-  OUTPUT="$("$WS" --menubar 2>/dev/null)"
-else
-  OUTPUT="$("$WS" --menubar --quick 2>/dev/null)"
-fi
+# Nothing SwiftBar can ask for — Schedule, MenuOpen, FirstLaunch, WakeFromSleep,
+# a refresh after an action — makes this pay for a probe. The icon says
+# `partial` most of the time as a result, which is what it should say.
+OUTPUT="$("$WS" --menubar --quick 2>/dev/null)"
 
 # VERIFY WE GOT A MENU, rather than trusting that we did.
 #

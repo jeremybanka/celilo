@@ -25,9 +25,10 @@ all. So the cheap half can tick, and the expensive half can wait until asked.
 - **`ws --menubar`** — the same `Report`, rendered in SwiftBar's plugin format.
   One more surface over one evaluation, so it cannot disagree with `ws`,
   `ws --json` or `ws watch`.
-- **A SwiftBar plugin** that ticks the quick evaluation every minute to colour
-  the icon, and runs the full ladder on open via
-  `<swiftbar.refreshOnOpen>true</swiftbar.refreshOnOpen>`.
+- **A SwiftBar plugin** that runs the quick evaluation — on the one-minute tick
+  and on open alike, via `<swiftbar.refreshOnOpen>true</swiftbar.refreshOnOpen>`
+  — so the menu is always immediate. The full ladder is a menu item, not a
+  side effect of opening the menu.
 - **Rungs split into their state-only and probing halves** where they are
   currently mixed. Four already are (`linkFindings`, `addressFindings`,
   `resolverRung`, `overlayFindings`); `gateway` mixes an ARP-cache read with

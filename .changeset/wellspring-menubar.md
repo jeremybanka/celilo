@@ -8,8 +8,14 @@ The design question was cost. Polling the full ladder every minute means
 continuous ICMP, TCP and HTTPS to third parties forever, on a laptop that is
 usually fine — so evaluation is split in two. A **quick tier** (`ws --quick`)
 reads only local state: no packet leaves the host, and it runs in about 0.2s
-against the full ladder's ~5s. The scheduled tick uses it; opening the menu runs
-the full ladder.
+against the full ladder's ~5s. **Every menu bar run uses the quick tier** — the
+tick and the open alike. The full ladder was first wired to the open and that
+was wrong in the only case that matters: on a broken network every probe runs to
+its timeout, so the menu took up to the whole 30s budget to appear, and a broken
+network is the only reason anyone clicks the icon. It is an explicit **Run the
+full ladder** menu item instead, and `ws remediate` now derives its action from
+a quick run too, so clicking a `↯` row acts in about a third of a second rather
+than re-running the ladder first.
 
 That split is affordable because every fault this tool has actually found was a
 configuration disagreement — a forgotten resolver override, an overlay resolver
@@ -33,3 +39,21 @@ ignored it, printed its ordinary report and exited 0 — which in a plugin is th
 full ladder every minute and an unreadable menu, with nothing saying why. Since
 an exit code could not have caught that, the plugin verifies it received a menu
 rather than trusting that it did.
+
+Two things this surface exposed, both fixed here:
+
+- A menu row that was coloured but not clickable emitted `color=orange` **as
+  part of its label**, because the param was appended without SwiftBar's `|`
+  separator. That is what every warning line looked like in the menu.
+- The fleet rung gave `celilo --remote … alerts list --json` a 4s budget. That
+  call measures 4.8s, 6.7s, 4.8s against a celilo answering perfectly well —
+  ssh plus the CLI's start-up on the far side — so the rung reported "celilo did
+  not answer in time" permanently over a reachable fleet. A timeout below the
+  operation's floor is not a budget; it is an unconditional failure wearing a
+  plausible message.
+
+And one honesty fix the quick-only menu bar made visible: the unreadable-tunnel
+blind spot is reported at `info` when the quick tier is the reason it was not
+read. The quick run already states what it skipped; saying it a second time as a
+`warn` pinned the icon to `!` permanently on a healthy machine, over a
+remediation reading "Nothing to fix".
