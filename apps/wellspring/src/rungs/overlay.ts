@@ -126,7 +126,8 @@ export function overlayFindings(state: SystemState): Finding[] {
           key: findingKey(RUNG, name, 'available'),
           severity: 'info',
           title: `"${name}" is configured but not running`,
-          detail: `A wg-quick config exists for it. Starting it needs privilege, which is what the helper is for.`,
+          detail:
+            'A wg-quick config exists for it. Starting it needs privilege, which is what the helper is for.',
         }),
       );
     }

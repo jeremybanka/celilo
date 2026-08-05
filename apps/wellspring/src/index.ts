@@ -24,9 +24,6 @@ import { resolverRung } from './rungs/resolver';
 import { readSystemState } from './state';
 import { defaultStorePath, isSilenced, loadStore, observe, saveStore } from './store';
 
-/** Total run budget. Every probe timeout is clamped to what remains of it. */
-const RUN_BUDGET_MS = 30_000;
-
 export interface Report {
   version: 1;
   generatedAt: string;
