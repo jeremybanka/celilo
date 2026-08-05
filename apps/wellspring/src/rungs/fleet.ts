@@ -23,6 +23,7 @@ import { dirname, join } from 'node:path';
 import type { CommandRunner, Deadline } from '../exec';
 import { type Finding, finding, findingKey } from '../findings';
 import { LADDER, rootCause } from '../ladder';
+import { tcpProbe } from '../probes';
 
 const RUNG = 'fleet';
 
@@ -92,11 +93,44 @@ export function parseAlerts(stdout: string): FleetAlert[] | null {
   }
 }
 
+/** SSH, because the remote API is a per-key forced command over it. */
+export const SSH_PORT = 22;
+
+/** How long the cheap pre-check gets. It is a LAN-or-tunnel hop or nothing. */
+export const PRECHECK_TIMEOUT_MS = 1500;
+
+/** PURE — the host out of a `user@host` endpoint. */
+export function endpointHost(endpoint: string): string {
+  const at = endpoint.lastIndexOf('@');
+  return at === -1 ? endpoint : endpoint.slice(at + 1);
+}
+
+/**
+ * A cheap transport probe before the expensive one.
+ *
+ * `celilo --remote` runs ssh, which on an unreachable host sits for its own
+ * connect timeout — far longer than this rung deserves, since it is
+ * opportunistic and degrades to cache. A 1.5s TCP probe of the ssh port
+ * answers "is it even worth trying" for a fortieth of the cost.
+ *
+ * Note what this does NOT do: conclude that celilo WORKS. A successful
+ * transport probe only buys the right to make the real call — concluding
+ * health from L4 is the mistake this whole tool exists to prevent. Concluding
+ * *unreachability* from a refused transport is sound, and the finding says
+ * unknown either way.
+ */
+export async function celiloLooksReachable(deps: FleetDeps): Promise<boolean> {
+  const host = endpointHost(deps.endpoint ?? DEFAULT_ENDPOINT);
+  const probe = await tcpProbe(deps.run, host, SSH_PORT, deps.deadline.clamp(PRECHECK_TIMEOUT_MS));
+  return probe.outcome === 'ok';
+}
+
 /**
  * Fetch opportunistically. Any failure — no celilo binary, no network, no
  * grant, unparseable output — yields null, and the caller falls back to cache.
  */
 export async function fetchAlerts(deps: FleetDeps): Promise<FleetAlert[] | null> {
+  if (!(await celiloLooksReachable(deps))) return null;
   const endpoint = deps.endpoint ?? DEFAULT_ENDPOINT;
   const result = await deps.run(
     ['celilo', '--remote', endpoint, ...FLEET_COMMAND],

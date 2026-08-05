@@ -18,13 +18,15 @@ import {
   FLEET_COMMAND,
   type FleetCache,
   describeAge,
+  endpointHost,
   fleetRung,
   fleetVerdict,
   parseAlerts,
 } from './fleet';
 
 const deps = (stdout: string, code = 0, extra: Partial<Parameters<typeof fleetRung>[1]> = {}) => ({
-  run: fakeRunner({ celilo: { stdout, code } }),
+  // `nc` is the cheap pre-check; it must pass for the real call to happen.
+  run: fakeRunner({ nc: { code: 0 }, celilo: { stdout, code } }),
   deadline: Deadline.in(10_000),
   nowMs: 1_000_000,
   ...extra,
@@ -77,11 +79,13 @@ describe('§7.4 — no write path exists', () => {
   });
 
   test('the actual run only ever spawns that command', async () => {
-    const runner = fakeRunner({ celilo: { stdout: '[]' } });
+    const runner = fakeRunner({ nc: { code: 0 }, celilo: { stdout: '[]' } });
     await fleetRung([localOk], { run: runner, deadline: Deadline.in(10_000), nowMs: 1 });
-    expect(runner.calls).toHaveLength(1);
-    expect(runner.calls[0]).toContain('alerts list --json');
-    expect(runner.calls[0]).not.toMatch(/set|add|remove|deploy|ack|resolve/);
+    // The pre-check plus the one read. Nothing else, ever.
+    const celiloCalls = runner.calls.filter((c) => c.includes('--remote'));
+    expect(celiloCalls).toHaveLength(1);
+    expect(celiloCalls[0]).toContain('alerts list --json');
+    expect(celiloCalls[0]).not.toMatch(/set|add|remove|deploy|ack|resolve/);
   });
 });
 
@@ -210,5 +214,50 @@ describe('parsing celilo output', () => {
     expect(describeAge(5 * 60_000)).toContain('5 minute');
     expect(describeAge(2 * 3_600_000)).toContain('2 hour');
     expect(describeAge(3 * 86_400_000)).toContain('3 day');
+  });
+});
+
+describe('the cheap pre-check', () => {
+  test('a refused ssh port means the expensive call is never made', async () => {
+    // `celilo --remote` runs ssh, which sits for its own connect timeout on an
+    // unreachable host. This rung is opportunistic and degrades to cache, so
+    // waiting on it is the worst trade in the run.
+    const runner = fakeRunner({ nc: { code: 1 }, celilo: { stdout: '[]' } });
+    const findings = await fleetRung([localOk], {
+      run: runner,
+      deadline: Deadline.in(10_000),
+      nowMs: 1,
+    });
+    expect(runner.calls.some((c) => c.includes('--remote'))).toBe(false);
+    expect(findings[0]?.title).toContain('UNKNOWN');
+  });
+
+  test('it probes the ssh port of the endpoint HOST, not the user@host string', async () => {
+    const runner = fakeRunner({ nc: { code: 1 } });
+    await fleetRung([localOk], {
+      run: runner,
+      deadline: Deadline.in(10_000),
+      nowMs: 1,
+      endpoint: 'celilo-api@celilo-mgr',
+    });
+    expect(runner.calls[0]).toContain('celilo-mgr 22');
+    expect(runner.calls[0]).not.toContain('celilo-api@');
+  });
+
+  test('a passing pre-check does NOT by itself mean celilo is healthy', async () => {
+    // Transport reachability buys the right to make the real call, nothing
+    // more. Concluding health from L4 is the mistake this tool exists around.
+    const runner = fakeRunner({ nc: { code: 0 }, celilo: { stdout: 'not json', code: 0 } });
+    const findings = await fleetRung([localOk], {
+      run: runner,
+      deadline: Deadline.in(10_000),
+      nowMs: 1,
+    });
+    expect(findings[0]?.title).toContain('UNKNOWN');
+  });
+
+  test('endpointHost', () => {
+    expect(endpointHost('celilo-api@celilo-mgr')).toBe('celilo-mgr');
+    expect(endpointHost('celilo-mgr')).toBe('celilo-mgr');
   });
 });

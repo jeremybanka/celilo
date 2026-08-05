@@ -161,18 +161,9 @@ export async function transitRung(state: SystemState, deps: PathDeps): Promise<F
       // internet over that same path in the same run. A rung that reaches a
       // reachability verdict without a protocol exchange is making exactly the
       // mistake the depth primitive exists to prevent, one layer up.
-      // `nc -n` disables name resolution, so an L4 probe of a NAME cannot
-      // succeed however healthy the network is. Running it anyway reported
-      // "no transport answer on example.com:443" — a failure the probe never
-      // actually established. Skip it and say why.
-      const isLiteral = /^[\d.]+$|:/.test(target.host);
       const [l3, l4, l7] = await Promise.all([
         icmpProbe(deps.run, target.host, deps.deadline.clamp(PROBE_TIMEOUT_MS.icmp)),
-        isLiteral
-          ? tcpProbe(deps.run, target.host, target.port, deps.deadline.clamp(PROBE_TIMEOUT_MS.tcp))
-          : Promise.resolve(
-              skipped('l4', 'target is a name; the transport probe does not resolve'),
-            ),
+        tcpProbe(deps.run, target.host, target.port, deps.deadline.clamp(PROBE_TIMEOUT_MS.tcp)),
         httpProbe(deps.run, { url: target.url }, deps.deadline.clamp(PROBE_TIMEOUT_MS.http)),
       ]);
       const viaDefault = assess(target.host, l3, l4, l7);

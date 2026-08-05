@@ -179,7 +179,12 @@ export async function tcpProbe(
   sourceAddress?: string,
 ): Promise<DepthResult> {
   const timeoutSec = Math.max(1, Math.ceil(timeoutMs / 1000));
-  const argv = [TOOL.nc, '-z', '-n', '-G', String(timeoutSec), '-w', String(timeoutSec)];
+  // `-n` disables name resolution, so it can only be passed for a literal. With
+  // it on a hostname the probe cannot succeed however healthy the network is,
+  // and reports "no transport answer" — a failure it never established.
+  const isLiteral = /^[\d.]+$|:/.test(host);
+  const argv = [TOOL.nc, '-z', '-G', String(timeoutSec), '-w', String(timeoutSec)];
+  if (isLiteral) argv.splice(2, 0, '-n');
   if (sourceAddress) argv.push('-s', sourceAddress);
   argv.push(host, String(port));
   const result = await run(argv, timeoutMs);
