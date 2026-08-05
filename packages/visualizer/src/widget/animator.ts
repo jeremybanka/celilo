@@ -13,6 +13,22 @@ import type { SimEvent } from '../sim/lightcycle';
 
 const rgb = (c: [number, number, number]) => `rgb(${c[0]},${c[1]},${c[2]})`;
 
+/**
+ * The pulse glow, as concentric rings of [radius multiplier, alpha multiplier]
+ * rather than a canvas shadow. Outer ring is the halo, last ring is the bright
+ * core. Each ring is filled as ONE batched path, so the whole steady-state loop
+ * costs a couple of fills a frame instead of a blur pass per pulse.
+ */
+const GLOW_RINGS: ReadonlyArray<readonly [number, number]> = [
+  // A ring has a hard outer edge where a shadow tapered off smoothly. These
+  // numbers are the ones confirmed by eye on a real page; a wider, fainter halo
+  // hides that edge better in theory but was not what got signed off, and fill
+  // area grows with the square of the radius. More rings would taper better
+  // still, but cost a fill each — which is the whole thing we are buying back.
+  [2.6, 0.42],
+  [1, 1],
+];
+
 export interface PlayOptions {
   speed: number; // base paint rate (events/frame) before each path's speed factor
   /**
@@ -246,9 +262,19 @@ export class Animator {
       })
       .filter((l) => l.len > 8);
 
+    // Binary search rather than a linear walk. A smooth stream steps pixel by
+    // pixel, so `cum` runs to hundreds of entries, and scanning it for every
+    // pulse on every frame was O(lanes x pulses x points) of main-thread JS.
     const pointAt = (lane: (typeof lanes)[number], s: number): [number, number] => {
-      let i = 1;
-      while (i < lane.cum.length - 1 && lane.cum[i] < s) i++;
+      const cum = lane.cum;
+      let lo = 1;
+      let hi = cum.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (cum[mid] < s) lo = mid + 1;
+        else hi = mid;
+      }
+      const i = lo;
       const i0 = i - 1;
       const segLen = lane.cum[i] - lane.cum[i0] || 1;
       const f = (s - lane.cum[i0]) / segLen;
@@ -268,6 +294,10 @@ export class Animator {
       const flutter = 0.5 + 0.5 * Math.sin(ft * 0.9 + phase * 9); // fast buzz within it
       return Math.min(1, d * (0.35 + 0.65 * flutter));
     };
+
+    // Flat [x, y, r, ...] scratch for the frame's pulses, reused so the loop
+    // allocates nothing once it has grown to size.
+    const pulseBuf: number[] = [];
 
     let t = 0;
     let ft = 0;
@@ -314,10 +344,16 @@ export class Animator {
         // glow controls brightness (alpha + size + halo); colour is the chosen hue.
         const col = getColor();
         const spacingPx = 400 - 360 * Math.max(0, Math.min(1, getDensity())); // dense knob => closer pulses
-        hctx.globalAlpha = inten;
-        hctx.shadowColor = col;
-        hctx.shadowBlur = 1 + 10 * inten;
-        hctx.fillStyle = col;
+
+        // Collect this frame's pulses first, then paint them as a few batched
+        // layers. The glow used to be a per-pulse shadowBlur, which is one blur
+        // pass PER DOT — on a viewport-wide mark that is ~850 blurs a frame, and
+        // it was the single most expensive thing in this loop. Concentric
+        // alpha-stepped rings approximate the same falloff for a plain fill.
+        // Batching into one path per ring is what keeps it cheap; note that a
+        // shadow on a batched path is NOT the answer, since the shadow's
+        // bounding box then spans the whole canvas and costs more, not less.
+        let n = 0;
         for (const lane of lanes) {
           const nPulse = Math.max(1, Math.round(lane.len / spacingPx));
           const spacing = lane.len / nPulse;
@@ -325,13 +361,29 @@ export class Animator {
           for (let k = 0; k < nPulse; k++) {
             const s = (((lane.phase + t + k * spacing) % lane.len) + lane.len) % lane.len;
             const [x, y] = pointAt(lane, s);
-            hctx.beginPath();
-            hctx.arc(x, y, r, 0, Math.PI * 2);
-            hctx.fill();
+            pulseBuf[n++] = x;
+            pulseBuf[n++] = y;
+            pulseBuf[n++] = r;
           }
         }
-        hctx.globalAlpha = 1;
+
+        hctx.shadowColor = 'transparent';
         hctx.shadowBlur = 0;
+        hctx.fillStyle = col;
+        for (let g = 0; g < GLOW_RINGS.length; g++) {
+          const [mult, alpha] = GLOW_RINGS[g];
+          hctx.globalAlpha = Math.min(1, alpha * inten);
+          hctx.beginPath();
+          for (let i = 0; i < n; i += 3) {
+            const x = pulseBuf[i];
+            const y = pulseBuf[i + 1];
+            const r = pulseBuf[i + 2] * mult;
+            hctx.moveTo(x + r, y); // start a fresh subpath, or arcs chain together
+            hctx.arc(x, y, r, 0, Math.PI * 2);
+          }
+          hctx.fill();
+        }
+        hctx.globalAlpha = 1;
       }
       this.raf = requestAnimationFrame(frame);
     };
