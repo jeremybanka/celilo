@@ -15,7 +15,7 @@
     },
     "apps/celilo": {
       "name": "@celilo/cli",
-      "version": "0.16.2",
+      "version": "0.17.0",
       "bin": {
         "celilo": "./bin/celilo",
       },
@@ -163,7 +163,7 @@
     },
     "packages/core": {
       "name": "@celilo/core",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "dependencies": {
         "@celilo/cli-display": "workspace:^",
         "@clack/prompts": "^1.1.0",
@@ -172,7 +172,7 @@
     },
     "packages/e2e": {
       "name": "@celilo/e2e",
-      "version": "0.10.4",
+      "version": "0.11.0",
       "bin": {
         "cele2e": "./bin/cele2e",
         "cele2e-wait": "./bin/cele2e-wait",
@@ -258,7 +258,7 @@
     },
     "packages/visualizer": {
       "name": "@celilo/visualizer",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "devDependencies": {
         "@happy-dom/global-registrator": "^20.10.6",
         "@types/bun": "^1.1.14",
