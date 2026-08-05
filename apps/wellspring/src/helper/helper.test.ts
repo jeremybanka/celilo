@@ -415,3 +415,24 @@ describe('the installer verifies the OUTCOME, not the exit codes', () => {
     }
   });
 });
+
+describe('every binary the plan invokes is an absolute path that exists', () => {
+  test('paths are absolute', () => {
+    const plan = planInstall('pbanka', '/tmp/ws-helper');
+    if (!plan.ok) throw new Error('plan failed');
+    for (const step of plan.steps) {
+      expect(step.argv[0]?.startsWith('/')).toBe(true);
+    }
+  });
+
+  test('and they exist on this platform', async () => {
+    // `/usr/bin/test` does not exist on macOS — it is `/bin/test`. A wrong path
+    // throws out of Bun.spawn mid-plan rather than failing a step, so the
+    // installer died with a stack trace after already touching the filesystem.
+    const { existsSync } = await import('node:fs');
+    const plan = planInstall('pbanka', '/tmp/ws-helper');
+    if (!plan.ok) throw new Error('plan failed');
+    const missing = plan.steps.map((s) => s.argv[0] ?? '').filter((p) => !existsSync(p));
+    expect(missing).toEqual([]);
+  });
+});

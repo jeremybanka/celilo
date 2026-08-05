@@ -121,7 +121,7 @@ export function planInstall(username: string, builtHelperPath: string): InstallP
         // `visudo -c` PASSES on an empty file, so it cannot catch a staging
         // step that wrote nothing. This is the check that can.
         describe: 'Confirm the staged entry is not empty (visudo accepts an empty file)',
-        argv: ['/usr/bin/test', '-s', SUDOERS_STAGING],
+        argv: ['/bin/test', '-s', SUDOERS_STAGING],
         mutates: false,
       },
       {
@@ -208,14 +208,25 @@ export async function runInstall(plan: InstallPlan): Promise<InstallOutcome> {
 
   for (const step of plan.steps) {
     const needsStdin = step.stdin === true;
-    const proc = Bun.spawn({
-      cmd: [...step.argv],
-      stdin: needsStdin ? new TextEncoder().encode(plan.sudoersContent) : 'ignore',
-      stdout: 'pipe',
-      stderr: 'pipe',
-    });
-    const stderr = await new Response(proc.stderr).text();
-    const code = await proc.exited;
+    let code: number;
+    let stderr: string;
+    try {
+      const proc = Bun.spawn({
+        cmd: [...step.argv],
+        stdin: needsStdin ? new TextEncoder().encode(plan.sudoersContent) : 'ignore',
+        stdout: 'pipe',
+        stderr: 'pipe',
+      });
+      stderr = await new Response(proc.stderr).text();
+      code = await proc.exited;
+    } catch (error) {
+      // A missing binary throws from spawn rather than returning non-zero. An
+      // installer that dies with a stack trace mid-plan tells the operator
+      // nothing about what ran and what did not — which is the one thing they
+      // need when the plan touches sudoers.
+      code = -1;
+      stderr = error instanceof Error ? error.message : String(error);
+    }
     performed.push({ step, code, stderr });
 
     if (code !== 0) {
