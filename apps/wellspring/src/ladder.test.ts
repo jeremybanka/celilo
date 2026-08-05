@@ -14,7 +14,15 @@ import {
   isAncestor,
   rootCause,
 } from './ladder';
-import { acknowledge, isAcknowledged, isSilenced, observe, resolve, silence } from './store';
+import {
+  acknowledge,
+  isAcknowledged,
+  isSilenced,
+  markFullRun,
+  observe,
+  resolve,
+  silence,
+} from './store';
 
 const f = (rung: Rung, severity: Finding['severity'], target = 'x'): Finding =>
   finding({ rung, key: findingKey(rung, target, 'c'), severity, title: `${rung} ${severity}` });
@@ -170,5 +178,23 @@ describe('the store', () => {
     const s = silence({ version: 1, findings: {} }, 'k', 1_000, 0);
     expect(s.findings.k?.silencedUntil).toBe(1_000);
     expect(isSilenced(s, 'k', 1_001)).toBe(false);
+  });
+});
+
+describe('store mutators preserve fields they do not know about', () => {
+  test('a quick tick must not erase when the full ladder last ran', () => {
+    // Every mutator used to rebuild the store as `{version, findings}`, which
+    // dropped `lastFullRunAt`. The symptom would have been an icon stuck on
+    // `partial` forever, with no error anywhere.
+    const withFull = markFullRun({ version: 1, findings: {} }, 5_000);
+    expect(observe(withFull, ['k'], 6_000).lastFullRunAt).toBe(5_000);
+    expect(acknowledge(withFull, 'k', 6_000).lastFullRunAt).toBe(5_000);
+    expect(silence(withFull, 'k', 9_000, 6_000).lastFullRunAt).toBe(5_000);
+    expect(resolve(withFull, 'k', 6_000).lastFullRunAt).toBe(5_000);
+  });
+
+  test('markFullRun keeps the findings it was given', () => {
+    const observed = observe({ version: 1, findings: {} }, ['k'], 1_000);
+    expect(markFullRun(observed, 2_000).findings.k?.firstSeen).toBe(1_000);
   });
 });

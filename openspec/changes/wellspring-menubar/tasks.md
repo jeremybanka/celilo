@@ -25,11 +25,11 @@
 
 ## 2. Coverage, stated honestly
 
-- [ ] 2.1 Four icon states, not three: `fault`, `warn`, `clear` (full ladder
+- [x] 2.1 Four icon states, not three: `fault`, `warn`, `clear` (full ladder
       passed recently) and `partial` (quick tier passed, expensive rungs not
       run). `clear` and `partial` must be visually distinct
-- [ ] 2.2 Record when the full ladder last completed, and surface its age
-- [ ] 2.3 Test that a passing quick tier does NOT render as a passing full run.
+- [x] 2.2 Record when the full ladder last completed, and surface its age
+- [x] 2.3 Test that a passing quick tier does NOT render as a passing full run.
       This is the requirement everything else bends around — a green icon that
       silently covers five unevaluated rungs is the failure the whole tool
       exists to prevent, at the surface read fastest and most often

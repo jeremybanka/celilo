@@ -88,6 +88,16 @@ export interface SystemState {
    * that changes nothing — a mistake this rung has already made once.
    */
   helperStatus: 'installed' | 'absent' | 'unsafe';
+  /**
+   * True when the helper was deliberately not consulted for `wg show`.
+   *
+   * The quick tier skips it so a per-minute tick does not invoke `sudo` sixty
+   * times an hour. Recorded rather than inferred, because "denied and we chose
+   * not to ask" and "denied and there is nothing to ask" have different
+   * remediations, and this rung has already told an operator to install a
+   * helper they had installed once.
+   */
+  wgHelperSkipped: boolean;
   /** BSD device → its live interface state, for every service that has one. */
   interfaces: Map<string, InterfaceState>;
 }
@@ -182,6 +192,8 @@ export async function readSystemState(
   // moment the helper landed on the operator's box.
   checkTheHelper: () => SystemState['helperStatus'] = defaultHelperStatus,
   listConfigured: () => string[] = readConfiguredTunnels,
+  /** False on the quick tier: no `sudo`, at the cost of the handshake. */
+  useHelper = true,
 ): Promise<SystemState> {
   const read = (argv: readonly string[]) => run(argv, deadline.clamp(READ_TIMEOUT_MS));
 
@@ -208,7 +220,8 @@ export async function readSystemState(
   const helperStatus = checkTheHelper();
 
   let wg = wgDirect;
-  if (wgAccessFrom(wgDirect) === 'denied' && helperStatus === 'installed') {
+  const wouldUseHelper = wgAccessFrom(wgDirect) === 'denied' && helperStatus === 'installed';
+  if (wouldUseHelper && useHelper) {
     const viaHelper = await read(['sudo', '-n', HELPER_PATH, 'wg-show']);
     if (viaHelper.code === 0) wg = viaHelper;
   }
@@ -255,6 +268,7 @@ export async function readSystemState(
     wg: parseWgShow(wg.stdout),
     wgAccess: wgAccessFrom(wg),
     helperStatus,
+    wgHelperSkipped: wouldUseHelper && !useHelper,
     wgNames: wgQuick.names,
     wgQuickTunnels: wgQuick.tunnels,
     wgConfigured: listConfigured(),

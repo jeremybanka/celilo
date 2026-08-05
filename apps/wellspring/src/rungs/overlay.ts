@@ -308,6 +308,13 @@ export function blindSpotCause(state: SystemState): { why: string; remediation: 
         '`wg show` was refused — its control socket in /var/run/wireguard is owned by root and not group- or world-readable, so an unprivileged run cannot read handshake age or counters for ANY tunnel, including wg-quick tunnels';
       // Three different situations, three different things to do. Naming the
       // wrong one sends the operator to do work that changes nothing.
+      if (state.wgHelperSkipped) {
+        return {
+          why: `${why}. This was a QUICK run, which does not invoke sudo — so the helper that can read it was deliberately not asked`,
+          remediation:
+            'Nothing to fix. Run the full ladder (`ws`, or open the menu) and the handshake will be read through the helper.',
+        };
+      }
       if (state.helperStatus === 'absent') {
         return {
           why: `${why}, and the privileged helper that would read it is not installed`,

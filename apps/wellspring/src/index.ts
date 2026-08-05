@@ -27,7 +27,7 @@ import {
 import { resolutionRung } from './rungs/resolution';
 import { resolverRung } from './rungs/resolver';
 import { readSystemState } from './state';
-import { defaultStorePath, isSilenced, loadStore, observe, saveStore } from './store';
+import { defaultStorePath, isSilenced, loadStore, markFullRun, observe, saveStore } from './store';
 
 /**
  * What the quick tier covers, and what it does not.
@@ -75,6 +75,8 @@ export interface Report {
   rungsSkipped: readonly string[];
   /** True when only the no-cost rungs ran. */
   quick: boolean;
+  /** When the full ladder last completed, epoch ms. Null if it never has. */
+  lastFullRunAt: number | null;
   /** The lowest failing rung — the one thing to fix. Null when nothing fails. */
   rootCause: Finding | null;
   findings: Finding[];
@@ -126,7 +128,7 @@ export async function runReport(options: ReportOptions | number = {}): Promise<R
   };
 
   notify({ rung: 'reading system state', phase: 'start' });
-  const state = await readSystemState(run, deadline);
+  const state = await readSystemState(run, deadline, undefined, undefined, undefined, !quick);
   notify({ rung: 'reading system state', phase: 'done' });
   const deps = {
     run,
@@ -197,11 +199,13 @@ export async function runReport(options: ReportOptions | number = {}): Promise<R
   // §5: fold this run into the local store (for the grace window), apply
   // suppression, and drop anything the operator has silenced.
   const now = Date.now();
-  const store = observe(
+  let store = observe(
     loadStore(),
     raw.map((f) => f.key),
     now,
   );
+  // Only a FULL run may claim the expensive rungs were checked.
+  if (!quick) store = markFullRun(store, now);
   saveStore(store);
 
   const suppressed = applySuppression(raw).filter((f) => !isSilenced(store, f.key, now));
@@ -222,6 +226,7 @@ export async function runReport(options: ReportOptions | number = {}): Promise<R
     actions,
     rootCause: rootCause(findings),
     quick,
+    lastFullRunAt: store.lastFullRunAt ?? null,
     rungsEvaluated: quick ? QUICK_RUNGS : [...QUICK_RUNGS, ...PROBING_RUNGS],
     rungsSkipped: quick ? PROBING_RUNGS : [],
     findings,
