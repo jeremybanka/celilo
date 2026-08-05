@@ -263,12 +263,31 @@ function blindSpotFinding(state: SystemState, connection: NetworkConnection): Fi
  */
 export function blindSpotCause(state: SystemState): { why: string; remediation: string } {
   switch (state.wgAccess) {
-    case 'denied':
+    case 'denied': {
+      const why =
+        '`wg show` was refused — its control socket in /var/run/wireguard is owned by root and not group- or world-readable, so an unprivileged run cannot read handshake age or counters for ANY tunnel, including wg-quick tunnels';
+      // Three different situations, three different things to do. Naming the
+      // wrong one sends the operator to do work that changes nothing.
+      if (state.helperStatus === 'absent') {
+        return {
+          why: `${why}, and the privileged helper that would read it is not installed`,
+          remediation:
+            'sudo ws install-helper --commit   # installs the root-owned helper; read the plan it prints first. Until then: sudo wg show',
+        };
+      }
+      if (state.helperStatus === 'unsafe') {
+        return {
+          why: `${why}, and the installed helper FAILED its ownership and mode check, so it was not used`,
+          remediation:
+            'Reinstall the helper — a helper the invoking user could modify is a security fault, not a fallback. `sudo ws install-helper --commit`.',
+        };
+      }
       return {
-        why: '`wg show` was refused — its control socket in /var/run/wireguard is owned by root and not group- or world-readable, so an unprivileged run cannot read handshake age or counters for ANY tunnel, including wg-quick tunnels',
+        why: `${why}. The helper IS installed and was tried, and it did not return the data either — so the sudoers entry is likely missing or not being read`,
         remediation:
-          'Run `sudo wg show` to read it by hand for now. A `wg-show` read verb on the privileged helper (§8) is what makes this available to an ordinary `ws` run.',
+          'Check /etc/sudoers.d/wellspring exists and that /etc/sudoers includes that directory; `sudo -n /usr/local/libexec/ws-helper wg-show` should print the tunnels with no password prompt.',
       };
+    }
     case 'unavailable':
       return {
         why: 'the WireGuard command-line tools are not installed',

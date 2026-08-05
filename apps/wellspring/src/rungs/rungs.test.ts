@@ -651,3 +651,31 @@ describe('resolution rung', () => {
     expect(new Set(first.map((f) => f.key)).size).toBe(2);
   });
 });
+
+describe('the wg-show helper path', () => {
+  test('with the helper ABSENT, the remediation is to install it', async () => {
+    const state = await fixtureState();
+    const denied: SystemState = { ...state, wgAccess: 'denied', helperStatus: 'absent' };
+    const cause = blindSpotCause(denied);
+    expect(cause.remediation).toContain('install-helper');
+    expect(cause.why).toContain('not installed');
+  });
+
+  test('with the helper UNSAFE, reinstalling is the answer — not a fallback', async () => {
+    // A helper the invoking user could modify is a security fault. Falling
+    // back to using it anyway would be the whole vulnerability.
+    const state = await fixtureState();
+    const denied: SystemState = { ...state, wgAccess: 'denied', helperStatus: 'unsafe' };
+    expect(blindSpotCause(denied).why).toContain('FAILED its ownership and mode check');
+  });
+
+  test('with the helper INSTALLED and still denied, it points at sudoers', async () => {
+    // Telling the operator to install a helper they already installed is the
+    // "redo work you have finished" failure, one layer along.
+    const state = await fixtureState();
+    const denied: SystemState = { ...state, wgAccess: 'denied', helperStatus: 'installed' };
+    const cause = blindSpotCause(denied);
+    expect(cause.remediation).toContain('/etc/sudoers.d/wellspring');
+    expect(cause.remediation).not.toContain('install-helper');
+  });
+});

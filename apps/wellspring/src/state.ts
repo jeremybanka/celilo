@@ -14,6 +14,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { type CommandRunner, type Deadline, TOOL } from './exec';
+import { HELPER_PATH, checkHelper, helperFacts } from './helper/guard';
 import {
   type InterfaceState,
   type IpconfigSummary,
@@ -72,6 +73,14 @@ export interface SystemState {
    * spot rather than as silence.
    */
   wgQuickTunnels: string[];
+  /**
+   * Whether the privileged helper is usable, and why not when it is not.
+   *
+   * Needed because "wg show was denied" has three different remediations
+   * depending on it, and naming the wrong one sends the operator to do work
+   * that changes nothing — a mistake this rung has already made once.
+   */
+  helperStatus: 'installed' | 'absent' | 'unsafe';
   /** BSD device → its live interface state, for every service that has one. */
   interfaces: Map<string, InterfaceState>;
 }
@@ -129,7 +138,7 @@ export async function readSystemState(
 ): Promise<SystemState> {
   const read = (argv: readonly string[]) => run(argv, deadline.clamp(READ_TIMEOUT_MS));
 
-  const [ncList, dnsOut, routesOut, serviceOrder, wgOut] = await Promise.all([
+  const [ncList, dnsOut, routesOut, serviceOrder, wgDirect] = await Promise.all([
     read([TOOL.scutil, '--nc', 'list']),
     read([TOOL.scutil, '--dns']),
     read([TOOL.netstat, '-rn', '-f', 'inet']),
@@ -139,6 +148,28 @@ export async function readSystemState(
 
   const services = parseNetworkServiceOrder(serviceOrder.stdout);
   const wgQuick = readWgNames();
+
+  // `wg show` needs root: its control socket is root:daemon 0600. When it is
+  // refused, retry through the privileged helper — this is the entire point of
+  // the §8 `wg-show` verb, and without this the verb existed and nothing called
+  // it, so installing the helper changed nothing an operator could see.
+  //
+  // `sudo -n` (non-interactive) is not optional: the sudoers entry is NOPASSWD,
+  // so it succeeds silently when installed and fails IMMEDIATELY when not. A
+  // plain `sudo` would sit on a password prompt inside a diagnostic, which is
+  // the one place a blocking prompt is least acceptable.
+  const guard = checkHelper(helperFacts());
+  const helperStatus: SystemState['helperStatus'] = guard.ok
+    ? 'installed'
+    : guard.reason.includes('not installed')
+      ? 'absent'
+      : 'unsafe';
+
+  let wg = wgDirect;
+  if (wgAccessFrom(wgDirect) === 'denied' && helperStatus === 'installed') {
+    const viaHelper = await read(['sudo', '-n', HELPER_PATH, 'wg-show']);
+    if (viaHelper.code === 0) wg = viaHelper;
+  }
 
   // Per-service reads have to come after the service list, but not after each
   // other.
@@ -179,8 +210,9 @@ export async function readSystemState(
     services,
     configuredDns,
     dhcp,
-    wg: parseWgShow(wgOut.stdout),
-    wgAccess: wgAccessFrom(wgOut),
+    wg: parseWgShow(wg.stdout),
+    wgAccess: wgAccessFrom(wg),
+    helperStatus,
     wgNames: wgQuick.names,
     wgQuickTunnels: wgQuick.tunnels,
     interfaces,

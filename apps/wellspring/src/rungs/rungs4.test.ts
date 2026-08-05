@@ -46,6 +46,7 @@ function stateWith(over: Partial<SystemState>): SystemState {
     wgAccess: 'ok',
     wgNames: new Map(),
     wgQuickTunnels: [],
+    helperStatus: 'absent',
     interfaces: new Map(),
     ...over,
   };
