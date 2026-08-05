@@ -87,10 +87,10 @@
 
 ## 6. Close-out
 
-- [ ] 6.1 Changeset for `@celilo/wellspring`
-- [ ] 6.2 `bun test src/`, `bunx tsc --noEmit`, `bunx biome check ./src`, and
+- [x] 6.1 Changeset for `@celilo/wellspring`
+- [x] 6.2 `bun test src/`, `bunx tsc --noEmit`, `bunx biome check ./src`, and
       build-and-run the binary
-- [ ] 6.3 `openspec validate wellspring-menubar`
+- [x] 6.3 `openspec validate wellspring-menubar`
 
 ## Deferred, deliberately
 

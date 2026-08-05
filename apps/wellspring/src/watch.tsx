@@ -79,10 +79,10 @@ export function WatchTui(): ReactElement {
       .finally(() => setRunning(false));
   }, []);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `probe` is a
-  // useCallback with an empty dep list, so it is stable; biome wants the list
-  // empty, but naming the dependency is what keeps it correct if that changes.
-  useEffect(probe, [probe]);
+  // Probe once on mount. `probe` is a useCallback with an empty dep list, so it
+  // is stable and listing it would only re-run this on a reference change that
+  // cannot happen.
+  useEffect(probe, []);
 
   // A broken network means every probe runs to its timeout, so a first run can
   // take most of the budget. With no feedback that is indistinguishable from a
