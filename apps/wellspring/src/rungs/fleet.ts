@@ -18,8 +18,9 @@
  * rung to unknown, which is the correct answer — not an error.
  */
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { writeAtomic } from '../atomic';
 import type { CommandRunner, Deadline } from '../exec';
 import { type Finding, finding, findingKey } from '../findings';
 import { LADDER, rootCause } from '../ladder';
@@ -317,13 +318,9 @@ export function readCacheFile(path: string): FleetCache | null {
 }
 
 export function writeCacheFile(path: string, cache: FleetCache): void {
-  try {
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, `${JSON.stringify(cache, null, 2)}\n`, { mode: 0o600 });
-  } catch {
-    // A cache that cannot be written degrades the NEXT run's fleet rung to
-    // unknown. It never fails this one.
-  }
+  // A cache that cannot be written degrades the NEXT run's fleet rung to
+  // unknown. It never fails this one, so the result is deliberately ignored.
+  writeAtomic(path, `${JSON.stringify(cache, null, 2)}\n`);
 }
 
 /** The rung's position, exported so the report can assert it is last. */

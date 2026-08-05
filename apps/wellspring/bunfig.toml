@@ -1,0 +1,4 @@
+[test]
+# Points WELLSPRING_STATE_DIR at a temp directory before any test runs, so the
+# suite cannot write the operator's real store. See src/test-setup.ts.
+preload = ["./src/test-setup.ts"]
