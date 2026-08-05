@@ -65,6 +65,6 @@ split on purpose: the one that shows you things can never change anything, and
 the one that changes things does nothing on its own. `esc` cancels. (`a` is
 gone; `y` still confirms.)
 
-`bun run reinstall` rebuilds and replaces an installed wellspring — both
-binaries and the SwiftBar plugin — in one command with one `sudo`.
-
+`bun run reinstall` (or `bun run wellspring:reinstall` from the repo root)
+rebuilds and replaces an installed wellspring — both binaries and the SwiftBar
+plugin — in one command with one `sudo`.

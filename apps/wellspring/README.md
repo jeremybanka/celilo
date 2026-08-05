@@ -35,8 +35,11 @@ sudo install -o root -g wheel -m 0755 dist/ws-helper /usr/local/bin/ws-helper
 the SwiftBar plugin, if SwiftBar knows where its plugin folder is:
 
 ```bash
-bun run reinstall        # asks for sudo once
+bun run reinstall                    # from apps/wellspring
+bun run wellspring:reinstall         # from the repo root
 ```
+
+Either asks for `sudo` once.
 
 Then, only if you want the privileged checks and remediations:
 
