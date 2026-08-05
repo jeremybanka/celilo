@@ -12,6 +12,7 @@ let frames: Map<number, FrameRequestCallback> = new Map();
 let nextId = 1;
 let scheduledCount = 0;
 let drawCalls = 0;
+const filledText: string[] = [];
 let mediaMatches = false;
 
 function fakeContext(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
@@ -45,7 +46,10 @@ function fakeContext(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
     fillRect: draw,
     strokeRect: draw,
     clearRect: noop,
-    fillText: draw,
+    fillText: (t: string, ...rest: unknown[]) => {
+      filledText.push(String(t));
+      return draw(t, ...rest);
+    },
     strokeText: draw,
     putImageData: draw,
     measureText: () => ({ width: 10 }) as TextMetrics,
@@ -69,6 +73,7 @@ export function installDom(opts: { reducedMotion?: boolean } = {}): void {
   nextId = 1;
   scheduledCount = 0;
   drawCalls = 0;
+  filledText.length = 0;
   mediaMatches = opts.reducedMotion ?? false;
 
   // biome-ignore lint/suspicious/noExplicitAny: patching test globals
@@ -138,4 +143,6 @@ export function flushFrames(max = 4000): number {
 export const pendingFrames = (): number => frames.size;
 export const rafScheduled = (): number => scheduledCount;
 export const drawCallCount = (): number => drawCalls;
+/** every string handed to fillText since installDom() — lets a test assert what was stamped */
+export const filledTexts = (): string[] => [...filledText];
 export const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));

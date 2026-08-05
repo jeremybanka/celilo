@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { renderCeliloMark } from '../src/widget/render-celilo-mark';
 import {
   drawCallCount,
+  filledTexts,
   flushFrames,
   installDom,
   pendingFrames,
@@ -88,6 +89,28 @@ describe('renderCeliloMark — seed handle', () => {
     await tick();
     expect(handle.seed).toBe(7);
 
+    handle.destroy();
+  });
+});
+
+describe('renderCeliloMark — wordmark text', () => {
+  it('stamps an explicit empty text as nothing, not the preset wordmark', async () => {
+    installDom();
+    const container = document.createElement('div');
+    // A bare curtain (tango-nexus' gutter strips) asks for no wordmark. `||`
+    // treated '' as absent and silently stamped `celilo` across it.
+    const handle = renderCeliloMark(container, { ...SMALL, seed: 3, text: '' });
+    await tick();
+    expect(filledTexts()).not.toContain('celilo');
+    handle.destroy();
+  });
+
+  it('still falls back to the preset wordmark when text is omitted', async () => {
+    installDom();
+    const container = document.createElement('div');
+    const handle = renderCeliloMark(container, { ...SMALL, seed: 3 });
+    await tick();
+    expect(filledTexts()).toContain('celilo');
     handle.destroy();
   });
 });

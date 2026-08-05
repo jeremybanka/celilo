@@ -150,8 +150,11 @@ export function renderCeliloMark(
     await ensureFontLoaded(opts.font, opts.fontWeight);
     if (destroyed || myGen !== generation) return;
 
+    // `??`, not `||`: an explicit empty string means "no wordmark, just the
+    // board" — a caller wanting a bare curtain (a narrow decorative strip, say)
+    // was silently getting `celilo` stamped across it.
     const mask = buildTextMask(
-      opts.text || 'celilo',
+      opts.text ?? 'celilo',
       W,
       H,
       opts.font || 'sans-serif',
