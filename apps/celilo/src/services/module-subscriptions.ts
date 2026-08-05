@@ -22,6 +22,7 @@ import { getDb } from '../db/client';
 import { modules } from '../db/schema';
 import type { ModuleManifest, ModuleSubscription } from '../manifest/schema';
 import { ensureBackupSweepSubscriber } from './backup-sweep';
+import { ensureOperationsSweepSubscriber } from './module-operations';
 
 /**
  * The bus is opened by the celilo CLI without an event registry — the
@@ -82,9 +83,6 @@ function resolveHandler(sub: ModuleSubscription, moduleId: string, modulePath: s
 /**
  * Register all of a module's subscriptions on the bus. Idempotent —
  * re-running with the same manifest updates existing rows in place.
- *
- * If the module's manifest declares no subscriptions, this is a
- * cheap no-op (the bus DB isn't even touched).
  */
 export function registerModuleSubscriptions(
   manifest: ModuleManifest,
@@ -92,10 +90,14 @@ export function registerModuleSubscriptions(
 ): { registered: number } {
   const subs = manifest.subscriptions ?? [];
   const backupSweep = Boolean(manifest.hooks?.on_backup);
-  if (subs.length === 0 && !backupSweep) return { registered: 0 };
 
   const bus = openBus({ dbPath: getEventBusPath(), events: NO_SCHEMAS });
   try {
+    // Unconditional: every module can hold the operation lock (a deploy at
+    // minimum), so the first module on a fleet is what arms the sweep that
+    // reclaims abandoned rows. Idempotent.
+    ensureOperationsSweepSubscriber(bus);
+
     // A module that can be backed up is also what switches the scheduled
     // backup sweep on. Registering here rather than at system init means the
     // sweep appears the moment the fleet has something to back up, and — since

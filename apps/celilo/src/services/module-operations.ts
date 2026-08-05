@@ -26,7 +26,8 @@
  * lock for 20 days and blocked every backup on the fleet.
  *
  * Stale rows are ignored rather than deleted; `celilo module operations`
- * lists them and `... clear` sweeps them.
+ * lists them and `... clear` sweeps them — on an hourly bus tick, not
+ * only when a human remembers (see `ensureOperationsSweepSubscriber`).
  */
 
 import { spawnSync } from 'node:child_process';
@@ -117,6 +118,52 @@ export function isPidRunnable(pid: number): boolean {
   // character is the state proper. T = stopped, Z = zombie.
   const state = result.stdout.trim()[0] ?? '';
   return state !== 'T' && state !== 'Z';
+}
+
+/**
+ * The `errorMessage` written when a row is released as abandoned.
+ *
+ * Load-bearing, not cosmetic: releasing marks rows `failed` rather than
+ * deleting them, and this exact string is what later distinguishes "the
+ * operation reported a failure" from "the operation never reported
+ * anything and the sweep reclaimed it". The abandoned-operations audit
+ * counts rows by it (`services/audit/abandoned-operations.ts`).
+ */
+export const ABANDONED_RELEASE_MESSAGE = 'abandoned — released by "celilo module operations clear"';
+
+/**
+ * Reclaim abandoned rows on a schedule instead of when a human remembers.
+ *
+ * Registered as an ordinary bus subscriber whose handler is the existing
+ * `celilo module operations clear`, exactly like the backup sweep
+ * (`services/backup-sweep.ts`) — no new command and no new scheduler.
+ * Hourly is far finer than the two-hour TTL, so a wedge never survives
+ * long, and clearing is idempotent: a pass with nothing abandoned is a
+ * single read.
+ *
+ * `clear` without `--all` only touches rows that `checkInFlight` already
+ * ignores, so the sweep can never release a lock a live operation holds.
+ */
+export const OPERATIONS_SWEEP_SUBSCRIBER = 'celilo-operations-sweep';
+export const OPERATIONS_SWEEP_PATTERN = 'timer.tick.1h';
+
+export interface SubscriberRegistrar {
+  subscribe(options: {
+    name: string;
+    pattern: string;
+    handler: string;
+    registeredBy?: string;
+  }): unknown;
+}
+
+/** Idempotent: `bus.subscribe` upserts by name. */
+export function ensureOperationsSweepSubscriber(bus: SubscriberRegistrar): void {
+  bus.subscribe({
+    name: OPERATIONS_SWEEP_SUBSCRIBER,
+    pattern: OPERATIONS_SWEEP_PATTERN,
+    handler: 'celilo module operations clear',
+    registeredBy: 'celilo-module-operations',
+  });
 }
 
 export interface InFlightConflict {

@@ -7,9 +7,12 @@ import { closeDb } from '../db/client';
 import { runMigrations } from '../db/migrate';
 import {
   InFlightError,
+  OPERATIONS_SWEEP_PATTERN,
+  OPERATIONS_SWEEP_SUBSCRIBER,
   OPERATION_TTL_MS,
   checkInFlight,
   completeOperation,
+  ensureOperationsSweepSubscriber,
   failOperation,
   isPidRunnable,
   refuseIfInFlight,
@@ -211,5 +214,24 @@ describe('module-operations', () => {
       insertRow('fresh-row', process.pid, new Date(Date.now() - 60_000));
       expect(checkInFlight()).toHaveLength(1);
     });
+  });
+});
+
+describe('ensureOperationsSweepSubscriber', () => {
+  it('registers the hourly reclaim against the existing clear command', () => {
+    const calls: Array<{ name: string; pattern: string; handler: string; registeredBy?: string }> =
+      [];
+    ensureOperationsSweepSubscriber({ subscribe: (options) => calls.push(options) });
+
+    expect(calls).toEqual([
+      {
+        name: OPERATIONS_SWEEP_SUBSCRIBER,
+        pattern: OPERATIONS_SWEEP_PATTERN,
+        handler: 'celilo module operations clear',
+        registeredBy: 'celilo-module-operations',
+      },
+    ]);
+    // Finer than the TTL, so a wedged row never survives long.
+    expect(OPERATIONS_SWEEP_PATTERN).toBe('timer.tick.1h');
   });
 });

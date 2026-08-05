@@ -10,6 +10,10 @@
  * truth for what audit can detect is this file's `AuditDeps` shape.
  */
 
+import {
+  type AbandonedOperationsAuditDeps,
+  auditAbandonedOperations,
+} from './abandoned-operations';
 import { type BackupsAuditDeps, auditBackups } from './backups';
 import { type CapabilityAbiAuditDeps, auditCapabilityAbi } from './capability-abi';
 import { type CliVersionAuditDeps, auditCliVersion } from './cli-version';
@@ -48,6 +52,7 @@ export interface AuditDeps {
   moduleConfigs: ModuleConfigsAuditDeps;
   health: HealthAuditDeps;
   backups: BackupsAuditDeps;
+  abandonedOperations: AbandonedOperationsAuditDeps;
   undeployedModules: UndeployedModulesAuditDeps;
   unconfiguredModules: UnconfiguredModulesAuditDeps;
   servicesCredentials: ServicesCredentialsAuditDeps;
@@ -99,6 +104,10 @@ export async function runAudit(
     wrap('module_configs', auditModuleConfigs(deps.moduleConfigs)),
     wrap('health', auditHealth(deps.health)),
     wrap('backups', auditBackups(deps.backups)),
+    wrap(
+      'abandoned_operations',
+      Promise.resolve(auditAbandonedOperations(deps.abandonedOperations)),
+    ),
     wrap('undeployed_modules', auditUndeployedModules(deps.undeployedModules)),
     wrap('unconfigured_modules', auditUnconfiguredModules(deps.unconfiguredModules)),
     wrap('services_credentials', auditServicesCredentials(deps.servicesCredentials)),
