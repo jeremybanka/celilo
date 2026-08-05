@@ -143,6 +143,23 @@ export function isFireable(action: Action | null): action is FireableAction {
   return action !== null && action.inverse !== null;
 }
 
+/**
+ * PURE — the list marker for a finding's remediation.
+ *
+ * Two glyphs, not one, because §9.3's distinction is the whole point: `↯` can
+ * be fired here and has a recorded way back, `✎` is a command you run yourself
+ * with no recorded way back. Collapsing them would put the safe and the
+ * unsafe path behind the same symbol, which is exactly the trap that section
+ * exists to avoid.
+ */
+export function actionMarker(action: Action | undefined): string {
+  if (!action) return ' ';
+  return isFireable(action) ? '↯' : '✎';
+}
+
+/** PURE — the legend, defined once so both surfaces say the same thing. */
+export const ACTION_LEGEND = '↯ fire with `a` (way back recorded) · ✎ run it yourself';
+
 /** PURE — the command to print when it is not fireable. */
 export function asCommand(action: Action): string {
   return `sudo ${HELPER_PATH} ${action.verb} ${action.args.map(quote).join(' ')}`;

@@ -8,7 +8,7 @@
  * suppression applied and says so.
  */
 
-import { type Action, actionFor } from './actions';
+import { ACTION_LEGEND, type Action, actionFor, actionMarker } from './actions';
 import { explainDepths } from './depth';
 import { Deadline, run } from './exec';
 import { type Finding, RUNGS } from './findings';
@@ -189,7 +189,7 @@ function render(report: Report): string {
 
   for (const f of report.findings) {
     const mark = f.suppressedBy ? '·' : SEVERITY_MARK[f.severity];
-    lines.push(`${mark} [${f.rung}] ${f.title}`);
+    lines.push(`${actionMarker(report.actions[f.key])} ${mark} [${f.rung}] ${f.title}`);
     if (f.suppressedBy) {
       lines.push(`    SUPPRESSED — explained by ${f.suppressedBy}. Fix that first.`);
     }
@@ -201,6 +201,7 @@ function render(report: Report): string {
     lines.push('');
   }
   if (report.findings.length === 0) lines.push('No findings on the rungs that are built.');
+  if (Object.keys(report.actions).length > 0) lines.push(ACTION_LEGEND);
   return lines.join('\n');
 }
 

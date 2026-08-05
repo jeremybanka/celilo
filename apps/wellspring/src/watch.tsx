@@ -14,7 +14,14 @@
 import { Box, Text, useApp, useInput } from 'ink';
 import type { ReactElement } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { asCommand, isFireable, performAction, undoPath } from './actions';
+import {
+  ACTION_LEGEND,
+  actionMarker,
+  asCommand,
+  isFireable,
+  performAction,
+  undoPath,
+} from './actions';
 import { Deadline, run } from './exec';
 import type { Finding } from './findings';
 import { gaugeLine } from './gauge';
@@ -265,12 +272,14 @@ export function WatchTui(): ReactElement {
       <Text> </Text>
       {report.findings.map((f, i) => (
         <Text key={f.key} color={severityColor(f)} inverse={i === cursor}>
-          {i === cursor ? '>' : ' '} {f.suppressedBy ? '·' : MARK[f.severity]} [{f.rung}] {f.title}
+          {i === cursor ? '>' : ' '} {actionMarker(report.actions[f.key])}{' '}
+          {f.suppressedBy ? '·' : MARK[f.severity]} [{f.rung}] {f.title}
           {f.suppressedBy ? ' (suppressed)' : ''}
         </Text>
       ))}
       <Text> </Text>
       {actionResult ? <Text color="cyan">{actionResult}</Text> : null}
+      <Text dimColor>{ACTION_LEGEND}</Text>
       <Text dimColor>
         ↑↓ move · enter evidence{selectedAction ? ' · a remediate' : ''} · r re-probe
         {running ? ' · esc skip slow probes' : ''} · q quit

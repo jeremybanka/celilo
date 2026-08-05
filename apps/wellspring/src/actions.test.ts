@@ -11,9 +11,11 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  ACTION_LEGEND,
   type Action,
   type UndoEntry,
   actionFor,
+  actionMarker,
   asCommand,
   isFireable,
   loadUndo,
@@ -234,5 +236,29 @@ describe('starting a tunnel that is configured but not running', () => {
 
   test('not offered for a tunnel with no config', () => {
     expect(actionFor(available, stateWith({ wgConfigured: [] }))).toBeNull();
+  });
+});
+
+describe('the list marker distinguishes fireable from print-only', () => {
+  test('two glyphs, not one — §9.3 is exactly this distinction', () => {
+    const fireable = actionFor(
+      divergence,
+      stateWith({ configuredDns: new Map([['Wi-Fi', ['192.0.2.151']]]) }),
+    );
+    const printOnly = actionFor(divergence, stateWith({ configuredDns: new Map([['Wi-Fi', []]]) }));
+    expect(actionMarker(fireable ?? undefined)).toBe('↯');
+    expect(actionMarker(printOnly ?? undefined)).toBe('✎');
+    // Collapsing them would put the safe and the unsafe path behind one symbol.
+    expect(actionMarker(fireable ?? undefined)).not.toBe(actionMarker(printOnly ?? undefined));
+  });
+
+  test('a finding with no remediation gets blank, aligned with the others', () => {
+    expect(actionMarker(undefined)).toBe(' ');
+    expect(actionMarker(undefined)).toHaveLength(1);
+  });
+
+  test('the legend names both glyphs', () => {
+    expect(ACTION_LEGEND).toContain('↯');
+    expect(ACTION_LEGEND).toContain('✎');
   });
 });

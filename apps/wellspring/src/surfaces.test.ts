@@ -101,3 +101,20 @@ describe('one evaluation, several views', () => {
     expect(index).not.toMatch(/^import .* from ['"]\.\/watch['"]/m);
   });
 });
+
+describe('both surfaces mark remediable findings the same way', () => {
+  test('each list row renders the shared marker', () => {
+    expect(source('watch.tsx')).toMatch(/actionMarker\(report\.actions\[f\.key\]\)/);
+    expect(source('index.ts')).toMatch(/actionMarker\(report\.actions\[f\.key\]\)/);
+  });
+
+  test('neither surface defines its own glyphs', () => {
+    // One definition, or they drift and the same finding reads differently
+    // depending on which surface you happen to be looking at.
+    for (const file of ['watch.tsx', 'index.ts']) {
+      const src = source(file).replace(/\/\*[\s\S]*?\*\//g, '');
+      expect(src).not.toMatch(/['"`]↯['"`]/);
+      expect(src).not.toMatch(/['"`]✎['"`]/);
+    }
+  });
+});
