@@ -36,22 +36,32 @@
 
 ## 3. `ws --menubar`
 
-- [ ] 3.1 Render the report in SwiftBar's plugin format from the SAME `Report`
+- [x] 3.1 Render the report in SwiftBar's plugin format from the SAME `Report`
       every other surface uses
-- [ ] 3.2 Lead with the root cause; list findings beneath, marked as the report
+- [x] 3.2 Lead with the root cause; list findings beneath, marked as the report
       marks them (`↯` / `✎`), with suppressed ones dimmed and attributed
-- [ ] 3.3 `↯` remediations are CLICKABLE — this replaces the WireGuard GUI, and
+- [x] 3.3 `↯` remediations are CLICKABLE — this replaces the WireGuard GUI, and
       one-click toggling is what it replaces. `✎` ones are not: no captured
       inverse, no click. The line is "is there a way back", not "is there a
       prompt"
-- [ ] 3.4 `ws undo` as a first-class menu item. One click to act, one click to
+- [x] 3.4 `ws undo` as a first-class menu item. One click to act, one click to
       reverse — which is the whole reason clicking is acceptable, and something
       the WireGuard app does not offer at all
-- [ ] 3.5 `ws remediate <finding-key>` — the non-interactive entry point the
+- [x] 3.5 `ws remediate <finding-key>` — the non-interactive entry point the
       menu invokes. It MUST reuse `performAction`, so the inverse is persisted
       before the mutation and the mutation is refused if that write fails
-- [ ] 3.6 Extend `surfaces.test.ts` to cover it: no recomputed suppression, no
+- [x] 3.6 Extend `surfaces.test.ts` to cover it: no recomputed suppression, no
       recomputed root cause, no filtered finding list, no locally-defined glyphs
+
+> **Open, and NOT resolved by §3:** whether a tunnel started via `ws remediate`
+> persists. A tunnel was observed disappearing seconds after being started that
+> way, `detached: true` was added in response, and the observation then turned
+> out to be confounded — the operator was shutting it down by hand each time,
+> because bringing it up rewrites DNS to a resolver unreachable from their
+> current network and cut their internet. There may never have been a bug.
+> Confirming needs a deliberate window on the home LAN where a live tunnel costs
+> nothing. Until then the clickable tunnel remediations are UNVERIFIED end to
+> end, even though every layer beneath them is tested.
 
 ## 4. The plugin
 

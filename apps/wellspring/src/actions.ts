@@ -172,7 +172,10 @@ export function actionMarker(action: Action | undefined): string {
 }
 
 /** PURE — the legend, defined once so both surfaces say the same thing. */
-export const ACTION_LEGEND = '↯ fire with `a` (way back recorded) · ✎ run it yourself';
+// Surface-NEUTRAL wording. One legend shared by the TUI and the menu, so they
+// cannot drift on what the glyphs mean — which means it cannot name a keystroke
+// that only one of them has.
+export const ACTION_LEGEND = '↯ reversible, way back recorded · ✎ no way back — run it yourself';
 
 /** PURE — the command to print when it is not fireable. */
 export function asCommand(action: Action): string {

@@ -25,15 +25,34 @@ const WG_CONFIG_DIRS = [
   '/usr/local/etc/wireguard',
 ];
 
-/** Run a command with no shell. Returns its exit code and stdout. */
+/**
+ * Run a command with no shell. Returns its exit code.
+ *
+ * `detached` is defensible on its own terms: `wg-quick up` backgrounds a route
+ * monitor whose EXIT trap tears the tunnel down, and a helper that starts
+ * something long-lived should not tie it to the caller's process group or
+ * stdio — here the caller's stdio is a pipe from a process that exits moments
+ * later.
+ *
+ * UNCONFIRMED, deliberately noted: this was added after observing a tunnel
+ * disappear seconds after `ws remediate` started it. That observation turned
+ * out to be confounded — the operator was shutting the tunnel down by hand each
+ * time, because it rewrites DNS to an unreachable resolver and cut their
+ * internet. So there may have been no bug here at all. The change is kept
+ * because it is correct regardless; it is NOT evidence that anything was fixed.
+ * Confirming it needs a deliberate window where a live tunnel costs nothing.
+ */
 async function exec(argv: readonly string[]): Promise<number> {
   const proc = Bun.spawn({
     cmd: [...argv],
     stdin: 'ignore',
     stdout: 'inherit',
     stderr: 'inherit',
+    detached: true,
   });
-  return proc.exited;
+  const code = await proc.exited;
+  proc.unref();
+  return code;
 }
 
 /** I/O — the live state the validator checks against. */

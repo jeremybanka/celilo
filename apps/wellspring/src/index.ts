@@ -338,6 +338,40 @@ if (import.meta.main) {
     process.exit(0);
   }
 
+  // §3.5 — the non-interactive entry point the menu invokes. It MUST reuse
+  // performAction, so the inverse is persisted before the mutation and the
+  // mutation is refused if that write fails. A menu click gets exactly the same
+  // guarantees as the TUI's confirm path; only the prompt differs.
+  if (process.argv.includes('remediate')) {
+    const key = process.argv[process.argv.indexOf('remediate') + 1];
+    if (!key) {
+      process.stderr.write('remediate needs a finding key\n');
+      process.exit(2);
+    }
+    const { performAction, undoPath } = await import('./actions');
+    // A FULL run: the stale-handshake action needs `wg show` data, which the
+    // quick tier deliberately skips. This is a deliberate operator action, so
+    // correctness outranks the four seconds.
+    const full = await runReport({ config: loadConfig().config });
+    const action = full.actions[key];
+    if (!action) {
+      process.stderr.write(`no remediation for ${key}\n`);
+      process.exit(1);
+    }
+    const outcome = await performAction(
+      action,
+      systemRun,
+      undoPath(defaultStorePath()),
+      Date.now(),
+    );
+    process.stdout.write(
+      outcome.ok
+        ? `done: ${action.describe}\nundo with \`ws undo\`: ${outcome.entry.inverse.describe}\n`
+        : `NOT performed: ${outcome.reason}\n`,
+    );
+    process.exit(outcome.ok ? 0 : 1);
+  }
+
   if (process.argv.includes('undo')) {
     const { undoLast, undoPath } = await import('./actions');
     const result = await undoLast(systemRun, undoPath(defaultStorePath()));
@@ -371,6 +405,18 @@ if (import.meta.main) {
     config: loaded.config,
     quick: process.argv.includes('--quick'),
   });
+
+  if (process.argv.includes('--menubar')) {
+    const { renderMenubar } = await import('./menubar');
+    // Resolve from the EXECUTABLE: the plugin must invoke an installed `ws`,
+    // and inside a compiled binary `import.meta.dir` is a virtual path.
+    process.stdout.write(renderMenubar({ report, nowMs: Date.now(), wsPath: process.execPath }));
+    // Always 0: SwiftBar treats a non-zero exit as a broken plugin and shows
+    // its own error instead of ours, which would hide the very fault the icon
+    // exists to report.
+    process.exit(0);
+  }
+
   const wantsJson = process.argv.includes('--json');
   process.stdout.write(wantsJson ? `${JSON.stringify(report, null, 2)}\n` : `${render(report)}\n`);
   process.exit(report.findings.some((f) => f.severity === 'fault') ? 1 : 0);
