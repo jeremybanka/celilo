@@ -11,7 +11,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULTS } from './config';
-import { PROBING_RUNGS, QUICK_RUNGS, runReport } from './index';
+import { KNOWN_FLAGS, PROBING_RUNGS, QUICK_RUNGS, runReport, unknownFlags } from './index';
 import { type FakeResponse, fakeRunner } from './test-support';
 
 const FIXTURES = join(import.meta.dir, '..', 'test-fixtures');
@@ -126,5 +126,27 @@ describe('§1.5 — the quick tier still catches every fault this tool has found
     // A tier that could see a fault but not act on it would be half a menu bar.
     const { report } = await quickRun();
     expect(Object.keys(report.actions).length).toBeGreaterThan(0);
+  });
+});
+
+describe('unknown flags are an error, not silence', () => {
+  test('an unrecognised flag is reported', () => {
+    expect(unknownFlags(['--bogus', '--json'])).toEqual(['--bogus']);
+  });
+
+  test('every known flag passes', () => {
+    expect(unknownFlags([...KNOWN_FLAGS])).toEqual([]);
+  });
+
+  test('a positional argument is not mistaken for a flag', () => {
+    // `ws remediate <key>` — the key must not trip the check.
+    expect(unknownFlags(['remediate', 'resolver:Wi-Fi/check:dhcp-divergence'])).toEqual([]);
+  });
+
+  test('--menubar and --quick are known, so an old binary can be told apart', () => {
+    // Silently ignoring them is what let a stale install run the full ladder
+    // every minute while printing an unreadable menu.
+    expect(unknownFlags(['--menubar'])).toEqual([]);
+    expect(unknownFlags(['--quick'])).toEqual([]);
   });
 });

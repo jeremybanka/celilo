@@ -292,7 +292,34 @@ function render(report: Report): string {
   return lines.join('\n');
 }
 
+/**
+ * PURE — flags this build understands. Anything else is an ERROR, not silence.
+ *
+ * `ws` used to ignore unknown arguments, which meant an OLD binary handed
+ * `--menubar` printed a full plain report and exited 0. In the SwiftBar plugin
+ * that is the full ladder every minute AND garbage in the menu — a stale
+ * install doing the wrong thing at cost, with nothing anywhere saying so.
+ */
+export const KNOWN_FLAGS = ['--json', '--quick', '--menubar', '--commit'] as const;
+export const KNOWN_COMMANDS = ['watch', 'undo', 'remediate', 'install-helper'] as const;
+
+/** PURE — the unrecognised flags in an argv, if any. */
+export function unknownFlags(argv: readonly string[]): string[] {
+  return argv.filter(
+    (arg) => arg.startsWith('-') && !(KNOWN_FLAGS as readonly string[]).includes(arg),
+  );
+}
+
 if (import.meta.main) {
+  const unknown = unknownFlags(process.argv.slice(2));
+  if (unknown.length > 0) {
+    process.stderr.write(
+      `ws: unknown option(s): ${unknown.join(', ')}\n` +
+        `known: ${KNOWN_FLAGS.join(', ')} — commands: ${KNOWN_COMMANDS.join(', ')}\n`,
+    );
+    process.exit(2);
+  }
+
   // `ws watch` loads Ink lazily: the static report and --json must not pay for
   // a React runtime, and must still work if the TUI cannot start.
   // `ws install-helper` PRINTS THE PLAN AND STOPS unless --commit is given.

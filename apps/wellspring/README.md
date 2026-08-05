@@ -51,7 +51,10 @@ not an error. Everything else is in the base OS.
 ws                # the report: what to fix first, and what it explains
 ws --json         # complete structured findings
 ws watch          # live TUI: ↑↓ move · enter evidence · a remediate · r re-probe
+ws --quick        # local reads only: no probe leaves the host, ~0.2s
+ws --menubar      # SwiftBar plugin format (see Menu bar, below)
 ws undo           # reverse the most recent action
+ws remediate KEY  # run one finding's remediation, recording its inverse first
 ```
 
 Exit code is `1` when any finding is a fault, `0` otherwise.
@@ -110,8 +113,8 @@ so a Wi-Fi roam or DHCP renew is not reported as a fault.
 
 | glyph | meaning |
 |---|---|
-| `↯` | fire it with `a` — the way back is recorded before it runs |
-| `✎` | a command to run yourself — no recorded way back |
+| `↯` | reversible — the way back is recorded before it runs. `a` in `ws watch`, a click in the menu bar |
+| `✎` | a command to run yourself — no recorded way back, so neither surface will fire it |
 
 Two glyphs and not one, because that distinction is the whole point. Every
 mutation records its inverse **first**, and if the undo record cannot be
@@ -119,6 +122,51 @@ persisted the action does not run — a mutation whose way back was silently los
 is worse than not acting, because you would believe there was one.
 
 ---
+
+## Menu bar (SwiftBar)
+
+```bash
+brew install --cask swiftbar          # once; it asks for a plugin folder
+cp swiftbar/wellspring.1m.sh "$SWIFTBAR_PLUGIN_FOLDER/"
+chmod +x "$SWIFTBAR_PLUGIN_FOLDER/wellspring.1m.sh"
+```
+
+The plugin finds an **installed** `ws` — on `$PATH`, or in `/usr/local/bin`,
+`/opt/homebrew/bin`, `~/.bun/bin` — so install `ws` first. It never assumes a
+checkout, and if it cannot find one it says so in the menu rather than failing
+silently.
+
+**Two tiers, wired to two triggers.** The filename's `1m` sets the scheduled
+interval and `refreshOnOpen` re-runs it before the menu is presented:
+
+| trigger | runs | cost |
+|---|---|---|
+| scheduled tick, wake, first launch | `ws --menubar --quick` | ~0.2s, no traffic |
+| you open the menu | `ws --menubar` | ~5s, the full ladder |
+
+Polling the full ladder every minute would mean continuous ICMP, TCP and HTTPS
+to third parties forever, on a laptop that is usually fine. The cheap tier
+catches every fault this tool has actually found, because those were all
+configuration disagreements — a forgotten resolver, an overlay outranking it, a
+tunnel silently down.
+
+### What the icon means
+
+| | |
+|---|---|
+| `✗` | an unsuppressed fault |
+| `!` | a warning, or something that could not be established |
+| `●` | everything evaluated passed, **and the full ladder ran recently** |
+| `◐` | everything evaluated passed, but **only the cheap tier has run** |
+
+`●` and `◐` differ in shape, not colour, because a menu bar renders light, dark
+or monochrome by theme. The distinction is the point: a quick tick has not
+looked at transit, captive, app, resolution or fleet, and an icon that implied
+otherwise would be asserting five rungs it never ran.
+
+Clicking a `↯` finding runs its remediation — the inverse is recorded first, and
+**Undo last action** is in the menu. `✎` findings are not clickable; their
+command is shown to run yourself.
 
 ## Configuration
 

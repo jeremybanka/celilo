@@ -65,13 +65,13 @@
 
 ## 4. The plugin
 
-- [ ] 4.1 A plugin file with a one-minute filename interval and
+- [x] 4.1 A plugin file with a one-minute filename interval and
       `<swiftbar.refreshOnOpen>true</swiftbar.refreshOnOpen>`, running `--quick`
       on the tick and the full ladder on open
-- [ ] 4.2 An install path that does not assume a checkout — the plugin must
+- [x] 4.2 An install path that does not assume a checkout — the plugin must
       reference an installed `ws`, and fail legibly in the menu if it cannot
       find one
-- [ ] 4.3 README: the SwiftBar prerequisite, what the four icon states mean, and
+- [x] 4.3 README: the SwiftBar prerequisite, what the four icon states mean, and
       that the tick is local-only by design
 
 ## 5. Observation
