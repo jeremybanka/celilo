@@ -57,3 +57,14 @@ blind spot is reported at `info` when the quick tier is the reason it was not
 read. The quick run already states what it skipped; saying it a second time as a
 `warn` pinned the icon to `!` permanently on a healthy machine, over a
 remediation reading "Nothing to fix".
+
+`ws watch` adopts lazygit's key grammar: **`space` inspects** — drill into a
+finding's evidence, and back out with the same key — and **`enter` acts**,
+arming the selected remediation so a second `enter` confirms it. The keys are
+split on purpose: the one that shows you things can never change anything, and
+the one that changes things does nothing on its own. `esc` cancels. (`a` is
+gone; `y` still confirms.)
+
+`bun run reinstall` rebuilds and replaces an installed wellspring — both
+binaries and the SwiftBar plugin — in one command with one `sudo`.
+

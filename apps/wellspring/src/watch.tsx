@@ -2,10 +2,18 @@
  * §6.3 — `ws watch`.
  *
  * Interaction patterns are **copied** from celilo's audit TUI, not imported:
- * `useInput` with `q`/Ctrl-C to quit, `r` to re-run, arrows to move, Enter to
- * drill in, Escape to back out. Importing it would put a runtime `@celilo/*`
- * dependency into a binary whose entire premise is working when nothing else
- * does.
+ * `useInput` with `q`/Ctrl-C to quit, `r` to re-run, arrows to move, Escape to
+ * back out. Importing it would put a runtime `@celilo/*` dependency into a
+ * binary whose entire premise is working when nothing else does.
+ *
+ * The two keys that matter are lazygit's, not the audit TUI's:
+ *
+ *   space  — INSPECT. Drill into the selected finding's evidence, and back out.
+ *   enter  — ACT. Arm the selected remediation; a second `enter` confirms it.
+ *
+ * Splitting them that way is what makes the confirm gate feel like a gate
+ * rather than a speed bump: the key that shows you things never changes
+ * anything, and the key that changes things does nothing on its own.
  *
  * The view derives from the same `runReport()` every other surface uses, so it
  * cannot drift from `--json` or the static report.
@@ -25,7 +33,7 @@ import {
 import { Deadline, run } from './exec';
 import type { Finding } from './findings';
 import { gaugeLine } from './gauge';
-import { type Report, runReport } from './index';
+import { type Report, type ReportOptions, runReport } from './index';
 import { defaultStorePath } from './store';
 
 const MARK: Record<Finding['severity'], string> = { fault: '✗', warn: '!', info: '·' };
@@ -40,7 +48,15 @@ function severityColor(f: Finding): string {
   return f.suppressedBy ? 'gray' : COLOR[f.severity];
 }
 
-export function WatchTui(): ReactElement {
+/**
+ * The one I/O seam. `runReport` reads the machine and probes the network, so a
+ * test of the key grammar would otherwise be a test of the operator's Wi-Fi.
+ */
+export interface WatchProps {
+  evaluate?: (options: ReportOptions) => Promise<Report>;
+}
+
+export function WatchTui({ evaluate = runReport }: WatchProps = {}): ReactElement {
   const { exit } = useApp();
   const [report, setReport] = useState<Report | null>(null);
   const [running, setRunning] = useState(true);
@@ -63,7 +79,7 @@ export function WatchTui(): ReactElement {
     setError(null);
     const deadline = Deadline.in(30_000);
     deadlineRef.current = deadline;
-    runReport({
+    evaluate({
       deadline,
       onProgress: ({ rung, phase }) =>
         setActive((current) =>
@@ -77,11 +93,11 @@ export function WatchTui(): ReactElement {
       })
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
       .finally(() => setRunning(false));
-  }, []);
+  }, [evaluate]);
 
-  // Probe once on mount. `probe` is a useCallback with an empty dep list, so it
-  // is stable and listing it would only re-run this on a reference change that
-  // cannot happen.
+  // Probe once on mount, and ONLY on mount. `probe` is deliberately not a
+  // dependency here: re-probing whenever its identity changed would re-run the
+  // whole ladder on every render for a caller that passed an inline `evaluate`.
   useEffect(probe, []);
 
   // A broken network means every probe runs to its timeout, so a first run can
@@ -107,8 +123,12 @@ export function WatchTui(): ReactElement {
     // The confirm gate. A mutation that runs as root does not happen on a
     // single keystroke, and the prompt states the inverse that will be
     // recorded — so the operator agrees to the way back, not just the change.
+    //
+    // lazygit's grammar: the SECOND `enter` is the confirmation. `y` still
+    // works because a confirm prompt that refuses the obvious key is a small
+    // cruelty, and `esc`/`n` back out.
     if (confirming) {
-      if (input === 'y' || input === 'Y') {
+      if (key.return || input === 'y' || input === 'Y') {
         setConfirming(false);
         const fire = selectedAction;
         if (fire && isFireable(fire)) {
@@ -132,8 +152,9 @@ export function WatchTui(): ReactElement {
       }
       return;
     }
+    // `space` drilled in, so `space` backs out too — same key, both directions.
     if (detail) {
-      if (key.escape || key.return) setDetail(false);
+      if (key.escape || input === ' ') setDetail(false);
       return;
     }
     if (input === 'r' || input === 'R') {
@@ -148,11 +169,20 @@ export function WatchTui(): ReactElement {
       setSkipped(true);
       return;
     }
-    if (key.return) {
+    // lazygit's split: `space` INSPECTS, `enter` ACTS. Nothing in this TUI
+    // mutates anything until an `enter` has been pressed twice, and the screen
+    // between the two states the inverse it will record first.
+    if (input === ' ') {
       setDetail(true);
       return;
     }
-    if (input === 'a' && selectedAction) {
+    if (key.return) {
+      if (!selectedAction) {
+        // `enter` is the act key, and this finding has nothing to act on.
+        // Saying so beats a dead keystroke the operator reads as a freeze.
+        setActionResult('nothing to remediate here — space for the evidence');
+        return;
+      }
       setActionResult(null);
       if (isFireable(selectedAction)) {
         setConfirming(true);
@@ -228,7 +258,7 @@ export function WatchTui(): ReactElement {
         ) : null}
         <Text> </Text>
         <Text dimColor>{selected.key}</Text>
-        <Text dimColor>esc back · q quit</Text>
+        <Text dimColor>space back · q quit</Text>
       </Box>
     );
   }
@@ -247,7 +277,7 @@ export function WatchTui(): ReactElement {
           Way back, recorded BEFORE it runs: {selectedAction.inverse?.describe} (`ws undo`)
         </Text>
         <Text> </Text>
-        <Text dimColor>y confirm · n cancel</Text>
+        <Text dimColor>enter confirm · esc cancel</Text>
       </Box>
     );
   }
@@ -284,7 +314,7 @@ export function WatchTui(): ReactElement {
       {actionResult ? <Text color="cyan">{actionResult}</Text> : null}
       <Text dimColor>{ACTION_LEGEND}</Text>
       <Text dimColor>
-        ↑↓ move · enter evidence{selectedAction ? ' · a remediate' : ''} · r re-probe
+        ↑↓ move · space evidence{selectedAction ? ' · enter remediate' : ''} · r re-probe
         {running ? ' · esc skip slow probes' : ''} · q quit
       </Text>
     </Box>

@@ -21,7 +21,9 @@
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
     "check": "bun run typecheck && bun run lint && bun run test",
-    "build:helper": "bun build --compile --outfile dist/ws-helper src/helper/main.ts"
+    "build:helper": "bun build --compile --outfile dist/ws-helper src/helper/main.ts",
+    "reinstall": "bun run build && sudo install -o root -g wheel -m 0755 dist/ws dist/ws-helper /usr/local/bin/ && bun run reinstall:plugin && echo '\\nInstalled. If src/helper/ changed, also run: sudo ws install-helper --commit'",
+    "reinstall:plugin": "D=$(defaults read com.ameba.SwiftBar PluginDirectory 2>/dev/null) && install -m 0755 swiftbar/wellspring.1m.sh \"$D/\" && echo \"plugin -> $D\" || echo 'SwiftBar plugin folder not set — skipped the plugin'"
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",

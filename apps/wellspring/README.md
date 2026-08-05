@@ -31,6 +31,13 @@ sudo install -o root -g wheel -m 0755 dist/ws /usr/local/bin/ws
 sudo install -o root -g wheel -m 0755 dist/ws-helper /usr/local/bin/ws-helper
 ```
 
+**Afterwards**, one command rebuilds and replaces all of it — both binaries and
+the SwiftBar plugin, if SwiftBar knows where its plugin folder is:
+
+```bash
+bun run reinstall        # asks for sudo once
+```
+
 Then, only if you want the privileged checks and remediations:
 
 ```bash
@@ -50,7 +57,7 @@ not an error. Everything else is in the base OS.
 ```bash
 ws                # the report: what to fix first, and what it explains
 ws --json         # complete structured findings
-ws watch          # live TUI: ↑↓ move · enter evidence · a remediate · r re-probe
+ws watch          # live TUI: ↑↓ move · space evidence · enter remediate · r re-probe
 ws --quick        # local reads only: no probe leaves the host, ~0.2s
 ws --menubar      # SwiftBar plugin format (see Menu bar, below)
 ws undo           # reverse the most recent action
@@ -58,6 +65,12 @@ ws remediate KEY  # run one finding's remediation, recording its inverse first
 ```
 
 Exit code is `1` when any finding is a fault, `0` otherwise.
+
+`ws watch` splits its two keys the way lazygit does: **`space` inspects** — drill
+into a finding's evidence and back out — and **`enter` acts**, arming the
+selected remediation so a second `enter` confirms it. Nothing mutates until
+`enter` has been pressed twice, and the screen in between names the inverse that
+will be recorded first. `esc` cancels, `r` re-probes, `q` quits.
 
 State lives in `~/.local/state/wellspring/` (`0600`): first/last sighting per
 finding, the ack/silence/resolve store, the fleet cache, and the undo stack.
@@ -113,7 +126,7 @@ so a Wi-Fi roam or DHCP renew is not reported as a fault.
 
 | glyph | meaning |
 |---|---|
-| `↯` | reversible — the way back is recorded before it runs. `a` in `ws watch`, a click in the menu bar |
+| `↯` | reversible — the way back is recorded before it runs. `enter` twice in `ws watch`, a click in the menu bar |
 | `✎` | a command to run yourself — no recorded way back, so neither surface will fire it |
 
 Two glyphs and not one, because that distinction is the whole point. Every
