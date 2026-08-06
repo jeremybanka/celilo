@@ -571,6 +571,39 @@ The prohibited cheats (as final solutions):
 - **Pre-seeding the celilo DB / capability table manually** to
   skip deploying a provider module. Hides cross-module
   integration and capability-discovery bugs.
+
+  **Carve-out — seeding state that IS the system under test.** The
+  prohibition targets seeding as a *shortcut*: state a correct deploy
+  would have produced, faked to skip the deploy. It does NOT cover
+  state that **no correct deploy can produce** — most often a row
+  written by an *older* celilo, which is the fixture, not a bypass.
+  Ask which you have: if deploying the provider would produce the same
+  row, seeding it is the prohibited cheat. If nothing you can deploy
+  today can produce it, seeding is the only way to test it at all.
+
+  This matters because **e2e always starts from an empty database, so
+  it is structurally incapable of holding a legacy row.** A suite that
+  starts clean can only ever prove the *forward* invariant — that rows
+  written by current code behave. It says nothing about the installed
+  base, and a green run will not tell you so.
+
+  Not hypothetical (celilo#626): `dns_registrations` rows written
+  before #464/#466 stored a pinned `ip`, and the 15-minute refresher
+  faithfully republished that frozen value, overwriting correct public
+  DNS with a dead address. A thorough e2e gate for exactly this defect
+  already existed and passed throughout — it exercised freshly written
+  rows, the only kind it could have. Five public names went dark,
+  including the apt repo and the module registry, and every in-fleet
+  check stayed green because split-horizon DNS answered from the
+  internal view.
+
+  Two rules follow. **Prefer a unit test** when the invariant is a
+  property of a call ("this caller must never pass `ip`") — that is
+  where it can actually be asserted. And when you seed legacy state,
+  **say so in the open**: a comment naming the version that wrote the
+  row and why no deploy can reproduce it. The distinction above is
+  defensible; a reviewer finding it undocumented in a diff cannot tell
+  it from the cheat.
 - **Restarting services manually mid-test to "kick" them** —
   `systemctl restart` from the test harness. If a service needs
   a restart to converge, that's an idempotency / notify-handler
