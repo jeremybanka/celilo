@@ -16,11 +16,35 @@ date, not a design assertion.
 
 ## Also not covered here
 
-The other rollout worktree surfaced two blockers that are still live and are
-**not** duplicated below: the `@celilo/capabilities` version pins (`^0.7.1`
-cannot resolve `0.8.0`, so nineteen modules would bundle capabilities without
-`registerTrustedSource`), and the release-scoping question (a publish from `main`
-ships several unrelated merged PRs to the fleet). Both belong to that plan.
+The other rollout worktree surfaced two blockers. **One of them is no longer
+true, and this section said otherwise for long enough to be worth a note about
+why.**
+
+- ~~`@celilo/capabilities` version pins: `^0.7.1` cannot resolve `0.8.0`, so
+  nineteen modules would bundle capabilities without `registerTrustedSource`.~~
+  **RESOLVED — verified 2026-08-05.** capabilities is `0.9.1` and every module
+  pins `^0.9.1`, `modules/wireguard/scripts` included. Re-check rather than
+  trusting this line:
+
+  ```sh
+  python3 -c "import json;print(json.load(open('packages/capabilities/package.json'))['version'])"
+  grep -h '"@celilo/capabilities"' modules/*/scripts/package.json | sort -u
+  ```
+
+  If the range no longer covers the published version, it is live again.
+
+- **Release scoping — still live, verified 2026-08-05.** A publish from `main`
+  ships every merged-but-unpublished change to the fleet, not just the one you
+  meant. `.forgejo/workflows/release.yml`'s publish step runs npm and the module
+  registry over the whole workspace with no per-change scoping. Belongs to that
+  plan.
+
+A resolved blocker left standing is not harmless. This one was quoted into an
+agent's brief as a live constraint the day after it stopped being one; the agent
+re-checked and moved on, but the next reader might have planned around it. **Any
+claim here that gates work should carry the command that re-establishes it** —
+that is what the two blocks above now do, and what the evidence log below has
+always done.
 
 ---
 
@@ -41,6 +65,13 @@ Established by running the tool, not by reading configuration.
 | E9 | The hotspot blocked the tunnel profile's public resolver on port 53 at both L4 and L7, so the client had no working DNS at all | `ws` resolution rung |
 | E10 | Two `wg-quick` tunnels with overlapping `AllowedIPs` conflict: the second gets `route: File exists` and installs almost none of its routes | live `up` output |
 | E11 | Tunnel config filenames are capped at **15 characters** (`^[a-zA-Z0-9_=+.-]{1,15}$`) | `wg-quick` rejected a 19-char name |
+
+## Evidence log — 2026-08-05
+
+| # | Observation | How it was established |
+|---|---|---|
+| E12 | A tunnel's **logical name** needs root too. `wg-quick` records it in `/var/run/wireguard/<logical>.name`, mode `0400 root:daemon`, so an unprivileged run cannot map the real interface (`utunN`) back to the name the operator uses | `ls -la /var/run/wireguard` after migrating; `cat` returned `Permission denied` |
+| E13 | Both **filenames** in that directory are listable without privilege — `<logical>.name` and `<real>.sock` — so the mapping is recoverable from the listing alone wherever exactly one of each is unpaired | implemented and tested against a real directory with a `chmod 000` name file |
 
 E7 and E8 together are the rollout's central justification: a literal endpoint
 address silently rots, and the tunnel presents as configured while carrying
@@ -105,12 +136,23 @@ finding goes quiet for the right reason instead of being explained away.
 
 ### wellspring — what the rollout needs the tool to be able to see
 
-- [ ] **§8's helper needs a `wg-show` READ verb.** The design's verb set is
+- [x] **§8's helper needs a `wg-show` READ verb.** The design's verb set was
       `dns-set`, `vpn-up`, `vpn-down`, `pf-show` — all mutations plus one read.
       By E2, handshake age and byte counters are unreadable unprivileged, so the
       single highest-value tunnel health signal is invisible to an ordinary run.
       Migrating to `wg-quick` makes that signal *exist*; it does not make it
-      *readable*
+      *readable*. **Shipped**: `wg-show` is in the helper's verb set, and the
+      full ladder reads a live handshake through it (`"<tunnel>" handshook 82s
+      ago`, with byte counters and allowed IPs). The quick tier deliberately
+      does not invoke `sudo`, and says so rather than reporting silence
+- [x] **E12/E13 corollary: the helper alone was not enough.** With the name
+      mapping empty, the handshake read through the helper was keyed to `utunN`
+      while the tunnel the operator knows by name was reported as never
+      inspected — *in the same report as its own fresh handshake*, on a machine
+      routing DNS, ssh and the fleet rung through it. Recovering the mapping
+      from the directory listing (E13) is what made the signal legible. It also
+      makes two overlay finding keys stable across reboots, which `utunN`
+      numbering had prevented
 - [ ] Keep the stale-handshake check: it is the detector for E7. A tunnel whose
       endpoint has rotted shows exactly E8's signature — interface up, routes
       installed, connection state fine, no handshake
