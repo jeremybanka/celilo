@@ -356,29 +356,28 @@ describe('celilo-bootstrap apt install end-to-end', () => {
     // 4. THE assertion: it resumed. A child that died with its ssh session could
     //    never ask the next question. Poll the condition rather than sleeping.
     progress('waiting for the parked command to resume', 'command resumed');
+    // Poll for the correlation, not merely for the question. The question hits
+    // the bus a beat before the session parks on it (child emits → responder
+    // watch fires → ask → park), so asserting the instant it appears reads a
+    // real mechanism through a race.
     let resumed = '';
     const deadline = Date.now() + 60_000;
     while (Date.now() < deadline) {
       const now = await net.exec('management', 'sudo -u celilo celilo events list-unanswered');
-      if (now.stdout.includes('storage-add:local.path')) {
+      if (now.stdout.includes('storage-add:local.path') && now.stdout.includes(sessionId)) {
         resumed = now.stdout;
         break;
       }
       await new Promise((r) => setTimeout(r, 1_000));
     }
+
+    // 4. THE assertion: it resumed. A child that died with its ssh session could
+    //    never ask the next question.
     expect(resumed).toContain('storage-add:local.path');
 
-    // 5. The session should follow it onto the new question — but does not, over
-    //    ssh. `api-serve` IS the sshd forced command, so session teardown kills
-    //    the only process that could re-park; the child is orphaned-but-alive,
-    //    which is why (4) passes and this does not. Tracked as celilo#638, whose
-    //    recurrence gate is re-enabling exactly this line:
-    //
-    //      expect(resumed).toContain(sessionId);
-    //
-    //    Asserted here in the weaker form that IS true today, so the stage still
-    //    fails if resumption itself regresses.
-    expect(resumed).toContain('"sessionId"');
+    // 5. And the session followed it onto the new question, so the record names
+    //    what is actually being waited on and the TTL reaper stays aimed at it.
+    expect(resumed).toContain(sessionId);
 
     progress.done('parked command outlived its ssh session and resumed on an out-of-band answer');
   }, 300_000);
