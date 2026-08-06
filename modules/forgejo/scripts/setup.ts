@@ -92,6 +92,44 @@ const FORGEJO_CLI =
   'sudo -u forgejo GITEA_WORK_DIR=/var/lib/forgejo /opt/forgejo/forgejo --config /etc/forgejo/app.ini';
 
 /**
+ * API scopes granted to celilo-bot's token.
+ *
+ *   write:organization → org-scoped runner registration tokens
+ *                        (source_forge.issue_runner_token, scope `org`)
+ *   write:repository   → a repo's CELILO_PUBLISH_TOKEN Actions secret + branch
+ *                        protection (source_forge.registerRepo, build-bus
+ *                        Phase 3); also repo-scoped runner tokens
+ *   write:user         → user-scoped runner tokens via `?sudo=<login>`
+ *                        (source_forge.issue_runner_token, scope `user`)
+ *   write:admin        → instance-scoped ("global") runner tokens
+ *                        (source_forge.issue_runner_token, scope `instance`)
+ *
+ * celilo-bot is a site administrator, but Forgejo gates the API on the token's
+ * scopes INDEPENDENTLY of the user's standing — an admin holding a token
+ * without `write:admin` still gets 403 from `/admin/*`. So this list, not the
+ * `--admin` flag, is what decides which runner scopes celilo can register at.
+ */
+export const TOKEN_SCOPES = 'write:organization,write:repository,write:user,write:admin';
+
+/**
+ * Bump whenever TOKEN_SCOPES changes. Recorded alongside the token in the
+ * `forge_api_token_grant` secret so an ALREADY-DEPLOYED forge re-mints instead
+ * of silently keeping a token that cannot reach the new routes. Without this,
+ * widening TOKEN_SCOPES in source is a no-op on every existing deployment —
+ * `on_install` short-circuits on "token already set" and the failure only
+ * surfaces later as a 403 from whatever needed the new scope.
+ */
+const TOKEN_GRANT_REVISION = 2;
+
+/**
+ * The exact value recorded in the `forge_api_token_grant` secret. Exported so
+ * the tests assert against the SAME string the hook writes — a test carrying
+ * its own copy would keep passing after a scope change that the hook no longer
+ * agrees with, which is the failure this whole mechanism exists to prevent.
+ */
+export const CURRENT_TOKEN_GRANT = `${TOKEN_GRANT_REVISION}:${TOKEN_SCOPES}`;
+
+/**
  * Compute the dedicated SSH hostname (e.g. `git-ssh.forgejo.lab.example.com`).
  *
  * Why a separate hostname instead of reusing forgejo_fqdn for SSH:
@@ -264,7 +302,12 @@ interface BotBootstrapDeps {
  * First deploy: creates celilo-bot (site-admin, random password never stored),
  * mints a scoped API token, and writes it as the `forge_api_token` secret.
  *
- * Subsequent deploys: celilo-bot exists (skipped); forge_api_token is set (skipped).
+ * Subsequent deploys: celilo-bot exists (skipped); forge_api_token is set AND
+ * its recorded grant matches TOKEN_SCOPES (skipped).
+ *
+ * Scope changes: when TOKEN_SCOPES/TOKEN_GRANT_REVISION change, the recorded
+ * `forge_api_token_grant` no longer matches and the token is re-minted
+ * automatically — so a scope widening actually reaches deployed forges.
  *
  * Token rotation: clear `forge_api_token` via `celilo module secret set forgejo
  * forge_api_token ""` then redeploy — a new token is minted.
@@ -301,21 +344,35 @@ async function bootstrapCeliloBot(deps: BotBootstrapDeps): Promise<void> {
     logger.info('celilo-bot already exists — skipping creation');
   }
 
-  // 2. Mint + store forge_api_token if not already set.
-  if (secrets.forge_api_token) {
-    logger.info('forge_api_token already set — skipping token mint');
+  // 2. Mint + store forge_api_token if absent OR if its granted scopes are
+  //    stale (see TOKEN_GRANT below).
+  const wantGrant = CURRENT_TOKEN_GRANT;
+  if (secrets.forge_api_token && secrets.forge_api_token_grant === wantGrant) {
+    logger.info('forge_api_token already set with current scopes — skipping token mint');
     return;
   }
 
+  const isRemint = Boolean(secrets.forge_api_token);
+  if (isRemint) {
+    // A token minted before the scope set changed cannot call the routes the
+    // new scopes unlock — and Forgejo answers 403, at the point of use, long
+    // after this hook reported success. Re-mint here so widening TOKEN_SCOPES
+    // in source actually reaches a fleet that is already deployed.
+    logger.warn(
+      `forge_api_token was granted "${secrets.forge_api_token_grant ?? '(unrecorded)'}" but needs "${wantGrant}" — re-minting`,
+    );
+  }
+
   logger.info('Minting scoped API token for celilo-bot');
-  // write:organization → org runner registration tokens (source_forge.issue_runner_token).
-  // write:repository   → set a repo's CELILO_PUBLISH_TOKEN Actions secret + branch
-  //                      protection (source_forge.registerRepo, build-bus Phase 3).
+  // Token names are unique per user, so a re-mint needs a fresh name; the
+  // revision makes the grant legible in Forgejo's token list rather than
+  // leaving two indistinguishable `celilo-ops` rows.
+  const tokenName = `celilo-ops-r${TOKEN_GRANT_REVISION}`;
   // escape-hatch: token mint is a forgejo admin CLI op whose --raw output IS the
   // secret (captured from stdout); no HTTP API, and nothing secret on the argv.
   const tokenResult = runAppCommand(
     system,
-    `${FORGEJO_CLI} admin user generate-access-token --username celilo-bot --token-name celilo-ops --scopes write:organization,write:repository --raw`,
+    `${FORGEJO_CLI} admin user generate-access-token --username celilo-bot --token-name ${shellEscape(tokenName)} --scopes ${TOKEN_SCOPES} --raw`,
     run,
   );
   const token = tokenResult.stdout.trim();
@@ -326,7 +383,20 @@ async function bootstrapCeliloBot(deps: BotBootstrapDeps): Promise<void> {
   }
 
   await setSecret('forge_api_token', token);
-  logger.success('celilo-bot API token minted and stored as forge_api_token');
+  await setSecret('forge_api_token_grant', wantGrant);
+  logger.success(
+    `celilo-bot API token '${tokenName}' minted (scopes: ${TOKEN_SCOPES}) and stored as forge_api_token`,
+  );
+
+  if (isRemint) {
+    // The superseded token is a live site-admin credential; leaving it behind
+    // is how a forge accumulates standing access nobody remembers granting.
+    // Not fatal if it fails (the new token works either way), but per Rule 6.2
+    // it must be visible rather than swallowed — with the manual step named.
+    logger.warn(
+      `A superseded celilo-bot token remains on the forge. Delete it under Settings → Applications for celilo-bot (keep '${tokenName}'), or via DELETE /api/v1/users/celilo-bot/tokens/{name}.`,
+    );
+  }
 }
 
 interface WireOidcDeps {

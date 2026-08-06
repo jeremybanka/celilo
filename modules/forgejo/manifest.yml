@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: forgejo
 name: Forgejo
-version: 0.3.4
+version: 0.3.5
 description: >-
   Self-hosted Forgejo git forge. Phase 1.1 of openspec/specs/forgejo-runner/spec.md ships
   the bare deploy: Forgejo running on port 3000, accessible inside
@@ -225,6 +225,22 @@ secrets:
         that rotating the operator's password does not break runner
         registration. Readable (for diagnostics) via `celilo module secret
         get forgejo forge_api_token`.
+
+    # Not a credential — the RECORD of which scopes forge_api_token was
+    # granted ("<revision>:<scopes>"). on_install compares it against the
+    # scope set the current code needs and re-mints on mismatch, so widening
+    # the scopes in source reaches an already-deployed forge instead of
+    # silently leaving a token that 403s on the new routes.
+    - name: forge_api_token_grant
+      type: string
+      required: false
+      description: >-
+        Scope grant recorded for forge_api_token, as
+        "<revision>:<comma-separated scopes>". Written by on_install
+        alongside the token; a mismatch against the code's required scopes
+        triggers an automatic re-mint. Never set this by hand — clearing it
+        forces a re-mint on the next deploy, which is the supported way to
+        recover a token with the wrong scopes.
 
 hooks:
   # Phase 1.1: on_install is a stub that just logs success. Phase 1.2
