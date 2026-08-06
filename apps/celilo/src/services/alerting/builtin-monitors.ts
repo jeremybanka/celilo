@@ -28,6 +28,7 @@ const TARGET_KIND_BY_CATEGORY: Partial<Record<DriftCategory, string>> = {
   services_reachable: 'service',
   services_credentials: 'service',
   backups: 'module',
+  abandoned_operations: 'module',
   health: 'module',
   module_versions: 'module',
   module_configs: 'module',

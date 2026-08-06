@@ -743,9 +743,24 @@ export const COMMANDS: CommandDef[] = [
             description: 'With clear: also release operations that still look alive',
             takesValue: false,
           },
+          {
+            name: 'abandoned',
+            description: 'With list: also show abandoned rows (hidden by default)',
+            takesValue: false,
+          },
         ],
         subcommands: [
-          { name: 'list', description: 'Show operations currently holding the lock' },
+          {
+            name: 'list',
+            description: 'Show operations currently holding the lock',
+            flags: [
+              {
+                name: 'abandoned',
+                description: 'Also show abandoned rows the hourly sweep will clear',
+                takesValue: false,
+              },
+            ],
+          },
           {
             name: 'clear',
             description: 'Release abandoned operations so backups can run again',

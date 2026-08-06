@@ -38,6 +38,7 @@ import { getOrCreateMasterKey } from '../../secrets/master-key';
 import { readAllTransportStatuses } from '../../services/alerting/read-records';
 import { runAudit } from '../../services/audit';
 import type { DriftFinding, SystemAuditReport } from '../../services/audit';
+import { loadAbandonedOperations } from '../../services/audit/abandoned-operations';
 import { loadBackupAuditInfo } from '../../services/audit/backup-source';
 import {
   type LatestCliVersionFetcher,
@@ -363,6 +364,7 @@ async function buildAuditDeps(onProgress?: (msg: string) => void) {
     moduleConfigs: { modules: installedConfigs },
     health: { results: healthResults },
     backups: { modules: installedBackupInfo },
+    abandonedOperations: { records: loadAbandonedOperations(db) },
     undeployedModules: {
       modules: installed.map((m) => ({ id: m.id, state: m.state })),
     },

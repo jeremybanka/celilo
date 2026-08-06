@@ -13,6 +13,7 @@
  */
 
 import type { DbClient } from '../../db/client';
+import { auditAbandonedOperations, loadAbandonedOperations } from '../audit/abandoned-operations';
 import { loadBackupAuditInfo } from '../audit/backup-source';
 import { auditBackups } from '../audit/backups';
 import { auditMachinesReachable } from '../audit/machines-reachable';
@@ -23,6 +24,7 @@ import { probeMachines } from '../machine-probe';
 export const SCHEDULABLE_BUILTIN_CHECKS: readonly DriftCategory[] = [
   'machines_reachable',
   'backups',
+  'abandoned_operations',
 ];
 
 export function isSchedulableBuiltin(category: string): category is DriftCategory {
@@ -41,6 +43,10 @@ export async function runBuiltinCheckForMonitor(
   // the whole reason this category is schedulable and most are not.
   if (category === 'backups') {
     return auditBackups({ modules: loadBackupAuditInfo(db) });
+  }
+
+  if (category === 'abandoned_operations') {
+    return auditAbandonedOperations({ records: loadAbandonedOperations(db) });
   }
 
   throw new Error(

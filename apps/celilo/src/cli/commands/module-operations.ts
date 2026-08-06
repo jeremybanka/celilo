@@ -10,12 +10,22 @@
  *
  * `clear` marks rows failed rather than deleting them — the history of
  * what was abandoned, and when, is worth more than a tidy table.
+ *
+ * That is load-bearing now, not merely tidy: `clear` runs hourly off the
+ * bus, and `services/audit/abandoned-operations.ts` reads exactly these
+ * released rows to notice that one module's backup is being killed over
+ * and over. Turning this into a DELETE would tidy the table and silently
+ * destroy the only signal that a repeatedly-dying operation ever leaves.
  */
 
 import { and, eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
 import { type ModuleOperation, moduleOperations } from '../../db/schema';
-import { OPERATION_TTL_MS, isPidRunnable } from '../../services/module-operations';
+import {
+  ABANDONED_RELEASE_MESSAGE,
+  OPERATION_TTL_MS,
+  isPidRunnable,
+} from '../../services/module-operations';
 import type { CommandResult } from '../types';
 
 /** Why a row is not holding the lock, or null when it still is. */
@@ -41,36 +51,49 @@ function inProgressRows(): ModuleOperation[] {
     .all();
 }
 
-function handleList(): CommandResult {
+/**
+ * Abandoned rows are summarised, not listed, unless `--abandoned` asks for
+ * them. The question this command answers is "what holds the lock right
+ * now", and on a fleet where something is dying repeatedly the answer was
+ * buried under 85 corpses. The count still prints, so they never become
+ * invisible — the audit is what reads them as a symptom
+ * (`services/audit/abandoned-operations.ts`).
+ */
+function handleList(flags: Record<string, boolean | string>): CommandResult {
   const now = Date.now();
   const rows = inProgressRows();
+  const showAbandoned = flags.abandoned === true || flags.all === true;
 
   if (rows.length === 0) {
     console.log('\nNo module operations in progress.\n');
     return { success: true, message: 'no operations in progress' };
   }
 
+  const holding = rows.filter((row) => abandonedReason(row, now) === null);
+  const abandoned = rows.length - holding.length;
+  const shown = showAbandoned ? rows : holding;
+
   console.log('\nModule operations in progress:\n');
-  let holding = 0;
-  for (const row of rows) {
+  for (const row of shown) {
     const reason = abandonedReason(row, now);
-    if (!reason) holding++;
     const age = formatAge(now - row.startedAt.getTime());
     const status = reason ? `abandoned (${reason})` : 'HOLDING LOCK';
     console.log(
       `  ${row.operation.padEnd(9)} ${row.moduleId.padEnd(16)} pid ${String(row.pid).padEnd(8)} ${age.padStart(4)} ago   ${status}`,
     );
   }
+  if (shown.length === 0) console.log('  (nothing is holding the lock)');
 
-  const abandoned = rows.length - holding;
   console.log('');
-  if (abandoned > 0) {
-    console.log(`${abandoned} abandoned row(s) — "celilo module operations clear" sweeps them.\n`);
+  if (abandoned > 0 && !showAbandoned) {
+    console.log(
+      `${abandoned} abandoned row(s) hidden — "--abandoned" lists them, the hourly sweep clears them.\n`,
+    );
   }
 
   return {
     success: true,
-    message: `${rows.length} in progress (${holding} holding the lock, ${abandoned} abandoned)`,
+    message: `${rows.length} in progress (${holding.length} holding the lock, ${abandoned} abandoned)`,
   };
 }
 
@@ -108,7 +131,7 @@ function handleClear(flags: Record<string, boolean | string>): CommandResult {
       .set({
         status: 'failed',
         completedAt: new Date(),
-        errorMessage: 'abandoned — released by "celilo module operations clear"',
+        errorMessage: ABANDONED_RELEASE_MESSAGE,
       })
       .where(and(eq(moduleOperations.id, row.id), eq(moduleOperations.status, 'in_progress')))
       .run();
@@ -124,11 +147,11 @@ export function handleModuleOperations(
 ): CommandResult {
   const action = args[0];
 
-  if (!action || action === 'list') return handleList();
+  if (!action || action === 'list') return handleList(flags);
   if (action === 'clear') return handleClear(flags);
 
   return {
     success: false,
-    error: `Unknown action "${action}"\n\nUsage: celilo module operations [list|clear] [--all]`,
+    error: `Unknown action "${action}"\n\nUsage: celilo module operations [list|clear] [--abandoned] [--all]`,
   };
 }

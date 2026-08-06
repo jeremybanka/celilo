@@ -8,10 +8,37 @@
  */
 
 import type { Database } from 'bun:sqlite';
+import { defineEvents, openBus } from '@celilo/event-bus';
+import { getEventBusPath } from '../../config/paths';
 import { getDb } from '../../db/client';
 import { runMigrationsOn } from '../../db/migrate';
 import { findSchemaDrift } from '../../db/schema-introspection';
+import { ensureOperationsSweepSubscriber } from '../../services/module-operations';
 import type { CommandResult } from '../types';
+
+/**
+ * Arm celilo's own housekeeping subscribers.
+ *
+ * Here because this command is what the .deb postinst runs on every apt
+ * upgrade — the one moment guaranteed to happen after new CLI code lands.
+ * A subscriber registered only from module install/update would not appear
+ * until some module happened to be touched next, which can be weeks and
+ * looks exactly like a feature that shipped and silently does nothing.
+ *
+ * Best-effort: a bus that can't be opened must not fail a schema migration.
+ */
+function ensureCoreSubscribers(): void {
+  try {
+    const bus = openBus({ dbPath: getEventBusPath(), events: defineEvents({}) });
+    try {
+      ensureOperationsSweepSubscriber(bus);
+    } finally {
+      bus.close();
+    }
+  } catch {
+    // Nothing to do — the next module install/update arms it.
+  }
+}
 
 function countApplied(sqlite: Database): number {
   try {
@@ -56,6 +83,8 @@ export async function handleSystemMigrate(): Promise<CommandResult> {
       error: `Schema still behind after migrate — missing: ${missing}. This DB likely needs one-time remediation — see ISS-0100.`,
     };
   }
+
+  ensureCoreSubscribers();
 
   const lines = [
     applied > 0 ? `Applied ${applied} migration(s).` : 'Schema already up to date.',
