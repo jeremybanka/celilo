@@ -374,14 +374,28 @@ describe('restartDaemon', () => {
 });
 
 describe('supervisorCommands', () => {
-  it('uses systemctl --user for user scope and bare systemctl for system scope', () => {
+  it('uses systemctl --user for user scope', () => {
     expect(supervisorCommands('linux', 'user').restart).toEqual([
       'systemctl',
       '--user',
       'restart',
       'celilo-events.service',
     ]);
+  });
+
+  // The system unit is root-owned and celilo is unprivileged. Drop the sudo
+  // and every apt-upgrade on celilo-mgr reports "dispatcher still on old
+  // code" — honest, and never able to do its job. celilo-bootstrap ships the
+  // scoped grant for exactly these two argvs, so they must match it verbatim.
+  it('goes through sudo for system scope, matching the shipped sudoers grant', () => {
+    expect(supervisorCommands('linux', 'system').restart).toEqual([
+      'sudo',
+      'systemctl',
+      'restart',
+      'celilo-events.service',
+    ]);
     expect(supervisorCommands('linux', 'system').mainPid).toEqual([
+      'sudo',
       'systemctl',
       'show',
       'celilo-events.service',
@@ -389,5 +403,20 @@ describe('supervisorCommands', () => {
       'MainPID',
       '--value',
     ]);
+  });
+
+  it('the shipped sudoers grant covers exactly the argvs used', () => {
+    const grant = readFileSync(
+      join(
+        import.meta.dir,
+        '../../../../packaging/celilo-bootstrap/conffiles/sudoers.d-celilo-events-restart',
+      ),
+      'utf-8',
+    );
+    const cmds = supervisorCommands('linux', 'system');
+    for (const argv of [cmds.restart, cmds.mainPid as string[]]) {
+      // `sudo` itself is the invoker, not part of the granted command.
+      expect(grant).toContain(`/usr/bin/${argv.slice(1).join(' ')}`);
+    }
   });
 });

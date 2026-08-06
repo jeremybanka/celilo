@@ -506,13 +506,24 @@ export async function restartDaemon(
   );
 }
 
-/** systemctl/launchctl argv for this platform+scope — `restart` and MainPID. */
+/**
+ * systemctl/launchctl argv for this platform+scope — `restart` and MainPID.
+ *
+ * System scope goes through `sudo`, and that is not optional on the box this
+ * exists for: the unit is root-owned and the command runs as the unprivileged
+ * `celilo` user (api-serve's child, the wrapper's sudo-drop target). Without
+ * sudo, every apt-upgrade on celilo-mgr would take the honest-but-useless
+ * branch — "packages upgraded, dispatcher still on old code" — forever.
+ * `celilo-bootstrap` ships the scoped grant (/etc/sudoers.d/celilo-events-restart)
+ * for exactly these two invocations. Same shape as `install-daemon`'s own
+ * printed next-steps, which already say `sudo systemctl` for system scope.
+ */
 export function supervisorCommands(
   platform: SupervisorPlatform,
   scope: SupervisorScope,
 ): { restart: string[]; mainPid: string[] | null } {
   if (platform === 'linux') {
-    const sc = scope === 'system' ? ['systemctl'] : ['systemctl', '--user'];
+    const sc = scope === 'system' ? ['sudo', 'systemctl'] : ['systemctl', '--user'];
     return {
       restart: [...sc, 'restart', SYSTEMD_UNIT_NAME],
       mainPid: [...sc, 'show', SYSTEMD_UNIT_NAME, '-p', 'MainPID', '--value'],
@@ -524,7 +535,10 @@ export function supervisorCommands(
       : `gui/${process.getuid?.() ?? 501}/${LAUNCHD_LABEL}`;
   return {
     // kickstart -k restarts a loaded job; bootstrap first if it was never loaded.
-    restart: ['launchctl', 'kickstart', '-k', target],
+    restart:
+      scope === 'system'
+        ? ['sudo', 'launchctl', 'kickstart', '-k', target]
+        : ['launchctl', 'kickstart', '-k', target],
     // launchctl print's pid line is not machine-stable across releases; treat
     // launchd as "owns nothing we can name" and let the bus decide.
     // ponytail: no MainPID probe on darwin — celilo-mgr is Linux; add if a mac
