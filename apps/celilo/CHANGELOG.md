@@ -1,5 +1,63 @@
 # @celilo/cli
 
+## 0.19.0
+
+### Minor Changes
+
+- 50072e0: An upgrade now restarts the dispatcher, and a migration can be interrogated (celilo#604).
+
+  Landing 0.18.0 on celilo-mgr found three gaps that share one shape: the upgrade path could install new code but not make it run, and could not prove it had.
+
+  - `celilo events restart-daemon [--system]` — new. Cycles the dispatcher through its supervisor and verifies on the **bus** that a new process is live reporting the installed `@celilo/event-bus` version. It stops any live dispatcher the supervisor does not own first: an orphan (PPID 1) is invisible to `systemctl restart`, and the one-dispatcher-per-bus guard then crash-loops the unit while the old code keeps serving — with `systemctl` returning 0 into exactly that state.
+    System scope goes through `sudo`, and `celilo-bootstrap` ships a scoped grant (`/etc/sudoers.d/celilo-events-restart`) for exactly those two `systemctl` invocations — the unit is root-owned and celilo runs unprivileged, so without it every upgrade would take the honest-but-useless "dispatcher still on old code" branch forever.
+  - `celilo apt-upgrade` now restarts the dispatcher after migrating, so it leaves the fleet running the code it just installed. A failure at that step fails the command and names which steps did complete. Previously celilo-mgr ran event-bus v0.1.8 for nine days after apt installed v0.2.0.
+  - `celilo system migrate --status` — new. Reports applied count, the latest applied migration **by name**, and pending ones by name. It opens the DB read-only on purpose: `getDb()` auto-migrates on open, so a status routed through it would repair the state it claims to report.
+  - `celilo system doctor`'s schema check now also fails on an unapplied journal migration, and its summary names tables **and** columns. The check was already column-aware; the summary said "all 35 schema tables present", which reads as though columns went unchecked — and sent a rollout to `sqlite3` over SSH to confirm a column migration the doctor had in fact verified.
+
+  Both new surfaces get MCP tools automatically (`celilo_events_restart_daemon`, `celilo_system_migrate` with `status`), so an MCP-driven rollout no longer needs an SSH exception.
+
+### Patch Changes
+
+- b94ecf4: An unanswered interview question can no longer become a silent "no"
+
+  Driven over the MCP, `celilo module update` skipped a breaking module update and
+  reported it as "operator declined" — nobody had been asked. The remote client's
+  default renderer prompts with clack, which reads keypresses off stdin whether or
+  not stdin is a terminal; on the MCP's JSON-RPC stdin the next newline submitted
+  the prompt at its `defaultValue`, and a fabricated answer is indistinguishable
+  from a considered one.
+
+  - The default renderer now refuses to prompt without a TTY, and answers
+    `{ error }` instead. The server fails the waiting command with that message
+    rather than resolving the question to its default.
+  - The wire `interview` message carries the question's `scope`/`key`, and
+    `module update` reports an unanswered breaking update as unanswered — exiting
+    non-zero — never as declined.
+  - MCP tools that mutate take an `answers` input keyed `<scope>.<key>`, so an
+    agent driving a rollout answers its own questions; an unstaged question aborts
+    the call naming the key to supply.
+
+- c1980c4: Refuse to install a second same-named dispatcher unit, and make the doctor check supervision rather than a file's existence.
+
+  `celilo-events.service` is the unit name in BOTH the user and the system scope, so the
+  two are different services that look identical in every operator-facing string. On
+  celilo-mgr that produced a dead system unit alongside a live user-scope one: `systemctl
+status celilo-events.service` reported `inactive (dead)` while the dispatcher ran fine —
+  and it is how the box came to run two dispatchers for 40 days (#580).
+
+  - `celilo events install-daemon` — which defaults to **user** scope — now refuses when
+    the other scope already has a unit, naming it and how to remove it. `--print` still
+    renders (it creates nothing, and the celilo-mgmt Ansible role captures it), reporting
+    the conflict as `conflict` on the plan.
+  - `checkDispatcher` compares the running dispatcher's pid against each installed unit's
+    `MainPID` instead of testing that a unit file exists, and fails when they disagree or
+    when both scopes are installed. A probe that cannot reach systemd returns null and the
+    check makes no supervision claim — ignorance is not evidence of an orphan.
+
+- Updated dependencies [b94ecf4]
+- Updated dependencies [50072e0]
+  - @celilo/core@0.4.0
+
 ## 0.18.0
 
 ### Minor Changes
