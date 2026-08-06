@@ -13,6 +13,7 @@ import { getEventBusPath } from '../../config/paths';
 import { getDb } from '../../db/client';
 import { runMigrationsOn } from '../../db/migrate';
 import { findSchemaDrift } from '../../db/schema-introspection';
+import { ensureBackupSweepSubscriber } from '../../services/backup-sweep';
 import { ensureOperationsSweepSubscriber } from '../../services/module-operations';
 import type { CommandResult } from '../types';
 
@@ -32,6 +33,16 @@ function ensureCoreSubscribers(): void {
     const bus = openBus({ dbPath: getEventBusPath(), events: defineEvents({}) });
     try {
       ensureOperationsSweepSubscriber(bus);
+      // The backup sweep is armed here for the same reason, plus a sharper one:
+      // its row already exists on every deployed fleet, carrying the 60s bus
+      // default that made scheduled backups impossible. Correcting the default
+      // in code does nothing until something re-registers, and module
+      // install/update can be weeks away. This is the upgrade path.
+      //
+      // This also re-arms a sweep an operator paused by hand. Deliberate: the
+      // pause exists only because staging leaked, and the reaper that stops it
+      // leaking ships in this same binary.
+      ensureBackupSweepSubscriber(bus);
     } finally {
       bus.close();
     }

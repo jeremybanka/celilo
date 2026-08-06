@@ -43,6 +43,10 @@ export function createBackupRecord(params: CreateBackupParams): BackupRecord {
     metadata: {},
     status: 'in_progress' as BackupStatus,
     errorMessage: null,
+    // Recorded so the staging reaper can distinguish a live backup from one
+    // whose process was killed before its `finally` ran — see
+    // services/backup-staging.ts.
+    pid: process.pid,
     startedAt: now,
     completedAt: null,
   };

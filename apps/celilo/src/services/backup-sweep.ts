@@ -18,10 +18,45 @@
 
 import type { ModuleManifest } from '../manifest/schema';
 import { type BackupSchedule, effectiveBackupSchedule } from './backup-schedule';
+import type { ReapStagingReport } from './backup-staging';
 import { InFlightError } from './module-operations';
 
 export const BACKUP_SWEEP_SUBSCRIBER = 'celilo-backup-sweep';
 export const BACKUP_SWEEP_PATTERN = 'timer.tick.1h';
+
+/**
+ * How long the sweep may run before the dispatcher kills it.
+ *
+ * Set EXPLICITLY because the bus default is 60 seconds and this pass cannot
+ * finish in 60 seconds. A single forgejo backup measured 2026-08-06 takes ~5.5
+ * minutes — snapshotting SQLite, archiving repositories, and streaming ~1.3 GB
+ * over SSH — and the sweep runs every due module serially, so the budget covers
+ * the sum rather than the slowest one.
+ *
+ * Inheriting the default made every scheduled forgejo backup structurally
+ * impossible: killed at 60s, mid-encrypt, three times an hour, for days.
+ *
+ * Four hours is generous on purpose. The cost of it being too large is one
+ * delayed reclamation of a wedged sweep; the cost of it being too small is a
+ * backup that can never succeed. `celilo-mgmt.registry-poll` set the precedent
+ * at 30 minutes for the same reason.
+ *
+ * ponytail: one flat number for a serial sweep. If the fleet grows enough that
+ * the sum stops fitting, the upgrade is for the sweep to emit a per-module
+ * backup event carrying its own budget.
+ */
+export const BACKUP_SWEEP_TIMEOUT_MS = 4 * 60 * 60 * 1000;
+
+/**
+ * One attempt per tick.
+ *
+ * The bus default of 3 is right for a transient fault and wrong for this pass.
+ * A sweep that cannot finish inside its budget will not finish on the retry
+ * either — retrying it produced three killed backups and three stranded staging
+ * directories per hour instead of one, which is how 27 GB accumulated in 5.7
+ * hours. The hourly tick is already the retry.
+ */
+export const BACKUP_SWEEP_MAX_ATTEMPTS = 1;
 
 export interface SubscriberRegistrar {
   subscribe(options: {
@@ -29,12 +64,26 @@ export interface SubscriberRegistrar {
     pattern: string;
     handler: string;
     registeredBy?: string;
+    maxAttempts?: number;
+    timeoutMs?: number;
   }): unknown;
 }
 
 /**
  * Idempotent: `bus.subscribe` upserts by name, so this is safe to call on
  * every module install and update.
+ *
+ * Also called from `celilo system migrate`, which the .deb postinst runs on
+ * every apt upgrade. Registering only from module install/update meant a
+ * corrected budget would not reach an existing fleet until some module happened
+ * to be touched next — indistinguishable from a fix that shipped and silently
+ * did nothing. celilo-mgr sat at the 60s default with the row already present.
+ *
+ * This re-arms a deliberately paused sweep, and that is intentional: the pause
+ * only ever existed because staging leaked, and the reaper that makes it not
+ * leak ships in this same binary. Re-arming without the reaper present is the
+ * failure this comment exists to prevent — do not lift this call into a release
+ * that does not carry `reapOrphanedStaging`.
  */
 export function ensureBackupSweepSubscriber(bus: SubscriberRegistrar): void {
   bus.subscribe({
@@ -42,6 +91,8 @@ export function ensureBackupSweepSubscriber(bus: SubscriberRegistrar): void {
     pattern: BACKUP_SWEEP_PATTERN,
     handler: 'celilo backup sweep',
     registeredBy: 'celilo-backup',
+    maxAttempts: BACKUP_SWEEP_MAX_ATTEMPTS,
+    timeoutMs: BACKUP_SWEEP_TIMEOUT_MS,
   });
 }
 
@@ -57,9 +108,13 @@ export interface BackupSweepDeps {
   backup(moduleId: string): Promise<{ success: boolean; error?: string }>;
   /** Apply the module's declared retention. No-op when it declares none. */
   prune(module: BackupSweepModule): Promise<void>;
+  /** Reclaim staging left by backups whose process died. See backup-staging.ts. */
+  reapStaging(): ReapStagingReport;
 }
 
 export interface BackupSweepReport {
+  /** Staging reclaimed before this pass created any of its own. */
+  staging: ReapStagingReport;
   backedUp: string[];
   /** Explicit `schedule: manual` — the author opted out. */
   skippedManual: string[];
@@ -70,7 +125,14 @@ export interface BackupSweepReport {
 }
 
 export async function runBackupSweep(deps: BackupSweepDeps): Promise<BackupSweepReport> {
+  // Reclaim BEFORE backing anything up, not after. This pass is the only thing
+  // that creates staging on a schedule, so it is where the orphans come from —
+  // and a box already short on disk needs the space freed before we ask for
+  // another ~4 GB of it, not once we are finished with it.
+  const staging = deps.reapStaging();
+
   const report: BackupSweepReport = {
+    staging,
     backedUp: [],
     skippedManual: [],
     skippedNotDue: [],

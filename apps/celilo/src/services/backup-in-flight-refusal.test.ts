@@ -129,6 +129,7 @@ describe('backup/restore in-flight refusal', () => {
         status: 'completed' as const,
         errorMessage: null,
         name: null,
+        pid: process.pid,
         startedAt: new Date(),
         completedAt: null,
       };
@@ -152,6 +153,7 @@ describe('backup/restore in-flight refusal', () => {
         status: 'completed' as const,
         errorMessage: null,
         name: null,
+        pid: process.pid,
         startedAt: new Date(),
         completedAt: null,
       };
