@@ -33,6 +33,15 @@ change:
 So the failure is not one bug but three: the question is consumed, no instrument shows
 it, and no caller can wait for it across a returned session.
 
+**A rule worth carrying out of this.** Two instruments were trusted by name in the course
+of diagnosing this — `events resume` (assumed to be command resume; it is the
+crash-recovery sweep) and `list-pending` (assumed to show unanswered questions; it shows
+subscriber deliveries). The generalisable form is narrower than "read the code": *a
+command that **reports** state is more dangerous to trust by its name than one that
+**changes** state.* A wrong mutator usually errors. A wrong reporter returns a plausible
+empty answer — and `[]` reads as knowledge, not as a category error. Both wrong turns here
+began with an empty result that looked like a finding.
+
 Note for anyone starting from the issue text: **`celilo events resume` is not command
 resume.** Despite the name it is the crash-recovery sweep that resets stuck `running`
 deliveries to `pending` (`apps/celilo/src/cli/commands/events.ts:373`). Nothing today

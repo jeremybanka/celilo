@@ -76,7 +76,11 @@ Task 0 is already done and is the reason the rest are sized as they are — see
 - [ ] 5.2 A test that a parked session survives its client disconnecting, and that an
       attaching client receives the buffered output and the terminal result
 - [ ] 5.3 A test that an expired session reports `abandoned` — and specifically not
-      `operator declined`
+      `operator declined`. **Watch this one red before believing it.** The reaper is the
+      only thing standing between a parked session and the 20-day module-operation lock
+      outage repeating; a reaper nobody has seen fire is decorative. Drive a session to
+      expiry deliberately and watch the assertion fail without the reaper, exactly as the
+      #607 gates were watched red
 - [ ] 5.4 Live verification (cannot be unit-tested): drive a real MCP session into a park,
       answer it out-of-band, confirm the session survives and the command completes. Note
       this also settles whether #607 fixed the #606 wedge, which is still inference from
