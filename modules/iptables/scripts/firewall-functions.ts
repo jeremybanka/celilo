@@ -34,6 +34,7 @@ import {
   flattenPorts,
   parseDefaultRouteIface,
   parseExternalInterface,
+  parseInterfaceAddress,
   parseInterfaceFromAddrShow,
 } from './iptables-rules';
 import {
@@ -76,10 +77,12 @@ export interface FirewallConfig {
    */
   controlPlaneSubnet?: string;
   /**
-   * The LAN this firewall egresses through (`network.internal.subnet`). Excluded
-   * from egress translation — a LAN host is already routable there.
+   * Every declared zone subnet, from `network.<zone>.subnet` across celilo's
+   * whole zone list. Declaring a zone is enough to have it translated; no module
+   * registration required. The egress network is discovered from the box, not
+   * filtered here.
    */
-  lanSubnet?: string;
+  frontedSubnets?: string[];
   /**
    * Apply a ruleset the safety checks would otherwise refuse, recording what it
    * removed (D4). An operator policy choice, not an internal control flag:
@@ -128,18 +131,27 @@ function makeLog(logger?: HookLogger): (msg: string) => void {
   return (msg) => process.stderr.write(`[iptables] ${msg}\n`);
 }
 
+/**
+ * The firewall's global interface table. Read ONCE per converge and reused for
+ * both render inputs derived from it — the external edge and the egress
+ * interface's own address.
+ */
+function readInterfaceTable(run: Runner, firewallIp: string): string | null {
+  // escape-hatch: reads the firewall's interface table; a render input, no
+  // capability covers it, read-only.
+  const r = runAppCommand({ ipv4_address: firewallIp }, 'ip -o addr show scope global', run, {
+    timeoutMs: FIREWALL_SSH_TIMEOUT_MS,
+  });
+  return r.ok ? r.stdout : null;
+}
+
 /** The detected external interface, or null (upstream-delegation topology). */
 function detectExternalInterface(
   run: Runner,
   firewallIp: string,
 ): { name: string; ip: string } | null {
-  // escape-hatch: reads the firewall's interface table to pick the WAN edge; a
-  // render input, no capability, read-only.
-  const r = runAppCommand({ ipv4_address: firewallIp }, 'ip -o addr show scope global', run, {
-    timeoutMs: FIREWALL_SSH_TIMEOUT_MS,
-  });
-  if (!r.ok) return null;
-  return parseExternalInterface(r.stdout);
+  const table = readInterfaceTable(run, firewallIp);
+  return table === null ? null : parseExternalInterface(table);
 }
 
 /** The egress (internet-bound) interface — the default route's device. */
@@ -270,8 +282,16 @@ export function converge(
     ensureIpAssigned(run, config.firewallIp, ingressIp, 'ingress IP', log);
   }
 
-  const externalIface = detectExternalInterface(run, config.firewallIp);
+  const interfaceTable = readInterfaceTable(run, config.firewallIp);
+  const externalIface = interfaceTable === null ? null : parseExternalInterface(interfaceTable);
   const egressIface = detectEgressIface(run, config.firewallIp) ?? externalIface?.name;
+  // The egress interface's OWN address, from the table just read. Which network
+  // the firewall egresses through is then a containment question, not a
+  // configured claim that could disagree with the routing table.
+  const egressIp =
+    interfaceTable && egressIface
+      ? (parseInterfaceAddress(interfaceTable, egressIface) ?? undefined)
+      : undefined;
   const state: FirewallRenderState = {
     natIp: config.natIp,
     externalIface,
@@ -279,7 +299,8 @@ export function converge(
     zoneTiers: config.zoneTiers,
     trustedSubnets: config.trustedSubnets,
     controlPlaneSubnet: config.controlPlaneSubnet,
-    lanSubnet: config.lanSubnet,
+    egressIp,
+    frontedSubnets: config.frontedSubnets,
   };
   const ruleset = renderRuleset(forwards, state);
   const findings = checkRenderedSet(ruleset, state);

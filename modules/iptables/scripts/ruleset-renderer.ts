@@ -17,7 +17,12 @@
  */
 
 import type { PortForward } from '@celilo/capabilities';
-import { type DnatRuleOpts, buildDnatArgs, buildForwardArgs } from './iptables-rules';
+import {
+  type DnatRuleOpts,
+  buildDnatArgs,
+  buildForwardArgs,
+  subnetContains,
+} from './iptables-rules';
 
 export type { PortForward };
 
@@ -87,16 +92,36 @@ export interface FirewallRenderState {
    */
   controlPlaneSubnet?: string;
   /**
-   * The subnet of the network this firewall's EGRESS interface sits on — the
-   * semi-trusted LAN a downstream firewall routes out through
-   * (`network.internal.subnet`).
+   * The address on this firewall's EGRESS interface, read off the box.
    *
-   * Only used to exclude that network from egress translation: a LAN host is
-   * already routable from the LAN, so SNAT'ing it to the firewall would rewrite
-   * LAN-to-LAN traffic for no reason (D1). Absent → nothing is excluded, which
-   * costs at most one no-op rule.
+   * Used to DERIVE which network the firewall egresses through — whichever known
+   * subnet contains this address — so that network can be excluded from egress
+   * translation: a host on it is already routable there, and SNAT'ing it would
+   * rewrite that traffic for no reason (D1).
+   *
+   * An address rather than a subnet, and read rather than configured, because
+   * the egress network is a fact about the routing table. A configured copy of
+   * a fact is a copy that can disagree with it — and `network.internal.subnet`,
+   * the obvious thing to configure, is only the egress network on topologies
+   * where the firewall happens to route out through its internal leg.
+   *
+   * Absent → nothing is excluded, costing at most one rule that matches nothing.
    */
-  lanSubnet?: string;
+  egressIp?: string;
+  /**
+   * Every declared zone subnet, read from `network.<zone>.subnet` across
+   * celilo's whole zone list rather than just the three data-plane tiers.
+   *
+   * Declaring a zone's subnet is therefore sufficient to have it translated; no
+   * module has to register it. That is the difference between `secure-mgmt` and
+   * the control-plane VPN being covered because someone deployed the right
+   * module, and being covered because the operator said the network exists.
+   *
+   * The egress network is NOT filtered out here — `subnetsNeedingTranslation`
+   * discovers it from `egressIp` instead, so no caller has to know which zone
+   * the firewall happens to route out through.
+   */
+  frontedSubnets?: string[];
 }
 
 /**
@@ -109,6 +134,9 @@ export interface FirewallRenderState {
  * *at all*, not merely to reach the internet —
  *
  *   - the segmented tiers (dmz/app/secure),
+ *   - every OTHER declared zone subnet (`frontedSubnets`) — `secure-mgmt`,
+ *     `external`, and any zone added later; declaring the subnet is enough,
+ *     no module has to register it,
  *   - celilo's control plane, which is not a tier but must reach LAN services,
  *   - registered trusted sources, e.g. the admin VPN's client subnet, whose
  *     whole purpose is reaching things — including on the LAN.
@@ -121,9 +149,18 @@ export interface FirewallRenderState {
  */
 export function subnetsNeedingTranslation(state: FirewallRenderState): string[] {
   const subnets = new Set<string>((state.zoneTiers ?? []).map((tier) => tier.subnet));
+  for (const subnet of state.frontedSubnets ?? []) subnets.add(subnet);
   if (state.controlPlaneSubnet) subnets.add(state.controlPlaneSubnet);
   for (const subnet of state.trustedSubnets ?? []) subnets.add(subnet);
-  if (state.lanSubnet) subnets.delete(state.lanSubnet);
+  // The egress network itself, by CONTAINMENT rather than string equality: the
+  // same subnet can arrive from several sources and need not be spelled
+  // identically, and nothing has to declare which zone the firewall egresses on.
+  const egressIp = state.egressIp;
+  if (egressIp) {
+    for (const subnet of [...subnets]) {
+      if (subnetContains(subnet, egressIp)) subnets.delete(subnet);
+    }
+  }
   return [...subnets];
 }
 

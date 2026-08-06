@@ -103,7 +103,7 @@ describe('checkRenderedSet — egress without translation', () => {
     const state: FirewallRenderState = {
       ...HEALTHY,
       trustedSubnets: [MGMT, '10.255.255.0/24'],
-      lanSubnet: '192.168.0.0/24',
+      egressIp: '192.168.0.254',
     };
     expect(checkRenderedSet(renderRuleset([], state), state)).toEqual([]);
   });

@@ -172,6 +172,46 @@ export function parseDnatRules(output: string): ParsedDnatRule[] {
   return rules;
 }
 
+/**
+ * The IPv4 address carried by a named interface, from `ip -o addr show scope
+ * global` output. Returns null when the interface has no global address.
+ *
+ * Read off the box rather than declared in config: the network a firewall
+ * egresses through is a fact about its routing table, and a configured copy of
+ * a fact is a copy that can be wrong.
+ */
+export function parseInterfaceAddress(output: string, iface: string): string | null {
+  for (const line of output.split('\n')) {
+    const match = line.match(/^\d+:\s+(\S+)\s+inet\s+(\d+\.\d+\.\d+\.\d+)/);
+    if (match && match[1] === iface) return match[2];
+  }
+  return null;
+}
+
+/**
+ * Is `ip` inside `cidr`? Enough IPv4 containment for deciding which known subnet
+ * an interface sits in — no library, and deliberately strict about malformed
+ * input rather than guessing.
+ */
+export function subnetContains(cidr: string, ip: string): boolean {
+  const [network, bitsRaw] = cidr.split('/');
+  const bits = Number(bitsRaw);
+  if (!network || !Number.isInteger(bits) || bits < 0 || bits > 32) return false;
+  const toInt = (addr: string): number | null => {
+    const octets = addr.split('.').map(Number);
+    if (octets.length !== 4 || octets.some((o) => !Number.isInteger(o) || o < 0 || o > 255)) {
+      return null;
+    }
+    return ((octets[0] << 24) | (octets[1] << 16) | (octets[2] << 8) | octets[3]) >>> 0;
+  };
+  const net = toInt(network);
+  const addr = toInt(ip);
+  if (net === null || addr === null) return false;
+  // `/0` would shift by 32, which is a no-op in JS — mask it explicitly.
+  const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0;
+  return (net & mask) === (addr & mask);
+}
+
 /** Parse the interface name from `ip -o addr show to <ip>/32` output. */
 export function parseInterfaceFromAddrShow(output: string): string | null {
   const match = output.match(/^\d+:\s+(\S+)/);

@@ -28,7 +28,14 @@ import type {
 } from '@celilo/capabilities';
 import { and, eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
-import { capabilities, modules, secrets, systemConfig, webRoutes } from '../db/schema';
+import {
+  NETWORK_ZONES,
+  capabilities,
+  modules,
+  secrets,
+  systemConfig,
+  webRoutes,
+} from '../db/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 import { emitWebRoutesChangedAndWait } from '../services/celilo-events';
@@ -593,7 +600,7 @@ function buildCapabilityInterface(
           zoneTiers: zones?.zoneTiers ?? [],
           trustedSubnets: zones?.trustedSubnets ?? [],
           controlPlaneSubnet: zones?.controlPlaneSubnet,
-          lanSubnet: zones?.lanSubnet,
+          frontedSubnets: zones?.frontedSubnets ?? [],
         },
         store,
         undefined, // no upstream — the chain path handles that
@@ -701,11 +708,21 @@ interface FirewallZones {
   /** celilo's control-plane network, as a DESTINATION for trusted sources. */
   controlPlaneSubnet?: string;
   /**
-   * The semi-trusted LAN (`network.internal.subnet`) a downstream firewall
-   * egresses through. Excluded from that firewall's egress translation — a LAN
-   * host is already routable from the LAN.
+   * Every declared zone subnet — read from
+   * `network.<zone>.subnet` across all of `NETWORK_ZONES`, not just the three
+   * data-plane tiers.
+   *
+   * A downstream firewall must translate for every network behind it, and the
+   * tiers are only the ones that happen to form the dmz→app→secure chain.
+   * `secure-mgmt` and the control-plane VPN are equally behind it and equally
+   * unroutable untranslated. Reading the canonical zone list rather than the tier
+   * list means declaring a zone's subnet is sufficient to get it translated — no
+   * module registration required.
+   *
+   * The egress network is NOT excluded here: the firewall derives that from its
+   * own routing table, so nothing on this side has to guess which zone it is.
    */
-  lanSubnet?: string;
+  frontedSubnets: string[];
 }
 
 /** The module that IS celilo's control plane; its network is what we trust. */
@@ -809,7 +826,10 @@ function loadFirewallZones(db: DbClient): FirewallZones {
     zoneTiers,
     trustedSubnets: loadTrustedSubnets(db).map((e) => e.subnet),
     controlPlaneSubnet: loadControlPlaneSubnet(db) ?? readZoneSubnet(db, 'internal'),
-    lanSubnet: readZoneSubnet(db, 'internal'),
+    // Every zone celilo knows about, not the tier list — see the field doc.
+    frontedSubnets: NETWORK_ZONES.map((zone) => readZoneSubnet(db, zone)).filter(
+      (subnet): subnet is string => !!subnet,
+    ),
   };
 }
 
@@ -961,7 +981,7 @@ async function buildFirewallChain(
         zoneTiers: zones.zoneTiers,
         trustedSubnets: zones.trustedSubnets,
         controlPlaneSubnet: zones.controlPlaneSubnet,
-        lanSubnet: zones.lanSubnet,
+        frontedSubnets: zones.frontedSubnets,
       },
       store,
       currentUpstream,

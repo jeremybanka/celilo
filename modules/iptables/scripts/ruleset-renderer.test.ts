@@ -124,11 +124,14 @@ describe('renderRuleset — egress translation (openspec/changes/firewall-conver
     const MGMT = '10.0.120.0/24';
     const VPN = '10.255.255.0/24';
     const LAN = '192.168.0.0/24';
+    // The firewall's OWN address on the network it egresses through — the
+    // exclusion is derived from this by containment, not declared.
+    const LAN_IP = '192.168.0.254';
     const full: FirewallRenderState = {
       ...DOWNSTREAM,
       controlPlaneSubnet: MGMT,
       trustedSubnets: [MGMT, VPN],
-      lanSubnet: LAN,
+      egressIp: LAN_IP,
     };
 
     test('translates the control plane and a registered trusted source too', () => {
@@ -138,9 +141,10 @@ describe('renderRuleset — egress translation (openspec/changes/firewall-conver
       }
     });
 
-    test('never translates the LAN it egresses through', () => {
-      // A LAN host is already routable from the LAN; SNAT'ing it to the
-      // firewall would rewrite LAN-to-LAN traffic for nothing (D1).
+    test('never translates the network it egresses through', () => {
+      // A host there is already routable from there; SNAT'ing it to the firewall
+      // would rewrite that traffic for nothing (D1). Discovered by containment
+      // from the firewall's own address, not from a configured subnet.
       expect(renderRuleset([], full)).not.toContain(`-A POSTROUTING -s ${LAN} -o vlan192`);
     });
 
@@ -157,6 +161,37 @@ describe('renderRuleset — egress translation (openspec/changes/firewall-conver
       expect(new Set(subnetsNeedingTranslation(full))).toEqual(
         new Set([...TIERS.map((t) => t.subnet), MGMT, VPN]),
       );
+    });
+
+    // Declaring `network.<zone>.subnet` is enough — no module has to register
+    // the network for it to be translated. This is what lets an operator cover
+    // a zone celilo knows about before the module that owns it is deployed.
+    test('a declared zone subnet is translated with no registration at all', () => {
+      const declaredOnly: FirewallRenderState = {
+        ...DOWNSTREAM,
+        trustedSubnets: [],
+        controlPlaneSubnet: undefined,
+        egressIp: LAN_IP,
+        frontedSubnets: [MGMT, VPN],
+      };
+      const out = renderRuleset([], declaredOnly);
+      expect(out).toContain(`-A POSTROUTING -s ${MGMT} -o vlan192 -j MASQUERADE`);
+      expect(out).toContain(`-A POSTROUTING -s ${VPN} -o vlan192 -j MASQUERADE`);
+    });
+
+    test('a declared zone that is also registered still renders once', () => {
+      const both: FirewallRenderState = { ...full, frontedSubnets: [MGMT, VPN] };
+      const masq = renderRuleset([], both)
+        .split('\n')
+        .filter((l) => l.includes(`-s ${VPN} `) && l.includes('MASQUERADE'));
+      expect(masq).toHaveLength(1);
+    });
+
+    test('the egress network is excluded even when declared as a fronted subnet', () => {
+      // The loader now passes EVERY zone subnet including the egress one, so the
+      // containment check is the only thing keeping it out.
+      const withLan: FirewallRenderState = { ...full, frontedSubnets: [LAN, MGMT] };
+      expect(renderRuleset([], withLan)).not.toContain(`-A POSTROUTING -s ${LAN} -o vlan192`);
     });
 
     test('leaf firewalls are untouched — one blanket rule covers everything', () => {
