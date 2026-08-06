@@ -106,22 +106,27 @@ export async function npmCacheNodeSetup(deps: NpmCacheNodeSetupDeps): Promise<vo
 
   // 2. Public DNS A record. The cache speaks HTTPS — caddy fronts it
   //    on port 443, and caddy's public_web wiring has already
-  //    arranged for the firewall to DNAT 443 to caddy. dns_registrar
-  //    points the hostname at the same public IP caddy lives behind.
+  //    arranged for the firewall to DNAT 443 to caddy.
   if (!capabilities.dns_registrar) {
     throw new Error(
       'dns_registrar capability not available — deploy a registrar module (namecheap) first',
     );
   }
-  // public_web.getServerIp returns caddy's effective external IP
-  // (the firewall's public IP in our standard topology) — what we
-  // hand to dns_registrar so the public name resolves correctly.
-  const publicIp = await capabilities.public_web.getServerIp();
+  // No `ip` is passed, deliberately. Omitting it makes the registrar use
+  // the update request's SOURCE address, which is by construction the
+  // address the internet must dial to reach caddy — so it tracks a
+  // changing ISP assignment on its own.
+  //
+  // Passing a computed copy PINS the ledger row, and `refresh_registrations`
+  // then republishes that frozen value on every tick — overwriting a correct
+  // record with a dead one once the ISP address moves. This module used to
+  // pass `public_web.getServerIp()` here; celilo#626 is what that costs
+  // (five public names dark, incl. the apt repo and module registry, while
+  // every in-fleet check stayed green). See also #464 / #466.
   await registerPublicDns({
     logger,
     dns_registrar: capabilities.dns_registrar,
     fqdn,
-    publicIp,
   });
 
   // 3. Internal DNS — optional, best-effort. The hostname
@@ -157,18 +162,17 @@ interface RegisterPublicDnsDeps {
   logger: HookLogger;
   dns_registrar: DnsRegistrarCapability;
   fqdn: string;
-  publicIp: string;
 }
 
-async function registerPublicDns(deps: RegisterPublicDnsDeps): Promise<void> {
-  const { logger, dns_registrar, fqdn, publicIp } = deps;
-  logger.info(`Registering public DNS: ${fqdn} → ${publicIp}`);
+export async function registerPublicDns(deps: RegisterPublicDnsDeps): Promise<void> {
+  const { logger, dns_registrar, fqdn } = deps;
+  logger.info(`Registering public DNS: ${fqdn} → (source-detected)`);
   try {
-    const result = await dns_registrar.registerHost({ fqdn, ip: publicIp });
+    const result = await dns_registrar.registerHost({ fqdn });
     if (!result.success) {
       throw new Error(result.error ?? 'unknown dns_registrar error');
     }
-    logger.success(`DNS A record set: ${fqdn} → ${publicIp}`);
+    logger.success(`DNS A record set: ${fqdn} → ${result.outputs?.registered_ip ?? '(source IP)'}`);
   } catch (error) {
     // MissingProviderInputError propagates so the cross-module
     // ensure interview can add the missing domain to the
