@@ -1,6 +1,6 @@
 {
   "name": "@celilo/mcp-server",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "MCP server for agent-driven celilo work: e2e run orchestration over the event bus + environment introspection. Dev/ops tool, not shipped to consumers.",
   "type": "module",

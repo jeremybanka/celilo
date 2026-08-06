@@ -1,6 +1,6 @@
 {
   "name": "@celilo/core",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Lightweight shared core for Celilo CLI tools — command registry, NDJSON API protocol, and remote SSH client. No Ink/React/drizzle/aws-sdk transitive deps, so an MCP server can reach the transport without installing the full CLI.",
   "type": "module",
   "main": "./src/index.ts",
@@ -24,7 +24,7 @@
     "directory": "packages/core"
   },
   "dependencies": {
-    "@celilo/cli-display": "^0.1.9",
+    "@celilo/cli-display": "^0.1.10",
     "@clack/prompts": "^1.1.0",
     "zod": "^3.24.1"
   }

@@ -1,5 +1,137 @@
 # @celilo/cli
 
+## 0.18.0
+
+### Minor Changes
+
+- 5dad669: A firewall is now told every network behind it, and `vpn` becomes a defined network zone.
+
+  Three related changes, all in service of a downstream firewall being able to translate for everything it fronts:
+
+  - The capability-loader passes `lanSubnet` (from `network.internal.subnet`) and `frontedSubnets` (every `network.<zone>.subnet` except the LAN) to the firewall capability. A downstream firewall's egress interface is its LAN leg, so the rule that translates a network toward the internet is the same rule that translates it toward a host on the LAN. Every network behind the firewall needs one; the LAN itself must be excluded, or LAN-to-LAN traffic crossing the firewall would be rewritten for nothing. Declaring `network.<zone>.subnet` is now sufficient to have a zone translated — no module registration required.
+
+  - `NETWORK_ZONES` gains `vpn`, the remote-access client subnet, kept distinct from `external` (a cloud/VPS provider's network). `network.vpn.subnet` was already a valid config key and already consumed by technitium; the enum simply did not know the zone existed. Defining a zone activates nothing — per progressive-zone-disclosure, a zone becomes real only when something declares its subnet.
+
+  - `AllocatableZone` now excludes `vpn` as well as `external`: a VPN client's address is assigned by the module terminating the tunnel, so IPAM allocating into that subnet would collide. `IpamZone` is aliased to `AllocatableZone` rather than being a hand-written duplicate, and the `zone !== 'external'` guard in the variables context — written when `external` was the only externally-addressed zone — is now `isAllocatableZone(zone)`.
+
+- 0281594: Add a `disk_space` built-in check, schedulable as a monitor.
+
+  A filling filesystem had no detector anywhere in the fleet. celilo-mgr climbed
+  to 34% at ~4.8 GB/hour on leaked backup staging and the only reason anyone
+  noticed was an operator running `df` by eye — all eighteen configured monitors
+  watched module health or machine reachability, none looked at disk.
+
+  `celilo monitor add disk_space --interval 15m` now schedules it alongside
+  `machines_reachable`. Thresholds are deliberately early — `drift` at 85%,
+  `blocked` at 95% — because a check that fires at exhaustion reports an outage
+  instead of preventing one.
+
+  The management box is **measured, not exempted**. `probeMachines()` reports the
+  local host reachable without probing it, which is right for reachability and
+  wrong for disk: the management server stages backups, caches modules and writes
+  the logs, so it is the likeliest host to fill and the one that did. Local reads
+  `statfs`; remote runs `df -P /` over the same bounded SSH. `percentUsed` matches
+  `df`'s capacity semantics so an alert and an operator's own `df` agree.
+
+  An unmeasurable host records a `todo` finding rather than reading as healthy —
+  it never pages, because `machines_reachable` is already alerting for that host.
+
+- 163e6aa: Sweep abandoned module-operation rows, and read repeated abandonment as a symptom (#581)
+
+  An operation whose process dies without recording an outcome left an
+  `in_progress` row behind forever — 85 of them on celilo-mgr, the oldest 62 days
+  old, burying the one thing `celilo module operations list` exists to show.
+
+  - `celilo-operations-sweep`, an ordinary bus subscriber on `timer.tick.1h`,
+    runs the existing `celilo module operations clear` hourly. No new scheduler.
+  - `celilo module operations list` now shows only what holds the lock;
+    abandoned rows are summarised, and `--abandoned` lists them.
+  - New `abandoned_operations` audit category: ≥3 abandonments of the same
+    (module, operation) within 7 days is a `drift` finding — the fingerprint of an
+    operation being killed mid-flight rather than stale bookkeeping. Schedulable
+    as a `builtin_check` monitor.
+
+- 4472e25: Reclaim backup staging independently of how the backup process ends, and give
+  the scheduled sweep a budget that fits the work.
+
+  The sweep inherited the event bus's 60s default timeout against a forgejo backup
+  that needs ~5.5 minutes, so the dispatcher SIGTERMed it mid-encrypt every time —
+  and `backup-create.ts` cleans up in a `finally`, which a signal never runs. With
+  `max_attempts: 3` that stranded three staging directories an hour: 27 GB in 5.7
+  hours on celilo-mgr, while the forge went five days with no usable backup.
+
+  - New `services/backup-staging.ts` reaps staging whose owner is provably gone —
+    record absent, record terminal, pid dead, or past a 6h TTL. Kill-mode
+    agnostic by construction, so it covers a timeout, an OOM, a Ctrl-C and a
+    reboot alike. A live backup is always kept; an unrecognised name is ignored.
+  - The sweep states `timeoutMs` (4h) and `maxAttempts` (1) explicitly instead of
+    inheriting the bus defaults, and now runs the reaper before creating staging
+    of its own.
+  - `celilo system migrate` arms the sweep subscriber, so a corrected budget
+    reaches an existing fleet on apt upgrade rather than waiting for some module
+    to be touched.
+  - A backup reclaimed while still claiming `in_progress` is marked failed, so
+    `celilo backup list` stops showing phantom in-flight backups and the freshness
+    audit cannot read a dead attempt as a fresh backup.
+
+  Adds a nullable `backups.pid` column (migration 0019).
+
+### Patch Changes
+
+- 5cf6821: Lint and typecheck every directory that ships code, not just the two apps
+  (celilo#582).
+
+  CI's biome and tsc gates named `apps/celilo` and `apps/wellspring` by hand, so
+  `packages/*` — the code that runs on the fleet — was never inspected by either.
+  This clears the ~290 lint violations and 17 type errors that accumulated there
+  and adds a whole-repo gate so the next one fails its own PR.
+
+  Behaviour changes worth naming:
+
+  - `@celilo/capabilities` test files were never typechecked at all (`tsconfig`
+    lacked `bun-types`, so every `bun:test` import was an unresolved module). They
+    are now.
+  - `@celilo/capabilities` `caddyfile.test.ts` matched on `[^]*?` — a negated
+    _empty_ character class, which matches anything — now `[\s\S]*?`.
+  - `@celilo/event-bus` `subscribe()` throws if the row it just wrote cannot be
+    read back, instead of returning a non-null-asserted value.
+  - `@celilo/cli`'s module-types generator emits `Record<string, never>` for a
+    module with no config surface (`= {}` means "any non-nullish value", the
+    opposite), and no longer emits trailing whitespace that made a formatter run
+    turn `celilo module types check` red.
+
+  Everything else is formatting and lint-rule compliance.
+
+- f7177a3: Only one event-bus dispatcher may run per bus, and a duplicate is now visible.
+
+  celilo-mgr ran two `celilo events run` processes against one bus for 40 days without
+  anything preventing, detecting, or reporting it. Four changes:
+
+  - A dispatcher refuses to start while another dispatcher's process is alive. Exclusion
+    lives in the dispatcher rather than the systemd unit because the orphan was outside
+    the unit's cgroup entirely — no `KillMode`/`Restart` setting could have reached it.
+  - The heartbeat row is keyed per process (`host:pid`), not per host. Two dispatchers
+    used to overwrite one row, so pid/started_at/version reported whichever wrote last
+    and the doctor's code-currency check (ISS-0121) read a coin flip.
+  - `health()` (`celilo events status`, `celilo system doctor`) reports live dispatchers
+    and their pids, with a `duplicate_dispatcher` status.
+  - Timer ticks are claimed with a conditional upsert before emission. The previous
+    read-then-emit-then-write let two dispatchers emit the same tick as two distinct
+    events, which per-delivery claiming cannot deduplicate.
+
+  Also fixes the claim transaction, which was DEFERRED despite a comment claiming
+  IMMEDIATE: it took a read lock and upgraded to a write lock, the one path
+  `busy_timeout` does not retry, so every overlapping claim threw SQLITE_BUSY.
+
+- Updated dependencies [f526a98]
+- Updated dependencies [5cf6821]
+- Updated dependencies [163e6aa]
+- Updated dependencies [f7177a3]
+  - @celilo/capabilities@0.10.0
+  - @celilo/cli-display@0.1.10
+  - @celilo/event-bus@0.2.0
+  - @celilo/core@0.3.2
+
 ## 0.17.0
 
 ### Minor Changes
