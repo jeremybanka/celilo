@@ -39,9 +39,9 @@ function seedHeartbeat(
   );
 }
 
-/** Write a supervisor unit file so readInstalledUnit('user') sees it. */
-function installFakeUnit(home: string): void {
-  const path = getDaemonUnitPath('linux', home, 'user');
+/** Write a supervisor unit file so readInstalledUnit(scope) sees it. */
+function installFakeUnit(home: string, scope: 'user' | 'system' = 'user', systemRoot = '/'): void {
+  const path = getDaemonUnitPath('linux', home, scope, systemRoot);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, '[Unit]\nDescription=fake\n');
 }
@@ -112,6 +112,51 @@ describe('checkDispatcher', () => {
     const f = checkDispatcher(bus, { now: now, home, platform: 'linux' });
     expect(f.status).toBe('warn');
     expect(f.detail.join(' ')).toContain('not under a supervisor');
+  });
+
+  // #610 — celilo-mgr had a dead system unit and a live user-scope unit of the
+  // SAME name. The old file-exists test called that "supervised".
+  it('fails when the running dispatcher is not the pid any installed unit supervises', () => {
+    seedHeartbeat(bus, { startedAt: now - MINUTE, lastHeartbeat: now - 1000, pid: 588704 });
+    installFakeUnit(home);
+    const f = checkDispatcher(bus, {
+      now: now,
+      home,
+      platform: 'linux',
+      unitMainPid: () => 3639051, // systemd supervises a different process
+    });
+    expect(f.status).toBe('fail');
+    expect(f.detail.join(' ')).toContain('not the process any installed unit supervises');
+  });
+
+  it('fails when both a user-scope and a system-scope unit are installed', () => {
+    seedHeartbeat(bus, { startedAt: now - MINUTE, lastHeartbeat: now - 1000, pid: 4242 });
+    installFakeUnit(home);
+    installFakeUnit(home, 'system', dir);
+    const f = checkDispatcher(bus, {
+      now: now,
+      home,
+      systemRoot: dir,
+      platform: 'linux',
+      unitMainPid: () => 4242,
+    });
+    expect(f.status).toBe('fail');
+    expect(f.detail.join(' ')).toContain('same unit name, different services');
+  });
+
+  // Null is ignorance, not evidence: a systemd probe that fails must not
+  // manufacture an orphan report.
+  it('makes no supervision claim when the unit pid cannot be determined', () => {
+    seedHeartbeat(bus, { startedAt: now - MINUTE, lastHeartbeat: now - 1000, pid: 4242 });
+    installFakeUnit(home);
+    const f = checkDispatcher(bus, {
+      now: now,
+      home,
+      platform: 'linux',
+      installedCodeMtimeMs: now - 2 * MINUTE,
+      unitMainPid: () => null,
+    });
+    expect(f.status).toBe('ok');
   });
 
   it('warns when the dispatcher started before the installed code (stale)', () => {
