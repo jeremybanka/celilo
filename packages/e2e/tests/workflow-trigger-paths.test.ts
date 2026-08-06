@@ -73,6 +73,13 @@ function extractTriggerPaths(yaml: string): string[] {
   return out;
 }
 
+/** The `on:` block only — so a `push:` key inside a job can't be mistaken for a trigger. */
+function triggerBlock(yaml: string): string {
+  const body = yaml.split(/^on:\s*$/m)[1];
+  if (body === undefined) return '';
+  return body.split(/^\S/m)[0];
+}
+
 function workflowFiles(): string[] {
   return readdirSync(WORKFLOW_DIR)
     .filter((f) => f.endsWith('.yml') || f.endsWith('.yaml'))
@@ -95,5 +102,35 @@ describe('workflow trigger paths are not stale', () => {
       (f) => extractTriggerPaths(readFileSync(f, 'utf-8')).length > 0,
     );
     expect(withPaths.length).toBeGreaterThan(0);
+  });
+});
+
+/**
+ * An unfiltered `push:` next to `pull_request:` fires BOTH events for every
+ * push to a branch with an open PR — the same job, same SHA, twice. `ci.yml`
+ * carried that for months: ~7 minutes of `validate` run twice on the one
+ * `native` runner, with the PR's own check queued behind the duplicate. It was
+ * invisible precisely because both runs pass; only the queue wait showed.
+ *
+ * Restrict the push trigger (`branches: [main]`) or drop one of the two.
+ */
+describe('no workflow runs twice per push', () => {
+  for (const file of workflowFiles()) {
+    const name = file.slice(file.lastIndexOf('/') + 1);
+    test(`${name}: an unfiltered push trigger is not paired with pull_request`, () => {
+      const trigger = triggerBlock(readFileSync(file, 'utf-8'));
+      const duplicates =
+        /^ {2}push:\s*$/m.test(trigger) &&
+        !/^ {4}(branches|branches-ignore|tags|paths|paths-ignore):/m.test(trigger) &&
+        /^ {2}pull_request:/m.test(trigger);
+      expect(duplicates).toBe(false);
+    });
+  }
+
+  test('the linter can actually see a push trigger (self-check)', () => {
+    const withPush = workflowFiles().filter((f) =>
+      /^ {2}push:/m.test(triggerBlock(readFileSync(f, 'utf-8'))),
+    );
+    expect(withPush.length).toBeGreaterThan(0);
   });
 });

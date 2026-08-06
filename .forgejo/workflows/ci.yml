@@ -7,8 +7,21 @@
 # everything. Publishing is a separate, dispatch-only workflow (Phase 2) — this
 # one is read-only and secret-free.
 name: ci
+# `push` is restricted to main so this job runs ONCE per commit. An unfiltered
+# `push:` alongside `pull_request:` fires both events for every push to a branch
+# with an open PR — the same `validate` job, on the same SHA, twice. At ~7
+# minutes on a single `native` runner that is 14 minutes of runner time per
+# push, and the second run QUEUES BEHIND the first, so the PR's own check is the
+# one made to wait. Cost was invisible because both runs pass.
+#
+# The tradeoff, deliberately accepted: a branch pushed with no open PR now gets
+# no CI. Open the PR (Rule 9.5 says push early and open it — that is what makes
+# the work reviewable), or use `workflow_dispatch`. `packages/e2e/tests/
+# workflow-trigger-paths.test.ts` fails if any workflow reintroduces the
+# unfiltered-push + pull_request pair.
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
