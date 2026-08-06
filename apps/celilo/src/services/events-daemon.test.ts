@@ -6,6 +6,7 @@ import {
   getDaemonUnitPath,
   installDaemon,
   orphanDispatcherPids,
+  planDaemonInstall,
   readInstalledUnit,
   renderLaunchdPlist,
   renderSystemdUnit,
@@ -169,6 +170,61 @@ describe('installDaemon / uninstallDaemon roundtrip', () => {
     const removed = uninstallDaemon({ platform: 'linux', home });
     expect(removed.removed).toBe(true);
     expect(existsSync(installed.unitPath)).toBe(false);
+  });
+
+  // #610 — install-daemon defaults to USER scope, so running it on a box whose
+  // system unit Ansible already installed silently produced a second daemon of
+  // the same name. That is how celilo-mgr ended up with two dispatchers.
+  it('refuses to install when the other scope already has a unit', () => {
+    const home = join(dir, 'home');
+    const systemRoot = join(dir, 'root');
+    installDaemon({
+      platform: 'linux',
+      scope: 'system',
+      home,
+      systemRoot,
+      celiloPath,
+      busDbPath: '/var/lib/celilo/events.db',
+    });
+
+    expect(() =>
+      installDaemon({
+        platform: 'linux',
+        scope: 'user',
+        home,
+        systemRoot,
+        celiloPath,
+        busDbPath: '/var/lib/celilo/events.db',
+      }),
+    ).toThrow(/system-scope unit is already installed/);
+    // Nothing written: refusing must not leave the second unit behind.
+    expect(existsSync(getDaemonUnitPath('linux', home, 'user'))).toBe(false);
+  });
+
+  // --print creates nothing, and the celilo-mgmt Ansible role captures it —
+  // throwing there would wedge the deploy of the tool used to fix the conflict.
+  it('reports the conflict from planDaemonInstall without throwing', () => {
+    const home = join(dir, 'home');
+    const systemRoot = join(dir, 'root');
+    installDaemon({
+      platform: 'linux',
+      scope: 'system',
+      home,
+      systemRoot,
+      celiloPath,
+      busDbPath: '/var/lib/celilo/events.db',
+    });
+
+    const plan = planDaemonInstall({
+      platform: 'linux',
+      scope: 'user',
+      home,
+      systemRoot,
+      celiloPath,
+      busDbPath: '/var/lib/celilo/events.db',
+    });
+    expect(plan.conflict?.scope).toBe('system');
+    expect(plan.unitContent).toContain('ExecStart=');
   });
 
   it('writes a launchd plist and uninstall removes it', () => {

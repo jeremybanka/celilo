@@ -31,7 +31,13 @@ import type { ModuleManifest } from '../manifest/schema';
 const CONTROL_PLANE_MODULE = 'celilo-mgmt';
 import { getModuleSystems } from './deployed-systems';
 import { listDnsInternalRecords } from './dns-internal-records';
-import { type SupervisorPlatform, readInstalledUnit } from './events-daemon';
+import {
+  SUPERVISOR_SCOPES,
+  type SupervisorPlatform,
+  type SupervisorScope,
+  readInstalledUnit,
+  unitMainPid,
+} from './events-daemon';
 import { resolveSubscription } from './module-subscriptions';
 
 /**
@@ -170,6 +176,14 @@ export interface DispatcherCheckOptions {
   /** Override for readInstalledUnit — tests point this at a temp home. */
   home?: string;
   platform?: SupervisorPlatform;
+  /** Prefix for system-scope unit paths. Test seam — see getDaemonUnitPath. */
+  systemRoot?: string;
+  /**
+   * Which pid each scope's unit supervises. Injected so the check is testable
+   * without systemd. Returning null means "can't tell" — the check then makes
+   * no supervision claim rather than guessing.
+   */
+  unitMainPid?: (scope: SupervisorScope) => number | null;
 }
 
 /**
@@ -241,16 +255,54 @@ export function checkDispatcher(bus: Bus, opts: DispatcherCheckOptions = {}): Fl
     );
   }
 
-  // (2) supervised — a unit file exists (user or system scope). A
-  // running dispatcher with NO unit is the orphan case: works now, gone
-  // after reboot.
-  const supervised =
-    readInstalledUnit({ scope: 'user', home: opts.home, platform: opts.platform }).exists ||
-    readInstalledUnit({ scope: 'system', home: opts.home, platform: opts.platform }).exists;
-  if (!supervised) {
+  // (2) supervised — not just "a unit file exists on disk", but "the process
+  // that is actually running IS the one an installed unit supervises".
+  //
+  // The file-exists test this replaces reported green on celilo-mgr while the
+  // system unit was dead and a user-scope unit of the SAME NAME served
+  // production (#610). A check whose entire job is catching an unsupervised
+  // dispatcher cannot be satisfied by a file nobody is running.
+  const installedScopes = SUPERVISOR_SCOPES.filter(
+    (scope) =>
+      readInstalledUnit({
+        scope,
+        home: opts.home,
+        platform: opts.platform,
+        systemRoot: opts.systemRoot,
+      }).exists,
+  );
+  if (installedScopes.length === 0) {
     statuses.push('warn');
     detail.push('not under a supervisor unit — will not survive a reboot (orphan process)');
     remediations.push('`celilo events install-daemon` then enable the unit so it is supervised');
+  } else {
+    if (installedScopes.length > 1) {
+      statuses.push('fail');
+      detail.push(
+        'both a user-scope AND a system-scope unit are installed — same unit name, different services; ' +
+          'one will lose the race on every boot and retry forever',
+      );
+      remediations.push(
+        'keep exactly one: `celilo events uninstall-daemon` (user) or `celilo events uninstall-daemon --system`, and disable it in systemd',
+      );
+    }
+    // Only accuse when systemd actually answered. A null probe is ignorance,
+    // not evidence of an orphan.
+    const probe =
+      opts.unitMainPid ?? ((scope: SupervisorScope) => unitMainPid(scope, opts.platform));
+    const supervisedPids = installedScopes
+      .map((scope) => ({ scope, pid: probe(scope) }))
+      .filter((entry): entry is { scope: SupervisorScope; pid: number } => entry.pid !== null);
+    if (supervisedPids.length > 0 && !supervisedPids.some((entry) => entry.pid === hb.pid)) {
+      statuses.push('fail');
+      detail.push(
+        `the running dispatcher (pid ${hb.pid}) is not the process any installed unit supervises ` +
+          `(${supervisedPids.map((e) => `${e.scope}=${e.pid}`).join(', ')}) — restarting the unit will not restart it`,
+      );
+      remediations.push(
+        'stop the unsupervised process and let the unit own the dispatcher, or reinstall the unit for the scope that is actually running it',
+      );
+    }
   }
 
   // (3) current — started before the installed code was last written ⇒

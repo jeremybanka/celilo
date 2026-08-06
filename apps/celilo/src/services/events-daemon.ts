@@ -50,6 +50,8 @@ export interface InstallDaemonOptions {
   busDbPath?: string;
   /** Override the home directory used to compute install paths. */
   home?: string;
+  /** Prefix for system-scope paths. Test seam — see getDaemonUnitPath. */
+  systemRoot?: string;
 }
 
 export interface InstallDaemonResult {
@@ -61,7 +63,51 @@ export interface InstallDaemonResult {
   busDbPath: string;
   /** Explicit run-as user for system scope; undefined for user scope. */
   runAsUser?: string;
+  /**
+   * Set when the OTHER scope already has a unit installed. Both scopes use the
+   * same unit name, so installing over that produces two same-named daemons on
+   * one bus — see conflictingScopeError.
+   */
+  conflict?: { scope: SupervisorScope; unitPath: string };
   nextSteps: string[];
+}
+
+export const SUPERVISOR_SCOPES: readonly SupervisorScope[] = ['user', 'system'];
+
+/**
+ * Both scopes name the unit `celilo-events.service`, so `systemctl status
+ * celilo-events.service` and `systemctl --user status celilo-events.service`
+ * are different services that look identical in every operator-facing string.
+ *
+ * That is how celilo-mgr came to run two dispatchers for 40 days (#580, #610):
+ * Ansible installed the system unit, someone later ran `celilo events
+ * install-daemon` — which defaults to USER scope — and got a second daemon with
+ * no warning. `systemctl status celilo-events.service` then reported the dead
+ * system unit while the user-scope one served production.
+ */
+function conflictingScopeError(conflict: { scope: SupervisorScope; unitPath: string }): Error {
+  const flag = conflict.scope === 'system' ? ' --system' : '';
+  return new Error(
+    [
+      `celilo events daemon: a ${conflict.scope}-scope unit is already installed at ${conflict.unitPath}.`,
+      'Both scopes use the same unit name, so installing this one would create a SECOND dispatcher',
+      'on the same bus that `systemctl status` cannot distinguish.',
+      `Remove the other first: \`celilo events uninstall-daemon${flag}\` (and disable it in systemd),`,
+      'or keep the existing one.',
+    ].join(' '),
+  );
+}
+
+/** The other scope's unit, if it exists. */
+function findConflictingScope(
+  platform: SupervisorPlatform,
+  home: string,
+  scope: SupervisorScope,
+  systemRoot?: string,
+): { scope: SupervisorScope; unitPath: string } | undefined {
+  const other = scope === 'user' ? 'system' : 'user';
+  const found = readInstalledUnit({ platform, scope: other, home, systemRoot });
+  return found.exists ? { scope: other, unitPath: found.path } : undefined;
 }
 
 export interface UninstallDaemonResult {
@@ -90,20 +136,26 @@ export function detectPlatform(): SupervisorPlatform {
 
 /**
  * Resolve where to write the unit file for a given platform + scope.
- * `home` only matters for user scope; system paths are fixed.
+ * `home` only matters for user scope.
+ *
+ * `systemRoot` prefixes the system-scope path. It exists so a test can have
+ * BOTH scopes installed at once without writing to the real /etc — the
+ * two-units-one-name state that produced #610 is otherwise untestable, since
+ * `home` alone can only ever relocate the user unit.
  */
 export function getDaemonUnitPath(
   platform: SupervisorPlatform,
   home: string,
   scope: SupervisorScope = 'user',
+  systemRoot = '/',
 ): string {
   if (platform === 'linux') {
     return scope === 'system'
-      ? join('/etc/systemd/system', SYSTEMD_UNIT_NAME)
+      ? join(systemRoot, 'etc/systemd/system', SYSTEMD_UNIT_NAME)
       : join(home, '.config', 'systemd', 'user', SYSTEMD_UNIT_NAME);
   }
   return scope === 'system'
-    ? join('/Library/LaunchDaemons', `${LAUNCHD_LABEL}.plist`)
+    ? join(systemRoot, 'Library/LaunchDaemons', `${LAUNCHD_LABEL}.plist`)
     : join(home, 'Library', 'LaunchAgents', `${LAUNCHD_LABEL}.plist`);
 }
 
@@ -286,7 +338,7 @@ export function planDaemonInstall(opts: InstallDaemonOptions = {}): InstallDaemo
   const concurrency = opts.concurrency ?? 4;
   const runAsUser = scope === 'system' ? resolveRunAsUser(busDbPath, opts.runAsUser) : undefined;
 
-  const unitPath = getDaemonUnitPath(platform, home, scope);
+  const unitPath = getDaemonUnitPath(platform, home, scope, opts.systemRoot);
   const unitInputs: UnitInputs = {
     celiloPath,
     busDbPath,
@@ -307,6 +359,7 @@ export function planDaemonInstall(opts: InstallDaemonOptions = {}): InstallDaemo
     celiloPath,
     busDbPath,
     runAsUser,
+    conflict: findConflictingScope(platform, home, scope, opts.systemRoot),
     nextSteps: nextStepsFor(platform, scope, unitPath),
   };
 }
@@ -320,18 +373,27 @@ export function planDaemonInstall(opts: InstallDaemonOptions = {}): InstallDaemo
  */
 export function installDaemon(opts: InstallDaemonOptions = {}): InstallDaemonResult {
   const plan = planDaemonInstall(opts);
+  // Refuse on the WRITE path only. `--print` renders without creating anything,
+  // and the celilo-mgmt Ansible role captures it — throwing there would wedge
+  // the deploy of the very tool an operator needs to clean the conflict up.
+  if (plan.conflict) throw conflictingScopeError(plan.conflict);
   mkdirSync(dirname(plan.unitPath), { recursive: true });
   writeFileSync(plan.unitPath, plan.unitContent, { mode: 0o644 });
   return plan;
 }
 
 export function uninstallDaemon(
-  opts: { platform?: SupervisorPlatform; scope?: SupervisorScope; home?: string } = {},
+  opts: {
+    platform?: SupervisorPlatform;
+    scope?: SupervisorScope;
+    home?: string;
+    systemRoot?: string;
+  } = {},
 ): UninstallDaemonResult {
   const platform = opts.platform ?? detectPlatform();
   const scope = opts.scope ?? 'user';
   const home = opts.home ?? homedir();
-  const unitPath = getDaemonUnitPath(platform, home, scope);
+  const unitPath = getDaemonUnitPath(platform, home, scope, opts.systemRoot);
 
   let removed = false;
   if (existsSync(unitPath)) {
@@ -554,13 +616,50 @@ export function supervisorCommands(
   };
 }
 
+/**
+ * The pid the supervisor currently owns for this scope's unit, or null when
+ * that can't be established (launchd, systemd absent, unit inactive, user bus
+ * unreachable). `MainPID=0` means inactive — reported as null, not 0.
+ *
+ * Null is "don't know", never "not supervised": a caller must not accuse a
+ * dispatcher of being an orphan on the strength of a failed probe.
+ *
+ * The argv comes from supervisorCommands (celilo#604) rather than being rebuilt
+ * here — that is where the sudo-for-system-scope decision lives, and two copies
+ * of it would drift.
+ */
+export function unitMainPid(
+  scope: SupervisorScope,
+  platform: SupervisorPlatform = detectPlatform(),
+): number | null {
+  const { mainPid } = supervisorCommands(platform, scope);
+  if (!mainPid) return null;
+  const [cmd, ...args] = mainPid;
+  if (!cmd) return null;
+  try {
+    const out = execFileSync(cmd, args, {
+      encoding: 'utf-8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const pid = Number(out.trim());
+    return Number.isFinite(pid) && pid > 0 ? pid : null;
+  } catch {
+    return null;
+  }
+}
+
 export function readInstalledUnit(
-  opts: { platform?: SupervisorPlatform; scope?: SupervisorScope; home?: string } = {},
+  opts: {
+    platform?: SupervisorPlatform;
+    scope?: SupervisorScope;
+    home?: string;
+    systemRoot?: string;
+  } = {},
 ): { exists: true; path: string; content: string } | { exists: false; path: string } {
   const platform = opts.platform ?? detectPlatform();
   const scope = opts.scope ?? 'user';
   const home = opts.home ?? homedir();
-  const unitPath = getDaemonUnitPath(platform, home, scope);
+  const unitPath = getDaemonUnitPath(platform, home, scope, opts.systemRoot);
   if (!existsSync(unitPath)) return { exists: false, path: unitPath };
   return { exists: true, path: unitPath, content: readFileSync(unitPath, 'utf-8') };
 }
