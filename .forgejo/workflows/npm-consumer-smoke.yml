@@ -47,6 +47,14 @@
 # a silent false green on a release-path gate). A no-op run is checkout + mise +
 # one bun call, and touches neither Docker nor :4873, so it cannot collide with
 # a concurrent real run.
+#
+# READING A RUN: the "Does this push touch the consumer path?" step logs exactly
+# one of
+#   Consumer path touched — running the smoke test.
+#   No consumer-path change — reporting success without the Docker work.
+# A green run saying the second one did NOT run the smoke test. That is the
+# intended behaviour, not a skipped gate — but if you are here because something
+# shipped broken, that line is the first thing to check.
 name: npm-consumer-smoke
 
 on:
