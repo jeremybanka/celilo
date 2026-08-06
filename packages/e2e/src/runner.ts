@@ -29,6 +29,7 @@ import {
   emitTestCompleted,
   emitTestStarted,
 } from './bus-events';
+import { extractFailureMessage, stripAnsi } from './extract-failure';
 import { parseLine } from './parse-line';
 import { E2eBusyError, acquireRunLock, markKept } from './run-lock';
 import { SIMULATOR_IPS } from './simulator-ips';
@@ -185,67 +186,8 @@ function formatDuration(secs: number): string {
 }
 
 // ─── Error Extraction ────────────────────────────────────────────────
-
-// Strips ANSI escape sequences so pattern matching works on bun's coloured output
-const ANSI_RE = /\x1b\[[0-9;]*m/g;
-function stripAnsi(s: string): string {
-  return s.replace(ANSI_RE, '');
-}
-
-function extractFailureMessage(lines: string[], exitCode: number): string {
-  const plain = lines.map(stripAnsi);
-
-  // bun's own test failure: "✗ test name [Xms]" — extract the failing test name
-  const bunFailIdx = plain.findIndex((l) => /^\s*✗\s+\S/.test(l) && !l.includes('failed ('));
-  if (bunFailIdx >= 0) {
-    const testName = plain[bunFailIdx]
-      .replace(/^\s*✗\s+/, '')
-      .replace(/\s*\[\d+ms\].*$/, '')
-      .trim();
-    // Grab the error detail on the next few lines (bun indents it under the test)
-    const detail = plain
-      .slice(bunFailIdx + 1, bunFailIdx + 6)
-      .map((l) => l.trim())
-      .filter((l) => l.length > 0 && !l.startsWith('at ') && !l.startsWith('│') && l !== '└─')
-      .slice(0, 2)
-      .join(' — ');
-    return detail ? `${testName}: ${detail}` : testName;
-  }
-
-  // "error: ..." lines (may be indented in bun output)
-  const errorIdx = plain.findIndex(
-    (l) => l.trimStart().startsWith('error:') && !l.includes('bun test'),
-  );
-  if (errorIdx >= 0) {
-    const context = plain
-      .slice(errorIdx, errorIdx + 5)
-      .map((l) => l.trim())
-      .filter((l) => l.length > 0 && !l.startsWith('at '));
-    return context.join('\n    ');
-  }
-
-  const celiloError = plain.find(
-    (l) => l.includes('CeliloCommandError') || (l.includes('celilo') && l.includes('failed')),
-  );
-  if (celiloError) return celiloError.slice(0, 120);
-
-  const timeout = plain.find((l) => l.includes('Timeout') || l.includes('timed out'));
-  if (timeout) return timeout.slice(0, 120);
-
-  // Last resort: print the last few non-empty, non-progress lines from the output
-  const tail = plain
-    .filter(
-      (l) =>
-        l.length > 0 &&
-        !l.startsWith('[progress') &&
-        !l.startsWith('[e2e:') &&
-        !l.startsWith('[ansible:'),
-    )
-    .slice(-3)
-    .map((l) => l.trim())
-    .join(' | ');
-  return tail || `exit code ${exitCode}`;
-}
+// extractFailureMessage / stripAnsi live in extract-failure.ts: this file
+// calls main() at import time, so nothing declared here is testable.
 
 // ─── Test Execution ──────────────────────────────────────────────────
 

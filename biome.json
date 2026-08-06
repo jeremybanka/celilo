@@ -6,6 +6,7 @@
       "**/node_modules/**",
       "**/dist/**",
       "**/.tmp-module-extract/**",
+      "**/.celilo-website-cache/**",
       "**/test-fixtures/golden/**",
       "**/*.astro",
       "**/package.json"
