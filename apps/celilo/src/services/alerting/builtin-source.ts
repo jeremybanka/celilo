@@ -16,14 +16,17 @@ import type { DbClient } from '../../db/client';
 import { auditAbandonedOperations, loadAbandonedOperations } from '../audit/abandoned-operations';
 import { loadBackupAuditInfo } from '../audit/backup-source';
 import { auditBackups } from '../audit/backups';
+import { auditDiskSpace } from '../audit/disk-space';
 import { auditMachinesReachable } from '../audit/machines-reachable';
 import type { DriftCategory, DriftFinding } from '../audit/types';
+import { probeDiskUsage } from '../disk-probe';
 import { probeMachines } from '../machine-probe';
 
 /** Categories a monitor can currently schedule. */
 export const SCHEDULABLE_BUILTIN_CHECKS: readonly DriftCategory[] = [
   'machines_reachable',
   'backups',
+  'disk_space',
   'abandoned_operations',
 ];
 
@@ -37,6 +40,12 @@ export async function runBuiltinCheckForMonitor(
 ): Promise<DriftFinding[]> {
   if (category === 'machines_reachable') {
     return auditMachinesReachable({ results: await probeMachines() });
+  }
+
+  // Same shape as machines_reachable — one SSH round trip per machine, bounded
+  // — but it MEASURES the local box rather than exempting it. See disk-probe.ts.
+  if (category === 'disk_space') {
+    return auditDiskSpace({ results: await probeDiskUsage() });
   }
 
   // Local DB reads only — cheap enough to run on every sweep, which is

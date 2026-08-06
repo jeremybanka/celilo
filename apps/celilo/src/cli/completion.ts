@@ -7,6 +7,7 @@ import { eq } from 'drizzle-orm';
 import { getDb } from '../db/client';
 import { capabilities, modules } from '../db/schema';
 import type { ModuleManifest } from '../manifest/schema';
+import { SCHEDULABLE_BUILTIN_CHECKS } from '../services/alerting/builtin-source';
 import { listPrincipals } from '../services/api-access';
 import { listBackups } from '../services/backup-metadata';
 import { listBackupStorages } from '../services/backup-storage';
@@ -477,6 +478,23 @@ export async function getCompletions(words: string[], current: number): Promise<
   // Monitor subcommands
   if (command === 'monitor' && currentIndex === 1) {
     return filterSuggestions(['list', 'add', 'run', 'enable', 'disable'], args[1] || '');
+  }
+
+  // Monitor targets - a module ID or one of celilo's own schedulable checks.
+  // Sourced from SCHEDULABLE_BUILTIN_CHECKS rather than a hand-copied list, so
+  // a new built-in check is completable the moment it is schedulable.
+  if (
+    command === 'monitor' &&
+    (args[1] === 'add' || args[1] === 'run' || args[1] === 'enable' || args[1] === 'disable') &&
+    currentIndex === 2
+  ) {
+    const db = getDb();
+    const moduleIds = db
+      .select({ id: modules.id })
+      .from(modules)
+      .all()
+      .map((m) => m.id);
+    return filterSuggestions([...SCHEDULABLE_BUILTIN_CHECKS, ...moduleIds], args[2] || '');
   }
 
   // Alerts subcommands
