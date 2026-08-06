@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { type DbClient, getDb } from '../../db/client';
 import { modules } from '../../db/schema';
-import { classifyVersionChange, updateOne } from './module-update';
+import { classifyVersionChange, handleModuleUpdate, updateOne } from './module-update';
 
 describe('classifyVersionChange', () => {
   test('identical versions are up-to-date', () => {
@@ -248,5 +248,76 @@ subscriptions:
     } finally {
       process.env.EVENT_BUS_DB = undefined;
     }
+  });
+});
+
+/**
+ * Regression for the fabricated decline: driven headlessly with no responder,
+ * the registry sweep reported a breaking update as "operator declined" — a
+ * decision nobody was asked to make. An unanswerable question is not a "no".
+ */
+describe('registry sweep — an unanswered breaking update is not a decline', () => {
+  let tempDir: string;
+  let server: ReturnType<typeof Bun.serve>;
+  let registryUrl: string;
+
+  beforeEach(() => {
+    tempDir = mkdtempSync(join(tmpdir(), 'celilo-sweep-'));
+    process.env.CELILO_DB_PATH = join(tempDir, 'test.db');
+    process.env.CELILO_ORIGINAL_CWD = tempDir;
+    // Isolated bus with no responder attached — the headless case.
+    process.env.EVENT_BUS_DB = join(tempDir, 'events.db');
+
+    getDb()
+      .insert(modules)
+      .values({
+        id: 'iptables',
+        name: 'iptables',
+        sourcePath: join(tempDir, 'installed'),
+        version: '1.0.2+9',
+        manifestData: {
+          celilo_contract: '1.0',
+          id: 'iptables',
+          name: 'iptables',
+          version: '1.0.2',
+        },
+      })
+      .run();
+
+    // Minimal sparse-index server offering a major bump for `iptables`.
+    server = Bun.serve({
+      port: 0,
+      fetch(req) {
+        const path = new URL(req.url).pathname;
+        if (path === '/index/ip/ta/iptables') {
+          return new Response(
+            `${JSON.stringify({ name: 'iptables', vers: '2.0.0+1', deps: [], cksum: 'x' })}\n`,
+          );
+        }
+        return new Response('not found', { status: 404 });
+      },
+    });
+    registryUrl = `http://localhost:${server.port}`;
+  });
+
+  afterEach(() => {
+    server.stop(true);
+    rmSync(tempDir, { recursive: true, force: true });
+    process.env.CELILO_DB_PATH = undefined;
+    process.env.CELILO_ORIGINAL_CWD = undefined;
+    process.env.EVENT_BUS_DB = undefined;
+  });
+
+  test('reports it as unanswered, never as declined, and fails the sweep', async () => {
+    const result = await handleModuleUpdate([], { registry: registryUrl });
+
+    const report = result.success ? (result.message ?? '') : (result.error ?? '');
+    expect(report).not.toContain('operator declined');
+    expect(report).toContain('NOT declined');
+    expect(report).toContain('iptables');
+    // A breaking update that silently didn't land must not read as success.
+    expect(result.success).toBe(false);
+    // And the module is still on the old version — no accidental upgrade.
+    expect(getDb().select().from(modules).all()[0].version).toBe('1.0.2+9');
   });
 });

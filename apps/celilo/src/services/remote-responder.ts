@@ -20,6 +20,9 @@ const NO_SCHEMAS = defineEvents({});
 /** The normalized question handed to the wire (mirrors InterviewMessage). */
 export interface WireInterview {
   id: string;
+  /** The question's stable identity, so a client can pre-stage `<scope>.<key>`. */
+  scope: string;
+  key: string;
   kind: InterviewRequiredPayload['kind'];
   message: string;
   description?: string;
@@ -54,16 +57,30 @@ export function startRemoteResponder(opts: RemoteResponderOptions): RemoteRespon
       return;
     }
 
-    const value = await opts.ask({
-      id: String(event.id),
-      kind: payload.kind,
-      message: payload.message,
-      description: payload.description,
-      defaultValue: payload.defaultValue,
-      placeholder: payload.placeholder,
-      options: payload.options,
-      required: payload.required,
-    });
+    let value: unknown;
+    try {
+      value = await opts.ask({
+        id: String(event.id),
+        scope: payload.scope,
+        key: payload.key,
+        kind: payload.kind,
+        message: payload.message,
+        description: payload.description,
+        defaultValue: payload.defaultValue,
+        placeholder: payload.placeholder,
+        options: payload.options,
+        required: payload.required,
+      });
+    } catch (err) {
+      // The client had no way to answer. Reply with the reason so the waiting
+      // command fails loudly — never let the question decay to its default.
+      bus.emitRaw(
+        `${event.type}.reply`,
+        { error: err instanceof Error ? err.message : String(err) },
+        { replyFor: event.id, emittedBy: me },
+      );
+      return;
+    }
 
     bus.emitRaw(`${event.type}.reply`, { value }, { replyFor: event.id, emittedBy: me });
   });

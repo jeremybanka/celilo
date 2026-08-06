@@ -64,21 +64,33 @@ function missingKeyError(readOnly: boolean): CallToolResult {
   );
 }
 
+/**
+ * The `answers` input every mutating tool carries: the driver's decisions for
+ * any interview question the command raises mid-run, keyed `<scope>.<key>`.
+ * Without it an MCP-driven command has no way to answer, and a question it
+ * cannot answer aborts the command naming the key to supply here.
+ */
+const ANSWERS_INPUT = z
+  .record(z.string(), z.unknown())
+  .optional()
+  .describe(
+    'Answers to interview questions this command may ask, keyed "<scope>.<key>" — e.g. {"module-upgrade:iptables.apply_breaking": true}. A question with no answer here aborts the command and reports the key to supply.',
+  );
+
 /** Run an argv over the principal chosen by `readOnly`, returning a tool result. */
 async function runTool(
   config: Config,
   argv: string[],
   readOnly: boolean,
   openTransport?: OpenTransport,
+  answers?: Record<string, unknown>,
 ): Promise<CallToolResult> {
   const key = keyFor(config, readOnly);
   if (!key) return missingKeyError(readOnly);
-  const result = await runRemoteCapture(
-    remoteDest(config),
-    argv,
-    key,
-    openTransport ? { openTransport } : {},
-  );
+  const result = await runRemoteCapture(remoteDest(config), argv, key, {
+    ...(openTransport ? { openTransport } : {}),
+    ...(answers ? { answers } : {}),
+  });
   return toolResult(result);
 }
 
@@ -162,10 +174,19 @@ function registerLeaf(
     {
       title: `celilo ${leaf.path.join(' ')}`,
       description: `${leaf.description} (\`celilo ${leaf.path.join(' ')}\`, op ${opOf(leaf.path)}). ${routing}`,
-      inputSchema: buildInputShape(leaf),
+      // Read-only commands never raise an interview, so they don't carry `answers`.
+      inputSchema: readOnly
+        ? buildInputShape(leaf)
+        : { ...buildInputShape(leaf), answers: ANSWERS_INPUT },
     },
     (args: Record<string, unknown>): Promise<CallToolResult> =>
-      runTool(config, buildArgv(leaf, args), readOnly, openTransport),
+      runTool(
+        config,
+        buildArgv(leaf, args),
+        readOnly,
+        openTransport,
+        args.answers as Record<string, unknown> | undefined,
+      ),
   );
   return { group: leaf.path[0], tool };
 }
@@ -188,11 +209,15 @@ function registerRunEscapeHatch(
         'Run any celilo command as a validated argv array (e.g. ["module","list"]). Escape hatch for anything not exposed as a specific tool. Routed read/write by the command verb.',
       inputSchema: {
         args: z.array(z.string()).min(1).describe('celilo argv, e.g. ["module","list"]'),
+        answers: ANSWERS_INPUT,
       },
     },
-    ({ args }: { args: string[] }): Promise<CallToolResult> => {
+    ({
+      args,
+      answers,
+    }: { args: string[]; answers?: Record<string, unknown> }): Promise<CallToolResult> => {
       const positional = args.filter((a) => !a.startsWith('-'));
-      return runTool(config, args, isReadOnlyPath(positional), openTransport);
+      return runTool(config, args, isReadOnlyPath(positional), openTransport, answers);
     },
   );
 }

@@ -23,6 +23,7 @@ import type { ModuleManifest } from '../../manifest/schema';
 import { cleanupTempDir, extractPackage } from '../../module/packaging/extract';
 import { RegistryClient } from '../../registry/client';
 import { askConfirm, withInterviewSession } from '../../services/bus-interview';
+import { InterviewUnansweredError } from '../../services/interview-errors';
 import { getFlag } from '../parser';
 import { log } from '../prompts';
 import type { CommandResult } from '../types';
@@ -496,7 +497,8 @@ async function runRegistrySweep(
   }
 
   let appliedBreaking = 0;
-  let skippedBreaking = 0;
+  let declinedBreaking = 0;
+  const unanswered: Array<{ moduleId: string; error: string }> = [];
 
   if (breaking.length > 0) {
     log.info('\nBreaking updates available — review required (semver-major bump):');
@@ -508,16 +510,29 @@ async function runRegistrySweep(
     log.message('Each breaking update will be applied only on explicit confirmation.\n');
 
     for (const plan of breaking) {
-      const proceed = await withInterviewSession(() =>
-        askConfirm({
-          scope: `module-upgrade:${plan.moduleId}`,
-          key: 'apply_breaking',
-          message: `Apply breaking update for ${plan.moduleId} (${plan.installedVersion} → ${plan.targetVersion})?`,
-          defaultValue: false,
-        }),
-      );
+      let proceed: boolean;
+      try {
+        proceed = await withInterviewSession(() =>
+          askConfirm({
+            scope: `module-upgrade:${plan.moduleId}`,
+            key: 'apply_breaking',
+            message: `Apply breaking update for ${plan.moduleId} (${plan.installedVersion} → ${plan.targetVersion})?`,
+            defaultValue: false,
+          }),
+        );
+      } catch (err) {
+        // Nobody could answer. That is NOT a decline — record it as unanswered
+        // so the summary says so and the sweep exits non-zero, and keep going
+        // so the updates already applied aren't thrown away with a hard abort.
+        if (!(err instanceof InterviewUnansweredError)) throw err;
+        unanswered.push({ moduleId: plan.moduleId, error: err.message });
+        console.log(
+          `  ? ${plan.moduleId.padEnd(30)} ${plan.installedVersion} → ${plan.targetVersion}  (major, UNANSWERED)`,
+        );
+        continue;
+      }
       if (!proceed) {
-        skippedBreaking++;
+        declinedBreaking++;
         continue;
       }
       const result = await fetchAndUpdate(client, plan.moduleId, plan.targetVersion, db, flags);
@@ -545,8 +560,17 @@ async function runRegistrySweep(
   } else {
     summary.push('No updates applied.');
   }
-  if (skippedBreaking > 0) {
-    summary.push(`Skipped ${skippedBreaking} breaking update(s) (operator declined).`);
+  if (declinedBreaking > 0) {
+    summary.push(`Skipped ${declinedBreaking} breaking update(s) (operator declined).`);
+  }
+  if (unanswered.length > 0) {
+    summary.push(
+      `Skipped ${unanswered.length} breaking update(s) — NOT declined: the confirmation could not be answered (${unanswered
+        .map((u) => u.moduleId)
+        .join(
+          ', ',
+        )}). Re-run with a responder attached, or pre-stage the answer under "module-upgrade:<module>.apply_breaking".`,
+    );
   }
   if (notInRegistry.length > 0) {
     summary.push(`Not in registry (${notInRegistry.length}): ${notInRegistry.join(', ')}`);
@@ -556,16 +580,15 @@ async function runRegistrySweep(
       `Registry errors (${errored.length}): ${errored.map((e) => `${e.moduleId} — ${e.error}`).join('; ')}`,
     );
   }
-  if (failed.length > 0) {
-    return {
-      success: false,
-      error: [
-        ...summary,
-        '',
-        'Failures:',
-        ...failed.map((f) => `  ${f.moduleId}: ${f.error}`),
-      ].join('\n'),
-    };
+  if (failed.length > 0 || unanswered.length > 0) {
+    const detail: string[] = [];
+    if (failed.length > 0) {
+      detail.push('', 'Failures:', ...failed.map((f) => `  ${f.moduleId}: ${f.error}`));
+    }
+    if (unanswered.length > 0) {
+      detail.push('', 'Unanswered:', ...unanswered.map((u) => `  ${u.moduleId}: ${u.error}`));
+    }
+    return { success: false, error: [...summary, ...detail].join('\n') };
   }
   return { success: true, message: summary.join('\n') };
 }

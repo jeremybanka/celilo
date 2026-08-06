@@ -189,3 +189,88 @@ test('refresh emits tools/list_changed on a surface change', async () => {
   expect(notified).toBeGreaterThan(0);
   await client.close();
 });
+
+/**
+ * Fake transport that asks one interview question, then finishes once the
+ * client answers — so the whole MCP tool → runRemoteClient → answer chain runs.
+ */
+function interviewTransport(sink: {
+  answer?: { value: unknown; error?: string };
+}): RemoteTransport {
+  const encoder = new TextEncoder();
+  let controller!: ReadableStreamDefaultController<Uint8Array>;
+  const stdout = new ReadableStream<Uint8Array>({
+    start(c) {
+      controller = c;
+    },
+  });
+  const push = (obj: unknown) => controller.enqueue(encoder.encode(`${JSON.stringify(obj)}\n`));
+  return {
+    stdin: {
+      write(chunk: string) {
+        const msg = JSON.parse(chunk.trim());
+        if (msg.type === 'command') {
+          push({ type: 'ready', protocolVersion: 1 });
+          push({
+            type: 'interview',
+            id: 'q1',
+            scope: 'module-upgrade:iptables',
+            key: 'apply_breaking',
+            kind: 'confirm',
+            message: 'Apply breaking update for iptables (1.0.2+9 → 2.0.0+1)?',
+            defaultValue: 'false',
+          });
+        }
+        if (msg.type === 'answer') {
+          sink.answer = { value: msg.value, error: msg.error };
+          push({ type: 'result', success: !msg.error, exitCode: msg.error ? 1 : 0 });
+          controller.close();
+        }
+      },
+    },
+    stdout,
+    kill() {},
+    exited: Promise.resolve(0),
+  };
+}
+
+// FIX 2: an agent driving a rollout already knows the answer — it was tasked
+// with the upgrade. `answers` is how it says so, with no human in the loop.
+test('a mutating tool answers a mid-run interview from its `answers` input', async () => {
+  const sink: { answer?: { value: unknown; error?: string } } = {};
+  const { client } = await connect(CONFIG, { providers: [] }, () => interviewTransport(sink));
+  const res = await client.callTool({
+    name: 'celilo_module_deploy',
+    arguments: {
+      'module-id': 'iptables',
+      answers: { 'module-upgrade:iptables.apply_breaking': true },
+    },
+  });
+  expect(sink.answer).toEqual({ value: true, error: undefined });
+  expect(JSON.parse((res.content as Array<{ text: string }>)[0].text).success).toBe(true);
+  await client.close();
+});
+
+test('with no pre-staged answer the tool aborts naming the key — never a fabricated default', async () => {
+  const sink: { answer?: { value: unknown; error?: string } } = {};
+  const { client } = await connect(CONFIG, { providers: [] }, () => interviewTransport(sink));
+  const res = await client.callTool({
+    name: 'celilo_module_deploy',
+    arguments: { 'module-id': 'iptables' },
+  });
+  expect(sink.answer?.value).not.toBe(false);
+  expect(sink.answer?.error).toContain('module-upgrade:iptables.apply_breaking');
+  expect(JSON.parse((res.content as Array<{ text: string }>)[0].text).success).toBe(false);
+  await client.close();
+});
+
+test('`answers` is offered on mutating tools and omitted from read-only ones', async () => {
+  const { client } = await connect(CONFIG, { providers: [] });
+  const tools = (await client.listTools()).tools;
+  const props = (name: string) =>
+    Object.keys((tools.find((t) => t.name === name)?.inputSchema.properties ?? {}) as object);
+  expect(props('celilo_module_deploy')).toContain('answers');
+  expect(props('celilo_run')).toContain('answers');
+  expect(props('celilo_module_list')).not.toContain('answers');
+  await client.close();
+});

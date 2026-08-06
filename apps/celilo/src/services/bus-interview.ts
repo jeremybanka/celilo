@@ -14,6 +14,7 @@
 
 import { type Bus, defineEvents, openBus } from '@celilo/event-bus';
 import { getEventBusPath } from '../config/paths';
+import { InterviewUnansweredError } from './interview-errors';
 import { ensureResponderForInterview } from './responder-probe';
 
 const NO_SCHEMAS = defineEvents({});
@@ -239,6 +240,13 @@ export interface InterviewRequiredPayload {
  */
 export interface InterviewReply {
   value: unknown;
+  /**
+   * Set instead of `value` when the responder could not reach a decider (e.g.
+   * the remote client has no TTY and no pre-staged answer). `askInterview`
+   * turns it into an `InterviewUnansweredError` so the question fails loudly
+   * rather than silently resolving to `defaultValue`.
+   */
+  error?: string;
 }
 
 /**
@@ -314,11 +322,9 @@ export async function askInterview(
   payload: InterviewRequiredPayload,
   ownerBus?: Bus,
 ): Promise<unknown> {
-  const reply = await busInterviewGuarded<InterviewReply>(
-    EVENT_TYPES.interviewRequired(payload.scope, payload.key),
-    payload,
-    ownerBus,
-  );
+  const type = EVENT_TYPES.interviewRequired(payload.scope, payload.key);
+  const reply = await busInterviewGuarded<InterviewReply>(type, payload, ownerBus);
+  if (reply.error) throw new InterviewUnansweredError(type, reply.error);
   return reply.value;
 }
 
