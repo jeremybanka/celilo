@@ -593,6 +593,7 @@ function buildCapabilityInterface(
           zoneTiers: zones?.zoneTiers ?? [],
           trustedSubnets: zones?.trustedSubnets ?? [],
           controlPlaneSubnet: zones?.controlPlaneSubnet,
+          lanSubnet: zones?.lanSubnet,
         },
         store,
         undefined, // no upstream — the chain path handles that
@@ -699,6 +700,12 @@ interface FirewallZones {
   trustedSubnets: string[];
   /** celilo's control-plane network, as a DESTINATION for trusted sources. */
   controlPlaneSubnet?: string;
+  /**
+   * The semi-trusted LAN (`network.internal.subnet`) a downstream firewall
+   * egresses through. Excluded from that firewall's egress translation — a LAN
+   * host is already routable from the LAN.
+   */
+  lanSubnet?: string;
 }
 
 /** The module that IS celilo's control plane; its network is what we trust. */
@@ -802,6 +809,7 @@ function loadFirewallZones(db: DbClient): FirewallZones {
     zoneTiers,
     trustedSubnets: loadTrustedSubnets(db).map((e) => e.subnet),
     controlPlaneSubnet: loadControlPlaneSubnet(db) ?? readZoneSubnet(db, 'internal'),
+    lanSubnet: readZoneSubnet(db, 'internal'),
   };
 }
 
@@ -953,6 +961,7 @@ async function buildFirewallChain(
         zoneTiers: zones.zoneTiers,
         trustedSubnets: zones.trustedSubnets,
         controlPlaneSubnet: zones.controlPlaneSubnet,
+        lanSubnet: zones.lanSubnet,
       },
       store,
       currentUpstream,

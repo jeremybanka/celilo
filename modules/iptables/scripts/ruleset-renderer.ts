@@ -86,6 +86,45 @@ export interface FirewallRenderState {
    * unchanged.
    */
   controlPlaneSubnet?: string;
+  /**
+   * The subnet of the network this firewall's EGRESS interface sits on — the
+   * semi-trusted LAN a downstream firewall routes out through
+   * (`network.internal.subnet`).
+   *
+   * Only used to exclude that network from egress translation: a LAN host is
+   * already routable from the LAN, so SNAT'ing it to the firewall would rewrite
+   * LAN-to-LAN traffic for no reason (D1). Absent → nothing is excluded, which
+   * costs at most one no-op rule.
+   */
+  lanSubnet?: string;
+}
+
+/**
+ * The subnets whose egress this firewall must translate.
+ *
+ * Every network that lives BEHIND this firewall, not just the data-plane tiers:
+ * a downstream firewall's egress interface is its LAN leg, so the same rule that
+ * carries a zone to the internet is the one that carries it to a host on the
+ * LAN. Anything the firewall fronts therefore needs translation to be reachable
+ * *at all*, not merely to reach the internet —
+ *
+ *   - the segmented tiers (dmz/app/secure),
+ *   - celilo's control plane, which is not a tier but must reach LAN services,
+ *   - registered trusted sources, e.g. the admin VPN's client subnet, whose
+ *     whole purpose is reaching things — including on the LAN.
+ *
+ * Minus the LAN itself, which is already routable there.
+ *
+ * An unmanaged LAN device replies to its own default gateway — the operator's
+ * ISP router — which knows nothing of these networks. Untranslated, the request
+ * arrives and the reply is dropped by a box celilo does not manage.
+ */
+export function subnetsNeedingTranslation(state: FirewallRenderState): string[] {
+  const subnets = new Set<string>((state.zoneTiers ?? []).map((tier) => tier.subnet));
+  if (state.controlPlaneSubnet) subnets.add(state.controlPlaneSubnet);
+  for (const subnet of state.trustedSubnets ?? []) subnets.add(subnet);
+  if (state.lanSubnet) subnets.delete(state.lanSubnet);
+  return [...subnets];
 }
 
 /** Strip the leading `-t nat ` that `buildDnatArgs` emits — inside an iptables-restore `*nat` section it's implicit. */
@@ -174,12 +213,14 @@ export function renderRuleset(forwards: PortForward[], state: FirewallRenderStat
       // one) — matches ensureEgressNat.
       natLines.push(`-A POSTROUTING -o ${state.externalIface.name} -j MASQUERADE`);
     } else {
-      // Downstream: no external edge. Scoped `-s <zone>` rather than a blanket
+      // Downstream: no external edge. Scoped `-s <subnet>` rather than a blanket
       // rule on the uplink, so traffic between LAN hosts crossing this firewall
-      // keeps its source (D1). A zone missing from `zoneTiers` gets no
+      // keeps its source (D1). Inter-zone traffic exits a ZONE interface, not
+      // this one, so it stays untranslated and the dmz resolver still sees each
+      // client's real zone (ISS-0156). A network missing from the set gets no
       // translation and no silent hole — `checkRenderedSet` reports it.
-      for (const tier of tiers) {
-        natLines.push(`-A POSTROUTING -s ${tier.subnet} -o ${egressIface} -j MASQUERADE`);
+      for (const subnet of subnetsNeedingTranslation(state)) {
+        natLines.push(`-A POSTROUTING -s ${subnet} -o ${egressIface} -j MASQUERADE`);
       }
     }
   }

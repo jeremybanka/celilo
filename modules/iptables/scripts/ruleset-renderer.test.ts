@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { buildDnatArgs, buildForwardArgs } from './iptables-rules';
-import { type FirewallRenderState, type PortForward, renderRuleset } from './ruleset-renderer';
+import {
+  type FirewallRenderState,
+  type PortForward,
+  renderRuleset,
+  subnetsNeedingTranslation,
+} from './ruleset-renderer';
 
 const EXT: FirewallRenderState = {
   natIp: '192.168.0.253',
@@ -107,6 +112,63 @@ describe('renderRuleset — egress translation (openspec/changes/firewall-conver
     const out = renderRuleset([], { ...UPSTREAM, zoneTiers: TIERS });
     expect(out).not.toContain('MASQUERADE');
     expect(out).not.toContain('-j ACCEPT\n-A FORWARD -o');
+  });
+
+  // On a downstream firewall the egress leg IS the LAN leg, so the rule that
+  // carries a network to the internet is the same rule that carries it to a
+  // host on the LAN. Translating only the data-plane tiers left the control
+  // plane and the admin VPN able to SEND to a LAN device and never be answered:
+  // the device replies to its own gateway — the operator's ISP router — which
+  // knows nothing of 10-space.
+  describe('every network behind the firewall, not just the tiers', () => {
+    const MGMT = '10.0.120.0/24';
+    const VPN = '10.255.255.0/24';
+    const LAN = '192.168.0.0/24';
+    const full: FirewallRenderState = {
+      ...DOWNSTREAM,
+      controlPlaneSubnet: MGMT,
+      trustedSubnets: [MGMT, VPN],
+      lanSubnet: LAN,
+    };
+
+    test('translates the control plane and a registered trusted source too', () => {
+      const out = renderRuleset([], full);
+      for (const subnet of [...TIERS.map((t) => t.subnet), MGMT, VPN]) {
+        expect(out).toContain(`-A POSTROUTING -s ${subnet} -o vlan192 -j MASQUERADE`);
+      }
+    });
+
+    test('never translates the LAN it egresses through', () => {
+      // A LAN host is already routable from the LAN; SNAT'ing it to the
+      // firewall would rewrite LAN-to-LAN traffic for nothing (D1).
+      expect(renderRuleset([], full)).not.toContain(`-A POSTROUTING -s ${LAN} -o vlan192`);
+    });
+
+    test('a subnet reachable by two routes is translated once', () => {
+      // The control plane arrives both as `controlPlaneSubnet` and (derived)
+      // in `trustedSubnets`; two identical MASQUERADE rules is a rendering bug.
+      const masq = renderRuleset([], full)
+        .split('\n')
+        .filter((l) => l.includes(`-s ${MGMT} `) && l.includes('MASQUERADE'));
+      expect(masq).toHaveLength(1);
+    });
+
+    test('subnetsNeedingTranslation is the exact set, so the checks can reuse it', () => {
+      expect(new Set(subnetsNeedingTranslation(full))).toEqual(
+        new Set([...TIERS.map((t) => t.subnet), MGMT, VPN]),
+      );
+    });
+
+    test('leaf firewalls are untouched — one blanket rule covers everything', () => {
+      const out = renderRuleset([], {
+        ...full,
+        externalIface: { name: 'eth0', ip: '100.100.0.100' },
+        egressIface: 'eth0',
+      });
+      expect(out.split('\n').filter((l) => l.includes('MASQUERADE'))).toEqual([
+        '-A POSTROUTING -o eth0 -j MASQUERADE',
+      ]);
+    });
   });
 });
 

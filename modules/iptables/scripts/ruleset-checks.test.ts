@@ -65,7 +65,10 @@ describe('checkRenderedSet — egress without translation', () => {
     expect(findings).toHaveLength(1);
     expect(findings[0].code).toBe('egress-without-translation');
     expect(findings[0].severity).toBe('error');
-    expect(findings[0].subnets).toEqual(TIERS.map((t) => t.subnet));
+    // Every network behind the firewall, control plane included — not just the
+    // data-plane tiers. On a downstream firewall the egress leg is the LAN leg,
+    // so an untranslated control plane cannot be answered by a LAN host either.
+    expect(new Set(findings[0].subnets)).toEqual(new Set([...TIERS.map((t) => t.subnet), MGMT]));
   });
 
   test('fires for the ONE zone a translation misses, naming only that subnet', () => {
@@ -80,10 +83,29 @@ describe('checkRenderedSet — egress without translation', () => {
     expect(findings[0].subnets).toEqual(['10.0.20.0/24']);
   });
 
-  test('fires when egress is permitted with no zone subnets configured at all', () => {
-    const state = { ...HEALTHY, zoneTiers: [] };
+  test('fires when egress is permitted and NO network behind the firewall is known', () => {
+    // Nothing to translate for, so the renderer emits no POSTROUTING at all and
+    // everything behind this firewall leaves un-SNAT'd. Reported rather than
+    // rendered as a silent hole.
+    const state = {
+      ...HEALTHY,
+      zoneTiers: [],
+      trustedSubnets: [],
+      controlPlaneSubnet: undefined,
+    };
     const findings = checkRenderedSet(renderRuleset([], state), state);
     expect(findings.map((f) => f.code)).toContain('egress-without-translation');
+  });
+
+  test('the control plane and a trusted source are translated, so neither is flagged', () => {
+    // The gap this closes: with only the tiers translated, 10.0.120.0/24 and the
+    // admin VPN could reach a LAN host and never be answered.
+    const state: FirewallRenderState = {
+      ...HEALTHY,
+      trustedSubnets: [MGMT, '10.255.255.0/24'],
+      lanSubnet: '192.168.0.0/24',
+    };
+    expect(checkRenderedSet(renderRuleset([], state), state)).toEqual([]);
   });
 });
 

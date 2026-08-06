@@ -15,6 +15,16 @@
 - [x] 2.3 Update the `externalIface` doc comment — "upstream does it" is the assumption that caused the outage and must not be restored by a later reader
       — rewritten to say the field selects WHICH translation is rendered, never WHETHER one is. `ensureEgressNat`'s log line carried the same claim and was corrected too.
 - [x] 2.4 Tests from 1.1/1.2 now pass; add a case with several zone subnets asserting one translation each
+- [x] 2.5 (ADDED — operator review of this change) Translate EVERY network behind the
+      firewall, not just the data-plane tiers: celilo's control plane and registered
+      trusted sources (the admin VPN) too, minus the LAN the firewall egresses through.
+      A downstream firewall's egress leg IS its LAN leg, so the rule that carries a
+      network to the internet is the same rule that carries it to a host on the LAN —
+      untranslated, `10.0.120.0/24` and `10.255.255.0/24` could reach a LAN device and
+      never be answered, because the device replies to the operator's ISP router, which
+      has no route to 10-space. Pure `subnetsNeedingTranslation(state)`, reused by
+      `checkRenderedSet` so a missing network refuses rather than rendering a silent
+      hole. Needs the new `lanSubnet` render input (see 7.2b).
 
 ## 3. Render-time completeness checks
 
@@ -69,10 +79,19 @@
 - [x] 7.1 `bunx tsc --noEmit` + `bunx biome check` clean; module unit tests pass
       — tsc clean; biome clean on the CI gate (`apps/celilo/src apps/wellspring/src`) and on every file this change touches. 133/133 iptables module tests, 29/29 `packages/capabilities/src/remote.test.ts`. Note: `bunx biome check modules packages` reports 37 PRE-EXISTING errors in files this change does not touch — CI has never linted those directories. Filed as celilo#582 rather than fixed here.
 - [ ] 7.2 Publish `@celilo/capabilities` (the `applyRenderedConfig` change) and republish **every** consuming module — a module runs the capability code it bundles (ISS-0104); shipping only `iptables` leaves the diff with no baseline
+- [ ] 7.2b **A THIRD delivery path, added by task 2.5.** The `lanSubnet` render input is
+      injected by `apps/celilo/src/hooks/capability-loader.ts` — that is `@celilo/cli`,
+      which reaches celilo-mgr by **.deb → apt**, not by the module registry and not by
+      npm. So this change needs all three: publish capabilities (7.2), republish the
+      module (7.3), AND build/publish the `.deb` + `apt upgrade` on celilo-mgr. Ship
+      only two and the firewall renders without `lanSubnet` — it still translates every
+      network behind it (the field is optional), but cannot exclude the LAN, costing one
+      no-op `-s <lan> -o <lan-leg>` rule. Degrades quietly rather than dangerously, but
+      it is drift.
 - [ ] 7.3 Republish the `iptables` module (renderer + converge changes); `module update` on celilo-mgr
 - [ ] 7.4 Render a **dry-run converge against the live fleet first** and read the output — `config.dryRun` already exists and would have shown the missing `POSTROUTING` line before the outage
 - [ ] 7.5 **Deploy `iptables` FIRST** — its converge renders the corrected set. The fleet is currently on hand-restored rules that any converge erases, so ordering is load-bearing
-- [ ] 7.6 Verify by real signal before deploying anything else: from a zone box, resolve and connect outbound; from the control plane, SSH into a box in each managed zone
+- [ ] 7.6 Verify by real signal before deploying anything else: from a zone box, resolve and connect outbound; from the control plane, SSH into a box in each managed zone. Since 2.5, also verify the two networks that are NOT data-plane tiers: from celilo-mgr (`10.0.120.0/24`) reach a host on the LAN, and from an admin VPN client (`10.255.255.0/24`) do the same — those paths were untranslated before this change and a tier-only test will not exercise them.
 - [ ] 7.7 Then `module deploy technitium` — re-registers its DNS ingress and backfills the internal records (celilo's ledger holds 28; technitium currently answers empty for every internal zone)
 - [ ] 7.8 Then `celilo module run-hook caddy on_install` — writes the real Caddyfile; verify `:443` and the public names return
 - [ ] 7.9 Remove the hand-added rules only after 7.6 passes, and confirm the rendered set still satisfies them

@@ -76,6 +76,11 @@ export interface FirewallConfig {
    */
   controlPlaneSubnet?: string;
   /**
+   * The LAN this firewall egresses through (`network.internal.subnet`). Excluded
+   * from egress translation — a LAN host is already routable there.
+   */
+  lanSubnet?: string;
+  /**
    * Apply a ruleset the safety checks would otherwise refuse, recording what it
    * removed (D4). An operator policy choice, not an internal control flag:
    * decommissioning a service or clearing manual cruft is a legitimate reason to
@@ -274,6 +279,7 @@ export function converge(
     zoneTiers: config.zoneTiers,
     trustedSubnets: config.trustedSubnets,
     controlPlaneSubnet: config.controlPlaneSubnet,
+    lanSubnet: config.lanSubnet,
   };
   const ruleset = renderRuleset(forwards, state);
   const findings = checkRenderedSet(ruleset, state);

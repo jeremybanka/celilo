@@ -16,7 +16,7 @@
  * correctly.
  */
 
-import type { FirewallRenderState } from './ruleset-renderer';
+import { type FirewallRenderState, subnetsNeedingTranslation } from './ruleset-renderer';
 
 export type FindingSeverity = 'error' | 'warning';
 
@@ -58,32 +58,32 @@ export function checkRenderedSet(rendered: string, state: FirewallRenderState): 
   // --- Permitted egress is translated egress ---
   if (egressIface && hasRule(rendered, `-A FORWARD -o ${egressIface} -j ACCEPT`)) {
     const blanket = hasRule(rendered, `-A POSTROUTING -o ${egressIface} -j MASQUERADE`);
+    // Checked against the same set the renderer translates — every network
+    // BEHIND this firewall, not just the data-plane tiers. On a downstream
+    // firewall the egress leg is the LAN leg, so an untranslated network is
+    // unreachable from the LAN too, not merely from the internet.
+    const needTranslation = subnetsNeedingTranslation(state);
     const untranslated = blanket
       ? []
-      : tiers
-          .filter(
-            (tier) =>
-              !hasRule(
-                rendered,
-                `-A POSTROUTING -s ${tier.subnet} -o ${egressIface} -j MASQUERADE`,
-              ),
-          )
-          .map((tier) => tier.subnet);
+      : needTranslation.filter(
+          (subnet) =>
+            !hasRule(rendered, `-A POSTROUTING -s ${subnet} -o ${egressIface} -j MASQUERADE`),
+        );
 
-    if (!blanket && tiers.length === 0) {
-      // Egress permitted, and not one zone known to translate for. Rendering
-      // this leaves every zone reaching the uplink with an un-SNAT'd source.
+    if (!blanket && needTranslation.length === 0) {
+      // Egress permitted, and not one network known to translate for. Rendering
+      // this leaves everything behind the firewall leaving un-SNAT'd.
       findings.push({
         code: 'egress-without-translation',
         severity: 'error',
-        message: `Egress is permitted out ${egressIface} but no zone subnets are configured, so no source translation was rendered — zone traffic would leave un-SNAT'd and never be answered.`,
+        message: `Egress is permitted out ${egressIface} but no networks behind this firewall are known, so no source translation was rendered — their traffic would leave un-SNAT'd and never be answered.`,
         subnets: [],
       });
     } else if (untranslated.length > 0) {
       findings.push({
         code: 'egress-without-translation',
         severity: 'error',
-        message: `Egress is permitted out ${egressIface} for ${untranslated.join(', ')} but no POSTROUTING translation covers them — their traffic would leave with un-SNAT'd sources and never be answered.`,
+        message: `Egress is permitted out ${egressIface} for ${untranslated.join(', ')} but no POSTROUTING translation covers them — their traffic would leave with un-SNAT'd sources and never be answered, by the internet OR by a host on the LAN.`,
         subnets: untranslated,
       });
     }
