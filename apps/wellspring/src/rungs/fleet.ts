@@ -43,13 +43,52 @@ export const DEFAULT_ENDPOINT = 'celilo-api@celilo-mgr';
 /** Where the last successful fetch is kept, so a broken network still reads. */
 export const CACHE_FILENAME = 'fleet-alerts.json';
 
+/**
+ * One alert as `celilo alerts list --json` reports it.
+ *
+ * Every field is optional because this is a foreign payload — celilo owns its
+ * shape, and a missing field must degrade what this rung SAYS, never fail the
+ * run. `target` used to be declared here and is gone: celilo never sent it and
+ * nothing read it, so it was a field that could only ever mislead the next
+ * person to write against this type.
+ */
 export interface FleetAlert {
   /** celilo's own alert key. Passed through untouched. */
   key?: string;
   severity?: string;
   message?: string;
-  target?: string;
+  /** True when celilo has explained this alert by another one. */
   suppressed?: boolean;
+}
+
+/** At most this many alerts are listed before the rest become a count. */
+export const ALERTS_SHOWN = 8;
+
+/**
+ * PURE — the alerts themselves, one per line.
+ *
+ * This rung used to report only how MANY alerts were firing, which is the one
+ * thing an operator cannot act on: "celilo is reporting 2 alert(s)" sends them
+ * to another tool to find out which two, and the answer was already in hand —
+ * fetched, counted, and thrown away. celilo's `message` is written to be read
+ * ("signal: no successful backup recorded (schedule: daily)"), so the whole
+ * job here is to stop discarding it.
+ *
+ * ponytail: the message and the severity, not the escalation policy, the step,
+ * or who acked it. Those are celilo's own surface to render; this is a
+ * NETWORK diagnostic saying "not you, and here is where to go look".
+ */
+export function describeAlerts(alerts: readonly FleetAlert[]): string[] {
+  const lines = alerts.slice(0, ALERTS_SHOWN).map((alert) => {
+    // The key is the fallback rather than the message, because an alert with
+    // neither is still worth naming — silence would under-report the count
+    // stated one line above it.
+    const what = alert.message?.trim() || alert.key || 'an alert with no message';
+    return alert.severity ? `  [${alert.severity}] ${what}` : `  ${what}`;
+  });
+  const hidden = alerts.length - lines.length;
+  if (hidden > 0) lines.push(`  …and ${hidden} more — \`celilo alerts list\``);
+  return lines;
 }
 
 export interface FleetCache {
@@ -234,7 +273,17 @@ export async function fleetRung(
   // the past, and saying otherwise would let a week-old cache read as a live
   // all-clear.
   const reachable = fresh !== null;
-  const firing = (alerts ?? []).filter((a) => a.suppressed !== true).length > 0;
+  // The alerts celilo is NOT already explaining by another one. Counted and
+  // listed from the same array, so the number in the title and the lines
+  // beneath it can never describe different sets — the title used to count
+  // every alert including the suppressed ones while the verdict used only
+  // these, so "reporting 5 alert(s)" could sit above two real problems.
+  const live = (alerts ?? []).filter((a) => a.suppressed !== true);
+  const firing = live.length > 0;
+  const suppressedNote =
+    (alerts ?? []).length > live.length
+      ? ` celilo is also explaining ${(alerts ?? []).length - live.length} other alert(s) by these.`
+      : '';
 
   // The lowest failing rung BELOW the fleet — the fleet rung must not treat
   // its own finding as the local failure it is interpreting.
@@ -251,8 +300,12 @@ export async function fleetRung(
           rung: RUNG,
           key,
           severity: 'warn',
-          title: `Every local rung passes and celilo is reporting ${(alerts ?? []).length} alert(s) — the problem is the fleet, not this machine`,
-          detail: `Nothing on this machine is failing, and celilo's own monitors are firing.${age} Stop looking here.`,
+          title: `Every local rung passes and celilo is reporting ${live.length} alert(s) — the problem is the fleet, not this machine`,
+          detail: [
+            `Nothing on this machine is failing, and celilo's own monitors are firing.${age}${suppressedNote}`,
+            ...describeAlerts(live),
+            'Stop looking here — these are on the fleet.',
+          ].join('\n'),
         }),
       ];
     case 'application-not-network':
@@ -272,7 +325,11 @@ export async function fleetRung(
           key,
           severity: 'info',
           title: 'celilo has alerts firing, but fix the local rung first',
-          detail: `${localRoot?.rung} is failing on this machine, so what celilo reports cannot be trusted from here — you cannot trust what you cannot reach.${age} Fix "${localRoot?.title}" first, then re-run.`,
+          detail: [
+            `${localRoot?.rung} is failing on this machine, so what celilo reports cannot be trusted from here — you cannot trust what you cannot reach.${age} Fix "${localRoot?.title}" first, then re-run.`,
+            'What celilo was reporting, for when you get back to it:',
+            ...describeAlerts(live),
+          ].join('\n'),
         }),
       ];
     case 'you-or-the-path':

@@ -15,9 +15,11 @@ import { Deadline } from '../exec';
 import { type Finding, finding, findingKey } from '../findings';
 import { fakeRunner } from '../test-support';
 import {
+  ALERTS_SHOWN,
   FLEET_COMMAND,
   type FleetCache,
   describeAge,
+  describeAlerts,
   endpointHost,
   fleetRung,
   fleetVerdict,
@@ -190,6 +192,76 @@ describe('the rung in use', () => {
     // would make the fleet look worse than celilo itself thinks it is.
     const findings = await fleetRung([localOk], deps('[{"key":"x","suppressed":true}]'));
     expect(findings[0]?.title).toContain('celilo is quiet');
+  });
+});
+
+describe('it reports WHICH alerts, not how many', () => {
+  // A count is the one thing an operator cannot act on. "celilo is reporting 2
+  // alert(s)" sends them to another tool to find out which two — and the answer
+  // was already fetched, counted, and thrown away.
+  const REAL = [
+    {
+      key: 'builtin:backups/module:signal',
+      severity: 'critical',
+      message: 'signal: no successful backup recorded (schedule: daily)',
+      suppressed: false,
+    },
+    {
+      key: 'module:tango-nexus/check:page',
+      severity: 'critical',
+      message: 'https://tangonexus.com/nexus/ returned 404',
+      suppressed: false,
+    },
+  ];
+
+  test('each alert is named, with its severity', () => {
+    const lines = describeAlerts(REAL);
+    expect(lines).toEqual([
+      '  [critical] signal: no successful backup recorded (schedule: daily)',
+      '  [critical] https://tangonexus.com/nexus/ returned 404',
+    ]);
+  });
+
+  test('an alert with no message falls back to its key rather than vanishing', () => {
+    // Silence would under-report the count stated one line above it.
+    expect(describeAlerts([{ key: 'builtin:disk/module:x' }])).toEqual(['  builtin:disk/module:x']);
+    expect(describeAlerts([{}])).toEqual(['  an alert with no message']);
+  });
+
+  test('a long list is capped, and says how many it did not show', () => {
+    const many = Array.from({ length: ALERTS_SHOWN + 3 }, (_, i) => ({ message: `alert ${i}` }));
+    const lines = describeAlerts(many);
+    expect(lines).toHaveLength(ALERTS_SHOWN + 1);
+    expect(lines.at(-1)).toContain('…and 3 more');
+  });
+
+  test('the fleet finding carries them, so no second tool is needed', async () => {
+    const findings = await fleetRung([localOk], deps(JSON.stringify(REAL)));
+    expect(findings[0]?.title).toContain('2 alert(s)');
+    expect(findings[0]?.detail).toContain('no successful backup recorded');
+    expect(findings[0]?.detail).toContain('returned 404');
+  });
+
+  test('the count and the list describe the SAME set', async () => {
+    // The title counted every alert including celilo's own suppressed ones,
+    // while the verdict used only the unsuppressed — so "3 alert(s)" could sit
+    // above one real problem.
+    const findings = await fleetRung(
+      [localOk],
+      deps(JSON.stringify([...REAL, { key: 'explained', suppressed: true }])),
+    );
+    expect(findings[0]?.title).toContain('2 alert(s)');
+    expect(findings[0]?.detail).not.toContain('explained\n');
+    // The suppressed one is accounted for, not silently dropped.
+    expect(findings[0]?.detail).toContain('1 other alert(s)');
+  });
+
+  test('they are listed even when a local rung must be fixed first', async () => {
+    // Still not the headline — but an operator who fixes the local fault should
+    // not have to re-run to find out what was waiting behind it.
+    const findings = await fleetRung([localFault], deps(JSON.stringify(REAL)));
+    expect(findings[0]?.title).toContain('fix the local rung first');
+    expect(findings[0]?.detail).toContain('returned 404');
   });
 });
 
