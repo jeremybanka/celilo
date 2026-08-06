@@ -84,6 +84,49 @@ function localApiServe(principal: string): (dest: string) => RemoteTransport {
   };
 }
 
+/** Poll until a question with this key is unanswered, or fail loudly. */
+async function waitForUnanswered(key: string, timeoutMs = 20_000): Promise<UnansweredInterview> {
+  const deadline = Date.now() + timeoutMs;
+  let seen: string[] = [];
+  while (Date.now() < deadline) {
+    const listed = await handleEventsListUnanswered([], {});
+    if (listed.success) {
+      const rows = listed.data as UnansweredInterview[];
+      seen = rows.map((r) => r.key);
+      const row = rows.find((r) => r.key === key);
+      if (row) return row;
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error(`"${key}" never went unanswered within ${timeoutMs}ms (saw: ${seen.join(', ')})`);
+}
+
+/** Poll until the question is attributed to its session, or fail loudly. */
+async function waitForCorrelation(
+  key: string,
+  sessionId: string,
+  timeoutMs = 20_000,
+): Promise<UnansweredInterview> {
+  const deadline = Date.now() + timeoutMs;
+  let last: UnansweredInterview | null = null;
+  while (Date.now() < deadline) {
+    const listed = await handleEventsListUnanswered([], {});
+    if (listed.success) {
+      const rows = listed.data as UnansweredInterview[];
+      const row = rows.find((r) => r.key === key);
+      if (row) {
+        last = row;
+        if (row.sessionId === sessionId) return row;
+      }
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error(
+    `"${key}" never correlated to session ${sessionId} within ${timeoutMs}ms ` +
+      `(last sessionId: ${last ? String(last.sessionId) : 'row absent'})`,
+  );
+}
+
 beforeEach(async () => {
   ctx = await setupIntegrationTest();
   // The in-process `events` handlers resolve their paths from the env, same as
@@ -217,4 +260,51 @@ test('attach is denied to a principal that does not own the session', async () =
 
   // Leave nothing parked behind.
   await handleEventsReply([blocked.eventId, 'false'], {});
+}, 60_000);
+
+/**
+ * The multi-question case, which is the common one and which a single-question
+ * test cannot reach.
+ *
+ * After a detached command is answered and moves on, it is waiting on a
+ * *different* event. Nothing is attached to send an `unanswerable`, so the only
+ * thing that can re-park the session is the server noticing it has nobody to
+ * ask. Until it does, the session record still names the previous, already
+ * answered question — which hides the live question from `list-unanswered` and
+ * aims the TTL reaper at a decided question, so the reaper retires the session
+ * while the child is alive and still blocked.
+ *
+ * WATCHED RED: with the `!live.clientAttached` branch in serve.ts's `ask`
+ * returning without parking (as it did), this fails at the `sessionId` assertion
+ * below — the second question is real and listed, but orphaned, `sessionId: null`.
+ */
+test('a detached command re-parks on its NEXT question, still correlated to its session', async () => {
+  grant('tester', '*');
+
+  const blocked = await runRemoteClient('ignored', ['storage', 'add', 'local'], {
+    openTransport: localApiServe('tester'),
+    out: DISCARD,
+    onBlocked: 'return',
+  });
+
+  expect(blocked.status).toBe('blocked');
+  if (blocked.status !== 'blocked') throw new Error('expected a blocked outcome');
+  expect(blocked.key).toBe('storage-add:local.name');
+
+  const first = await waitForUnanswered('storage-add:local.name');
+  expect(first.sessionId).toBe(blocked.sessionId);
+
+  // Answer out-of-band. The client that asked is gone.
+  (await handleEventsReply([blocked.eventId, '"e2e-store"'], {})).success;
+
+  // It resumes with nobody attached and asks the next question — which must be
+  // attributed to the same session, not orphaned.
+  const second = await waitForUnanswered('storage-add:local.path');
+  expect(second.eventId).not.toBe(Number(blocked.eventId));
+  const correlated = await waitForCorrelation('storage-add:local.path', blocked.sessionId);
+  expect(correlated.sessionId).toBe(blocked.sessionId);
+
+  // And the session record now names the question actually being waited on, so
+  // the reaper would abandon the right thing.
+  expect(second.question).toBeTruthy();
 }, 60_000);

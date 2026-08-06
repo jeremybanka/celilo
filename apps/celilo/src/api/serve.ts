@@ -216,7 +216,21 @@ export async function apiServeMode(principal: string): Promise<void> {
   const ask = (interview: WireInterview): Promise<unknown> =>
     new Promise((resolve, reject) => {
       pendingAnswers.set(interview.id, { resolve, reject, interview });
-      if (!live.clientAttached) return; // Nobody to ask — it stays parked.
+      if (!live.clientAttached) {
+        // Nobody to ask. Re-park on THIS question: a detached command that was
+        // answered and moved on is now waiting on a *different* event, and a
+        // record still naming the previous one is actively wrong — it hides the
+        // live question from `events list-unanswered`, and it aims the TTL
+        // reaper at a question that was already decided, so the reaper retires
+        // the session while the child is still alive and blocked.
+        live.session?.park({
+          eventId: interview.id,
+          eventType: EVENT_TYPES.interviewRequired(interview.scope, interview.key),
+          question: interview.message,
+          questionKey: `${interview.scope}.${interview.key}`,
+        });
+        return;
+      }
       send({
         type: 'interview',
         id: interview.id,
@@ -345,6 +359,5 @@ export async function apiServeMode(principal: string): Promise<void> {
   // command finishes or the reaper abandons it.
   live.clientAttached = false;
   if (commandRunning) await commandRunning;
-
   process.exit(0);
 }
