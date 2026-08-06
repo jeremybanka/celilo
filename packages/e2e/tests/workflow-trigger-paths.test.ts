@@ -73,6 +73,22 @@ function extractTriggerPaths(yaml: string): string[] {
   return out;
 }
 
+/** The filter keys under one event in an `on:` block (`paths:`, `branches:`, …). */
+function eventFilters(trigger: string, event: string): string[] {
+  const lines = trigger.split('\n');
+  const start = lines.findIndex((l) => new RegExp(`^ {2}${event}:`).test(l));
+  if (start === -1) return [];
+  const found: string[] = [];
+  for (const line of lines.slice(start + 1)) {
+    const indent = line.length - line.trimStart().length;
+    if (line.trim() === '' || line.trim().startsWith('#')) continue;
+    if (indent <= 2) break; // next event
+    const key = line.trim().match(/^(paths|branches|tags)(-ignore)?:/);
+    if (key) found.push(key[0].replace(':', ''));
+  }
+  return found;
+}
+
 /** The `on:` block only — so a `push:` key inside a job can't be mistaken for a trigger. */
 function triggerBlock(yaml: string): string {
   const body = yaml.split(/^on:\s*$/m)[1];
@@ -97,11 +113,21 @@ describe('workflow trigger paths are not stale', () => {
     });
   }
 
-  test('the linter actually sees at least one workflow with paths (self-check)', () => {
-    const withPaths = workflowFiles().filter(
-      (f) => extractTriggerPaths(readFileSync(f, 'utf-8')).length > 0,
-    );
-    expect(withPaths.length).toBeGreaterThan(0);
+  // Self-check against a fixture, not against the repo's current workflows.
+  // It used to require that SOME workflow had a `paths:` filter, which was true
+  // only because `npm-consumer-smoke.yml` had one — and that filter was itself a
+  // defect (celilo#603), so removing it turned this red. What the self-check is
+  // actually for is proving the extractor isn't silently returning nothing; a
+  // fixture proves that whether or not any workflow currently uses `paths:`.
+  test('the linter can actually extract paths (self-check)', () => {
+    const fixture = [
+      'on:',
+      '  push:',
+      '    paths:',
+      '      - "packages/e2e/**"',
+      '      - "x.ts"',
+    ].join('\n');
+    expect(extractTriggerPaths(fixture)).toEqual(['packages/e2e/**', 'x.ts']);
   });
 });
 
@@ -133,4 +159,48 @@ describe('no workflow runs twice per push', () => {
     );
     expect(withPush.length).toBeGreaterThan(0);
   });
+});
+
+/**
+ * A REQUIRED status check whose workflow is trigger-filtered is not a gate.
+ *
+ * `npm-consumer-smoke` was `on.push.paths`-filtered while `npm-consumer-smoke*`
+ * was a required context. A push touching none of those paths created no run,
+ * so the context posted no status — and a required context that never reports
+ * can never be satisfied. Most PRs were blocked on a check that was never going
+ * to run, and on those same PRs the "required" check enforced nothing
+ * (celilo#603).
+ *
+ * KNOWN LIMITATION, stated because a silent one would be the same defect again:
+ * this list mirrors branch protection by hand, and nothing makes them agree.
+ * Forgejo does not expose required contexts without an admin token. If you
+ * change the required checks at
+ * https://git.celilo.computer/celilo/celilo/settings/branches, change this too.
+ * A required context is `<workflow name> / <job id> (<event>)`.
+ */
+const REQUIRED_CONTEXTS = [
+  { context: 'ci / validate (pull_request)', file: 'ci.yml', event: 'pull_request' },
+  {
+    context: 'changeset-check / require-changeset (pull_request)',
+    file: 'changeset-check.yml',
+    event: 'pull_request',
+  },
+  { context: 'npm-consumer-smoke*', file: 'npm-consumer-smoke.yml', event: 'push' },
+];
+
+describe('every required status check always reports', () => {
+  for (const { context, file, event } of REQUIRED_CONTEXTS) {
+    test(`${context}: its ${event} trigger is unfiltered`, () => {
+      const path = join(WORKFLOW_DIR, file);
+      expect(existsSync(path), `${file} does not exist — required check cannot report`).toBe(true);
+      const trigger = triggerBlock(readFileSync(path, 'utf-8'));
+      expect(
+        new RegExp(`^ {2}${event}:`, 'm').test(trigger),
+        `${file} has no ${event} trigger`,
+      ).toBe(true);
+      // A filter here means some pushes/PRs produce no run, hence no status,
+      // hence a required context that can never go green.
+      expect(eventFilters(trigger, event)).toEqual([]);
+    });
+  }
 });
