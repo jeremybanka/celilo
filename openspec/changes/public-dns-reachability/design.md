@@ -322,6 +322,79 @@ that table anyway; both are strictly better than the current overwrite.
 
 ---
 
+## D6 — What the test suite can and cannot see here
+
+This one changed my view of the whole change, so it is written up rather than
+assumed.
+
+**F. The e2e recurrence gate for this exact bug already exists, and it is good.**
+`modules/celilo-website/e2e/website-deploy-new-hostname.test.ts` stages 4–5
+assert that a registration is published *without* a caller-supplied IP (ledger
+reads `auto`, not a literal), then **move the firewall's WAN address**
+(`100.100.0.150`), fire the real `refresh_registrations` hook the dispatcher
+fires on `timer.tick.15m`, and assert the public record follows, that the repaired
+answer is still a public address, and that the ledger stays `auto` — with a
+comment explaining that a refresh which "helpfully" wrote the detected address
+back would convert a self-healing row into the stale kind.
+
+Its header already describes this defect in full, including a prior instance:
+`git-ssh.git.celilo.computer` pinned to an address that answered nothing for 33
+days, republished ~3,100 times, every one reported successful.
+
+**So the fix shipped, the gate shipped, and the fleet went dark anyway nine days
+later on five other names.** That is the most useful fact in this document.
+
+**F. Why the gate could not catch it.** It proves the *forward* invariant: a row
+created by the current code is `auto` and self-heals. The production failure was
+in rows created by the *previous* code. e2e always starts from a fresh database,
+so it can only ever contain rows the code under test wrote — it is structurally
+incapable of holding a legacy row.
+
+Generalised, and worth keeping:
+
+> **A suite that always starts from an empty database cannot see a defect whose
+> trigger is pre-existing state.** A gate that proves the forward path says
+> nothing about the installed base. Those need different gates, and "we fixed it
+> and added a test" is not evidence the fleet is clean.
+
+This is why the migration (tasks §1.3) is the highest-value item in the change
+and not the boring bit at the end. Everything else here is about making the next
+instance visible; the migration is the only task that addresses the instances
+already armed.
+
+**F. The current unit test asserts the bug is correct behaviour.**
+`modules/namecheap/scripts/refresh-registrations.test.ts:28` — *"re-sends every
+registration with its stored ip"* — passes today and will keep passing. It is not
+a bad test; it faithfully pins what the code was asked to do. Under D1 it has to
+invert, and that inversion is the cheapest, sharpest signal in the change: if it
+does not change, D1 did not land.
+
+### Where each gate belongs (J)
+
+| what breaks | gate | why there |
+|---|---|---|
+| refresh re-asserts a stored value | unit — invert `refresh-registrations.test.ts:28` | pure function over injected deps, no network |
+| legacy rows survive the upgrade | **migration test against a fixture DB** | e2e cannot express "a row written by an older celilo" |
+| a WAN move is not followed | e2e — already covered, stages 4–5 | needs the real topology; do not duplicate it |
+| a served hostname's public record diverges | e2e — new, extends the same file | the rig models authoritative public DNS faithfully |
+| the check's resolver is the fleet's own | unit | the original bug, one layer up — assert the resolver is not the fleet's |
+
+**The one that needs an explicit carve-out.** An e2e proving the *legacy* case
+must seed a ledger row in the shape an older celilo wrote — and "pre-seeding the
+celilo DB" is a named prohibited cheat in CLAUDE.md. The prohibition is aimed at
+using a seeded row to *skip deploying a provider module*, which hides
+capability-discovery bugs. Here the seeded row **is the system under test**: it
+represents an artifact of a previous version, which is exactly the state no
+amount of deploying can produce. I think that is a legitimate distinction and not
+a rationalisation, but it is the kind of argument that should be made in the open
+rather than discovered in a diff — so it is flagged here, and the alternative
+(migration test at the unit layer, no e2e for the legacy case) is a perfectly
+respectable answer if you disagree.
+
+**J. What I would not add.** A second e2e that moves the WAN address. Stage 5
+already does it, at 180s, and duplicating it buys nothing. The new e2e coverage
+should extend that file's existing stages rather than start a new topology.
+
 ## What I deliberately did not design
 
 - **The internal split-horizon view.** It is correct and load-bearing (in-zone

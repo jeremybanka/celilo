@@ -1,6 +1,11 @@
 ## Status
 
-**Proposed, NOT approved, not started (0/16).** Archive candidate: **NO**.
+**Proposed, NOT approved, not started (0/22).** Archive candidate: **NO**.
+
+§0's two items are checked because they are *findings*, not work: the defect is
+already pinned as correct behaviour by a unit test, and an e2e gate for this
+exact failure already exists and passed throughout the outage. Read design.md D6
+before starting anything — it is why the task list is shaped this way.
 
 Design work only — the branch that produced this touched no production state.
 Task sizing below assumes D1=1B, D2=2B+2D, D3=3B. **If the operator picks
@@ -16,11 +21,19 @@ not part of this work.
 
 ## 0. Prove the mechanism before changing it
 
-- [ ] 0.1 Unit test that pins the defect: a `refreshRegistrations` over a row with
-      a stored `ip` sends that `ip`, and therefore republishes a stale address
-      after the external address has moved. This test should FAIL after §1 —
-      it exists to make the current behaviour explicit first, then be inverted.
-- [ ] 0.2 Confirm no other consumer relies on the stored value being re-sent.
+- [x] 0.1 **The defect is already pinned as correct behaviour** —
+      `modules/namecheap/scripts/refresh-registrations.test.ts:28`, *"re-sends
+      every registration with its stored ip"*, passes today. No new test is
+      needed to establish the current behaviour; §1 must **invert** this one.
+      If it does not change, D1 did not land.
+- [x] 0.2 **The e2e gate already exists and is good** —
+      `modules/celilo-website/e2e/website-deploy-new-hostname.test.ts` stages 4–5
+      move the firewall WAN address, fire the real `refresh_registrations` hook,
+      and assert the record follows and the ledger stays `auto`. Do **not** write
+      a second WAN-move e2e; extend this file (§4). Read design.md D6 before
+      touching it — the reason it passed throughout a nine-day outage is the
+      load-bearing insight of this change.
+- [ ] 0.3 Confirm no other consumer relies on the stored value being re-sent.
       Known callers passing `ip`: `npm-cache-node/scripts/setup.ts:167`. Grep
       `registerHost(` across `modules/` and record the full list in the PR — D1's
       cost depends entirely on that count.
@@ -35,8 +48,13 @@ not part of this work.
       Intent was never recorded, so no row can be proven a deliberate pin, and a
       wrongly-cleared pin self-corrects in one deploy while a preserved wrong pin
       is permanent (design.md D1)
-- [ ] 1.4 Migration test on a fixture DB containing a pre-#464-shaped row
-- [ ] 1.5 Update `openspec/specs/dns-registrar/spec.md` from the delta
+- [ ] 1.4 **Migration test against a fixture DB containing a pre-#464-shaped row.**
+      This is the gate for the class that actually bit us — e2e starts from an
+      empty database and therefore cannot express "a row written by an older
+      celilo" (design.md D6). Highest-value test in the change
+- [ ] 1.5 Invert `refresh-registrations.test.ts:28` and its siblings at :53/:63 —
+      they are the sharpest signal that §1.2 landed
+- [ ] 1.6 Update `openspec/specs/dns-registrar/spec.md` from the delta
 
 ## 2. The public-vantage check (D2)
 
@@ -68,16 +86,44 @@ not part of this work.
 - [ ] 3.3 Record the decision per apex-owning module. Event-bus interview, never
       a stdin prompt (CLAUDE.md). Only if D3=3C
 
-## 4. Recurrence gate
+## 4. Recurrence gates
 
-- [ ] 4.1 The gate #626 asks for: something fails when a served hostname's public
-      A record does not match the fleet's current external address. §2 is that
-      gate at runtime — this task is the test that proves the gate itself works,
-      by feeding the check a divergent record and asserting it produces a finding
-- [ ] 4.2 e2e: the simulator already models this faithfully (public authoritative
-      DNS, a resolver, a firewall). A test that moves the simulated external
-      address and asserts the fleet's public records follow, and that a frozen
-      record is reported. Do not weaken any simulator rule to make it pass
+Read design.md D6 first — it lays out which layer each gate belongs at and why
+the existing e2e gate passed throughout the outage.
+
+- [ ] 4.1 The gate #626 asks for, at the unit layer: feed `auditPublicDns` a
+      divergent record and assert it produces a finding. Pure function over an
+      injected probe, no network
+- [ ] 4.2 Assert the check's resolver is **not** the fleet's. This is the
+      original bug one layer up: a `public_dns` check that quietly uses the
+      default resolver would pass forever, exactly like caddy's `dig` does today
+- [ ] 4.3 e2e — **extend** `website-deploy-new-hostname.test.ts`, do not start a
+      new file. Stage 5 already moves the WAN address (180s); a new stage after
+      it can assert the `public_dns` check *reports* a divergence rather than
+      only that the record self-heals. Reuses the topology and the fault
+      injection already there
+- [ ] 4.4 e2e for the legacy case — **only if** the carve-out in design.md D6 is
+      accepted. It requires seeding a ledger row in the shape an older celilo
+      wrote, which is adjacent to CLAUDE.md's prohibition on pre-seeding the
+      celilo DB. The argument for it: the seeded row *is* the system under test,
+      not a shortcut past deploying a provider. Skip this and rely on §1.4 if the
+      operator would rather not blur that line — say which, in the PR
+- [ ] 4.5 Do not weaken any simulator rule to make any of the above pass. The
+      DDNS simulator already honours `ip=` when given and does real source-IP
+      detection when omitted (`packages/e2e/simulators/namecheap-ddns/server.ts`),
+      so this defect is faithfully reproducible as-is
+
+### Running them
+
+- The refresh change lands in `modules/namecheap/scripts/` — module TypeScript,
+  so `cele2e build-infra` is **not** required for it. It **is** required if
+  `packages/e2e/simulators/`, `config/` or `docker/` are touched, or for any
+  `@celilo/cli` change that install.sh fetches (§2 is cli code — assume rebuild)
+- Targeted run while iterating: `cele2e run website-deploy-new-hostname`. Poll
+  `cele2e status --json` first (exit 3 = busy); iterate against a `--keep` stack
+  rather than re-firing
+- `cele2e run --all` before merge — §1 changes a path every fronted module
+  depends on
 
 ## 5. Attribution (D5 — small, independent)
 

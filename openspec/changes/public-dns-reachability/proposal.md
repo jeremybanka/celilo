@@ -67,6 +67,26 @@ the `natIp`, so the internal answer must differ. The defect is that celilo has n
 notion of a check whose vantage point is *outside*, and no rule preventing an
 on-fleet resolver from being mistaken for one.
 
+### And the gate for this already existed
+
+`modules/celilo-website/e2e/website-deploy-new-hostname.test.ts` stages 4–5 move
+the firewall's WAN address, fire the real `refresh_registrations` hook, and
+assert the public record follows and the ledger stays `auto`. Its header
+describes this defect precisely, including a prior instance —
+`git-ssh.git.celilo.computer` pinned to a dead address for 33 days, republished
+~3,100 times, every one reported successful.
+
+The fix shipped, the gate shipped, and the fleet went dark anyway.
+
+The gate proves the *forward* invariant: a row written by the current code is
+`auto` and self-heals. The failure was in rows written by the previous code, and
+e2e always starts from an empty database — it cannot hold a legacy row. A suite
+that starts clean cannot see a defect whose trigger is pre-existing state, so a
+green gate said nothing about the installed base. That is why the migration is
+the highest-value task in this change and not the tidying at the end, and it is
+the strongest argument against any option here that fixes the write path without
+sweeping what the old write path left behind. See `design.md` D6.
+
 ### The gap: nobody ever decided what `www` means
 
 Four apex domains the fleet serves (`peterbanka.org`, `dj-incarnadine.org`,
