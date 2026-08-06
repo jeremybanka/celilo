@@ -71,10 +71,25 @@ function probePathsFromNestedGitignores(): string[] {
   return [...new Set(probes)];
 }
 
+/**
+ * The highest ancestor of `path` that does not exist yet — i.e. the topmost
+ * thing `mkdirSync(..., {recursive: true})` is about to create, and so the
+ * thing cleanup has to remove. Removing only the probe FILE leaves the
+ * directories behind in everyone's working tree after every `bun test`.
+ */
+function topmostMissingAncestor(relPath: string): string {
+  let candidate = relPath;
+  for (let dir = dirname(relPath); dir !== '.' && dir !== ''; dir = dirname(dir)) {
+    if (existsSync(join(REPO_ROOT, dir))) break;
+    candidate = dir;
+  }
+  return candidate;
+}
+
 const created: string[] = [];
 
 afterAll(() => {
-  for (const path of created) rmSync(join(REPO_ROOT, path), { force: true });
+  for (const path of created) rmSync(join(REPO_ROOT, path), { recursive: true, force: true });
 });
 
 test('biome ignores every generated path declared in a nested .gitignore', () => {
@@ -84,9 +99,9 @@ test('biome ignores every generated path declared in a nested .gitignore', () =>
   for (const probe of probes) {
     const abs = join(REPO_ROOT, probe);
     if (existsSync(abs)) continue; // the real artifact is here; it probes itself
+    created.push(topmostMissingAncestor(probe)); // before mkdir, while it is still missing
     mkdirSync(dirname(abs), { recursive: true });
     writeFileSync(abs, DEFINITELY_BROKEN);
-    created.push(probe);
   }
 
   // `--max-diagnostics` because biome stops printing after 20 by default, and
