@@ -13,6 +13,9 @@ let nextId = 1;
 let scheduledCount = 0;
 let drawCalls = 0;
 const filledText: string[] = [];
+type FillTextCall = { text: string; x: number; y: number; align: string; font: string };
+const fillTextArgs: FillTextCall[] = [];
+let measureTextWidth: ((text: string, font: string) => number) | undefined;
 let mediaMatches = false;
 
 function fakeContext(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
@@ -46,13 +49,21 @@ function fakeContext(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
     fillRect: draw,
     strokeRect: draw,
     clearRect: noop,
-    fillText: (t: string) => {
+    fillText: (t: string, x?: number, y?: number) => {
       filledText.push(String(t));
+      fillTextArgs.push({
+        text: String(t),
+        x: Number(x),
+        y: Number(y),
+        align: String(ctx.textAlign),
+        font: String(ctx.font),
+      });
       return draw();
     },
     strokeText: draw,
     putImageData: draw,
-    measureText: () => ({ width: 10 }) as TextMetrics,
+    measureText: (t: string) =>
+      ({ width: measureTextWidth ? measureTextWidth(t, String(ctx.font)) : 10 }) as TextMetrics,
     getImageData: (_x: number, _y: number, w: number, h: number) => ({
       data: new Uint8ClampedArray(w * h * 4),
       width: w,
@@ -67,13 +78,17 @@ function fakeContext(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
   return ctx as unknown as CanvasRenderingContext2D;
 }
 
-export function installDom(opts: { reducedMotion?: boolean } = {}): void {
+export function installDom(
+  opts: { reducedMotion?: boolean; measureTextWidth?: (text: string, font: string) => number } = {},
+): void {
   GlobalRegistrator.register();
   frames = new Map();
   nextId = 1;
   scheduledCount = 0;
   drawCalls = 0;
   filledText.length = 0;
+  fillTextArgs.length = 0;
+  measureTextWidth = opts.measureTextWidth;
   mediaMatches = opts.reducedMotion ?? false;
 
   // biome-ignore lint/suspicious/noExplicitAny: patching test globals
@@ -145,4 +160,6 @@ export const rafScheduled = (): number => scheduledCount;
 export const drawCallCount = (): number => drawCalls;
 /** every string handed to fillText since installDom() — lets a test assert what was stamped */
 export const filledTexts = (): string[] => [...filledText];
+/** full fillText calls (position, textAlign, font at call time) — for placement tests */
+export const fillTextCalls = (): FillTextCall[] => [...fillTextArgs];
 export const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));

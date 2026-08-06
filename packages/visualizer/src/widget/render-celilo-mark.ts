@@ -122,6 +122,7 @@ export function renderCeliloMark(
       intensity: () => (pulse ? (pulse as PulseOptions).intensity : 0),
       density: () => (pulse ? (pulse as PulseOptions).density : 0),
       color: () => (pulse ? (pulse as PulseOptions).color : '#ffffff'),
+      laneFraction: () => (pulse ? ((pulse as PulseOptions).laneFraction ?? 1) : 1),
       flicker: () => (flicker ? (flicker as FlickerOptions).amount : 0),
       flickerSpeed: () => (flicker ? (flicker as FlickerOptions).speed : 1),
     });
@@ -159,6 +160,8 @@ export function renderCeliloMark(
       H,
       opts.font || 'sans-serif',
       opts.fontWeight,
+      opts.textInsetX,
+      opts.textFitWidth,
     );
     const base = makeImage(W, H, opts.palette.board);
     drawObstacleMask(base, mask, W, H, opts.obstacleOpacity, opts.palette);

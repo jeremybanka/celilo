@@ -18,14 +18,18 @@ export async function ensureFontLoaded(font: string, weight: number): Promise<vo
   }
 }
 
-// Render `text` centered and sized to fill a `W`x`H` board, returning a
-// Uint8Array mask (1 = glyph pixel, 0 = background).
+// Render `text` sized to fill a `W`x`H` board, returning a Uint8Array mask
+// (1 = glyph pixel, 0 = background). Centered by default; `insetX` left-aligns
+// the word at that x instead, and `fitW` overrides the width the word is
+// shrunk to fit (defaults to the space that placement leaves available).
 export function buildTextMask(
   text: string,
   W: number,
   H: number,
   font: string,
   weight: number,
+  insetX?: number,
+  fitW?: number,
 ): Uint8Array {
   const off = document.createElement('canvas');
   off.width = W;
@@ -35,17 +39,18 @@ export function buildTextMask(
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = '#fff';
-  ctx.textAlign = 'center';
+  ctx.textAlign = insetX == null ? 'center' : 'left';
   ctx.textBaseline = 'middle';
   // chosen weight + family (falls back to sans-serif if the font isn't installed).
   const fam = `${weight} ${'$'}px "${font}", sans-serif`;
+  const maxW = fitW ?? (insetX == null ? W * 0.92 : (W - insetX) * 0.96);
   let size = Math.floor(H * 0.74);
   ctx.font = fam.replace('$', String(size));
-  while (size > 12 && ctx.measureText(text).width > W * 0.92) {
+  while (size > 12 && ctx.measureText(text).width > maxW) {
     size -= 6;
     ctx.font = fam.replace('$', String(size));
   }
-  ctx.fillText(text, W / 2, H / 2);
+  ctx.fillText(text, insetX == null ? W / 2 : insetX, H / 2);
   const data = ctx.getImageData(0, 0, W, H).data;
   const mask = new Uint8Array(W * H);
   for (let i = 0; i < W * H; i++) if (data[i * 4] > 128) mask[i] = 1;
