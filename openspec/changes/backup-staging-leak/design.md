@@ -162,10 +162,10 @@ cleanup, not deletion of live data — the safe direction.
 
 **Larger timeout delays reclamation of a wedged sweep** → Accepted, Decision 2.
 
-**OOM is a second, live failure mode — not a historical one** → Measured
-2026-08-06 by running `celilo module backup forgejo` manually (not
-bus-dispatched, so the 60 s limit did not apply). It succeeded, and the
-instrumentation is the point:
+**A second kill mode may exist, but the evidence for it did not survive
+scrutiny** → Measured 2026-08-06 by running `celilo module backup forgejo`
+manually (not bus-dispatched, so the 60 s limit did not apply). It succeeded,
+and the instrumentation is the point:
 
 ```
 06:19:15  tmp=16K    mem_avail=2926MB   ← start
@@ -184,23 +184,32 @@ Three findings, and the third changes the shape of this change:
    is exactly the orphan size observed in the wild.
 2. **Staging peaks at 3.9 GB for a 1.3 GB result** — the ~3× amplification the
    Non-Goals describe (`envelope/` + `envelope.tar` + `.enc`), now measured.
-3. **The encryption phase consumes ~2.6 GB and finished with ~100 MB of
-   headroom** on a 3.7 GB box with zero swap. The Jul 31 OOM was therefore not
-   a one-off from an older code path; it is this phase, and it survives by a
-   margin that will not hold as the forge grows.
+3. **`MemAvailable` fell to ~100 MB during the encryption phase — and this
+   does NOT mean what it looks like.** Retracted after checking; recorded here
+   because the retraction is more useful than the claim.
 
-The consequence: fixing only the timeout means every hourly backup runs to the
-encryption phase and rolls the dice on a ~100 MB margin. When it eventually
-loses, the process is killed *later* than the timeout would have killed it — so
-the stranded staging is **larger**, not smaller.
+   `encryptFileToFile` is `createReadStream → createCipheriv →
+   createWriteStream` through `pipeline()`: constant memory, plaintext never
+   resident. The Jul 31 OOM cited as corroboration was at 22:24 UTC and the
+   streaming fix (`08f572bc`) was committed at 22:53 UTC — **29 minutes
+   later** — so that OOM was the old string-based path (`Buffer → base64 → hex
+   → JSON`, ~6.9 GB live for a 774 MB artifact) that the fix cured, and is
+   evidence *for* the current code, not against it.
 
-This does not invalidate the design; it is the strongest argument for it. The
-reaper is kill-mode agnostic by construction — it reclaims by pid liveness, not
-by knowing why the process died — so it covers OOM exactly as it covers the
-timeout. It does mean the timeout fix alone must never be shipped without the
-reaper, and that the encryption phase's memory ceiling deserves its own issue
-(the streaming tar→cipher change deferred in Non-Goals would also remove one
-full-size copy and much of this pressure).
+   `MemAvailable` is not process memory. Writing ~3.9 GB of staging through
+   the page cache on a 3.7 GB box drives it down as dirty pages accumulate;
+   the kernel writes back and reclaims, which is exactly what happened
+   (~2.9 GB available immediately after, unchanged since). The measurement
+   that would settle it is the backup process's **RSS**, which was not taken.
+   Tracked as #593, severity low.
+
+The sequencing constraint this produced is still right, but rests on a weaker
+and sufficient argument: **the reaper is kill-mode agnostic by construction.**
+It reclaims by pid liveness, not by knowing why a process died, so it covers a
+timeout, an OOM, an operator's Ctrl-C, and a host reboot identically. Shipping
+the timeout change first would narrow one kill mode while leaving every other
+one uncovered, for no gain — group 2 costs nothing to sequence ahead of group
+1, so it should be.
 
 **`statfs` availability** → `node:fs.statfs` is present in the Bun version
 celilo already runs on; verify in the first task rather than discovering it at
