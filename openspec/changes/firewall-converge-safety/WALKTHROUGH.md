@@ -13,15 +13,41 @@ celilo-mgmt`), not invented.
 
 | | greenwave | the celilo `iptables` firewall |
 |---|---|---|
-| address | `192.168.0.1` | `192.168.0.254` (its LAN leg) |
-| zone | `internal` | provides `dmz` / `app` / `secure` |
-| owns | the WAN + `192.168.0.0/24` | `10.0.10.0/24`, `10.0.20.0/24`, `10.0.30.0/24`, natIp `192.168.0.253` |
+| address | `192.168.0.1` | `192.168.0.254` (its `internal` leg) |
+| zone | `internal` | fronts every segmented network below |
+| owns | the WAN + `192.168.0.0/24` | natIp `192.168.0.253`, and the legs listed next |
 
-Also on the fleet: celilo's control plane `10.0.120.0/24` (celilo-mgr, running
-the `celilo-mgmt` module), and an admin VPN on `10.255.255.0/24`.
+The networks that firewall manages, with the leg it holds on each:
 
-The two firewalls sit **on the same LAN**. greenwave is the only box with a
-public address.
+| network | subnet | its leg |
+|---|---|---|
+| `dmz` | `10.0.10.0/24` | `10.0.10.1` |
+| `app` | `10.0.20.0/24` | `10.0.20.1` |
+| `secure` | `10.0.30.0/24` | `10.0.30.1` |
+| `secure-mgmt` (celilo's control plane, where celilo-mgr runs) | `10.0.120.0/24` | see note |
+| `control-plane-vpn` (administrative remote access, once `wireguard` owns it) | `10.255.255.0/24` | `10.255.255.1` |
+
+Both firewalls sit on the **`internal`** network. greenwave is the only box with
+a public address.
+
+> **A config gap this change closes.** The iptables module's `zones` option list
+> was a hand-maintained copy of `NETWORK_ZONES` that had dropped `secure-mgmt`
+> and `external`, so an operator could not declare — through the supported
+> surface — that the firewall holds a leg on celilo's own control plane. It does.
+> The list now covers every zone, and
+> `test-integration/module/zone-options-cover-network-zones.test.ts` fails if the
+> two ever diverge again (see D8; this was the fourth hand-maintained copy of the
+> zone list in this repo).
+>
+> The live fleet still carries the VPN leg as `zone_ip_external`. Under D8 that
+> is `zone_ip_control-plane-vpn` — a config rename to do WITH the rollout, not
+> ahead of it.
+>
+> Note also that the control plane's subnet reaches the renderer through
+> `controlPlaneSubnet`, derived from where `celilo-mgmt` is *deployed*, rather
+> than from the firewall's zone list. So the rule was emitted correctly even
+> while the zone list was wrong — correct by a different route than a reader
+> would assume, and worth knowing before someone "simplifies" it.
 
 ### The single fact everything follows from
 
@@ -32,25 +58,31 @@ address. The celilo firewall's addresses are `192.168.0.254`, `10.0.10.1`,
 
 So it returns **`null`**, in production, every time, correctly. Meanwhile
 `detectEgressIface` reads `ip route show default` → `default via 192.168.0.1 dev
-<lan leg>` and returns that interface.
+<its internal leg>` and returns that interface.
 
-`externalIface = null`, `egressIface = <the LAN leg>`. The renderer keyed
+`externalIface = null`, `egressIface = <its internal leg>`. The renderer keyed
 *permission* on the second and *translation* on the first.
 
 ## Story 1 — before the fix, the fleet goes dark
 
-Gerald's fleet is healthy. `lunacycle` is deployed and serving at
-`lunacycle.gerald.com` behind caddy.
+Gerald's fleet has been healthy for months. caddy is deployed with `:80`/`:443`
+exposed, and `lunacycle` serves at `lunacycle.gerald.com` behind it, reachable
+from the internet.
 
-**First, what does not happen.** Deploying `lunacycle` never converges the
-firewall. `modules/caddy/scripts/reconcile-routes.ts` contains no
-`exposeService` call — a module that only registers a web route writes a
-`web_routes` row, emits `public_web.routes_changed`, and caddy re-renders its
-Caddyfile. lunacycle is never the trigger. It is the casualty.
+For all of those months, celilo installed firewall rules **incrementally** —
+`iptables -A` guarded by check-then-add, with `unexposeService` deleting by
+guessing rule shapes. The `MASQUERADE` that makes zone egress work has been on
+the box the whole time, put there at boot or by hand, and celilo has never
+touched it. caddy exposed its ports correctly, many times over. Nothing has ever
+gone wrong, and nothing about the firewall is misconfigured.
 
-The trigger is any module whose install exposes a **port**: `caddy` (80/443),
-`forgejo` (SSH 2222), `technitium`/`knot` (53), `authentik`, `wireguard`. Say
-Gerald adds a second hostname and runs `celilo module deploy caddy`.
+Then Gerald updates celilo. The firewall module now uses the **converge model**:
+render the COMPLETE ruleset, apply it atomically with `iptables-restore`,
+`:FORWARD DROP` by default. Nothing about the box changes — what changes is who
+authors its rules. From this moment the renderer's output *is* the firewall.
+
+Gerald changes caddy's `acme_email` and runs `celilo module deploy caddy`. He
+adds no port and no service; this is a redeploy of something already working.
 
 `modules/caddy/scripts/setup-network.ts`, `on_install`:
 
@@ -71,7 +103,7 @@ The rendered file contains:
 *nat
 :PREROUTING ACCEPT [0:0]
 :POSTROUTING ACCEPT [0:0]
--A PREROUTING -d 192.168.0.253 -p tcp --dport 443 -j DNAT --to-destination 10.0.10.x:443
+-A PREROUTING -d 192.168.0.253 -p tcp --dport 443 -j DNAT --to-destination CADDY_DMZ_IP:443
 COMMIT
 *filter
 :FORWARD DROP [0:0]
@@ -80,6 +112,11 @@ COMMIT
 …                                        ← and NO POSTROUTING MASQUERADE at all,
 COMMIT                                     because that was keyed on externalIface
 ```
+
+`CADDY_DMZ_IP` is the one value here I have not read off the fleet — the real
+file carries caddy's actual `dmz` address, a literal like the others. It is
+written as a name rather than a plausible-looking number so nobody mistakes an
+invented address for a recorded one.
 
 **Why `iptables-restore --test` passes.** It answers *"would this load?"* — are
 the chains declared, the matches and targets real, the syntax well-formed. Every
@@ -103,7 +140,7 @@ contained it.
 From that moment, a packet from any zone:
 
 1. leaves e.g. `10.0.10.x` → gateway `10.0.10.1` (the firewall's dmz leg)
-2. FORWARD: permitted out the LAN leg ✅
+2. FORWARD: permitted out its `internal` leg ✅
 3. POSTROUTING: no rule matches → source **stays `10.0.10.x`**
 4. arrives at greenwave, whose NAT covers `192.168.0.0/24` and which has no route
    to `10.0.0.0/8` — it does not know that network lives behind `192.168.0.254`
@@ -133,10 +170,50 @@ firewall. `lunacycle`, which he never touched, is dark, along with the git forge
 the apt repo and the websites — caddy no longer has a vhost for any of them. And
 celilo-mgr cannot reach the firewall to fix it.
 
+**Note what caddy is here.** It is both the **trigger** and a **casualty**, in
+that order, within a single hook. Step 1 converged and killed egress; step 2 then
+failed *because of step 1*, three lines later in the same function, and the abort
+stranded caddy on its bootstrap config. Nothing else had to deploy, and no second
+module was involved. One redeploy of one already-working module did all of it.
+
+That is why "which module breaks it" is the wrong question. Any of them, once;
+and the one that does it is also the first thing to break.
+
+## So when exactly does it break — generalising from Gerald
+
+The intuitive answers are all wrong, and worth naming so nobody plans a rollout
+around one. It is **not** "the second module", **not** "the one after caddy", and
+**not** a function of how many services are deployed.
+
+It is temporal: **the first converge after celilo started rendering the whole
+table.** Whichever module gets there first is the one that takes the fleet down.
+In the incident it was a `module deploy caddy`; it could as easily have been
+`forgejo`, `technitium` or `wireguard`.
+
+Two things about the trigger surprise people:
+
+**A redeploy is enough.** `exposeService` upserts each port into the store and
+then calls `convergeNow()` **unconditionally** — it does not compare the port set
+first. So a redeploy of a module whose ports have not changed still re-renders
+and re-applies the entire table. "caddy already exposed 80/443, so redeploying it
+does no firewall work" is false, and it is precisely why Gerald's `acme_email`
+edit was sufficient.
+
+**Registering a web route is not enough.** `modules/caddy/scripts/reconcile-routes.ts`
+contains no `exposeService` call: a route registration writes a `web_routes` row,
+emits `public_web.routes_changed`, and caddy re-renders its Caddyfile. No
+converge. `lunacycle` is fronted on caddy's already-exposed `:443` and routed by
+hostname, so it needs no firewall rule of its own — it is fully internet-reachable
+and causes no firewall work whatsoever. Adding a second or third web app never
+triggers this either.
+
+`lunacycle` is the **casualty**, never the cause.
+
 ## Story 2 — after the fix, the ordinary case
 
-Same deploy, same first line. **`exposeService` → `convergeNow()` → `converge()`
-still happen exactly as before** — nothing about the entry path changes. What
+Same redeploy, same first line. **`exposeService` → `convergeNow()` → `converge()`
+still happen exactly as before**, and the whole table is still re-rendered and
+re-applied — nothing about the entry path or the converge model changes. What
 changes is what `converge()` does between rendering and applying:
 
 1. `renderRuleset(...)` — now emits, alongside the permission:
@@ -146,10 +223,15 @@ changes is what `converge()` does between rendering and applying:
    -A POSTROUTING -s 10.0.20.0/24    -o vlan192 -j MASQUERADE   # app
    -A POSTROUTING -s 10.0.30.0/24    -o vlan192 -j MASQUERADE   # secure
    -A POSTROUTING -s 10.0.120.0/24   -o vlan192 -j MASQUERADE   # control plane
-   -A POSTROUTING -s 10.255.255.0/24 -o vlan192 -j MASQUERADE   # admin VPN †
+   -A POSTROUTING -s 10.255.255.0/24 -o vlan192 -j MASQUERADE   # control-plane VPN †
    ```
 
-   († only once `wireguard` has registered that subnet — see D7.)
+   († once `wireguard` deploys: it writes `network.control-plane-vpn.subnet`,
+   which activates the zone — see D7/D8.)
+
+   `192.168.0.0/24` is absent, and not because anything said to omit it: the
+   renderer is handed every zone subnet and drops whichever one CONTAINS the
+   egress interface's address (`192.168.0.254`).
 
 2. `checkRenderedSet(ruleset, state)` — compares the rendered text against
    `subnetsNeedingTranslation(state)`. Every network covered → no findings.

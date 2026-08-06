@@ -24,7 +24,10 @@
       never be answered, because the device replies to the operator's ISP router, which
       has no route to 10-space. Pure `subnetsNeedingTranslation(state)`, reused by
       `checkRenderedSet` so a missing network refuses rather than rendering a silent
-      hole. Needs the new `lanSubnet` render input (see 7.2b).
+      hole. The excluded network is DERIVED, not configured: the renderer takes
+      `egressIp` (the egress interface's own address, read off the box) and drops
+      whichever known subnet contains it — see design D9. Needs the `frontedSubnets`
+      render input from the loader (see 7.2b).
 
 ## 3. Render-time completeness checks
 
@@ -79,15 +82,16 @@
 - [x] 7.1 `bunx tsc --noEmit` + `bunx biome check` clean; module unit tests pass
       — tsc clean; biome clean on the CI gate (`apps/celilo/src apps/wellspring/src`) and on every file this change touches. 133/133 iptables module tests, 29/29 `packages/capabilities/src/remote.test.ts`. Note: `bunx biome check modules packages` reports 37 PRE-EXISTING errors in files this change does not touch — CI has never linted those directories. Filed as celilo#582 rather than fixed here.
 - [ ] 7.2 Publish `@celilo/capabilities` (the `applyRenderedConfig` change) and republish **every** consuming module — a module runs the capability code it bundles (ISS-0104); shipping only `iptables` leaves the diff with no baseline
-- [ ] 7.2b **A THIRD delivery path, added by task 2.5.** The `lanSubnet` render input is
-      injected by `apps/celilo/src/hooks/capability-loader.ts` — that is `@celilo/cli`,
+- [ ] 7.2b **A THIRD delivery path, added by task 2.5.** The `frontedSubnets` render
+      input is injected by `apps/celilo/src/hooks/capability-loader.ts` — that is `@celilo/cli`,
       which reaches celilo-mgr by **.deb → apt**, not by the module registry and not by
       npm. So this change needs all three: publish capabilities (7.2), republish the
       module (7.3), AND build/publish the `.deb` + `apt upgrade` on celilo-mgr. Ship
-      only two and the firewall renders without `lanSubnet` — it still translates every
-      network behind it (the field is optional), but cannot exclude the LAN, costing one
-      no-op `-s <lan> -o <lan-leg>` rule. Degrades quietly rather than dangerously, but
-      it is drift.
+      only two and the firewall renders without `frontedSubnets` — it still translates
+      the tiers, the control plane and every registered trusted source, but a zone known
+      ONLY by its declared subnet (no module registration) goes untranslated. The
+      `control-plane-vpn` zone is exactly that case, so this is load-bearing for the
+      wireguard cutover, not cosmetic.
 - [ ] 7.3 Republish the `iptables` module (renderer + converge changes); `module update` on celilo-mgr
 - [ ] 7.4 Render a **dry-run converge against the live fleet first** and read the output — `config.dryRun` already exists and would have shown the missing `POSTROUTING` line before the outage
 - [ ] 7.5 **Deploy `iptables` FIRST** — its converge renders the corrected set. The fleet is currently on hand-restored rules that any converge erases, so ordering is load-bearing
@@ -107,6 +111,18 @@
 - [ ] 7.8 Then `celilo module run-hook caddy on_install` — writes the real Caddyfile; verify `:443` and the public names return
 - [ ] 7.9 Remove the hand-added rules only after 7.6 passes, and confirm the rendered set still satisfies them
 - [ ] 7.10 Remove the `# celilo-hairpin-workaround` entries in celilo-mgr's `/etc/hosts` once `recognize-management-network` lands (tracked there, not here)
+- [ ] 7.11 **Re-answer the firewall's zone interview.** Two renames land together and
+      both orphan stored config on celilo-mgr:
+      (a) the per-zone key pattern moved from `zone_ip_{value}` to `zone.{value}.ip`
+      (kebab zone names concatenated onto a snake prefix produced
+      `zone_ip_secure-mgmt` — two conventions in one identifier);
+      (b) the VPN zone is `control-plane-vpn`, so the fleet's `zone_ip_external`
+      (`10.255.255.1`) becomes `zone.control-plane-vpn.ip`.
+      The five stored `zone_ip_*` rows are read by NOTHING (no template, no script —
+      only the interview writes them), so orphaning them breaks no behaviour; the
+      interview simply re-prompts. Do it WITH the rollout, not ahead of it, and add
+      `secure-mgmt` while there — the firewall fronts `10.0.120.0/24` and could not
+      previously say so.
 
 ### A note for 7.5, from building this
 

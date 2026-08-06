@@ -117,8 +117,9 @@ runner seam (`execRunner` real / `createMockRunner` for tests) lives in
   network on a DOWNSTREAM firewall (no external edge). An upstream does not
   translate on a downstream firewall's behalf.
   `subnetsNeedingTranslation(state)` is that set — EVERY network behind the
-  firewall (tiers ∪ control plane ∪ registered trusted sources) minus
-  `lanSubnet`, the LAN it egresses through. Not just the data-plane tiers: a
+  firewall (tiers ∪ every declared zone subnet ∪ control plane ∪ registered
+  trusted sources) minus whichever of them CONTAINS the egress interface's own
+  address (`egressIp`, read off the box). Not just the data-plane tiers: a
   downstream firewall's egress leg IS its LAN leg, so an untranslated network is
   unreachable from a LAN host as well as from the internet.
 - **Converge** — `modules/iptables/scripts/firewall-functions.ts` (`converge`):
