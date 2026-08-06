@@ -425,7 +425,7 @@ describe('checkSubscribers + checkCapabilityProviders', () => {
     it('is ok when every schema table is present (fresh migrated DB)', () => {
       const f = checkSchemaDrift(db);
       expect(f.status).toBe('ok');
-      expect(f.summary).toContain('schema tables present');
+      expect(f.summary).toContain('schema tables');
     });
 
     it('fails and names a table the running CLI expects but the DB lacks', () => {
@@ -434,6 +434,32 @@ describe('checkSubscribers + checkCapabilityProviders', () => {
       expect(f.status).toBe('fail');
       expect(f.detail.join(' ')).toContain('dns_internal_records');
       expect(f.remediation).toContain('migrations');
+    });
+
+    // celilo#604: this is the state the rollout could not check. Every table
+    // is present, one MIGRATED COLUMN is not, and the doctor must not call
+    // that "migrations applied".
+    it('fails and names a migrated COLUMN the DB lacks, with every table present', () => {
+      db.$client.run('ALTER TABLE backups DROP COLUMN pid');
+      const f = checkSchemaDrift(db);
+      expect(f.status).toBe('fail');
+      expect(f.detail.join(' ')).toContain('backups.pid');
+      expect(f.summary).not.toContain('present');
+    });
+
+    it('says it checked columns, not only tables', () => {
+      const f = checkSchemaDrift(db);
+      expect(f.status).toBe('ok');
+      expect(f.summary).toContain('columns present');
+    });
+
+    it('fails when a journal migration has not been applied on this box', () => {
+      db.$client.run(
+        'DELETE FROM `__drizzle_migrations` WHERE created_at = (SELECT MAX(created_at) FROM `__drizzle_migrations`)',
+      );
+      const f = checkSchemaDrift(db);
+      expect(f.status).toBe('fail');
+      expect(f.detail.join(' ')).toContain('unapplied migration');
     });
   });
 });

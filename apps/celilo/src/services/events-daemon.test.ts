@@ -5,10 +5,14 @@ import { join } from 'node:path';
 import {
   getDaemonUnitPath,
   installDaemon,
+  orphanDispatcherPids,
   readInstalledUnit,
   renderLaunchdPlist,
   renderSystemdUnit,
+  resolveRestartScope,
   resolveRunAsUser,
+  restartDaemon,
+  supervisorCommands,
   uninstallDaemon,
 } from './events-daemon';
 
@@ -239,5 +243,151 @@ describe('installDaemon / uninstallDaemon roundtrip', () => {
         busDbPath: '/db',
       }),
     ).toThrow(/does not exist/);
+  });
+});
+
+// --- restart (celilo#604) ---------------------------------------------
+
+/**
+ * A fake bus + supervisor. `restartUnit()` only produces a new dispatcher if no
+ * live one is left — that IS the one-dispatcher-per-bus guard (#584), and it's
+ * what makes the orphan case fatal rather than merely untidy.
+ */
+function fakeFleet(opts: {
+  initial: Array<{ pid: number; version: string | null; supervised?: boolean }>;
+  newVersion: string;
+}) {
+  let live = opts.initial.map((d) => ({ ...d }));
+  const supervised = opts.initial.find((d) => d.supervised);
+  const killed: number[] = [];
+  let nextPid = 9000;
+  let restarts = 0;
+  return {
+    killed,
+    restarts: () => restarts,
+    deps: {
+      liveDispatchers: () => live.map((d) => ({ pid: d.pid, version: d.version })),
+      supervisorPid: () => supervised?.pid ?? null,
+      kill: (pid: number) => {
+        killed.push(pid);
+        live = live.filter((d) => d.pid !== pid);
+      },
+      restartUnit: () => {
+        restarts++;
+        live = live.filter((d) => d.pid !== supervised?.pid);
+        if (live.length > 0) return; // guard refuses: another dispatcher is live
+        live = [{ pid: nextPid++, version: opts.newVersion }];
+      },
+      sleep: async () => {},
+    },
+  };
+}
+
+describe('orphanDispatcherPids', () => {
+  it('names every live dispatcher the supervisor does not own', () => {
+    expect(orphanDispatcherPids([{ pid: 100 }, { pid: 200 }], 200)).toEqual([100]);
+  });
+
+  it('treats all of them as orphans when the supervisor owns none', () => {
+    expect(orphanDispatcherPids([{ pid: 100 }, { pid: 200 }], null)).toEqual([100, 200]);
+  });
+});
+
+describe('restartDaemon', () => {
+  let dir: string;
+  let home: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'celilo-restart-'));
+    home = join(dir, 'home');
+    installDaemon({ platform: 'linux', home, celiloPath: '/bin/sh', busDbPath: '/db' });
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('stops an orphan the supervisor does not own, then brings up new code', async () => {
+    // celilo-mgr exactly: PPID 1, stale v0.1.8, systemd owns nothing.
+    const fleet = fakeFleet({
+      initial: [{ pid: 3639051, version: '0.1.8' }],
+      newVersion: '0.2.0',
+    });
+
+    const result = await restartDaemon(
+      { platform: 'linux', home, expectedVersion: '0.2.0', pollMs: 0 },
+      fleet.deps,
+    );
+
+    expect(fleet.killed).toContain(3639051);
+    expect(result.orphansKilled).toEqual([3639051]);
+    expect(result.dispatcher.version).toBe('0.2.0');
+    expect(result.dispatcher.pid).not.toBe(3639051);
+  });
+
+  it('does not kill the dispatcher the supervisor already owns', async () => {
+    const fleet = fakeFleet({
+      initial: [{ pid: 4242, version: '0.1.8', supervised: true }],
+      newVersion: '0.2.0',
+    });
+
+    const result = await restartDaemon(
+      { platform: 'linux', home, expectedVersion: '0.2.0', pollMs: 0 },
+      fleet.deps,
+    );
+
+    expect(fleet.killed).toEqual([]);
+    expect(result.orphansKilled).toEqual([]);
+    expect(result.dispatcher.version).toBe('0.2.0');
+  });
+
+  it('fails when the restarted dispatcher still reports the OLD version', async () => {
+    // systemctl returned 0, a dispatcher is live — and it is the stale code.
+    // The whole point: never report success off the supervisor's exit code.
+    const fleet = fakeFleet({
+      initial: [{ pid: 3639051, version: '0.1.8' }],
+      newVersion: '0.1.8',
+    });
+
+    await expect(
+      restartDaemon(
+        { platform: 'linux', home, expectedVersion: '0.2.0', pollMs: 0, timeoutMs: 5 },
+        fleet.deps,
+      ),
+    ).rejects.toThrow(/no dispatcher on v0\.2\.0 came up/);
+  });
+
+  it('fails rather than reporting success when nothing comes back at all', async () => {
+    const fleet = fakeFleet({ initial: [], newVersion: '0.2.0' });
+    fleet.deps.restartUnit = () => {}; // unit crash-loops; bus stays empty
+
+    await expect(
+      restartDaemon(
+        { platform: 'linux', home, expectedVersion: '0.2.0', pollMs: 0, timeoutMs: 5 },
+        fleet.deps,
+      ),
+    ).rejects.toThrow(/no dispatcher is live on the bus/);
+  });
+
+  it('refuses when no supervisor unit is installed', () => {
+    expect(() => resolveRestartScope({ platform: 'linux', home: join(dir, 'empty') })).toThrow(
+      /no supervisor unit installed/,
+    );
+  });
+});
+
+describe('supervisorCommands', () => {
+  it('uses systemctl --user for user scope and bare systemctl for system scope', () => {
+    expect(supervisorCommands('linux', 'user').restart).toEqual([
+      'systemctl',
+      '--user',
+      'restart',
+      'celilo-events.service',
+    ]);
+    expect(supervisorCommands('linux', 'system').mainPid).toEqual([
+      'systemctl',
+      'show',
+      'celilo-events.service',
+      '-p',
+      'MainPID',
+      '--value',
+    ]);
   });
 });
