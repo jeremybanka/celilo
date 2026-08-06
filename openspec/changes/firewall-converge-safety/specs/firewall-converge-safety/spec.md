@@ -2,15 +2,37 @@
 
 ### Requirement: Permitted egress is translated egress
 
-A firewall that renders a FORWARD rule permitting a zone to reach its egress interface SHALL also render the source translation that makes the returning traffic routable. Permission and translation are emitted together or not at all.
+A firewall that renders a FORWARD rule permitting traffic to reach its egress interface SHALL also render the source translation that makes the returning traffic routable. Permission and translation are emitted together or not at all.
 
-This holds whether the firewall owns an external edge or hands off to an upstream one. A downstream firewall MUST NOT assume the upstream translates on its behalf: an upstream that has no route to the zone subnets silently blackholes the replies.
+This holds whether the firewall owns an external edge or hands off to an upstream one. A downstream firewall MUST NOT assume the upstream translates on its behalf: an upstream that has no route to the networks behind it silently blackholes the replies.
+
+The translated set SHALL be **every network behind the firewall**, not only the segmented data-plane tiers — the tiers, celilo's control plane, and every registered trusted source — **minus the network its egress interface sits on**, which is already routable there.
+
+Scoping the set to the tiers is insufficient, and not merely for internet access. A downstream firewall's egress interface IS its LAN leg, so one rule governs both destinations: an untranslated network cannot be answered by a host on the LAN either. The reply goes to that host's own default gateway — a router celilo does not manage — which has no route back.
 
 #### Scenario: Downstream firewall with no external edge
 
 - **WHEN** the ruleset is rendered with no external interface but an egress interface
-- **THEN** it SHALL contain a POSTROUTING rule translating the zone subnets out that egress interface
-- **AND** the zones SHALL reach the internet through the upstream router
+- **THEN** it SHALL contain a POSTROUTING rule translating each network behind the firewall out that egress interface
+- **AND** those networks SHALL reach the internet through the upstream router
+
+#### Scenario: A network that is not a data-plane tier
+
+- **WHEN** the rendered state carries celilo's control plane, or a trusted source such as an admin VPN's client subnet, that is not one of the segmented tiers
+- **THEN** the ruleset SHALL translate it out the egress interface like any tier
+- **AND** hosts on that network SHALL be answerable by a host on the LAN, not only by the internet
+
+#### Scenario: The egress network is never translated to itself
+
+- **WHEN** the network the egress interface sits on also appears among the trusted sources
+- **THEN** the ruleset SHALL NOT render a translation for it
+- **AND** traffic between hosts on that network crossing the firewall SHALL keep its source address
+
+#### Scenario: Inter-zone traffic is not translated
+
+- **WHEN** traffic passes between two segmented zones
+- **THEN** it SHALL leave by a zone interface rather than the egress interface, and no translation SHALL apply
+- **AND** a zone-resident resolver SHALL still observe each client's real source zone
 
 #### Scenario: Leaf firewall with its own external edge
 
@@ -20,8 +42,15 @@ This holds whether the firewall owns an external edge or hands off to an upstrea
 
 #### Scenario: Egress permitted without translation is rejected
 
-- **WHEN** a rendered ruleset would permit a zone to egress but contains no translation covering that zone
+- **WHEN** a rendered ruleset would permit egress but contains no translation covering a network the render state knows about
 - **THEN** the render SHALL be reported as incomplete rather than applied
+- **AND** the report SHALL name that network
+
+#### Scenario: A network celilo has not been told about
+
+- **WHEN** a network exists behind the firewall but appears in no zone subnet, no trusted-source registration, and no control-plane derivation
+- **THEN** the renderer SHALL NOT translate it and the completeness check SHALL NOT report it
+- **AND** this limit SHALL be documented rather than implied, because the check can only see what the registry knows
 
 ### Requirement: A converge accounts for what it removes
 

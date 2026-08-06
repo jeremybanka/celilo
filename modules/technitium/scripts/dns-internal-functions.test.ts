@@ -532,7 +532,7 @@ describe('buildSplitHorizonAppData (ISS-0156)', () => {
     const json = buildSplitHorizonAppData(
       [
         { zone: 'dmz', subnet: '10.0.10.0/24' },
-        { zone: 'vpn', subnet: '10.255.255.0/24' },
+        { zone: 'control-plane-vpn', subnet: '10.255.255.0/24' },
       ],
       '10.0.10.10', // caddy's dmz IP (in-zone answer)
       '192.168.0.253', // natIp (default)

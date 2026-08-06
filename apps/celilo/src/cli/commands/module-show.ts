@@ -171,6 +171,7 @@ export async function handleModuleShowZone(args: string[]): Promise<CommandResul
       secure: 'Secure (Authentication/Database)',
       'secure-mgmt': "Secure-Mgmt (celilo's own control plane)",
       external: 'External (VPS/Cloud)',
+      'control-plane-vpn': 'Control-plane VPN (administrative remote access)',
     };
 
     // Cast at the lookup, not the declaration: `zone` comes from config and may be

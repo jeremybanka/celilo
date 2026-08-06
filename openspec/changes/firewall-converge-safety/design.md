@@ -111,6 +111,227 @@ The incident's hand-added SNAT falls in the third set, which is the behaviour we
 
 **Bootstrap:** the first converge after this lands has no `rendered_prev`, so every live rule is unattributable and it refuses. That is the right instinct and the wrong ergonomics — it needs an explicit one-time adopt that records the current set as the baseline.
 
+### D7: Translate every network behind the firewall, not only the data-plane tiers
+
+Added during operator review of the D1 implementation, which translated only
+`zoneTiers` (dmz/app/secure) and left two production networks untranslated.
+
+**The reasoning that was wrong.** D1 framed the missing translation as an
+*internet egress* problem, so scoping it to the tiers looked complete: those are
+the zones that host services which talk to the internet. The admin VPN
+(`10.255.255.0/24`) and celilo's control plane (`10.0.120.0/24`) were dismissed
+as split-tunnel or internet-less, therefore unaffected.
+
+**Why that is false.** On a downstream firewall the egress interface *is* the LAN
+leg — the firewall's default route points at the ISP router sitting on the same
+semi-trusted LAN. So one `-o <egress>` rule governs two destinations at once:
+the internet, and every host on that LAN. A network that is not translated is
+therefore not merely internet-less; it cannot be **answered by a LAN host**. It
+can send — the packet arrives fine — and the reply goes to that host's own
+default gateway, the ISP router, which has no route to 10-space and drops it.
+
+Reaching the LAN at all is enough to need translation. Internet access is not the
+criterion, and using it as one is what produced the gap.
+
+**The set.** `subnetsNeedingTranslation(state)` = tiers ∪ every declared zone
+subnet ∪ control plane ∪ registered trusted sources, **minus the network the
+firewall egresses through**. That exclusion keeps D1's promise that traffic
+between hosts on the egress network is untouched: such a host is already routable
+there, so translating it would rewrite that traffic for nothing.
+
+**The exclusion is DERIVED, not declared** (D9). It began as a configured
+`lanSubnet` fed from `network.internal.subnet`, which was wrong twice over: the
+name claimed a distinction that does not exist (every one of these subnets is a
+LAN), and it recorded as configuration something the box already knows. The
+renderer now takes `egressIp` — the address on the egress interface, read from
+the same `ip -o addr show` output the external-edge detection already fetches —
+and excludes whichever known subnet CONTAINS it.
+
+Three things follow. It is right on a topology where the firewall egresses out
+something other than its internal leg, which the configured version silently got
+backwards. It compares by containment rather than string equality, so the same
+subnet written two ways still matches. And no caller has to know which zone the
+firewall routes out through — the loader now passes every zone subnet, including
+the egress one, and the renderer works out which is which.
+
+Inter-zone traffic stays untranslated for free, because it exits a *zone*
+interface rather than the egress one and `-o <egress>` never matches it. The
+zone-resident resolver still sees each client's real source zone (ISS-0156).
+
+`checkRenderedSet` is deliberately fed the *same* function rather than its own
+copy of the policy, so the renderer and the check cannot drift into disagreeing
+about what "complete" means.
+
+**Where each network comes from — and the sequencing trap.** The tiers come from
+`network.<zone>.subnet`, the control plane from where `celilo-mgmt` is deployed.
+The admin VPN comes from **neither**: `network.external.subnet` is not set on the
+production fleet, and the subnet reaches celilo only when the `wireguard` module
+registers it as a trusted source.
+
+That module is not yet deployed — its cutover is blocked on this change. So on
+today's fleet this renders **no** translation for `10.255.255.0/24`, and the
+completeness check does not report it, because the registry has never been told
+it exists. The VPN's reach is currently held up by the hand-added rules that
+`fw-keeper.sh` re-asserts.
+
+This is a rollout ordering constraint, not a code gap, and it cuts both ways:
+converging this firewall before wireguard registers the VPN subnet removes the
+hand-added rules and takes the VPN's LAN reach with them. See tasks 7.5/7.6.
+
+**Alternative considered:** derive the VPN subnet from the iptables module's own
+`zone_ip_external` (`10.255.255.1`). Rejected — that is a host address, so a
+subnet would have to be *guessed* from it, and a firewall is the last place to
+infer a mask. The operator can set `network.external.subnet` explicitly, or
+deploy `wireguard`; both are declarations rather than inferences.
+
+**Open:** whether the loader should read `network.external.subnet` (and any other
+non-tier `NetworkZone`) into the translated set, so an operator can declare the
+VPN without deploying a module. Cheap to add; deferred because nothing needs it
+until the wireguard cutover, and the answer should be decided with the operator
+rather than assumed here.
+
+### D8: `vpn` is a defined zone; defining is not activating
+
+D7 left an open question — how the admin VPN's subnet should reach the renderer.
+Resolved with the operator: **celilo defines the networks it knows about; a
+firewall activates the ones it has interfaces on.**
+
+That is not a new rule. openspec/specs/progressive-zone-disclosure/spec.md
+already says *"deployable zones are those with a configured subnet"* — the set of
+real zones equals the set of `network.<zone>.subnet` rows. `NETWORK_ZONES` is the
+vocabulary; a row is the activation. Adding a zone to the vocabulary costs
+nothing and turns nothing on.
+
+So `vpn` joins `NETWORK_ZONES`, and stays inert until something writes
+`network.vpn.subnet` — which `wireguard`'s `on_install` **already does**. No
+change to that module was needed: with `frontedSubnets` reading every zone
+subnet, deploying the tunnel activates the zone and the translation appears.
+
+**Why not `external`.** `external` is a cloud/VPS provider's network, addressed
+by the provider. A VPN client subnet is a network this fleet's own firewall holds
+a leg on and must translate for. Putting both on one config key would collide the
+day a VPS zone is configured. The repo had already reached the same conclusion by
+a different route: `network.vpn.subnet` is a shipped key in
+`apps/celilo/schemas/system_config.json` and technitium derives its split-horizon
+view from it. Only the enum was unaware.
+
+**What the type system then found**, which is the argument for deriving rather
+than copying:
+
+- `AllocatableZone` had to exclude `vpn` as well as `external` — a VPN client's
+  address is assigned by the tunnel module, so IPAM allocating there would
+  collide.
+- `IpamZone` in `ipam/allocator.ts` turned out to be a hand-written union
+  duplicating `AllocatableZone`. That is the FOURTH hand-maintained copy of the
+  zone list in this repo; the previous three each drifted and each left a comment
+  saying so. Now an alias.
+- `variables/context.ts` guarded IPAM allocation with `zone !== 'external'` —
+  correct when `external` was the only externally-addressed zone, silently wrong
+  the moment `vpn` joined it. Now `isAllocatableZone(zone)`.
+
+Only the last is a behavioural bug, and nothing would have caught it: no test
+covered "a module declared in a zone celilo does not address". It surfaced
+because adding one enum member made the compiler re-check every exhaustive use.
+That is the case for `Exclude<>`-derived types over hand-written unions, made
+concrete.
+
+**A fifth copy remains**, unfixed and noted: the `network.*` keys in
+`apps/celilo/schemas/system_config.json` are enumerated by hand. It happens to
+contain `vpn` already, which is why the historical "technitium derives from a key
+the schema rejects" bug is fixed — but nothing keeps it in step with
+`NETWORK_ZONES`. Out of scope here; worth an issue.
+
+### D9: Derive the egress network from the box; do not record it
+
+Raised in review: the field was called `lanSubnet`, and it was configuration.
+Both were wrong.
+
+**The name.** Every subnet here is a LAN. `lanSubnet` named a distinction that
+does not exist, so it could not say which network it meant. The concept is *the
+network this firewall egresses through* — a property of its routing table.
+
+**The recording.** It was fed from `network.internal.subnet`, which is a
+CONFIGURED CLAIM about a FACT the box already holds. A copy of a fact is a copy
+that can disagree with it, and this one disagreed on any topology where the
+firewall egresses out something other than its internal leg — a downstream
+firewall with a dedicated transit link to its upstream. There, `internal` is a
+network *behind* the firewall that needs translating, and the configured value
+excluded exactly the wrong one. Silently, and the completeness check could not
+notice because it consumes the same set.
+
+So the renderer now takes `egressIp`: the address on the egress interface, read
+from the `ip -o addr show scope global` output the external-edge detection
+already fetches (one read, not two). The excluded network is whichever known
+subnet CONTAINS that address.
+
+What that buys, beyond correctness on the transit topology: containment rather
+than string equality, so a subnet spelled two ways still matches; and no caller
+needs to know which zone the firewall egresses on, so the loader passes every
+zone subnet and the renderer sorts it out. The `lanSubnet` config field, its
+loader plumbing, and the loader's hand-coded "skip internal" filter are all
+deleted rather than left as a fallback — one canonical mechanism, per Rule 3.9.
+
+**Residual limit, stated:** if the egress address cannot be read, nothing is
+excluded and the rendered set may carry one rule that matches no traffic. That
+degrades toward doing too much rather than too little, which is the right
+direction for a firewall.
+
+## Why `iptables-restore --test` could not have caught this
+
+Worth stating explicitly, because "there was already a validation step" is the
+natural objection to D2/D3, and the answer is not that the step was skipped.
+
+`applyRenderedConfig` does not *author* the ruleset — it transports one: write →
+validate → apply → roll back on failure. The renderer authors it. So the question
+is what the validate step is capable of noticing.
+
+`iptables-restore --test` parses the file and answers **"would this load?"** —
+are the chains declared, the matches and targets real, the syntax well-formed. It
+cannot answer "is this the ruleset you meant", because nothing tells it what this
+fleet needs.
+
+The ruleset that took the fleet down was, line for line, valid:
+
+```
+*nat
+:PREROUTING ACCEPT [0:0]
+:POSTROUTING ACCEPT [0:0]
+COMMIT                          ← an empty POSTROUTING chain. Perfectly legal.
+*filter
+:FORWARD DROP [0:0]
+-A FORWARD -m state --state ESTABLISHED,RELATED -j ACCEPT
+-A FORWARD -o vlan192 -j ACCEPT
+…
+COMMIT
+```
+
+The defect is an **absence**, and an absent rule is not a syntax error. Plenty of
+correct firewalls have an empty POSTROUTING chain. `--test` returned 0, so the
+apply ran, so the rollback path — which only fires on a non-zero exit — never
+had a reason to.
+
+And the apply is atomic and total: `iptables-restore` replaces the entire table
+in one transaction. The previous table held the translation; the new one did not.
+Nothing was "removed" in a way anything could object to; the new table simply
+never contained it. Established flows survive briefly on their existing conntrack
+NAT bindings, which is why the failure can look like a delay rather than a cliff.
+
+This is the whole argument for a *semantic* check: the pipeline had a validator,
+it passed, and the fleet went down anyway.
+
 ## Open Questions
 
-None outstanding. (Resolved: diff basis → D6; attributability → exact via the retained previous render.)
+None blocking.
+
+(Resolved: diff basis → D6; attributability → exact via the retained previous
+render; translated set → D7; how a non-tier network reaches the renderer, and
+where the VPN lives in the zone vocabulary → D8.)
+
+Noted for elsewhere, not blocking this change:
+
+- The `network.*` key list in `apps/celilo/schemas/system_config.json` is a fifth
+  hand-maintained enumeration of the zones, with nothing keeping it in step with
+  `NETWORK_ZONES`. Worth an issue.
+- The production firewall carries the VPN leg as `zone_ip_external`
+  (`10.255.255.1`). Under D8 that is `zone_ip_vpn`; a config rename on
+  celilo-mgr, to be done with the rollout rather than ahead of it.

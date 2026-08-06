@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { buildDnatArgs, buildForwardArgs } from './iptables-rules';
-import { type FirewallRenderState, type PortForward, renderRuleset } from './ruleset-renderer';
+import {
+  type FirewallRenderState,
+  type PortForward,
+  renderRuleset,
+  subnetsNeedingTranslation,
+} from './ruleset-renderer';
 
 const EXT: FirewallRenderState = {
   natIp: '192.168.0.253',
@@ -42,13 +47,163 @@ describe('renderRuleset — structure', () => {
     // upstream firewall — without this, default-DROP blocks caddy's ACME/DNS.
     const out = renderRuleset([], { ...UPSTREAM, egressIface: 'eth1' });
     expect(out).toContain('-A FORWARD -o eth1 -j ACCEPT'); // egress on the uplink
-    expect(out).not.toContain('MASQUERADE'); // but no NAT (the upstream does that)
   });
 
   test('no egress iface at all → no egress allow', () => {
     const out = renderRuleset([], UPSTREAM);
     expect(out).toContain('-A FORWARD -m state --state ESTABLISHED,RELATED -j ACCEPT');
     expect(out).not.toContain('-o eth0 -j ACCEPT');
+  });
+});
+
+// The outage. A DOWNSTREAM firewall (no WAN of its own, default route via an
+// upstream router) rendered `-A FORWARD -o <uplink> -j ACCEPT` and NO
+// POSTROUTING at all, on the assumption that "upstream does it". A consumer ISP
+// router does not: it NATs its own LAN and knows nothing of the zone subnets, so
+// zone traffic left with un-SNAT'd sources and was never answered. Permission
+// and translation are emitted together or neither.
+describe('renderRuleset — egress translation (openspec/changes/firewall-converge-safety)', () => {
+  const TIERS = [
+    { name: 'dmz', subnet: '10.0.10.0/24' },
+    { name: 'app', subnet: '10.0.20.0/24' },
+    { name: 'secure', subnet: '10.0.30.0/24' },
+  ];
+  const DOWNSTREAM: FirewallRenderState = {
+    ...UPSTREAM,
+    egressIface: 'vlan192',
+    zoneTiers: TIERS,
+  };
+
+  test('downstream: every zone permitted to egress is translated out the uplink', () => {
+    const out = renderRuleset([], DOWNSTREAM);
+    expect(out).toContain('-A FORWARD -o vlan192 -j ACCEPT'); // permitted…
+    for (const tier of TIERS) {
+      // …and made answerable, one scoped translation per zone subnet.
+      expect(out).toContain(`-A POSTROUTING -s ${tier.subnet} -o vlan192 -j MASQUERADE`);
+    }
+  });
+
+  test('downstream: translation is SCOPED to the zone subnets, never a blanket MASQUERADE', () => {
+    // A blanket `-o <uplink> -j MASQUERADE` would also rewrite LAN-to-LAN
+    // traffic crossing the firewall (D1).
+    const out = renderRuleset([], DOWNSTREAM);
+    expect(out).not.toContain('-A POSTROUTING -o vlan192 -j MASQUERADE');
+  });
+
+  test('leaf: unchanged — one blanket MASQUERADE on the external edge, no scoped rules', () => {
+    const out = renderRuleset([], { ...EXT, egressIface: 'eth0', zoneTiers: TIERS });
+    expect(out).toContain('-A POSTROUTING -o eth0 -j MASQUERADE');
+    expect(out).not.toContain('-A POSTROUTING -s 10.0.10.0/24');
+  });
+
+  test('the leaf and downstream paths never both fire for the same traffic', () => {
+    // Structurally exclusive: an external edge takes the blanket rule, its
+    // absence takes the scoped ones. Two translations of one flow would double-
+    // NAT it, so this is pinned rather than left to the reader.
+    const masqOf = (state: FirewallRenderState) =>
+      renderRuleset([], state)
+        .split('\n')
+        .filter((l) => l.includes('MASQUERADE'));
+    expect(masqOf({ ...EXT, egressIface: 'eth0', zoneTiers: TIERS })).toHaveLength(1);
+    expect(masqOf(DOWNSTREAM)).toHaveLength(TIERS.length);
+  });
+
+  test('downstream with no egress iface: nothing permitted, so nothing translated', () => {
+    const out = renderRuleset([], { ...UPSTREAM, zoneTiers: TIERS });
+    expect(out).not.toContain('MASQUERADE');
+    expect(out).not.toContain('-j ACCEPT\n-A FORWARD -o');
+  });
+
+  // On a downstream firewall the egress leg IS the LAN leg, so the rule that
+  // carries a network to the internet is the same rule that carries it to a
+  // host on the LAN. Translating only the data-plane tiers left the control
+  // plane and the admin VPN able to SEND to a LAN device and never be answered:
+  // the device replies to its own gateway — the operator's ISP router — which
+  // knows nothing of 10-space.
+  describe('every network behind the firewall, not just the tiers', () => {
+    const MGMT = '10.0.120.0/24';
+    const VPN = '10.255.255.0/24';
+    const LAN = '192.168.0.0/24';
+    // The firewall's OWN address on the network it egresses through — the
+    // exclusion is derived from this by containment, not declared.
+    const LAN_IP = '192.168.0.254';
+    const full: FirewallRenderState = {
+      ...DOWNSTREAM,
+      controlPlaneSubnet: MGMT,
+      trustedSubnets: [MGMT, VPN],
+      egressIp: LAN_IP,
+    };
+
+    test('translates the control plane and a registered trusted source too', () => {
+      const out = renderRuleset([], full);
+      for (const subnet of [...TIERS.map((t) => t.subnet), MGMT, VPN]) {
+        expect(out).toContain(`-A POSTROUTING -s ${subnet} -o vlan192 -j MASQUERADE`);
+      }
+    });
+
+    test('never translates the network it egresses through', () => {
+      // A host there is already routable from there; SNAT'ing it to the firewall
+      // would rewrite that traffic for nothing (D1). Discovered by containment
+      // from the firewall's own address, not from a configured subnet.
+      expect(renderRuleset([], full)).not.toContain(`-A POSTROUTING -s ${LAN} -o vlan192`);
+    });
+
+    test('a subnet reachable by two routes is translated once', () => {
+      // The control plane arrives both as `controlPlaneSubnet` and (derived)
+      // in `trustedSubnets`; two identical MASQUERADE rules is a rendering bug.
+      const masq = renderRuleset([], full)
+        .split('\n')
+        .filter((l) => l.includes(`-s ${MGMT} `) && l.includes('MASQUERADE'));
+      expect(masq).toHaveLength(1);
+    });
+
+    test('subnetsNeedingTranslation is the exact set, so the checks can reuse it', () => {
+      expect(new Set(subnetsNeedingTranslation(full))).toEqual(
+        new Set([...TIERS.map((t) => t.subnet), MGMT, VPN]),
+      );
+    });
+
+    // Declaring `network.<zone>.subnet` is enough — no module has to register
+    // the network for it to be translated. This is what lets an operator cover
+    // a zone celilo knows about before the module that owns it is deployed.
+    test('a declared zone subnet is translated with no registration at all', () => {
+      const declaredOnly: FirewallRenderState = {
+        ...DOWNSTREAM,
+        trustedSubnets: [],
+        controlPlaneSubnet: undefined,
+        egressIp: LAN_IP,
+        frontedSubnets: [MGMT, VPN],
+      };
+      const out = renderRuleset([], declaredOnly);
+      expect(out).toContain(`-A POSTROUTING -s ${MGMT} -o vlan192 -j MASQUERADE`);
+      expect(out).toContain(`-A POSTROUTING -s ${VPN} -o vlan192 -j MASQUERADE`);
+    });
+
+    test('a declared zone that is also registered still renders once', () => {
+      const both: FirewallRenderState = { ...full, frontedSubnets: [MGMT, VPN] };
+      const masq = renderRuleset([], both)
+        .split('\n')
+        .filter((l) => l.includes(`-s ${VPN} `) && l.includes('MASQUERADE'));
+      expect(masq).toHaveLength(1);
+    });
+
+    test('the egress network is excluded even when declared as a fronted subnet', () => {
+      // The loader now passes EVERY zone subnet including the egress one, so the
+      // containment check is the only thing keeping it out.
+      const withLan: FirewallRenderState = { ...full, frontedSubnets: [LAN, MGMT] };
+      expect(renderRuleset([], withLan)).not.toContain(`-A POSTROUTING -s ${LAN} -o vlan192`);
+    });
+
+    test('leaf firewalls are untouched — one blanket rule covers everything', () => {
+      const out = renderRuleset([], {
+        ...full,
+        externalIface: { name: 'eth0', ip: '100.100.0.100' },
+        egressIface: 'eth0',
+      });
+      expect(out.split('\n').filter((l) => l.includes('MASQUERADE'))).toEqual([
+        '-A POSTROUTING -o eth0 -j MASQUERADE',
+      ]);
+    });
   });
 });
 
@@ -167,6 +322,23 @@ describe('renderRuleset — zone-tier matrix (default-DROP)', () => {
       controlPlaneSubnet: mgmt,
     });
     expect(out).not.toContain(`-s ${mgmt} -d ${mgmt}`);
+  });
+
+  // The OTHER half of the outage. `trustedSubnets` came from the internal LAN
+  // while celilo-mgr lives on its own control-plane network, so default-DROP cut
+  // the control plane off from every zone it manages — and the renderer has no
+  // way to notice: it renders exactly what it was handed. Pinned here so the
+  // renderer's silence is a known property, and caught by `checkRenderedSet`
+  // (ruleset-checks.ts) rather than by an outage.
+  test('renders NOTHING reaching the zones when trustedSubnets omits the control plane', () => {
+    const out = renderRuleset([], {
+      ...tiered,
+      trustedSubnets: ['192.168.0.0/24'], // the internal LAN, not where celilo-mgr lives
+      controlPlaneSubnet: mgmt,
+    });
+    for (const tier of tiered.zoneTiers ?? []) {
+      expect(out).not.toContain(`-A FORWARD -s ${mgmt} -d ${tier.subnet} -j ACCEPT`);
+    }
   });
 
   test('with only the derived control plane trusted, the output is unchanged', () => {

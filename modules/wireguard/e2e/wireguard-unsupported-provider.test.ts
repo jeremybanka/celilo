@@ -67,7 +67,9 @@ describe('wireguard against a firewall that cannot grant reach', () => {
 
     // And it must not have half-applied: no VPN network was recorded, because
     // the support check runs before any other work.
-    const vpnKey = await net.celilo('system config get network.vpn.subnet', { check: false });
+    const vpnKey = await net.celilo('system config get network.control-plane-vpn.subnet', {
+      check: false,
+    });
     expect(vpnKey.exitCode).not.toBe(0);
 
     progress.done('unsupported provider fails loudly, naming provider and subnet');

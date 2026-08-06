@@ -34,9 +34,23 @@ import {
   flattenPorts,
   parseDefaultRouteIface,
   parseExternalInterface,
+  parseInterfaceAddress,
   parseInterfaceFromAddrShow,
 } from './iptables-rules';
-import { renderRuleset } from './ruleset-renderer';
+import {
+  type RenderFinding,
+  blockingFindings,
+  checkRenderedSet,
+  formatConvergeRefusal,
+} from './ruleset-checks';
+import {
+  type RulesetDiff,
+  diffRuleset,
+  driftAgainstLive,
+  parseSnapshot,
+  snapshotCommand,
+} from './ruleset-diff';
+import { type FirewallRenderState, renderRuleset } from './ruleset-renderer';
 
 export interface FirewallConfig {
   firewallIp: string;
@@ -62,6 +76,23 @@ export interface FirewallConfig {
    * data-plane tier. Never rendered for a source that IS the control plane.
    */
   controlPlaneSubnet?: string;
+  /**
+   * Every declared zone subnet, from `network.<zone>.subnet` across celilo's
+   * whole zone list. Declaring a zone is enough to have it translated; no module
+   * registration required. The egress network is discovered from the box, not
+   * filtered here.
+   */
+  frontedSubnets?: string[];
+  /**
+   * Apply a ruleset the safety checks would otherwise refuse, recording what it
+   * removed (D4). An operator policy choice, not an internal control flag:
+   * decommissioning a service or clearing manual cruft is a legitimate reason to
+   * remove rules celilo never authored. Default (absent) refuses, because a
+   * blocked deploy is far cheaper than an applied ruleset that takes the fleet
+   * offline — the failure is loud, immediate, and leaves the working ruleset in
+   * place.
+   */
+  force?: boolean;
 }
 
 export interface ExposeServiceOpts {
@@ -100,18 +131,27 @@ function makeLog(logger?: HookLogger): (msg: string) => void {
   return (msg) => process.stderr.write(`[iptables] ${msg}\n`);
 }
 
+/**
+ * The firewall's global interface table. Read ONCE per converge and reused for
+ * both render inputs derived from it — the external edge and the egress
+ * interface's own address.
+ */
+function readInterfaceTable(run: Runner, firewallIp: string): string | null {
+  // escape-hatch: reads the firewall's interface table; a render input, no
+  // capability covers it, read-only.
+  const r = runAppCommand({ ipv4_address: firewallIp }, 'ip -o addr show scope global', run, {
+    timeoutMs: FIREWALL_SSH_TIMEOUT_MS,
+  });
+  return r.ok ? r.stdout : null;
+}
+
 /** The detected external interface, or null (upstream-delegation topology). */
 function detectExternalInterface(
   run: Runner,
   firewallIp: string,
 ): { name: string; ip: string } | null {
-  // escape-hatch: reads the firewall's interface table to pick the WAN edge; a
-  // render input, no capability, read-only.
-  const r = runAppCommand({ ipv4_address: firewallIp }, 'ip -o addr show scope global', run, {
-    timeoutMs: FIREWALL_SSH_TIMEOUT_MS,
-  });
-  if (!r.ok) return null;
-  return parseExternalInterface(r.stdout);
+  const table = readInterfaceTable(run, firewallIp);
+  return table === null ? null : parseExternalInterface(table);
 }
 
 /** The egress (internet-bound) interface — the default route's device. */
@@ -162,12 +202,70 @@ function ensureIpAssigned(
   else log(`${label} ${ip} already on ${iface}`);
 }
 
+function reportFindings(findings: RenderFinding[], log: (m: string) => void): void {
+  for (const finding of findings) {
+    log(
+      `${finding.severity === 'error' ? 'PROBLEM' : 'Warning'} [${finding.code}]: ${finding.message}`,
+    );
+  }
+}
+
+/**
+ * Read what the box currently holds — the persisted `rules.v4`, the retained
+ * previous render, and the live kernel table — in one round trip, and diff the
+ * rendered set against it.
+ *
+ * Returns null when the read fails: an unreachable firewall is the apply's
+ * problem to report (it will fail with the real SSH error), not something to
+ * disguise as a safety refusal.
+ */
+function diffAgainstBox(
+  run: Runner,
+  firewallIp: string,
+  rendered: string,
+  log: (m: string) => void,
+): RulesetDiff | null {
+  // escape-hatch: reads the firewall's own ruleset files + live table as diff
+  // inputs. Read-only, no capability covers it.
+  const r = runAppCommand({ ipv4_address: firewallIp }, snapshotCommand(RULES_PATH), run, {
+    timeoutMs: FIREWALL_SSH_TIMEOUT_MS,
+  });
+  if (!r.ok) {
+    log(
+      `Warning: could not read the current ruleset for the pre-apply diff: ${r.stderr || r.stdout}`,
+    );
+    return null;
+  }
+  const snapshot = parseSnapshot(r.stdout);
+
+  // Drift is reported, never decided on (D6): the block/apply decision stays
+  // single-sourced on the persisted set.
+  const drift = driftAgainstLive(snapshot.persisted, snapshot.live);
+  if (drift.length > 0) {
+    log(
+      `Warning: ${drift.length} live rule(s) are absent from ${RULES_PATH} and would not survive ` +
+        `a reboot either — celilo does not guard state it never wrote. First: ${drift[0]}`,
+    );
+  }
+
+  return diffRuleset({ rendered, persisted: snapshot.persisted, previous: snapshot.previous });
+}
+
 /**
  * Converge the firewall: assign the ingress addresses, render the COMPLETE
- * ruleset from the desired forward set, and apply it atomically via
- * `iptables-restore` (validate `--test` first; roll back on failure). Writing
- * rules.v4 is the reboot-persistence. This is the ONE writer of the firewall's
- * iptables state.
+ * ruleset from the desired forward set, check that the render did not lose a
+ * property the fleet depends on, diff it against what the box already holds,
+ * and only then apply it atomically via `iptables-restore` (validate `--test`
+ * first; roll back on failure). Writing rules.v4 is the reboot-persistence.
+ * This is the ONE writer of the firewall's iptables state.
+ *
+ * The checks and the diff are NOT redundant with `iptables-restore --test`,
+ * which validates syntax: the ruleset that took the fleet offline was
+ * syntactically perfect and semantically catastrophic.
+ *
+ * THROWS instead of applying when a check fails or the apply would remove a
+ * rule no registry change explains — `converge()` no longer applies
+ * unconditionally (BREAKING). `config.force` overrides, on the record.
  */
 export function converge(
   run: Runner,
@@ -184,20 +282,52 @@ export function converge(
     ensureIpAssigned(run, config.firewallIp, ingressIp, 'ingress IP', log);
   }
 
-  const externalIface = detectExternalInterface(run, config.firewallIp);
+  const interfaceTable = readInterfaceTable(run, config.firewallIp);
+  const externalIface = interfaceTable === null ? null : parseExternalInterface(interfaceTable);
   const egressIface = detectEgressIface(run, config.firewallIp) ?? externalIface?.name;
-  const ruleset = renderRuleset(forwards, {
+  // The egress interface's OWN address, from the table just read. Which network
+  // the firewall egresses through is then a containment question, not a
+  // configured claim that could disagree with the routing table.
+  const egressIp =
+    interfaceTable && egressIface
+      ? (parseInterfaceAddress(interfaceTable, egressIface) ?? undefined)
+      : undefined;
+  const state: FirewallRenderState = {
     natIp: config.natIp,
     externalIface,
     egressIface,
     zoneTiers: config.zoneTiers,
     trustedSubnets: config.trustedSubnets,
     controlPlaneSubnet: config.controlPlaneSubnet,
-  });
+    egressIp,
+    frontedSubnets: config.frontedSubnets,
+  };
+  const ruleset = renderRuleset(forwards, state);
+  const findings = checkRenderedSet(ruleset, state);
 
   if (config.dryRun) {
     log(`[DRY RUN] Would apply ${forwards.length} forward(s) via iptables-restore:\n${ruleset}`);
+    // A preview that says "this would strand the control plane" beats one the
+    // operator has to read the rules to interpret (D5).
+    reportFindings(findings, log);
     return;
+  }
+
+  const diff = diffAgainstBox(run, config.firewallIp, ruleset, log);
+  if (diff?.bootstrap) {
+    // First converge after this change landed: nothing to attribute against, so
+    // every live rule would read as unattributable. Adopt the current set as the
+    // baseline instead of demanding an override on the first run — the apply
+    // retains it as `.celilo-prev`, and the next converge diffs for real.
+    log(`No retained previous render — adopting the current ${RULES_PATH} as the diff baseline.`);
+  }
+
+  const blocking = blockingFindings(findings);
+  const unattributable = diff?.unattributable ?? [];
+  if (blocking.length > 0 || unattributable.length > 0) {
+    const refusal = formatConvergeRefusal(config.firewallIp, blocking, unattributable);
+    if (!config.force) throw new Error(refusal);
+    log(`force: applying anyway.\n${refusal}`);
   }
 
   const result = applyRenderedConfig({
@@ -213,20 +343,32 @@ export function converge(
     throw new Error(`firewall converge failed: ${result.stderr || result.stdout || 'unknown'}`);
   }
   log(`Converged ${forwards.length} port-forward(s) via iptables-restore`);
+  if (diff && diff.attributable.length > 0) {
+    log(
+      `Removed ${diff.attributable.length} rule(s) celilo previously rendered and no longer does.`,
+    );
+  }
+  // Never exit silently green on a set that produced findings.
+  reportFindings(findings, log);
 }
 
 /**
  * Ensure egress NAT (MASQUERADE) on the firewall's external interface — the base
  * WAN posture, established independent of any exposed service (a firewall with no
  * forwards still needs internet egress). Idempotent + additive (never wipes the
- * converge'd forwards; it re-saves the live table). No-op with no external edge
- * (upstream-delegation topology). The converge'd ruleset renders this same
- * MASQUERADE, so the two agree once any service is exposed.
+ * converge'd forwards; it re-saves the live table). The converge'd ruleset
+ * renders this same MASQUERADE, so the two agree once any service is exposed.
+ *
+ * No-op with no external edge — NOT because an upstream translates on this
+ * firewall's behalf (it doesn't; that assumption took the fleet offline) but
+ * because a downstream firewall's translation is per-zone-subnet, and the zone
+ * subnets are a render input this base-posture step doesn't have. The converge
+ * emits it.
  */
 export function ensureEgressNat(run: Runner, firewallIp: string, log: (m: string) => void): void {
   const ext = detectExternalInterface(run, firewallIp);
   if (!ext) {
-    log('No external interface — egress NAT applies at the upstream firewall (skipping)');
+    log('No external interface — zone egress NAT is rendered by the converge (skipping)');
     return;
   }
   const target = { ipv4_address: firewallIp };

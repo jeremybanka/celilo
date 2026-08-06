@@ -54,8 +54,8 @@ variables:
       required: true
       description: >-
         VPN client subnet CIDR (e.g. 10.255.255.0/24). Recorded as
-        network.vpn.subnet so firewall trust and the internal resolver's
-        split-horizon view consume ONE declaration.
+        network.control-plane-vpn.subnet so firewall trust and the internal
+        resolver's split-horizon view consume ONE declaration.
       source: user
 
     - name: server_address

@@ -17,7 +17,12 @@
  */
 
 import type { PortForward } from '@celilo/capabilities';
-import { type DnatRuleOpts, buildDnatArgs, buildForwardArgs } from './iptables-rules';
+import {
+  type DnatRuleOpts,
+  buildDnatArgs,
+  buildForwardArgs,
+  subnetContains,
+} from './iptables-rules';
 
 export type { PortForward };
 
@@ -34,8 +39,17 @@ export interface FirewallRenderState {
   natIp: string;
   /**
    * The detected external interface, or null when this firewall has no external
-   * edge (the upstream-delegation topology — external DNAT + MASQUERADE live at
-   * the leaf). Drives MASQUERADE and the interface-scoped external DNAT.
+   * edge (the upstream-delegation topology — the external DNAT lives at the
+   * leaf). Drives the blanket egress MASQUERADE and the interface-scoped
+   * external DNAT.
+   *
+   * This field selects WHICH translation is rendered, never WHETHER one is.
+   * It used to gate egress translation entirely, on the reasoning that with no
+   * external edge "upstream does it" — and that assumption took the fleet
+   * offline. An upstream only translates on this firewall's behalf if it can
+   * route back to the zone subnets; a consumer ISP router NATs its own LAN and
+   * knows nothing of them, so it silently blackholes every reply. A downstream
+   * firewall translates for itself — see the egress block in `renderRuleset`.
    */
   externalIface?: { name: string; ip: string } | null;
   /**
@@ -77,6 +91,77 @@ export interface FirewallRenderState {
    * unchanged.
    */
   controlPlaneSubnet?: string;
+  /**
+   * The address on this firewall's EGRESS interface, read off the box.
+   *
+   * Used to DERIVE which network the firewall egresses through — whichever known
+   * subnet contains this address — so that network can be excluded from egress
+   * translation: a host on it is already routable there, and SNAT'ing it would
+   * rewrite that traffic for no reason (D1).
+   *
+   * An address rather than a subnet, and read rather than configured, because
+   * the egress network is a fact about the routing table. A configured copy of
+   * a fact is a copy that can disagree with it — and `network.internal.subnet`,
+   * the obvious thing to configure, is only the egress network on topologies
+   * where the firewall happens to route out through its internal leg.
+   *
+   * Absent → nothing is excluded, costing at most one rule that matches nothing.
+   */
+  egressIp?: string;
+  /**
+   * Every declared zone subnet, read from `network.<zone>.subnet` across
+   * celilo's whole zone list rather than just the three data-plane tiers.
+   *
+   * Declaring a zone's subnet is therefore sufficient to have it translated; no
+   * module has to register it. That is the difference between `secure-mgmt` and
+   * the control-plane VPN being covered because someone deployed the right
+   * module, and being covered because the operator said the network exists.
+   *
+   * The egress network is NOT filtered out here — `subnetsNeedingTranslation`
+   * discovers it from `egressIp` instead, so no caller has to know which zone
+   * the firewall happens to route out through.
+   */
+  frontedSubnets?: string[];
+}
+
+/**
+ * The subnets whose egress this firewall must translate.
+ *
+ * Every network that lives BEHIND this firewall, not just the data-plane tiers:
+ * a downstream firewall's egress interface is its LAN leg, so the same rule that
+ * carries a zone to the internet is the one that carries it to a host on the
+ * LAN. Anything the firewall fronts therefore needs translation to be reachable
+ * *at all*, not merely to reach the internet —
+ *
+ *   - the segmented tiers (dmz/app/secure),
+ *   - every OTHER declared zone subnet (`frontedSubnets`) — `secure-mgmt`,
+ *     `external`, and any zone added later; declaring the subnet is enough,
+ *     no module has to register it,
+ *   - celilo's control plane, which is not a tier but must reach LAN services,
+ *   - registered trusted sources, e.g. the admin VPN's client subnet, whose
+ *     whole purpose is reaching things — including on the LAN.
+ *
+ * Minus the LAN itself, which is already routable there.
+ *
+ * An unmanaged LAN device replies to its own default gateway — the operator's
+ * ISP router — which knows nothing of these networks. Untranslated, the request
+ * arrives and the reply is dropped by a box celilo does not manage.
+ */
+export function subnetsNeedingTranslation(state: FirewallRenderState): string[] {
+  const subnets = new Set<string>((state.zoneTiers ?? []).map((tier) => tier.subnet));
+  for (const subnet of state.frontedSubnets ?? []) subnets.add(subnet);
+  if (state.controlPlaneSubnet) subnets.add(state.controlPlaneSubnet);
+  for (const subnet of state.trustedSubnets ?? []) subnets.add(subnet);
+  // The egress network itself, by CONTAINMENT rather than string equality: the
+  // same subnet can arrive from several sources and need not be spelled
+  // identically, and nothing has to declare which zone the firewall egresses on.
+  const egressIp = state.egressIp;
+  if (egressIp) {
+    for (const subnet of [...subnets]) {
+      if (subnetContains(subnet, egressIp)) subnets.delete(subnet);
+    }
+  }
+  return [...subnets];
 }
 
 /** Strip the leading `-t nat ` that `buildDnatArgs` emits — inside an iptables-restore `*nat` section it's implicit. */
@@ -144,11 +229,7 @@ export function renderRuleset(forwards: PortForward[], state: FirewallRenderStat
     '-A FORWARD -m state --state ESTABLISHED,RELATED -j ACCEPT',
   ];
 
-  // Egress NAT: MASQUERADE only on the external edge (never inter-zone) — matches
-  // ensureEgressNat. Absent when there's no external interface (upstream does it).
-  if (state.externalIface) {
-    natLines.push(`-A POSTROUTING -o ${state.externalIface.name} -j MASQUERADE`);
-  }
+  const tiers = state.zoneTiers ?? [];
 
   // Egress: zones may initiate out to the internet — permitted via the egress
   // (default-route) interface. On a leaf that's the external iface; on a
@@ -157,9 +238,29 @@ export function renderRuleset(forwards: PortForward[], state: FirewallRenderStat
   const egressIface = state.egressIface ?? state.externalIface?.name;
   if (egressIface) {
     forwardLines.push(`-A FORWARD -o ${egressIface} -j ACCEPT`);
-  }
 
-  const tiers = state.zoneTiers ?? [];
+    // …and the translation that makes the replies routable. PERMISSION AND
+    // TRANSLATION ARE EMITTED TOGETHER OR NEITHER — a FORWARD that lets a zone
+    // out without a matching POSTROUTING sends packets with un-SNAT'd private
+    // sources to a router that has no route home. They leave and are never
+    // answered; every zone loses internet while the ruleset looks fine.
+    if (state.externalIface) {
+      // Leaf: this firewall owns the external edge, so blanket-MASQUERADE the
+      // WAN. Never inter-zone (that traffic exits a zone interface, not this
+      // one) — matches ensureEgressNat.
+      natLines.push(`-A POSTROUTING -o ${state.externalIface.name} -j MASQUERADE`);
+    } else {
+      // Downstream: no external edge. Scoped `-s <subnet>` rather than a blanket
+      // rule on the uplink, so traffic between LAN hosts crossing this firewall
+      // keeps its source (D1). Inter-zone traffic exits a ZONE interface, not
+      // this one, so it stays untranslated and the dmz resolver still sees each
+      // client's real zone (ISS-0156). A network missing from the set gets no
+      // translation and no silent hole — `checkRenderedSet` reports it.
+      for (const subnet of subnetsNeedingTranslation(state)) {
+        natLines.push(`-A POSTROUTING -s ${subnet} -o ${egressIface} -j MASQUERADE`);
+      }
+    }
+  }
 
   // Control plane + admin: the trusted internal LAN reaches every segmented zone.
   // celilo's management box (in internal) SSHes to every deployed box to run

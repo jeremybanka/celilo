@@ -111,7 +111,7 @@ describe('wireguard admin VPN', () => {
 
     // The module records the VPN's network as ONE system-config declaration,
     // which firewall trust and the internal resolver's views both consume.
-    const vpnKey = await net.celilo('system config get network.vpn.subnet');
+    const vpnKey = await net.celilo('system config get network.control-plane-vpn.subnet');
     expect(vpnKey.stdout).toContain(VPN_SUBNET);
 
     // ...and exposes its listen port like any other service.

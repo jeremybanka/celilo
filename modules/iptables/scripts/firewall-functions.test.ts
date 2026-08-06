@@ -1,7 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { createMockRunner } from '@celilo/capabilities';
 import type { PortForward, PortForwardStore } from '@celilo/capabilities';
-import { converge, createFirewallWithDeps, ensureEgressNat } from './firewall-functions';
+import {
+  type FirewallConfig,
+  converge,
+  createFirewallWithDeps,
+  ensureEgressNat,
+} from './firewall-functions';
 
 const baseConfig = { firewallIp: '192.168.0.254', natIp: '192.168.0.253' };
 
@@ -34,9 +39,38 @@ function memStore(): PortForwardStore {
   };
 }
 
+/**
+ * What the firewall box currently holds, as the pre-apply diff reads it: the
+ * persisted rules.v4, the retained previous render (null = never written, the
+ * bootstrap case), and the live kernel table.
+ */
+interface BoxRulesets {
+  persisted?: string;
+  previous?: string | null;
+  live?: string;
+}
+
+function snapshotStdout(box: BoxRulesets): string {
+  const previous = box.previous === undefined ? '' : box.previous;
+  return [
+    '#CELILO-SECTION persisted',
+    box.persisted ?? '',
+    '#CELILO-SECTION previous',
+    ...(previous === null ? [] : ['#CELILO-PREV-PRESENT', previous]),
+    '#CELILO-SECTION live',
+    box.live ?? box.persisted ?? '',
+  ].join('\n');
+}
+
 /** Mock runner covering every ssh a converge issues. */
-function fwMock(extIface = ipAddrShowExternal) {
+function fwMock(extIface = ipAddrShowExternal, box: BoxRulesets = {}) {
   return createMockRunner([
+    // The pre-apply snapshot read. First: its command mentions iptables-save,
+    // and must not be answered by a later, looser matcher.
+    {
+      match: '#CELILO-SECTION',
+      result: { ok: true, stdout: snapshotStdout(box), stderr: '' },
+    },
     { match: 'ip -o addr show scope global', result: { ok: true, stdout: extIface, stderr: '' } },
     {
       match: 'ip -o addr show to',
@@ -113,6 +147,10 @@ describe('firewall converge — exposeService (direct external)', () => {
 describe('firewall converge — upstream delegation', () => {
   test('delegates external exposure upstream, registers locally, and converges natIp DNAT', async () => {
     const { run, calls } = fwMock(ipAddrShowNoExternal); // no external iface → upstream path
+    // A downstream firewall must know its zones: it renders their egress
+    // translation itself, and a converge that permits egress it cannot translate
+    // is refused rather than applied.
+    const config = { ...baseConfig, zoneTiers: [{ name: 'app', subnet: '10.0.20.0/24' }] };
     const store = memStore();
     const upstreamCalls: unknown[] = [];
     const upstreamFirewall = {
@@ -121,7 +159,7 @@ describe('firewall converge — upstream delegation', () => {
         return { externalIp: '203.0.113.99', natIp: '192.168.0.253' };
       },
     };
-    const fw = createFirewallWithDeps({ run, config: baseConfig, store, upstreamFirewall });
+    const fw = createFirewallWithDeps({ run, config, store, upstreamFirewall });
 
     const result = await fw.exposeService({
       internalIp: '10.0.20.42',
@@ -132,10 +170,13 @@ describe('firewall converge — upstream delegation', () => {
     expect(upstreamCalls).toHaveLength(1);
 
     const ruleset = convergedRuleset(calls);
-    // No external iface → only the natIp DNAT (no -i, no MASQUERADE).
+    // No external iface → only the natIp DNAT (no -i, no interface-scoped DNAT):
+    // inbound external exposure is the upstream's job.
     expect(ruleset).toContain('-A PREROUTING -d 192.168.0.253 -p tcp --dport 2222');
-    expect(ruleset).not.toContain('MASQUERADE');
     expect(ruleset).not.toContain('-i eth1');
+    // Egress translation, however, is NOT the upstream's job — it has no route
+    // back to the zone subnets. Scoped to the zone, out the uplink.
+    expect(ruleset).toContain('-A POSTROUTING -s 10.0.20.0/24 -o eth1 -j MASQUERADE');
   });
 });
 
@@ -197,6 +238,137 @@ describe('firewall converge — listExposedServices + dry run', () => {
     );
     expect(calls.some((c) => c.cmd.includes('iptables-restore'))).toBe(false);
     expect(logs.some((l) => l.includes('[DRY RUN]'))).toBe(true);
+  });
+});
+
+// openspec/changes/firewall-converge-safety: the converge no longer applies
+// unconditionally. It renders, checks the render for the properties the fleet
+// depends on, diffs against what the box already holds, and refuses what it
+// cannot account for.
+describe('firewall converge — safety interlock', () => {
+  const downstream = {
+    ...baseConfig,
+    zoneTiers: [{ name: 'app', subnet: '10.0.20.0/24' }],
+    trustedSubnets: ['10.0.120.0/24'],
+    controlPlaneSubnet: '10.0.120.0/24',
+  };
+  const forwards: PortForward[] = [
+    { internalIp: '10.0.20.5', port: 443, protocol: 'TCP', description: 'caddy' },
+  ];
+
+  /** Converge against a box holding `box`, collecting the log. */
+  function convergeAgainst(box: BoxRulesets, config: FirewallConfig = downstream) {
+    const { run, calls } = fwMock(ipAddrShowNoExternal, box);
+    const logs: string[] = [];
+    return {
+      calls,
+      logs,
+      go: () => converge(run, config, forwards, (m) => logs.push(m)),
+    };
+  }
+
+  /** The set the converge is about to render, as the previous render would hold it. */
+  function renderedBaseline(): string {
+    const { calls, go } = convergeAgainst({});
+    go();
+    return convergedRuleset(calls);
+  }
+
+  test('an unattributable removal blocks the apply and names the rule', () => {
+    // A rule that is persisted on the box but that celilo never rendered — the
+    // incident's hand-added SNAT. Nothing in the registry explains removing it.
+    const handAdded = '-A POSTROUTING -o eth1 -j MASQUERADE';
+    const baseline = renderedBaseline();
+    const { logs, calls, go } = convergeAgainst({
+      persisted: `${baseline}\n*nat\n${handAdded}\nCOMMIT\n`,
+      previous: baseline,
+    });
+    expect(go).toThrow(/REFUSED/);
+    expect(() => go()).toThrow(handAdded);
+    // and the working ruleset is left in place
+    expect(calls.some((c) => c.cmd.includes('iptables-restore'))).toBe(false);
+    expect(logs.join('\n')).not.toContain('Converged');
+  });
+
+  test('an attributable removal proceeds — the registry change explains it', () => {
+    // celilo rendered a DNS forward last time and no longer does: present in the
+    // previous render, so its removal follows from the registry.
+    const baseline = renderedBaseline();
+    const dropped =
+      '-A PREROUTING -d 192.168.0.253 -p udp --dport 53 -j DNAT --to-destination 10.0.20.9:53';
+    const withDropped = `${baseline}\n*nat\n${dropped}\nCOMMIT\n`;
+    const { logs, calls, go } = convergeAgainst({
+      persisted: withDropped,
+      previous: withDropped,
+    });
+    go();
+    expect(calls.some((c) => c.cmd.includes('iptables-restore'))).toBe(true);
+    expect(logs.join('\n')).toContain('Removed 1 rule(s) celilo previously rendered');
+  });
+
+  test('force applies anyway, and records what it removed', () => {
+    const handAdded = '-A POSTROUTING -o eth1 -j MASQUERADE';
+    const baseline = renderedBaseline();
+    const { logs, calls, go } = convergeAgainst(
+      { persisted: `${baseline}\n*nat\n${handAdded}\nCOMMIT\n`, previous: baseline },
+      { ...downstream, force: true },
+    );
+    go();
+    expect(calls.some((c) => c.cmd.includes('iptables-restore'))).toBe(true);
+    expect(logs.join('\n')).toContain(handAdded);
+  });
+
+  test('bootstrap: no retained previous render adopts the current set cleanly', () => {
+    // The first converge after this change lands has nothing to attribute
+    // against. Refusing there would be the right instinct and the wrong
+    // ergonomics — it applies, and the apply retains the baseline.
+    const { logs, calls, go } = convergeAgainst({
+      persisted: '*nat\n-A POSTROUTING -o eth1 -j MASQUERADE\nCOMMIT\n',
+      previous: null,
+    });
+    go();
+    expect(calls.some((c) => c.cmd.includes('iptables-restore'))).toBe(true);
+    expect(logs.join('\n')).toContain('adopting the current');
+  });
+
+  test('a render that would strand the control plane refuses, naming the zones', () => {
+    const { logs, calls, go } = convergeAgainst(
+      {},
+      { ...downstream, trustedSubnets: ['192.168.0.0/24'] }, // celilo-mgr is not here
+    );
+    expect(go).toThrow(/control-plane-unreachable/);
+    expect(() => go()).toThrow('10.0.20.0/24');
+    expect(calls.some((c) => c.cmd.includes('iptables-restore'))).toBe(false);
+    expect(logs.join('\n')).not.toContain('Converged');
+  });
+
+  test('a converge that applied with findings reports them, not silent green', () => {
+    const { logs, go } = convergeAgainst({}, { ...downstream, controlPlaneSubnet: undefined });
+    go();
+    expect(logs.join('\n')).toContain('control-plane-unknown');
+  });
+
+  test('live-vs-persisted drift is reported and NEVER blocks', () => {
+    const baseline = renderedBaseline();
+    const { logs, calls, go } = convergeAgainst({
+      persisted: baseline,
+      previous: baseline,
+      live: `${baseline}\n*nat\n-A POSTROUTING -o eth1 -j MASQUERADE\nCOMMIT\n`,
+    });
+    go();
+    expect(calls.some((c) => c.cmd.includes('iptables-restore'))).toBe(true);
+    expect(logs.join('\n')).toContain('would not survive');
+  });
+
+  test('dry run reports the findings, not just the rules the operator must read', () => {
+    const { logs, calls, go } = convergeAgainst(
+      {},
+      { ...downstream, dryRun: true, trustedSubnets: ['192.168.0.0/24'] },
+    );
+    go();
+    expect(calls.some((c) => c.cmd.includes('iptables-restore'))).toBe(false);
+    expect(logs.join('\n')).toContain('[DRY RUN]');
+    expect(logs.join('\n')).toContain('control-plane-unreachable');
   });
 });
 

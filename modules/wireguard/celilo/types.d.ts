@@ -24,7 +24,7 @@ export type WireguardConfig = {
   interface: string;
   /** UDP port the tunnel listens on (exposed through the firewall capability) */
   listen_port: number;
-  /** VPN client subnet CIDR (e.g. 10.255.255.0/24). Recorded as network.vpn.subnet so firewall trust and the internal resolver's split-horizon view consume ONE declaration. */
+  /** VPN client subnet CIDR (e.g. 10.255.255.0/24). Recorded as network.control-plane-vpn.subnet so firewall trust and the internal resolver's split-horizon view consume ONE declaration. */
   client_subnet: string;
   /** Server's own tunnel address; defaults to the client subnet's first host */
   server_address?: string;

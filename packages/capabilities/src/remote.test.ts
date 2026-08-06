@@ -203,6 +203,26 @@ describe('applyRenderedConfig', () => {
     expect(cmd).toContain('CELILO_VALIDATE_FAILED');
   });
 
+  test('retains the replaced file as .celilo-prev instead of deleting the backup', () => {
+    // The durable "what celilo last rendered" record a whole-file converge needs
+    // to tell a removal it authored from one it cannot explain (D6). Deleting it
+    // — the old `rm -f <bak>` — leaves that diff with no baseline.
+    const mock = createMockRunner([
+      { match: /^ssh /, result: { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '' } },
+    ]);
+    applyRenderedConfig({
+      target: system,
+      path: '/etc/iptables/rules.v4',
+      content: '*filter\nCOMMIT\n',
+      validate: 'iptables-restore --test < {path}',
+      apply: 'iptables-restore < {path}',
+      runner: mock.run,
+    });
+    const cmd = mock.calls[0].cmd;
+    expect(cmd).toContain('/etc/iptables/rules.v4.celilo-prev');
+    expect(cmd).not.toMatch(/rm -f [^\n]*celilo-bak'?\n/);
+  });
+
   test('surfaces a validate failure as ok:false (config not activated)', () => {
     const mock = createMockRunner([
       { match: /^ssh /, result: { ok: false, stdout: '', stderr: 'CELILO_VALIDATE_FAILED' } },
