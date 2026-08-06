@@ -14,6 +14,7 @@ import {
   restartDaemon,
   supervisorCommands,
   uninstallDaemon,
+  unitInstalledInAnyScope,
 } from './events-daemon';
 
 describe('renderSystemdUnit', () => {
@@ -370,6 +371,14 @@ describe('restartDaemon', () => {
     expect(() => resolveRestartScope({ platform: 'linux', home: join(dir, 'empty') })).toThrow(
       /no supervisor unit installed/,
     );
+  });
+
+  // apt-upgrade runs restart-daemon on every box, including ones that never
+  // installed the daemon. The CLI branches on this so an upgrade with nothing
+  // stale to fix is not failed by a missing unit.
+  it('unitInstalledInAnyScope sees an installed unit, and its absence', () => {
+    expect(unitInstalledInAnyScope('linux', home)).toBe(true);
+    expect(unitInstalledInAnyScope('linux', join(dir, 'empty'))).toBe(false);
   });
 });
 

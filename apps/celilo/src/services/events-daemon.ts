@@ -431,6 +431,13 @@ export function orphanDispatcherPids(
  * Pick the scope to act on: whichever scope has a unit installed. Explicit wins;
  * with units in both scopes, system wins (the management-plane shape).
  */
+/** Is a supervisor unit present in either scope? */
+export function unitInstalledInAnyScope(platform?: SupervisorPlatform, home?: string): boolean {
+  return (['system', 'user'] as const).some(
+    (scope) => readInstalledUnit({ scope, home, platform }).exists,
+  );
+}
+
 export function resolveRestartScope(
   opts: { platform?: SupervisorPlatform; home?: string; scope?: SupervisorScope } = {},
 ): SupervisorScope {

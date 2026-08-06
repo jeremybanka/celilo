@@ -47,6 +47,7 @@ import {
   restartDaemon,
   supervisorCommands,
   uninstallDaemon,
+  unitInstalledInAnyScope,
 } from '../../services/events-daemon';
 import { getArg, hasFlag } from '../parser';
 import type { CommandResult } from '../types';
@@ -920,6 +921,24 @@ export async function handleEventsRestartDaemon(
   const bus = openCliBus();
   try {
     const platform = detectPlatform();
+    // No unit installed at all. apt-upgrade runs this on every box, including
+    // ones that never installed the daemon — failing those would break an
+    // upgrade that has nothing stale to fix. Distinguish the two cases:
+    // nothing running is a genuine no-op; something running is unsupervised
+    // and may be stale, and there is no supervisor to cycle it through.
+    if (!flags.system && !unitInstalledInAnyScope(platform)) {
+      const live = bus.liveDispatchers();
+      if (live.length === 0) {
+        return {
+          success: true,
+          message: 'No supervisor unit installed and no dispatcher running — nothing to restart.',
+        };
+      }
+      return {
+        success: false,
+        error: `A dispatcher is running unsupervised (pid ${live.map((d) => d.pid).join(', ')}, code v${live[0]?.version ?? '?'}) and no supervisor unit is installed, so it cannot be cycled — it may be serving stale code. Run \`celilo events install-daemon\`, enable the unit, then retry.`,
+      };
+    }
     const scope = resolveRestartScope({ platform, scope: flags.system ? 'system' : undefined });
     const cmds = supervisorCommands(platform, scope);
     const result = await restartDaemon(
