@@ -4,7 +4,6 @@
  */
 
 import { copyFileSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { getDbPath } from '../config/paths';
@@ -20,6 +19,7 @@ import { encryptFileToFile } from './backup-cipher';
 import { buildManifest } from './backup-manifest';
 import { completeBackup, createBackupRecord, failBackup, listBackups } from './backup-metadata';
 import type { BackupSchedule } from './backup-schedule';
+import { stagingDirFor } from './backup-staging';
 import {
   createStorageProvider,
   getBackupStorage,
@@ -113,7 +113,7 @@ export async function createSystemStateBackup(
   });
   const opId = startOperation('__system__', 'backup');
 
-  const tempDir = join(tmpdir(), `celilo-backup-${record.id}`);
+  const tempDir = stagingDirFor(record.id);
 
   try {
     mkdirSync(tempDir, { recursive: true });
@@ -328,7 +328,7 @@ export async function createModuleBackup(
   // Envelope layout (v1.0):
   //   manifest.json   - schema version, host, moduleId, dataSchemaVersion
   //   data/           - on_backup hook artifacts (the hook treats this as backup_dir)
-  const tempDir = join(tmpdir(), `celilo-backup-${record.id}`);
+  const tempDir = stagingDirFor(record.id);
   const envelopeDir = join(tempDir, 'envelope');
   const dataDir = join(envelopeDir, 'data');
 
@@ -496,7 +496,7 @@ export async function importModuleBackup(
     moduleVersion: manifest.version,
   });
 
-  const tempDir = join(tmpdir(), `celilo-backup-${record.id}`);
+  const tempDir = stagingDirFor(record.id);
   const artifactDir = join(tempDir, 'artifacts');
 
   try {

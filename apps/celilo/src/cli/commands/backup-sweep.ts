@@ -9,17 +9,68 @@
  * report counts.
  */
 
+import { readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   createModuleBackup,
   findBackupEligibleModules,
   isBackupDue,
 } from '../../services/backup-create';
+import { failBackup, getBackup } from '../../services/backup-metadata';
 import { pruneBackupsForModule } from '../../services/backup-retention';
+import {
+  ABANDONED_BACKUP_MESSAGE,
+  STAGING_PREFIX,
+  impliesAbandonedRecord,
+  reapOrphanedStaging,
+} from '../../services/backup-staging';
 import { type BackupSweepReport, runBackupSweep } from '../../services/backup-sweep';
+import { isPidRunnable } from '../../services/module-operations';
 import type { CommandResult } from '../types';
+
+/**
+ * Reclaim orphaned staging, then correct the records that were still claiming
+ * to be running.
+ *
+ * The record fix-up lives here rather than inside the reaper because the reaper
+ * is the filesystem decision and this is a database write; both follow from the
+ * one liveness lookup, so neither repeats it.
+ */
+function reapStaging() {
+  const report = reapOrphanedStaging({
+    listStagingDirs: () => {
+      // A missing or unreadable temp dir is not a reason to fail the sweep.
+      try {
+        return readdirSync(tmpdir())
+          .filter((name) => name.startsWith(STAGING_PREFIX))
+          .map((name) => join(tmpdir(), name));
+      } catch {
+        return [];
+      }
+    },
+    lookupOwner: (recordId) => {
+      const record = getBackup(recordId);
+      if (!record) return null;
+      return { status: record.status, pid: record.pid, startedAt: record.startedAt };
+    },
+    isPidRunnable,
+    remove: (path) => rmSync(path, { recursive: true, force: true }),
+    now: () => Date.now(),
+  });
+
+  for (const reclaimed of report.reclaimed) {
+    if (impliesAbandonedRecord(reclaimed.reason)) {
+      failBackup(reclaimed.recordId, ABANDONED_BACKUP_MESSAGE);
+    }
+  }
+
+  return report;
+}
 
 export async function handleBackupSweep(): Promise<CommandResult> {
   const report = await runBackupSweep({
+    reapStaging,
     listEligible: () =>
       findBackupEligibleModules().map(({ module, manifest }) => ({ id: module.id, manifest })),
     isDue: (moduleId, schedule) => isBackupDue(moduleId, schedule),
@@ -55,6 +106,17 @@ function formatReport(report: BackupSweepReport): string {
   if (report.failures.length > 0) parts.push(`${report.failures.length} FAILED`);
 
   const lines = [`backup sweep: ${parts.join(', ')}`];
+  // Reclamation is reported even though it is housekeeping: it is the only
+  // visible evidence that backups have been dying, and a silent reaper would
+  // hide the very failure it exists to clean up after.
+  if (report.staging.reclaimed.length > 0) {
+    lines.push(
+      `  reclaimed ${report.staging.reclaimed.length} orphaned staging dir(s) from backups that were killed before cleanup`,
+    );
+    for (const reclaimed of report.staging.reclaimed) {
+      lines.push(`    ${reclaimed.recordId} (${reclaimed.reason})`);
+    }
+  }
   for (const moduleId of report.skippedLocked) {
     lines.push(`  skipped ${moduleId}: another operation is in flight — retrying next tick`);
   }

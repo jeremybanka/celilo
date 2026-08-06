@@ -718,6 +718,11 @@ export const backups = sqliteTable('backups', {
   status: text('status').$type<BackupStatus>().notNull().default('in_progress'),
   errorMessage: text('error_message'),
   name: text('name'), // optional human-readable name/annotation
+  // The process assembling this backup's staging directory. Lets the staging
+  // reaper (services/backup-staging.ts) tell a live backup from one whose
+  // process was killed before its `finally` could clean up. Nullable: rows
+  // written before this column existed have no pid and age out via the TTL.
+  pid: integer('pid'),
   startedAt: integer('started_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
   completedAt: integer('completed_at', { mode: 'timestamp' }),
 });

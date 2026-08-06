@@ -2,8 +2,10 @@ import { describe, expect, test } from 'bun:test';
 import type { ModuleManifest } from '../manifest/schema';
 import type { BackupSchedule } from './backup-schedule';
 import {
+  BACKUP_SWEEP_MAX_ATTEMPTS,
   BACKUP_SWEEP_PATTERN,
   BACKUP_SWEEP_SUBSCRIBER,
+  BACKUP_SWEEP_TIMEOUT_MS,
   type BackupSweepDeps,
   type BackupSweepModule,
   ensureBackupSweepSubscriber,
@@ -33,11 +35,54 @@ function deps(
     prune: async ({ id }) => {
       pruned.push(id);
     },
+    reapStaging: () => ({ reclaimed: [], kept: [], ignored: [] }),
     ...overrides,
   };
 }
 
 describe('runBackupSweep', () => {
+  // Ordering is the point, not just that it happens: this pass is the only
+  // thing creating staging on a schedule, and a box already short on disk
+  // needs the space back BEFORE another few GB are requested.
+  test('reclaims orphaned staging before backing anything up', async () => {
+    const order: string[] = [];
+    const report = await runBackupSweep(
+      deps([moduleWith('forgejo', 'daily')], {
+        reapStaging: () => {
+          order.push('reap');
+          return {
+            reclaimed: [{ path: '/tmp/celilo-backup-x', recordId: 'x', reason: 'process-dead' }],
+            kept: [],
+            ignored: [],
+          };
+        },
+        backup: async () => {
+          order.push('backup');
+          return { success: true };
+        },
+      }),
+    );
+
+    expect(order).toEqual(['reap', 'backup']);
+    expect(report.staging.reclaimed).toHaveLength(1);
+  });
+
+  test('reclaims staging even when no module is due to back up', async () => {
+    const report = await runBackupSweep(
+      deps([moduleWith('forgejo', 'daily')], {
+        isDue: () => false,
+        reapStaging: () => ({
+          reclaimed: [{ path: '/tmp/celilo-backup-y', recordId: 'y', reason: 'record-absent' }],
+          kept: [],
+          ignored: [],
+        }),
+      }),
+    );
+
+    expect(report.backedUp).toEqual([]);
+    expect(report.staging.reclaimed).toHaveLength(1);
+  });
+
   test('backs up a module whose declared cadence is due', async () => {
     const d = deps([moduleWith('authentik', 'daily')]);
     const report = await runBackupSweep(d);
@@ -129,6 +174,8 @@ describe('ensureBackupSweepSubscriber', () => {
       pattern: string;
       handler: string;
       registeredBy?: string;
+      maxAttempts?: number;
+      timeoutMs?: number;
     }> = [];
     ensureBackupSweepSubscriber({
       subscribe: (options) => calls.push(options),
@@ -140,9 +187,30 @@ describe('ensureBackupSweepSubscriber', () => {
         pattern: BACKUP_SWEEP_PATTERN,
         handler: 'celilo backup sweep',
         registeredBy: 'celilo-backup',
+        maxAttempts: BACKUP_SWEEP_MAX_ATTEMPTS,
+        timeoutMs: BACKUP_SWEEP_TIMEOUT_MS,
       },
     ]);
     // 1h is the coarsest tick that can still serve an `hourly` cadence.
     expect(BACKUP_SWEEP_PATTERN).toBe('timer.tick.1h');
+  });
+
+  // Both values are the bug. Registering without them inherits the bus
+  // defaults of 60000ms / 3 attempts, which cannot finish a backup that needs
+  // ~5.5 minutes and then retries the impossible twice more per tick — three
+  // killed backups and three stranded staging directories every hour.
+  test('states the budget explicitly rather than inheriting the bus defaults', () => {
+    let registered: { maxAttempts?: number; timeoutMs?: number } | undefined;
+    ensureBackupSweepSubscriber({
+      subscribe: (options) => {
+        registered = options;
+        return options;
+      },
+    });
+
+    expect(registered?.timeoutMs).toBeDefined();
+    expect(registered?.maxAttempts).toBeDefined();
+    expect(registered?.timeoutMs).toBeGreaterThan(60_000);
+    expect(registered?.maxAttempts).toBe(1);
   });
 });
