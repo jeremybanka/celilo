@@ -91,6 +91,17 @@
 - [ ] 7.3 Republish the `iptables` module (renderer + converge changes); `module update` on celilo-mgr
 - [ ] 7.4 Render a **dry-run converge against the live fleet first** and read the output — `config.dryRun` already exists and would have shown the missing `POSTROUTING` line before the outage
 - [ ] 7.5 **Deploy `iptables` FIRST** — its converge renders the corrected set. The fleet is currently on hand-restored rules that any converge erases, so ordering is load-bearing
+- [ ] 7.5b **The admin VPN is NOT covered until `wireguard` registers it.** `10.255.255.0/24`
+      reaches celilo through neither system config (`network.external.subnet` is unset —
+      verified on the live fleet) nor the trusted-source registry, because the wireguard
+      module is not deployed. So the corrected converge renders NO translation for it and
+      `checkRenderedSet` does not report the absence — the registry has never been told
+      that network exists. Its reach today rests on the hand-added rules `fw-keeper.sh`
+      re-asserts, which 7.5's converge removes. Decide the order before running 7.5:
+      either deploy `wireguard` so it registers the subnet, or set
+      `network.external.subnet` first, or accept that the VPN loses LAN reach until one
+      of those happens — and do not be holding that VPN as your only way in. See design
+      D7 and WALKTHROUGH.md.
 - [ ] 7.6 Verify by real signal before deploying anything else: from a zone box, resolve and connect outbound; from the control plane, SSH into a box in each managed zone. Since 2.5, also verify the two networks that are NOT data-plane tiers: from celilo-mgr (`10.0.120.0/24`) reach a host on the LAN, and from an admin VPN client (`10.255.255.0/24`) do the same — those paths were untranslated before this change and a tier-only test will not exercise them.
 - [ ] 7.7 Then `module deploy technitium` — re-registers its DNS ingress and backfills the internal records (celilo's ledger holds 28; technitium currently answers empty for every internal zone)
 - [ ] 7.8 Then `celilo module run-hook caddy on_install` — writes the real Caddyfile; verify `:443` and the public names return

@@ -111,6 +111,118 @@ The incident's hand-added SNAT falls in the third set, which is the behaviour we
 
 **Bootstrap:** the first converge after this lands has no `rendered_prev`, so every live rule is unattributable and it refuses. That is the right instinct and the wrong ergonomics — it needs an explicit one-time adopt that records the current set as the baseline.
 
+### D7: Translate every network behind the firewall, not only the data-plane tiers
+
+Added during operator review of the D1 implementation, which translated only
+`zoneTiers` (dmz/app/secure) and left two production networks untranslated.
+
+**The reasoning that was wrong.** D1 framed the missing translation as an
+*internet egress* problem, so scoping it to the tiers looked complete: those are
+the zones that host services which talk to the internet. The admin VPN
+(`10.255.255.0/24`) and celilo's control plane (`10.0.120.0/24`) were dismissed
+as split-tunnel or internet-less, therefore unaffected.
+
+**Why that is false.** On a downstream firewall the egress interface *is* the LAN
+leg — the firewall's default route points at the ISP router sitting on the same
+semi-trusted LAN. So one `-o <egress>` rule governs two destinations at once:
+the internet, and every host on that LAN. A network that is not translated is
+therefore not merely internet-less; it cannot be **answered by a LAN host**. It
+can send — the packet arrives fine — and the reply goes to that host's own
+default gateway, the ISP router, which has no route to 10-space and drops it.
+
+Reaching the LAN at all is enough to need translation. Internet access is not the
+criterion, and using it as one is what produced the gap.
+
+**The set.** `subnetsNeedingTranslation(state)` = tiers ∪ control plane ∪
+registered trusted sources, **minus** `lanSubnet` (the network the egress
+interface sits on). The exclusion is what keeps D1's promise that LAN-to-LAN
+traffic is untouched: a LAN host is already routable from the LAN, so translating
+it would rewrite that traffic for nothing.
+
+Inter-zone traffic stays untranslated for free, because it exits a *zone*
+interface rather than the egress one and `-o <egress>` never matches it. The
+zone-resident resolver still sees each client's real source zone (ISS-0156).
+
+`checkRenderedSet` is deliberately fed the *same* function rather than its own
+copy of the policy, so the renderer and the check cannot drift into disagreeing
+about what "complete" means.
+
+**Where each network comes from — and the sequencing trap.** The tiers come from
+`network.<zone>.subnet`, the control plane from where `celilo-mgmt` is deployed.
+The admin VPN comes from **neither**: `network.external.subnet` is not set on the
+production fleet, and the subnet reaches celilo only when the `wireguard` module
+registers it as a trusted source.
+
+That module is not yet deployed — its cutover is blocked on this change. So on
+today's fleet this renders **no** translation for `10.255.255.0/24`, and the
+completeness check does not report it, because the registry has never been told
+it exists. The VPN's reach is currently held up by the hand-added rules that
+`fw-keeper.sh` re-asserts.
+
+This is a rollout ordering constraint, not a code gap, and it cuts both ways:
+converging this firewall before wireguard registers the VPN subnet removes the
+hand-added rules and takes the VPN's LAN reach with them. See tasks 7.5/7.6.
+
+**Alternative considered:** derive the VPN subnet from the iptables module's own
+`zone_ip_external` (`10.255.255.1`). Rejected — that is a host address, so a
+subnet would have to be *guessed* from it, and a firewall is the last place to
+infer a mask. The operator can set `network.external.subnet` explicitly, or
+deploy `wireguard`; both are declarations rather than inferences.
+
+**Open:** whether the loader should read `network.external.subnet` (and any other
+non-tier `NetworkZone`) into the translated set, so an operator can declare the
+VPN without deploying a module. Cheap to add; deferred because nothing needs it
+until the wireguard cutover, and the answer should be decided with the operator
+rather than assumed here.
+
+## Why `iptables-restore --test` could not have caught this
+
+Worth stating explicitly, because "there was already a validation step" is the
+natural objection to D2/D3, and the answer is not that the step was skipped.
+
+`applyRenderedConfig` does not *author* the ruleset — it transports one: write →
+validate → apply → roll back on failure. The renderer authors it. So the question
+is what the validate step is capable of noticing.
+
+`iptables-restore --test` parses the file and answers **"would this load?"** —
+are the chains declared, the matches and targets real, the syntax well-formed. It
+cannot answer "is this the ruleset you meant", because nothing tells it what this
+fleet needs.
+
+The ruleset that took the fleet down was, line for line, valid:
+
+```
+*nat
+:PREROUTING ACCEPT [0:0]
+:POSTROUTING ACCEPT [0:0]
+COMMIT                          ← an empty POSTROUTING chain. Perfectly legal.
+*filter
+:FORWARD DROP [0:0]
+-A FORWARD -m state --state ESTABLISHED,RELATED -j ACCEPT
+-A FORWARD -o vlan192 -j ACCEPT
+…
+COMMIT
+```
+
+The defect is an **absence**, and an absent rule is not a syntax error. Plenty of
+correct firewalls have an empty POSTROUTING chain. `--test` returned 0, so the
+apply ran, so the rollback path — which only fires on a non-zero exit — never
+had a reason to.
+
+And the apply is atomic and total: `iptables-restore` replaces the entire table
+in one transaction. The previous table held the translation; the new one did not.
+Nothing was "removed" in a way anything could object to; the new table simply
+never contained it. Established flows survive briefly on their existing conntrack
+NAT bindings, which is why the failure can look like a delay rather than a cliff.
+
+This is the whole argument for a *semantic* check: the pipeline had a validator,
+it passed, and the fleet went down anyway.
+
 ## Open Questions
 
-None outstanding. (Resolved: diff basis → D6; attributability → exact via the retained previous render.)
+- Should the loader read `network.external.subnet` (and other non-tier
+  `NetworkZone`s) into the translated set, so an operator can declare the admin
+  VPN without deploying `wireguard`? See D7. Not blocking.
+
+(Resolved: diff basis → D6; attributability → exact via the retained previous
+render; translated set → D7.)
