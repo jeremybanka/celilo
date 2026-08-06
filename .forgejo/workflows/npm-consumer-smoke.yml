@@ -28,33 +28,37 @@
 # tripwire, not coverage. Runs on the builder (host mode) for Docker, like
 # cele2e-nightly.
 #
-# TRIGGER: pushes that touch the consumer path or publish tooling (any ref —
-# includes a release version-bump commit, which touches packages/e2e/package.json)
-# + manual dispatch (release.yml can dispatch this for an explicit release smoke).
-# Path-filtered rather than ref-filtered on purpose: a `tags:` filter with no
-# `branches:` would fire ONLY on tag pushes and silently skip the packages/e2e
-# branch changes this gate exists to catch. NOT on every PR — no pull_request:
-# trigger — and the job is heavy (Docker build-infra), so it only runs when the
-# consumer-path source actually changes.
+# TRIGGER: EVERY push (any ref) + manual dispatch (release.yml can dispatch this
+# for an explicit release smoke). NOT on every PR — no pull_request: trigger.
+#
+# This used to be `on.push.paths`-filtered so the heavy Docker job only fired
+# when consumer-path source changed. That was the right instinct applied at the
+# wrong layer: `npm-consumer-smoke*` is a REQUIRED status check, and a workflow
+# that doesn't trigger creates no run, so it posts no status at all. A required
+# context that never reports can never be satisfied, so every PR touching none
+# of those paths — most PRs — was blocked on a check that was never going to
+# run (celilo#603). The same gap is a silent hole in the other direction: on
+# those PRs the "required" check was enforcing nothing.
+#
+# So the workflow now always triggers and always reports, and the SAME path list
+# decides whether it does the expensive work — see
+# `packages/e2e/scripts/consumer-paths-changed.ts` (unit-tested; every
+# uncertainty resolves to "run it", because skipping when we should have run is
+# a silent false green on a release-path gate). A no-op run is checkout + mise +
+# one bun call, and touches neither Docker nor :4873, so it cannot collide with
+# a concurrent real run.
+#
+# READING A RUN: the "Does this push touch the consumer path?" step logs exactly
+# one of
+#   Consumer path touched — running the smoke test.
+#   No consumer-path change — reporting success without the Docker work.
+# A green run saying the second one did NOT run the smoke test. That is the
+# intended behaviour, not a skipped gate — but if you are here because something
+# shipped broken, that line is the first thing to check.
 name: npm-consumer-smoke
 
 on:
   push:
-    paths:
-      - "packages/e2e/**"
-      - "packages/registry-server/**"
-      # The publish driver (moved from the dead apps/celilo/scripts/publish.ts).
-      - "apps/celilo/src/cli/commands/publish/**"
-      - "scripts/publish.ts"
-      # (The derived release graph lives at packages/e2e/scripts/workspace-graph.ts,
-      # already covered by packages/e2e/** above.)
-      # Every workspace package.json — the actual input to the package graph.
-      # Narrowed to workspace members (not **/package.json) so a devDependency
-      # bump in an unrelated dir doesn't fire this heavy Docker job; the cheap
-      # sync gate in ci.yml catches graph drift on every PR regardless.
-      - "apps/*/package.json"
-      - "packages/*/package.json"
-      - "package.json"
   workflow_dispatch:
 
 jobs:
@@ -100,10 +104,28 @@ jobs:
           mise install --yes
           dirname "$(mise which bun)" >> "$GITHUB_PATH"
 
+      # Everything below is gated on this. The job itself always runs to
+      # completion so the required `npm-consumer-smoke*` context always gets a
+      # status — see the header. Reads the push payload's
+      # `commits[].added/modified/removed`; the checkout above is --depth 1, so
+      # there is no history to diff against.
+      - name: Does this push touch the consumer path?
+        id: consumer
+        run: |
+          set -eu
+          relevant="$(bun run packages/e2e/scripts/consumer-paths-changed.ts)"
+          echo "relevant=${relevant}" >> "$GITHUB_OUTPUT"
+          if [ "${relevant}" = "true" ]; then
+            echo "Consumer path touched — running the smoke test."
+          else
+            echo "No consumer-path change — reporting success without the Docker work."
+          fi
+
       # Freshly pack the current workspace @celilo/* packages (the same 5 that
       # stageFromPublic's PUBLISHED_CELILO_PACKAGES expects). No workspace
       # install needed — `bun pm pack` just tars each package's files[].
       - name: Pack workspace @celilo/* (freshly-packed consumer inputs)
+        if: steps.consumer.outputs.relevant == 'true'
         run: |
           set -eu
           bun run packages/e2e/scripts/pack-celilo-packages.ts \
@@ -115,6 +137,7 @@ jobs:
       # REGISTRY_URL must be a host-reachable URL: it's advertised verbatim in
       # the packument's tarball URLs.
       - name: Start local npm registry (serves freshly-packed @celilo/*)
+        if: steps.consumer.outputs.relevant == 'true'
         run: |
           set -eu
           # Kill any stragglers from a cancelled/failed prior run so the bind
@@ -146,6 +169,7 @@ jobs:
       # provide smoke.test.ts). This dir has no `modules/` ancestor, so cele2e
       # runs purely off the installed package.
       - name: Install @celilo/e2e in a clean monorepo-free consumer dir
+        if: steps.consumer.outputs.relevant == 'true'
         run: |
           set -eu
           # Wipe the isolated bun cache (see BUN_INSTALL_CACHE_DIR above) so the
@@ -184,6 +208,7 @@ jobs:
       # apt.celilo.computer stays a best-effort fetch (soft-fail → empty pool);
       # the smoke runs no bootstrap-apt test, so an empty pool is harmless.
       - name: cele2e build-infra (consumer mode, hermetic)
+        if: steps.consumer.outputs.relevant == 'true'
         working-directory: ${{ env.CONSUMER_DIR }}
         env:
           CELILO_E2E_NPM_REGISTRY: "http://localhost:4873"
@@ -193,6 +218,7 @@ jobs:
       # The actual tripwire: run the one smoke test through the installed cele2e.
       # --ci: plain log output (see cele2e-nightly for the PTY-redraw rationale).
       - name: cele2e run smoke
+        if: steps.consumer.outputs.relevant == 'true'
         working-directory: ${{ env.CONSUMER_DIR }}
         run: |
           set -o pipefail
@@ -204,7 +230,7 @@ jobs:
       # and tail them into this job log. Mirrors cele2e-nightly. always() so a
       # failure is diagnosable.
       - name: Preserve diagnostics
-        if: always()
+        if: always() && steps.consumer.outputs.relevant == 'true'
         run: |
           DIAG="${HOME}/npm-consumer-smoke-diag/${GITHUB_RUN_NUMBER:-manual}"
           mkdir -p "${DIAG}"
@@ -217,7 +243,7 @@ jobs:
           fi
 
       - name: Stop local npm registry
-        if: always()
+        if: always() && steps.consumer.outputs.relevant == 'true'
         run: |
           # Kill by script path — the server runs in its own setsid session
           # (no tracked pid), and this also reaps any straggler holding :4873.
