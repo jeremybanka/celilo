@@ -72,7 +72,7 @@ test('renders a forwarded interview and sends the answer back', async () => {
   push({ type: 'interview', id: 'q1', kind: 'text', message: 'Hostname?' });
 
   const seen: Array<{ id: string }> = [];
-  const code = await runRemoteClient('ignored', ['module', 'deploy', 'site'], {
+  const outcome = await runRemoteClient('ignored', ['module', 'deploy', 'site'], {
     openTransport: () => transport,
     out: { write() {} },
     renderInterview: async (iv) => {
@@ -81,7 +81,7 @@ test('renders a forwarded interview and sends the answer back', async () => {
     },
   });
 
-  expect(code).toBe(0);
+  expect(outcome).toEqual({ status: 'result', exitCode: 0 });
   expect(seen).toHaveLength(1);
   expect(seen[0].id).toBe('q1');
   expect(writes.some((w) => w.includes('"command"'))).toBe(true);
@@ -98,8 +98,12 @@ test('renders a forwarded interview and sends the answer back', async () => {
  * stream) the next newline submitted the prompt at its `initialValue` — the
  * question's `defaultValue` — so a breaking update nobody saw came back as a
  * considered "no". With no terminal the client must say it cannot answer.
+ *
+ * And it must say so as `unanswerable`, NOT as an `answer` of any shape: an
+ * `answer` is what consumes the query and destroys a question nobody decided
+ * (celilo#609). The server parks and replies `blocked`.
  */
-test('no TTY and no renderer → answers with an error, never the default', async () => {
+test('no TTY and no renderer → sends unanswerable and returns blocked, never an answer', async () => {
   const writes: string[] = [];
   const encoder = new TextEncoder();
   let controller!: ReadableStreamDefaultController<Uint8Array>;
@@ -114,8 +118,15 @@ test('no TTY and no renderer → answers with an error, never the default', asyn
     stdin: {
       write(chunk: string) {
         writes.push(chunk);
-        if (chunk.includes('"answer"')) {
-          push({ type: 'result', success: false, exitCode: 1 });
+        // What a #609 server does with "I can't decide": park, don't resolve.
+        if (chunk.includes('"unanswerable"')) {
+          push({
+            type: 'blocked',
+            sessionId: 'sess-1',
+            eventId: '42',
+            question: 'Apply breaking update for iptables (1.0.2+9 → 2.0.0+1)?',
+            key: 'module-upgrade:iptables.apply_breaking',
+          });
           controller.close();
         }
       },
@@ -139,15 +150,26 @@ test('no TTY and no renderer → answers with an error, never the default', asyn
   // No `renderInterview` — exactly what runRemoteCapture used to do. bun test
   // runs with a piped stdin, i.e. the MCP server's situation.
   expect(process.stdin.isTTY).toBeFalsy();
-  const code = await runRemoteClient('ignored', ['module', 'update'], {
+  const outcome = await runRemoteClient('ignored', ['module', 'update'], {
     openTransport: () => transport,
     out: { write() {} },
   });
 
-  expect(code).toBe(1);
-  const answer = writes.find((w) => w.includes('"answer"'));
-  expect(answer).toBeDefined();
-  const parsed = JSON.parse(answer as string) as { value: unknown; error?: string };
-  expect(parsed.value).not.toBe(false);
-  expect(parsed.error).toContain('module-upgrade:iptables.apply_breaking');
+  // Never an answer — that would consume the query.
+  expect(writes.find((w) => w.includes('"answer"'))).toBeUndefined();
+
+  const unanswerable = writes.find((w) => w.includes('"unanswerable"'));
+  expect(unanswerable).toBeDefined();
+  const parsed = JSON.parse(unanswerable as string) as { id: string; reason: string };
+  expect(parsed.id).toBe('q1');
+  expect(parsed.reason).toContain('module-upgrade:iptables.apply_breaking');
+
+  // And the caller is told where it stands rather than being handed a decline.
+  expect(outcome).toEqual({
+    status: 'blocked',
+    sessionId: 'sess-1',
+    eventId: '42',
+    question: 'Apply breaking update for iptables (1.0.2+9 → 2.0.0+1)?',
+    key: 'module-upgrade:iptables.apply_breaking',
+  });
 });

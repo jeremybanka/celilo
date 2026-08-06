@@ -54,26 +54,26 @@ function localApiServe(principal: string): (dest: string) => RemoteTransport {
 
 test('client runs an authorized command and returns exit 0', async () => {
   grant('tester', '*');
-  const code = await runRemoteClient('ignored', ['module', 'list'], {
+  const outcome = await runRemoteClient('ignored', ['module', 'list'], {
     openTransport: localApiServe('tester'),
     out: DISCARD,
   });
-  expect(code).toBe(0);
+  expect(outcome).toEqual({ status: 'result', exitCode: 0 });
 }, 30_000);
 
 test('client surfaces a denied command as exit 126', async () => {
   grant('reader', 'status');
-  const code = await runRemoteClient('ignored', ['module', 'list'], {
+  const outcome = await runRemoteClient('ignored', ['module', 'list'], {
     openTransport: localApiServe('reader'),
     out: DISCARD,
   });
-  expect(code).toBe(126);
+  expect(outcome).toEqual({ status: 'result', exitCode: 126 });
 }, 30_000);
 
 test('client with no command returns exit 2', async () => {
-  const code = await runRemoteClient('ignored', [], {
+  const outcome = await runRemoteClient('ignored', [], {
     openTransport: localApiServe('tester'),
     out: DISCARD,
   });
-  expect(code).toBe(2);
+  expect(outcome).toEqual({ status: 'result', exitCode: 2 });
 });

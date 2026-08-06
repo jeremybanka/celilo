@@ -9,7 +9,8 @@
  *   status               bus.health() as JSON
  *   tail                 recent events
  *   list-subscribers     persistent subscribers
- *   list-pending         pending deliveries
+ *   list-pending         pending deliveries (subscriber fan-out — NOT questions)
+ *   list-unanswered      interview questions nobody has answered yet
  *   drain                process pending deliveries once
  *   run                  long-running dispatcher (foreground; SIGINT to stop)
  *   emit <type> [json]   emit an event (operator/test path; bypasses schema)
@@ -30,6 +31,7 @@ import {
   runDispatcher,
 } from '@celilo/event-bus';
 import { eq } from 'drizzle-orm';
+import { sessionParkedOn } from '../../api/sessions';
 import { getEventBusPath, shortenPath } from '../../config/paths';
 import { getDb } from '../../db/client';
 import { modules } from '../../db/schema';
@@ -241,6 +243,57 @@ export async function handleEventsListPending(
   }
 }
 
+/** One unanswered interview question, as `events list-unanswered` reports it. */
+export interface UnansweredInterview {
+  eventId: number;
+  type: string;
+  family: InterviewFamily;
+  /** `<scope>.<key>` — the identity a responder pre-stages an answer under. */
+  key: string;
+  question: string;
+  ageMs: number;
+  /** The parked api-serve session waiting on this answer, if any. */
+  sessionId: string | null;
+}
+
+/**
+ * `celilo events list-unanswered` — interview queries with no correlated reply:
+ * what is waiting on a decision right now.
+ *
+ * The instrument celilo#609 lacked. `events list-pending` was reached for and
+ * silently answered a different question (it reads subscriber *deliveries*), so
+ * a parked command looked like no command at all. Non-empty here for as long as
+ * something is parked is the recurrence gate for that whole class of bug.
+ */
+export async function handleEventsListUnanswered(
+  _args: string[],
+  flags: Record<string, string | boolean>,
+): Promise<CommandResult> {
+  const bus = openCliBus();
+  try {
+    const limit = flags.limit ? Number(flags.limit) : 50;
+    const now = Date.now();
+    const rows: UnansweredInterview[] = [];
+    for (const event of bus.unansweredQueries({ limit })) {
+      const family = interviewFamily(event.type);
+      if (!family) continue; // e.g. responder.probe — not a question for an operator.
+      const payload = (event.payload ?? {}) as { message?: string; description?: string };
+      rows.push({
+        eventId: event.id,
+        type: event.type,
+        family,
+        key: event.type.slice(`${family}.required.`.length),
+        question: payload.message ?? payload.description ?? event.type,
+        ageMs: now - event.emittedAt,
+        sessionId: sessionParkedOn(String(event.id))?.sessionId ?? null,
+      });
+    }
+    return jsonResult(rows);
+  } finally {
+    bus.close();
+  }
+}
+
 export async function handleEventsDrain(
   _args: string[],
   flags: Record<string, string | boolean>,
@@ -412,9 +465,12 @@ function interviewFamily(type: string): InterviewFamily | null {
 /**
  * `celilo events reply <query-event-id> <value-json>` — answer ONE pending
  * interview query by its event id. The one-shot reply primitive a
- * `claude-config-responder` uses: read the question with
- * `events tail --type 'config.required.*'`, ask the operator, emit the answer
- * here. Unlike `events respond` (which must be subscribed BEFORE the query is
+ * `claude-config-responder` uses: find the question with
+ * `celilo events list-unanswered`, ask the operator, emit the answer here.
+ * (It used to say "read the log with `events tail --type '…'`" — hand-scraping
+ * the log because no command listed unanswered questions. `list-unanswered` is
+ * that command; it also names the parked session, which `tail` cannot.)
+ * Unlike `events respond` (which must be subscribed BEFORE the query is
  * emitted — bus watches don't replay history) this looks the query up by id
  * and emits a correlated reply carrying `replyFor`, which plain `events emit`
  * can't set.

@@ -612,6 +612,39 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
     return rows.map(rowToEvent);
   }
 
+  /** Replies correlated to a query event — empty means still unanswered. */
+  repliesFor(eventId: number): BusEvent[] {
+    const rows = this.db
+      .query<EventRow, [number]>('SELECT * FROM events WHERE reply_for = ? ORDER BY id ASC')
+      .all(eventId);
+    return rows.map(rowToEvent);
+  }
+
+  /**
+   * Query events still awaiting a correlated reply — i.e. questions nobody has
+   * answered, and therefore commands that may be parked on them.
+   *
+   * A *query* is any event `bus.query` emitted: it carries a `reply_to`
+   * correlation id. Unanswered means no event has `reply_for = <its id>`.
+   *
+   * This is NOT `pendingDeliveries`, which reads the `deliveries` table
+   * (subscriber fan-out) and cannot see an unanswered query at all. Trusting
+   * that reporter by its name is how celilo#609 was misdiagnosed: it returned
+   * `[]` both before and after, and `[]` reads as knowledge rather than as a
+   * category error.
+   */
+  unansweredQueries(opts?: { limit?: number }): BusEvent[] {
+    const rows = this.db
+      .query<EventRow, [number]>(
+        `SELECT * FROM events e
+          WHERE e.reply_to IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM events r WHERE r.reply_for = e.id)
+          ORDER BY e.id DESC LIMIT ?`,
+      )
+      .all(opts?.limit ?? 50);
+    return rows.map(rowToEvent);
+  }
+
   pendingDeliveries(opts?: { subscriber?: string; limit?: number }): Delivery[] {
     const limit = opts?.limit ?? 100;
     if (opts?.subscriber) {

@@ -23,7 +23,7 @@ import type { ModuleManifest } from '../../manifest/schema';
 import { cleanupTempDir, extractPackage } from '../../module/packaging/extract';
 import { RegistryClient } from '../../registry/client';
 import { askConfirm, withInterviewSession } from '../../services/bus-interview';
-import { InterviewUnansweredError } from '../../services/interview-errors';
+import { InterviewAbandonedError, InterviewUnansweredError } from '../../services/interview-errors';
 import { getFlag } from '../parser';
 import { log } from '../prompts';
 import type { CommandResult } from '../types';
@@ -499,6 +499,7 @@ async function runRegistrySweep(
   let appliedBreaking = 0;
   let declinedBreaking = 0;
   const unanswered: Array<{ moduleId: string; error: string }> = [];
+  const abandoned: Array<{ moduleId: string; error: string }> = [];
 
   if (breaking.length > 0) {
     log.info('\nBreaking updates available — review required (semver-major bump):');
@@ -521,15 +522,25 @@ async function runRegistrySweep(
           }),
         );
       } catch (err) {
-        // Nobody could answer. That is NOT a decline — record it as unanswered
-        // so the summary says so and the sweep exits non-zero, and keep going
-        // so the updates already applied aren't thrown away with a hard abort.
-        if (!(err instanceof InterviewUnansweredError)) throw err;
-        unanswered.push({ moduleId: plan.moduleId, error: err.message });
-        console.log(
-          `  ? ${plan.moduleId.padEnd(30)} ${plan.installedVersion} → ${plan.targetVersion}  (major, UNANSWERED)`,
-        );
-        continue;
+        // Neither of these is a decline, and they are not each other either:
+        // UNANSWERED = no responder was listening at all (fail-fast probe);
+        // ABANDONED  = the question stood and its parked session expired.
+        // Record and keep going so updates already applied aren't thrown away.
+        if (err instanceof InterviewUnansweredError) {
+          unanswered.push({ moduleId: plan.moduleId, error: err.message });
+          console.log(
+            `  ? ${plan.moduleId.padEnd(30)} ${plan.installedVersion} → ${plan.targetVersion}  (major, UNANSWERED)`,
+          );
+          continue;
+        }
+        if (err instanceof InterviewAbandonedError) {
+          abandoned.push({ moduleId: plan.moduleId, error: err.message });
+          console.log(
+            `  ? ${plan.moduleId.padEnd(30)} ${plan.installedVersion} → ${plan.targetVersion}  (major, ABANDONED)`,
+          );
+          continue;
+        }
+        throw err;
       }
       if (!proceed) {
         declinedBreaking++;
@@ -572,6 +583,15 @@ async function runRegistrySweep(
         )}). Re-run with a responder attached, or pre-stage the answer under "module-upgrade:<module>.apply_breaking".`,
     );
   }
+  if (abandoned.length > 0) {
+    summary.push(
+      `Skipped ${abandoned.length} breaking update(s) — NOT declined: the confirmation was never decided and its session expired (${abandoned
+        .map((a) => a.moduleId)
+        .join(
+          ', ',
+        )}). Answer it next time with "celilo events list-unanswered" + "celilo events reply <id> <value>".`,
+    );
+  }
   if (notInRegistry.length > 0) {
     summary.push(`Not in registry (${notInRegistry.length}): ${notInRegistry.join(', ')}`);
   }
@@ -580,13 +600,16 @@ async function runRegistrySweep(
       `Registry errors (${errored.length}): ${errored.map((e) => `${e.moduleId} — ${e.error}`).join('; ')}`,
     );
   }
-  if (failed.length > 0 || unanswered.length > 0) {
+  if (failed.length > 0 || unanswered.length > 0 || abandoned.length > 0) {
     const detail: string[] = [];
     if (failed.length > 0) {
       detail.push('', 'Failures:', ...failed.map((f) => `  ${f.moduleId}: ${f.error}`));
     }
     if (unanswered.length > 0) {
       detail.push('', 'Unanswered:', ...unanswered.map((u) => `  ${u.moduleId}: ${u.error}`));
+    }
+    if (abandoned.length > 0) {
+      detail.push('', 'Abandoned:', ...abandoned.map((a) => `  ${a.moduleId}: ${a.error}`));
     }
     return { success: false, error: [...summary, ...detail].join('\n') };
   }

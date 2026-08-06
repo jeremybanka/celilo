@@ -4,7 +4,13 @@
  * Orchestration function (Rule 10.1) - routes commands to handlers
  */
 
-import { COMMANDS, type CommandDef, resolveRemote, runRemoteClient } from '@celilo/core';
+import {
+  COMMANDS,
+  type CommandDef,
+  EXIT_BLOCKED,
+  resolveRemote,
+  runRemoteClient,
+} from '@celilo/core';
 import * as p from '@clack/prompts';
 import { CLIServerRequestSchema, parseJsonWithValidation } from '../validation/schemas';
 import {
@@ -28,6 +34,7 @@ import {
   handleEventsInstallDaemon,
   handleEventsListPending,
   handleEventsListSubscribers,
+  handleEventsListUnanswered,
   handleEventsRepair,
   handleEventsReply,
   handleEventsRespond,
@@ -1418,6 +1425,8 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return handleEventsResyncSubscriptions();
       case 'list-pending':
         return handleEventsListPending(parsed.args, parsed.flags);
+      case 'list-unanswered':
+        return handleEventsListUnanswered(parsed.args, parsed.flags);
       case 'drain':
         return handleEventsDrain(parsed.args, parsed.flags);
       case 'run':
@@ -2427,7 +2436,18 @@ export async function main(): Promise<void> {
   // SSH to the remote celilo-mgr and drive its api-serve over the wire.
   const remote = resolveRemote(process.argv);
   if (remote) {
-    process.exit(await runRemoteClient(remote.dest, remote.commandArgv));
+    const outcome = await runRemoteClient(remote.dest, remote.commandArgv);
+    if (outcome.status === 'blocked') {
+      // Not a failure and not a decline: the command is parked server-side on a
+      // question this client couldn't decide, and is still alive.
+      process.stderr.write(
+        `Command is parked on an unanswered question: ${outcome.question}\n` +
+          `  answer it:  celilo events reply ${outcome.eventId} <value>\n` +
+          `  it resumes server-side under session ${outcome.sessionId}\n`,
+      );
+      process.exit(EXIT_BLOCKED);
+    }
+    process.exit(outcome.exitCode);
   }
 
   // Normal single-command execution

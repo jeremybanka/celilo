@@ -169,6 +169,11 @@ export const COMMANDS: CommandDef[] = [
         ],
       },
       {
+        name: 'list-unanswered',
+        description: 'List interview questions nobody has answered yet',
+        flags: [{ name: 'limit', description: 'Max rows to return', takesValue: true }],
+      },
+      {
         name: 'drain',
         description: 'Process pending deliveries once and return',
         flags: [{ name: 'concurrency', description: 'Max parallel handlers', takesValue: true }],

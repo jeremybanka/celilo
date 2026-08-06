@@ -191,11 +191,13 @@ test('refresh emits tools/list_changed on a surface change', async () => {
 });
 
 /**
- * Fake transport that asks one interview question, then finishes once the
- * client answers — so the whole MCP tool → runRemoteClient → answer chain runs.
+ * Fake transport that asks one interview question. If the client answers, the
+ * command finishes; if it says `unanswerable`, the server parks and replies
+ * `blocked` — so the whole MCP tool → runRemoteClient → park chain runs.
  */
 function interviewTransport(sink: {
-  answer?: { value: unknown; error?: string };
+  answer?: { value: unknown };
+  unanswerable?: { id: string; reason: string };
 }): RemoteTransport {
   const encoder = new TextEncoder();
   let controller!: ReadableStreamDefaultController<Uint8Array>;
@@ -222,8 +224,19 @@ function interviewTransport(sink: {
           });
         }
         if (msg.type === 'answer') {
-          sink.answer = { value: msg.value, error: msg.error };
-          push({ type: 'result', success: !msg.error, exitCode: msg.error ? 1 : 0 });
+          sink.answer = { value: msg.value };
+          push({ type: 'result', success: true, exitCode: 0 });
+          controller.close();
+        }
+        if (msg.type === 'unanswerable') {
+          sink.unanswerable = { id: msg.id, reason: msg.reason };
+          push({
+            type: 'blocked',
+            sessionId: 'sess-1',
+            eventId: '42',
+            question: 'Apply breaking update for iptables (1.0.2+9 → 2.0.0+1)?',
+            key: 'module-upgrade:iptables.apply_breaking',
+          });
           controller.close();
         }
       },
@@ -237,7 +250,7 @@ function interviewTransport(sink: {
 // FIX 2: an agent driving a rollout already knows the answer — it was tasked
 // with the upgrade. `answers` is how it says so, with no human in the loop.
 test('a mutating tool answers a mid-run interview from its `answers` input', async () => {
-  const sink: { answer?: { value: unknown; error?: string } } = {};
+  const sink: { answer?: { value: unknown }; unanswerable?: { id: string; reason: string } } = {};
   const { client } = await connect(CONFIG, { providers: [] }, () => interviewTransport(sink));
   const res = await client.callTool({
     name: 'celilo_module_deploy',
@@ -246,21 +259,45 @@ test('a mutating tool answers a mid-run interview from its `answers` input', asy
       answers: { 'module-upgrade:iptables.apply_breaking': true },
     },
   });
-  expect(sink.answer).toEqual({ value: true, error: undefined });
+  expect(sink.answer).toEqual({ value: true });
   expect(JSON.parse((res.content as Array<{ text: string }>)[0].text).success).toBe(true);
   await client.close();
 });
 
-test('with no pre-staged answer the tool aborts naming the key — never a fabricated default', async () => {
-  const sink: { answer?: { value: unknown; error?: string } } = {};
+/**
+ * With no pre-staged answer the command PARKS — it does not fail, is not
+ * declined, and the tool call does not hang (celilo#609). The driver is handed
+ * what it needs to get the question decided by someone who can decide it.
+ */
+test('with no pre-staged answer the tool returns blocked — never an answer, never a decline', async () => {
+  const sink: { answer?: { value: unknown }; unanswerable?: { id: string; reason: string } } = {};
   const { client } = await connect(CONFIG, { providers: [] }, () => interviewTransport(sink));
   const res = await client.callTool({
     name: 'celilo_module_deploy',
     arguments: { 'module-id': 'iptables' },
   });
-  expect(sink.answer?.value).not.toBe(false);
-  expect(sink.answer?.error).toContain('module-upgrade:iptables.apply_breaking');
-  expect(JSON.parse((res.content as Array<{ text: string }>)[0].text).success).toBe(false);
+
+  // The query was never resolved — that is what leaves it answerable.
+  expect(sink.answer).toBeUndefined();
+  expect(sink.unanswerable?.reason).toContain('module-upgrade:iptables.apply_breaking');
+
+  const payload = JSON.parse((res.content as Array<{ text: string }>)[0].text);
+  expect(payload.blocked).toEqual({
+    sessionId: 'sess-1',
+    eventId: '42',
+    question: 'Apply breaking update for iptables (1.0.2+9 → 2.0.0+1)?',
+    key: 'module-upgrade:iptables.apply_breaking',
+  });
+  // Parked is not failed: the driver must not read this as a refusal.
+  expect(res.isError).toBeFalsy();
+  await client.close();
+});
+
+test('celilo_session_attach and celilo_session_cancel are offered', async () => {
+  const { client } = await connect(CONFIG, { providers: [] });
+  const names = (await client.listTools()).tools.map((t) => t.name);
+  expect(names).toContain('celilo_session_attach');
+  expect(names).toContain('celilo_session_cancel');
   await client.close();
 });
 
