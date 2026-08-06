@@ -125,6 +125,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'respond',
       'install-daemon',
       'uninstall-daemon',
+      'restart-daemon',
       'show-daemon',
     ];
     return filterSuggestions(subcommands, args[1] || '');

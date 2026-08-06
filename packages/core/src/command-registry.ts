@@ -307,6 +307,12 @@ export const COMMANDS: CommandDef[] = [
         flags: [{ name: 'system', description: 'Target the system-scope unit', takesValue: false }],
       },
       {
+        name: 'restart-daemon',
+        description:
+          'Restart the dispatcher through its supervisor, stopping any unsupervised one, and verify the new process reports the installed code version',
+        flags: [{ name: 'system', description: 'Target the system-scope unit', takesValue: false }],
+      },
+      {
         name: 'show-daemon',
         description: 'Print the currently installed unit file',
         flags: [{ name: 'system', description: 'Target the system-scope unit', takesValue: false }],
@@ -1218,6 +1224,14 @@ export const COMMANDS: CommandDef[] = [
       {
         name: 'migrate',
         description: 'Apply pending database migrations (idempotent; safe to re-run)',
+        flags: [
+          {
+            name: 'status',
+            description:
+              'Report applied count, latest applied migration and pending ones by name without applying anything',
+            takesValue: false,
+          },
+        ],
       },
       {
         name: 'doctor',

@@ -20,7 +20,9 @@
  *   resume               alias for repair (acknowledges halt-on-recovery)
  */
 
+import { spawnSync } from 'node:child_process';
 import {
+  BUS_VERSION,
   defineEvents,
   drainOnce,
   openBus,
@@ -37,10 +39,15 @@ import type { HookName } from '../../hooks/types';
 import type { ModuleManifest } from '../../manifest/schema';
 import type { EnsureRequiredPayload } from '../../services/bus-interview';
 import {
+  detectPlatform,
   installDaemon,
   planDaemonInstall,
   readInstalledUnit,
+  resolveRestartScope,
+  restartDaemon,
+  supervisorCommands,
   uninstallDaemon,
+  unitInstalledInAnyScope,
 } from '../../services/events-daemon';
 import { getArg, hasFlag } from '../parser';
 import type { CommandResult } from '../types';
@@ -894,6 +901,89 @@ export async function handleEventsUninstallDaemon(
       success: false,
       error: err instanceof Error ? err.message : String(err),
     };
+  }
+}
+
+/**
+ * `celilo events restart-daemon` — cycle the dispatcher through its supervisor
+ * and PROVE the new process is live on the installed code (celilo#604).
+ *
+ * The interesting case is the orphan: a dispatcher the supervisor doesn't own
+ * can't be killed by `systemctl restart`, and the one-dispatcher-per-bus guard
+ * (#584) then crash-loops the unit while the old code keeps serving. So this
+ * stops unmanaged dispatchers first, and verifies on the bus afterwards rather
+ * than trusting systemctl's exit code.
+ */
+export async function handleEventsRestartDaemon(
+  _args: string[],
+  flags: Record<string, string | boolean>,
+): Promise<CommandResult> {
+  const bus = openCliBus();
+  try {
+    const platform = detectPlatform();
+    // No unit installed at all. apt-upgrade runs this on every box, including
+    // ones that never installed the daemon — failing those would break an
+    // upgrade that has nothing stale to fix. Distinguish the two cases:
+    // nothing running is a genuine no-op; something running is unsupervised
+    // and may be stale, and there is no supervisor to cycle it through.
+    if (!flags.system && !unitInstalledInAnyScope(platform)) {
+      const live = bus.liveDispatchers();
+      if (live.length === 0) {
+        return {
+          success: true,
+          message: 'No supervisor unit installed and no dispatcher running — nothing to restart.',
+        };
+      }
+      return {
+        success: false,
+        error: `A dispatcher is running unsupervised (pid ${live.map((d) => d.pid).join(', ')}, code v${live[0]?.version ?? '?'}) and no supervisor unit is installed, so it cannot be cycled — it may be serving stale code. Run \`celilo events install-daemon\`, enable the unit, then retry.`,
+      };
+    }
+    const scope = resolveRestartScope({ platform, scope: flags.system ? 'system' : undefined });
+    const cmds = supervisorCommands(platform, scope);
+    const result = await restartDaemon(
+      { platform, scope, expectedVersion: BUS_VERSION },
+      {
+        liveDispatchers: () =>
+          bus.liveDispatchers().map((d) => ({ pid: d.pid, version: d.version })),
+        supervisorPid: () => {
+          if (!cmds.mainPid) return null;
+          const out = spawnSync(cmds.mainPid[0], cmds.mainPid.slice(1), { encoding: 'utf-8' });
+          const pid = Number((out.stdout ?? '').trim());
+          return Number.isInteger(pid) && pid > 0 ? pid : null;
+        },
+        kill: (pid, signal) => {
+          try {
+            process.kill(pid, signal);
+          } catch {
+            // Already gone, or not ours to signal — the bus poll is the arbiter.
+          }
+        },
+        restartUnit: () => {
+          const out = spawnSync(cmds.restart[0], cmds.restart.slice(1), { encoding: 'utf-8' });
+          if (out.status !== 0) {
+            throw new Error(
+              `${cmds.restart.join(' ')} failed (exit ${out.status ?? 'signal'}): ${(out.stderr ?? '').trim()}`,
+            );
+          }
+        },
+        sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+      },
+    );
+    const lines = [
+      `Dispatcher restarted under the ${result.scope}-scope unit: ${shortenPath(result.unitPath)}`,
+      `  now running: pid ${result.dispatcher.pid}, code v${result.dispatcher.version}`,
+      ...(result.orphansKilled.length > 0
+        ? [
+            `  stopped ${result.orphansKilled.length} unsupervised dispatcher(s): pid ${result.orphansKilled.join(', ')}`,
+          ]
+        : []),
+    ];
+    return { success: true, message: lines.join('\n'), data: result };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : String(err) };
+  } finally {
+    bus.close();
   }
 }
 

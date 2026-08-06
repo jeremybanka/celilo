@@ -10,8 +10,9 @@
 import type { Database } from 'bun:sqlite';
 import { defineEvents, openBus } from '@celilo/event-bus';
 import { getEventBusPath } from '../../config/paths';
-import { getDb } from '../../db/client';
+import { createDbClient, findMigrationsFolder, getDb } from '../../db/client';
 import { runMigrationsOn } from '../../db/migrate';
+import { getMigrationStatus } from '../../db/migration-status';
 import { findSchemaDrift } from '../../db/schema-introspection';
 import { ensureBackupSweepSubscriber } from '../../services/backup-sweep';
 import { ensureOperationsSweepSubscriber } from '../../services/module-operations';
@@ -62,7 +63,50 @@ function countApplied(sqlite: Database): number {
   }
 }
 
-export async function handleSystemMigrate(): Promise<CommandResult> {
+/**
+ * `celilo system migrate --status` — read-only interrogation (celilo#604).
+ *
+ * A rollout runbook that says "assert applied 19 → 20 and `backups.pid`
+ * present" needs a product surface to assert against; the table count that used
+ * to be the only answer cannot see a column migration at all.
+ */
+export function migrationStatusResult(sqlite: Database): CommandResult {
+  const status = getMigrationStatus(sqlite, findMigrationsFolder());
+  const missing = [...status.missingTables, ...status.missingColumns];
+  const lines = [
+    `Applied migrations: ${status.appliedCount}`,
+    `Latest applied:     ${status.latestApplied ?? '(none)'}`,
+    status.pending.length > 0
+      ? `Pending:            ${status.pending.join(', ')}`
+      : 'Pending:            none',
+    `Schema present:     ${status.tableCount} tables, ${status.columnCount} columns`,
+    ...(missing.length > 0 ? [`Missing:            ${missing.join(', ')}`] : []),
+  ];
+  if (status.pending.length > 0 || missing.length > 0) {
+    return {
+      success: false,
+      error: `${lines.join('\n')}\n\nRun \`celilo system migrate\` to apply pending migrations on this box.`,
+    };
+  }
+  return { success: true, message: lines.join('\n'), data: status };
+}
+
+export async function handleSystemMigrate(
+  _args: string[] = [],
+  flags: Record<string, string | boolean> = {},
+): Promise<CommandResult> {
+  // --status must NOT migrate. getDb() auto-migrates on open, so a status that
+  // went through it would repair the very state it claims to be reporting and
+  // could never say "pending" — the placebo shape this command exists to end.
+  if (flags.status) {
+    const ro = createDbClient({ readonly: true });
+    try {
+      return migrationStatusResult(ro.$client);
+    } finally {
+      ro.$client.close();
+    }
+  }
+
   // getDb() auto-migrates on open; do it inside try so an existing DB that
   // predates the drizzle-authoritative change fails with an actionable message
   // instead of a raw migrator error.
@@ -97,9 +141,13 @@ export async function handleSystemMigrate(): Promise<CommandResult> {
 
   ensureCoreSubscribers();
 
+  // Name the latest migration, not just a table count: "35 tables" reads the
+  // same whether a column migration applied or silently did nothing (celilo#604).
+  const status = getMigrationStatus(sqlite, findMigrationsFolder());
   const lines = [
     applied > 0 ? `Applied ${applied} migration(s).` : 'Schema already up to date.',
-    `Schema current: ${drift.tableCount} tables.`,
+    `Applied migrations: ${status.appliedCount} (latest: ${status.latestApplied ?? 'none'})`,
+    `Schema current: ${drift.tableCount} tables, ${drift.columnCount} columns.`,
   ];
-  return { success: true, message: lines.join('\n') };
+  return { success: true, message: lines.join('\n'), data: status };
 }

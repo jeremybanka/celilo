@@ -20,6 +20,12 @@ export interface SchemaDrift {
   missingColumns: string[];
   /** Total number of tables the code's schema declares. */
   tableCount: number;
+  /**
+   * Total number of columns the code's schema declares. Reported alongside
+   * tableCount so the doctor can say what it actually checked — a table count
+   * alone reads as "columns unverified" even when they were (celilo#604).
+   */
+  columnCount: number;
 }
 
 /** Every table name + column names the drizzle schema declares. */
@@ -84,5 +90,6 @@ export function findSchemaDrift(sqlite: Database): SchemaDrift {
       if (!cols.has(c)) missingColumns.push(`${t.name}.${c}`);
     }
   }
-  return { missingTables, missingColumns, tableCount: tables.length };
+  const columnCount = tables.reduce((n, t) => n + t.columns.length, 0);
+  return { missingTables, missingColumns, tableCount: tables.length, columnCount };
 }

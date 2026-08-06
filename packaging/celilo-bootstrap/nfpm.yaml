@@ -61,6 +61,16 @@ contents:
     file_info:
       mode: 0440
 
+  # Scoped sudo for `celilo events restart-daemon` (celilo#604), which
+  # apt-upgrade runs last so an upgrade leaves the dispatcher on the code it
+  # just installed: the celilo user may restart and query exactly its own
+  # system-scope unit, as root. Minimal grant, separate from the broad one.
+  - src: ./conffiles/sudoers.d-celilo-events-restart
+    dst: /etc/sudoers.d/celilo-events-restart
+    type: config
+    file_info:
+      mode: 0440
+
   # The deploy can't run inside the postinst (a maintainer script must not
   # invoke apt/dpkg; the celilo-mgmt deploy's Ansible does). This script runs
   # the deploy OUTSIDE the dpkg transaction — waits for the apt lock to clear,

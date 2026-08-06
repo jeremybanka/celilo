@@ -20,7 +20,8 @@
 import type { Bus } from '@celilo/event-bus';
 import { inArray } from 'drizzle-orm';
 import { getModuleStoragePath } from '../config/paths';
-import type { DbClient } from '../db/client';
+import { type DbClient, findMigrationsFolder } from '../db/client';
+import { getMigrationStatus } from '../db/migration-status';
 import { capabilities as capabilitiesTable, modules } from '../db/schema';
 import { findSchemaDrift } from '../db/schema-introspection';
 import { loadControlPlaneSubnet, resolveFirewallNatIp } from '../hooks/capability-loader';
@@ -107,26 +108,43 @@ function worst(statuses: FleetFindingStatus[]): FleetFindingStatus {
  * its schema is current, so presence is the honest signal.
  */
 export function checkSchemaDrift(db: DbClient): FleetFinding {
-  const { missingTables, missingColumns, tableCount } = findSchemaDrift(db.$client);
+  const { missingTables, missingColumns, tableCount, columnCount } = findSchemaDrift(db.$client);
 
   const detail: string[] = [];
   if (missingTables.length > 0) detail.push(`missing table(s): ${missingTables.join(', ')}`);
   if (missingColumns.length > 0) detail.push(`missing column(s): ${missingColumns.join(', ')}`);
+
+  // Also name unapplied migrations. Presence is the honest signal for schema
+  // objects, but a migration can carry an index or a data fix that presence
+  // can't see — and an operator reading "migrations applied" deserves to know
+  // when some aren't (celilo#604). Best-effort: an install layout where the
+  // journal can't be found must not fail the check.
+  let pending: string[] = [];
+  try {
+    pending = getMigrationStatus(db.$client, findMigrationsFolder()).pending;
+  } catch {
+    // No journal reachable — the presence check above still stands.
+  }
+  if (pending.length > 0) detail.push(`unapplied migration(s): ${pending.join(', ')}`);
+
   const status: FleetFindingStatus = detail.length > 0 ? 'fail' : 'ok';
 
   return {
     id: 'schema',
     title: 'database schema matches the running CLI (migrations applied)',
     status,
+    // Say tables AND columns: "all 35 tables present" reads as though columns
+    // went unchecked, which is what sent a rollout to sqlite3 over SSH to
+    // confirm a column migration the doctor had in fact already verified.
     summary:
       status === 'ok'
-        ? `all ${tableCount} schema tables present`
+        ? `all ${tableCount} schema tables and ${columnCount} columns present, no unapplied migrations`
         : 'database schema is behind the running CLI — migrations not applied',
     detail,
     remediation:
       status === 'ok'
         ? null
-        : 'run `celilo system migrate` to apply pending migrations on this box — see ISS-0100',
+        : 'run `celilo system migrate` to apply pending migrations on this box (`celilo system migrate --status` names them) — see ISS-0100',
     autoFixable: false,
   };
 }

@@ -31,6 +31,7 @@ import {
   handleEventsRepair,
   handleEventsReply,
   handleEventsRespond,
+  handleEventsRestartDaemon,
   handleEventsResyncSubscriptions,
   handleEventsRun,
   handleEventsRunHook,
@@ -303,6 +304,7 @@ Subcommands:
   respond                      Run the terminal responder; answer deploy prompts from another shell
   install-daemon [--system]    Write a systemd/launchd unit for the dispatcher (--system: management-plane scope)
   uninstall-daemon [--system]  Remove the installed supervisor unit
+  restart-daemon [--system]    Restart the dispatcher and verify the new process is on current code
   show-daemon [--system]       Print the currently installed unit file
 
 Description:
@@ -1439,6 +1441,8 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return handleEventsInstallDaemon(parsed.args, parsed.flags);
       case 'uninstall-daemon':
         return handleEventsUninstallDaemon(parsed.args, parsed.flags);
+      case 'restart-daemon':
+        return handleEventsRestartDaemon(parsed.args, parsed.flags);
       case 'show-daemon':
         return handleEventsShowDaemon(parsed.args, parsed.flags);
       default:
@@ -2133,7 +2137,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     }
 
     if (parsed.subcommand === 'migrate') {
-      return handleSystemMigrate();
+      return handleSystemMigrate(parsed.args, parsed.flags);
     }
 
     return {

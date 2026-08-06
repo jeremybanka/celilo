@@ -366,6 +366,194 @@ export function uninstallDaemon(
   return { platform, scope, unitPath, removed, nextSteps };
 }
 
+// --- restart (celilo#604) ---------------------------------------------
+//
+// `install-daemon` deliberately never touches supervisor state, so the only
+// supported restart was SSH + systemctl — which the "operate celilo through
+// celilo" model forbids. Restart is the one supervisor verb that has to be a
+// celilo command, because the upgrade path needs it.
+//
+// The trap: on celilo-mgr the running dispatcher was an ORPHAN (PPID 1, not the
+// unit's child). `systemctl restart` could not kill it, the unit crash-looped
+// against the one-dispatcher-per-bus guard (#584), and systemctl reported
+// `activating` while the OLD code kept serving. So a restart that shells out and
+// returns is worthless: it must reconcile the orphan and then verify the bus.
+
+export interface RestartDaemonResult {
+  platform: SupervisorPlatform;
+  scope: SupervisorScope;
+  unitPath: string;
+  /** Live dispatchers stopped because the supervisor did not own them. */
+  orphansKilled: number[];
+  /** Version the restarted dispatcher must report (installed @celilo/event-bus). */
+  expectedVersion: string;
+  /** The dispatcher now serving the bus. */
+  dispatcher: { pid: number; version: string | null };
+}
+
+export interface RestartDaemonDeps {
+  /** Live dispatchers on the bus, by pid + the code version each reports. */
+  liveDispatchers: () => Array<{ pid: number; version: string | null }>;
+  /** The pid the supervisor owns for the unit, or null if it owns none. */
+  supervisorPid: () => number | null;
+  /** Stop a process the supervisor does not own. */
+  kill: (pid: number, signal: NodeJS.Signals) => void;
+  /** Ask the supervisor to (re)start the unit. Throws on failure. */
+  restartUnit: () => void;
+  sleep: (ms: number) => Promise<void>;
+}
+
+export interface RestartDaemonOptions {
+  platform?: SupervisorPlatform;
+  scope?: SupervisorScope;
+  home?: string;
+  /** Version the restarted dispatcher must report before we call it a success. */
+  expectedVersion: string;
+  /** How long to wait for the new dispatcher to appear on the bus. */
+  timeoutMs?: number;
+  /** Poll interval while waiting. */
+  pollMs?: number;
+}
+
+/**
+ * Which live dispatchers block the unit from starting: every one whose pid the
+ * supervisor does not own. Pure — the orphan trap is decided here so it can be
+ * tested without a systemd.
+ */
+export function orphanDispatcherPids(
+  live: Array<{ pid: number }>,
+  supervisorPid: number | null,
+): number[] {
+  return live.filter((d) => d.pid !== supervisorPid).map((d) => d.pid);
+}
+
+/**
+ * Pick the scope to act on: whichever scope has a unit installed. Explicit wins;
+ * with units in both scopes, system wins (the management-plane shape).
+ */
+/** Is a supervisor unit present in either scope? */
+export function unitInstalledInAnyScope(platform?: SupervisorPlatform, home?: string): boolean {
+  return (['system', 'user'] as const).some(
+    (scope) => readInstalledUnit({ scope, home, platform }).exists,
+  );
+}
+
+export function resolveRestartScope(
+  opts: { platform?: SupervisorPlatform; home?: string; scope?: SupervisorScope } = {},
+): SupervisorScope {
+  if (opts.scope) return opts.scope;
+  const probe = (scope: SupervisorScope) =>
+    readInstalledUnit({ scope, home: opts.home, platform: opts.platform }).exists;
+  if (probe('system')) return 'system';
+  if (probe('user')) return 'user';
+  throw new Error(
+    'celilo events restart-daemon: no supervisor unit installed (user or system scope). Run `celilo events install-daemon` first.',
+  );
+}
+
+/**
+ * Stop any unmanaged dispatcher, restart the unit, and confirm on the BUS — not
+ * from the supervisor's exit code — that a new process is live on the expected
+ * version. Anything less reports success into the crash loop described above.
+ */
+export async function restartDaemon(
+  opts: RestartDaemonOptions,
+  deps: RestartDaemonDeps,
+): Promise<RestartDaemonResult> {
+  const platform = opts.platform ?? detectPlatform();
+  const scope = resolveRestartScope({ platform, home: opts.home, scope: opts.scope });
+  const unitPath = getDaemonUnitPath(platform, opts.home ?? homedir(), scope);
+  const timeoutMs = opts.timeoutMs ?? 60_000;
+  const pollMs = opts.pollMs ?? 1000;
+
+  const before = deps.liveDispatchers();
+  const orphans = orphanDispatcherPids(before, deps.supervisorPid());
+  for (const pid of orphans) {
+    deps.kill(pid, 'SIGTERM');
+  }
+  // Wait for the guard's view to clear before restarting, else the unit starts
+  // into `another dispatcher is already running` and auto-restart backoff eats
+  // the window. SIGKILL whatever refuses to go.
+  const graceUntil = Date.now() + 10_000;
+  while (orphans.length > 0 && Date.now() < graceUntil) {
+    if (deps.liveDispatchers().every((d) => !orphans.includes(d.pid))) break;
+    await deps.sleep(pollMs);
+  }
+  for (const pid of deps.liveDispatchers().map((d) => d.pid)) {
+    if (orphans.includes(pid)) deps.kill(pid, 'SIGKILL');
+  }
+
+  deps.restartUnit();
+
+  const beforePids = new Set(before.map((d) => d.pid));
+  const deadline = Date.now() + timeoutMs;
+  let last: Array<{ pid: number; version: string | null }> = [];
+  while (Date.now() < deadline) {
+    last = deps.liveDispatchers();
+    const fresh = last.filter((d) => !beforePids.has(d.pid));
+    if (last.length === 1 && fresh.length === 1 && fresh[0]?.version === opts.expectedVersion) {
+      return {
+        platform,
+        scope,
+        unitPath,
+        orphansKilled: orphans,
+        expectedVersion: opts.expectedVersion,
+        dispatcher: fresh[0],
+      };
+    }
+    await deps.sleep(pollMs);
+  }
+
+  const seen =
+    last.length === 0
+      ? 'no dispatcher is live on the bus'
+      : `live: ${last.map((d) => `pid ${d.pid} (v${d.version ?? '?'})`).join(', ')}`;
+  throw new Error(
+    `celilo events restart-daemon: the supervisor was asked to restart ${unitPath}, but no dispatcher on v${opts.expectedVersion} came up within ${Math.round(timeoutMs / 1000)}s — ${seen}. The old code may still be serving. Check \`celilo events status\` and the unit's logs.`,
+  );
+}
+
+/**
+ * systemctl/launchctl argv for this platform+scope — `restart` and MainPID.
+ *
+ * System scope goes through `sudo`, and that is not optional on the box this
+ * exists for: the unit is root-owned and the command runs as the unprivileged
+ * `celilo` user (api-serve's child, the wrapper's sudo-drop target). Without
+ * sudo, every apt-upgrade on celilo-mgr would take the honest-but-useless
+ * branch — "packages upgraded, dispatcher still on old code" — forever.
+ * `celilo-bootstrap` ships the scoped grant (/etc/sudoers.d/celilo-events-restart)
+ * for exactly these two invocations. Same shape as `install-daemon`'s own
+ * printed next-steps, which already say `sudo systemctl` for system scope.
+ */
+export function supervisorCommands(
+  platform: SupervisorPlatform,
+  scope: SupervisorScope,
+): { restart: string[]; mainPid: string[] | null } {
+  if (platform === 'linux') {
+    const sc = scope === 'system' ? ['sudo', 'systemctl'] : ['systemctl', '--user'];
+    return {
+      restart: [...sc, 'restart', SYSTEMD_UNIT_NAME],
+      mainPid: [...sc, 'show', SYSTEMD_UNIT_NAME, '-p', 'MainPID', '--value'],
+    };
+  }
+  const target =
+    scope === 'system'
+      ? `system/${LAUNCHD_LABEL}`
+      : `gui/${process.getuid?.() ?? 501}/${LAUNCHD_LABEL}`;
+  return {
+    // kickstart -k restarts a loaded job; bootstrap first if it was never loaded.
+    restart:
+      scope === 'system'
+        ? ['sudo', 'launchctl', 'kickstart', '-k', target]
+        : ['launchctl', 'kickstart', '-k', target],
+    // launchctl print's pid line is not machine-stable across releases; treat
+    // launchd as "owns nothing we can name" and let the bus decide.
+    // ponytail: no MainPID probe on darwin — celilo-mgr is Linux; add if a mac
+    // ever runs the management plane.
+    mainPid: null,
+  };
+}
+
 export function readInstalledUnit(
   opts: { platform?: SupervisorPlatform; scope?: SupervisorScope; home?: string } = {},
 ): { exists: true; path: string; content: string } | { exists: false; path: string } {

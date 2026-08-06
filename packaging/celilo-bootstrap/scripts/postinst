@@ -38,6 +38,10 @@ case "$1" in
     if [ -f /etc/sudoers.d/celilo-apt-upgrade ]; then
       visudo -cf /etc/sudoers.d/celilo-apt-upgrade >/dev/null
     fi
+    # And the scoped events-restart grant (celilo#604), same reasoning.
+    if [ -f /etc/sudoers.d/celilo-events-restart ]; then
+      visudo -cf /etc/sudoers.d/celilo-events-restart >/dev/null
+    fi
 
     echo "celilo-bootstrap: configuring this host as a celilo management server..."
 

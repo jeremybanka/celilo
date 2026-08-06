@@ -1,0 +1,24 @@
+# /etc/sudoers.d/celilo-events-restart — installed by the celilo-bootstrap package.
+#
+# Scoped grant for `celilo events restart-daemon` (celilo#604), which
+# `celilo apt-upgrade` runs as its final step so an upgrade leaves the
+# dispatcher on the code it just installed. The system-scope unit is
+# root-owned, and the command runs as the `celilo` user (the remote API's
+# api-serve child, and the wrapper's sudo-drop target) — without this it
+# fails on permissions, and the upgrade correctly reports that the
+# dispatcher is still serving the old code. Which is honest, and useless.
+#
+# Minimal by design: exactly the two systemctl invocations restart-daemon
+# issues against its own unit, nothing more. `show` is a read but is listed
+# so the grant stands whole. (celilo-bootstrap ALSO ships the broad
+# /etc/sudoers.d/celilo-mgmt grant; this file scopes the privilege on its own
+# so it survives a box hardened to drop that one — same reasoning as
+# /etc/sudoers.d/celilo-apt-upgrade.)
+#
+# Shipped as a dpkg conffile: kept on `apt remove`, removed on `apt purge`.
+
+# api-serve speaks NDJSON over the SSH pipe; a sudo-allocated PTY would corrupt
+# it (same reason as /etc/sudoers.d/celilo).
+Defaults!/usr/bin/systemctl !use_pty
+
+celilo ALL=(root) NOPASSWD: /usr/bin/systemctl restart celilo-events.service, /usr/bin/systemctl show celilo-events.service -p MainPID --value

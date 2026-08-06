@@ -5,11 +5,16 @@ import { join } from 'node:path';
 import {
   getDaemonUnitPath,
   installDaemon,
+  orphanDispatcherPids,
   readInstalledUnit,
   renderLaunchdPlist,
   renderSystemdUnit,
+  resolveRestartScope,
   resolveRunAsUser,
+  restartDaemon,
+  supervisorCommands,
   uninstallDaemon,
+  unitInstalledInAnyScope,
 } from './events-daemon';
 
 describe('renderSystemdUnit', () => {
@@ -239,5 +244,188 @@ describe('installDaemon / uninstallDaemon roundtrip', () => {
         busDbPath: '/db',
       }),
     ).toThrow(/does not exist/);
+  });
+});
+
+// --- restart (celilo#604) ---------------------------------------------
+
+/**
+ * A fake bus + supervisor. `restartUnit()` only produces a new dispatcher if no
+ * live one is left — that IS the one-dispatcher-per-bus guard (#584), and it's
+ * what makes the orphan case fatal rather than merely untidy.
+ */
+function fakeFleet(opts: {
+  initial: Array<{ pid: number; version: string | null; supervised?: boolean }>;
+  newVersion: string;
+}) {
+  let live = opts.initial.map((d) => ({ ...d }));
+  const supervised = opts.initial.find((d) => d.supervised);
+  const killed: number[] = [];
+  let nextPid = 9000;
+  let restarts = 0;
+  return {
+    killed,
+    restarts: () => restarts,
+    deps: {
+      liveDispatchers: () => live.map((d) => ({ pid: d.pid, version: d.version })),
+      supervisorPid: () => supervised?.pid ?? null,
+      kill: (pid: number) => {
+        killed.push(pid);
+        live = live.filter((d) => d.pid !== pid);
+      },
+      restartUnit: () => {
+        restarts++;
+        live = live.filter((d) => d.pid !== supervised?.pid);
+        if (live.length > 0) return; // guard refuses: another dispatcher is live
+        live = [{ pid: nextPid++, version: opts.newVersion }];
+      },
+      sleep: async () => {},
+    },
+  };
+}
+
+describe('orphanDispatcherPids', () => {
+  it('names every live dispatcher the supervisor does not own', () => {
+    expect(orphanDispatcherPids([{ pid: 100 }, { pid: 200 }], 200)).toEqual([100]);
+  });
+
+  it('treats all of them as orphans when the supervisor owns none', () => {
+    expect(orphanDispatcherPids([{ pid: 100 }, { pid: 200 }], null)).toEqual([100, 200]);
+  });
+});
+
+describe('restartDaemon', () => {
+  let dir: string;
+  let home: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'celilo-restart-'));
+    home = join(dir, 'home');
+    installDaemon({ platform: 'linux', home, celiloPath: '/bin/sh', busDbPath: '/db' });
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('stops an orphan the supervisor does not own, then brings up new code', async () => {
+    // celilo-mgr exactly: PPID 1, stale v0.1.8, systemd owns nothing.
+    const fleet = fakeFleet({
+      initial: [{ pid: 3639051, version: '0.1.8' }],
+      newVersion: '0.2.0',
+    });
+
+    const result = await restartDaemon(
+      { platform: 'linux', home, expectedVersion: '0.2.0', pollMs: 0 },
+      fleet.deps,
+    );
+
+    expect(fleet.killed).toContain(3639051);
+    expect(result.orphansKilled).toEqual([3639051]);
+    expect(result.dispatcher.version).toBe('0.2.0');
+    expect(result.dispatcher.pid).not.toBe(3639051);
+  });
+
+  it('does not kill the dispatcher the supervisor already owns', async () => {
+    const fleet = fakeFleet({
+      initial: [{ pid: 4242, version: '0.1.8', supervised: true }],
+      newVersion: '0.2.0',
+    });
+
+    const result = await restartDaemon(
+      { platform: 'linux', home, expectedVersion: '0.2.0', pollMs: 0 },
+      fleet.deps,
+    );
+
+    expect(fleet.killed).toEqual([]);
+    expect(result.orphansKilled).toEqual([]);
+    expect(result.dispatcher.version).toBe('0.2.0');
+  });
+
+  it('fails when the restarted dispatcher still reports the OLD version', async () => {
+    // systemctl returned 0, a dispatcher is live — and it is the stale code.
+    // The whole point: never report success off the supervisor's exit code.
+    const fleet = fakeFleet({
+      initial: [{ pid: 3639051, version: '0.1.8' }],
+      newVersion: '0.1.8',
+    });
+
+    await expect(
+      restartDaemon(
+        { platform: 'linux', home, expectedVersion: '0.2.0', pollMs: 0, timeoutMs: 5 },
+        fleet.deps,
+      ),
+    ).rejects.toThrow(/no dispatcher on v0\.2\.0 came up/);
+  });
+
+  it('fails rather than reporting success when nothing comes back at all', async () => {
+    const fleet = fakeFleet({ initial: [], newVersion: '0.2.0' });
+    fleet.deps.restartUnit = () => {}; // unit crash-loops; bus stays empty
+
+    await expect(
+      restartDaemon(
+        { platform: 'linux', home, expectedVersion: '0.2.0', pollMs: 0, timeoutMs: 5 },
+        fleet.deps,
+      ),
+    ).rejects.toThrow(/no dispatcher is live on the bus/);
+  });
+
+  it('refuses when no supervisor unit is installed', () => {
+    expect(() => resolveRestartScope({ platform: 'linux', home: join(dir, 'empty') })).toThrow(
+      /no supervisor unit installed/,
+    );
+  });
+
+  // apt-upgrade runs restart-daemon on every box, including ones that never
+  // installed the daemon. The CLI branches on this so an upgrade with nothing
+  // stale to fix is not failed by a missing unit.
+  it('unitInstalledInAnyScope sees an installed unit, and its absence', () => {
+    expect(unitInstalledInAnyScope('linux', home)).toBe(true);
+    expect(unitInstalledInAnyScope('linux', join(dir, 'empty'))).toBe(false);
+  });
+});
+
+describe('supervisorCommands', () => {
+  it('uses systemctl --user for user scope', () => {
+    expect(supervisorCommands('linux', 'user').restart).toEqual([
+      'systemctl',
+      '--user',
+      'restart',
+      'celilo-events.service',
+    ]);
+  });
+
+  // The system unit is root-owned and celilo is unprivileged. Drop the sudo
+  // and every apt-upgrade on celilo-mgr reports "dispatcher still on old
+  // code" — honest, and never able to do its job. celilo-bootstrap ships the
+  // scoped grant for exactly these two argvs, so they must match it verbatim.
+  it('goes through sudo for system scope, matching the shipped sudoers grant', () => {
+    expect(supervisorCommands('linux', 'system').restart).toEqual([
+      'sudo',
+      'systemctl',
+      'restart',
+      'celilo-events.service',
+    ]);
+    expect(supervisorCommands('linux', 'system').mainPid).toEqual([
+      'sudo',
+      'systemctl',
+      'show',
+      'celilo-events.service',
+      '-p',
+      'MainPID',
+      '--value',
+    ]);
+  });
+
+  it('the shipped sudoers grant covers exactly the argvs used', () => {
+    const grant = readFileSync(
+      join(
+        import.meta.dir,
+        '../../../../packaging/celilo-bootstrap/conffiles/sudoers.d-celilo-events-restart',
+      ),
+      'utf-8',
+    );
+    const cmds = supervisorCommands('linux', 'system');
+    for (const argv of [cmds.restart, cmds.mainPid as string[]]) {
+      // `sudo` itself is the invoker, not part of the granted command.
+      expect(grant).toContain(`/usr/bin/${argv.slice(1).join(' ')}`);
+    }
   });
 });
