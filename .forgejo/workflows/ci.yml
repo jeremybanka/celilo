@@ -65,9 +65,33 @@ jobs:
       #   - `**/*.astro` — biome 1.x parses only an .astro file's frontmatter,
       #     never its template, so every prop reads as unused. `astro check` is
       #     the right gate for those; biome cannot be.
-      #   - `**/package.json` — rewritten by `bun install` and by
-      #     `changeset version`, which expand arrays biome then wants collapsed.
-      #     Formatting them would make the RELEASE PR red for no benefit.
+      #   - GENERATED OUTPUT, as a class: biome must not format files it did
+      #     not author. Reformatting them is never the fix — the generator runs
+      #     again and wins, so the exclusion is the fix. This was written for
+      #     `**/package.json` alone and two more files then walked into it on
+      #     one day (celilo#588's `.claude/settings.local.json`, and the drizzle
+      #     journal from #592, which turned main's lint gate red). It is stated
+      #     as a rule now, with two halves:
+      #       * TRACKED generator output — listed in `biome.json` with its
+      #         generator: `**/package.json` (`bun install`, `changeset
+      #         version` — expand arrays biome wants collapsed, so formatting
+      #         them would make the RELEASE PR red for no benefit),
+      #         `apps/celilo/drizzle/**` (`drizzle-kit generate` writes the
+      #         .sql and meta/*.json), `.claude/**` (the Claude Code harness
+      #         rewrites `settings.local.json`). No gate can derive this list;
+      #         `bunx biome check .` below is what catches an addition to it.
+      #       * GITIGNORED build artifacts — biome 1.x's `vcs.useIgnoreFile`
+      #         reads the ROOT `.gitignore` and NEVER a nested one, so anything
+      #         declared in e.g. `packages/e2e/.gitignore` is invisible to git
+      #         and visible to biome. CI never sees these (it never runs
+      #         `cele2e build-infra`); developers do. Chosen over migrating to
+      #         biome 2.x, which reads nested ignore files but costs a config
+      #         migration and a rule-rename sweep over ~1300 files to fix
+      #         formatting noise. `packages/e2e/tests/
+      #         biome-ignores-generated-output.test.ts` derives the requirement
+      #         from the nested `.gitignore` files themselves and goes red
+      #         naming any path biome would still check, so this half of the
+      #         list cannot silently shrink.
       #   - rule `performance/noDelete` OFF — every use in this repo is
       #     `delete process.env.X` in test teardown, where `delete` is the only
       #     correct operation and biome's suggested `= undefined` is actively
