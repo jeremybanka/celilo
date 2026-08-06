@@ -1,0 +1,18 @@
+{
+  "//": "Typecheck every modules/<id>/e2e suite. One project rather than ~15 near-identical tsconfigs, and the sweep in scripts/check-typecheck.sh picks it up automatically. These suites drive the real deploy paths, and until celilo#582 nothing typechecked them at all: they are workspace members, so `bun test` transpiles them without checking. Mirrors e2e/tsconfig.json (the top-level suite) — same options, same @celilo/e2e path mapping to workspace source.",
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": ["bun-types"],
+    "paths": {
+      "@celilo/e2e": ["../packages/e2e/src/index.ts"],
+      "@celilo/e2e/*": ["../packages/e2e/src/*"]
+    }
+  },
+  "include": ["*/e2e/**/*.ts"]
+}

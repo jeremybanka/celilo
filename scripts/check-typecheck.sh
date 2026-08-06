@@ -32,15 +32,17 @@ failed=()
 checked=0
 
 while IFS= read -r config; do
-  dir=$(dirname "$config")
-  name=${dir#"$root"/}
-  [ "$dir" = "$root" ] && name=.
+  name=${config#"$root"/}
 
   echo "==> $name"
   checked=$((checked + 1))
 
-  # `-p` rather than `cd` so the reported paths stay repo-relative.
-  if ! bun "$tsc" --noEmit -p "$dir"; then
+  # `-p <file>`, not `-p <dir>`: a project whose config is not literally named
+  # `tsconfig.json` — `modules/tsconfig.e2e.json` covers all ~15 module e2e
+  # suites — is silently skipped by the directory form, because tsc then looks
+  # for `<dir>/tsconfig.json` and finds nothing. It exits 0 having checked
+  # nothing, which is the failure mode this whole sweep exists to prevent.
+  if ! bun "$tsc" --noEmit -p "$config"; then
     failed+=("$name")
   fi
 done < <(
@@ -52,9 +54,13 @@ done < <(
   # `--others --exclude-standard` so a brand-new, not-yet-staged tsconfig is
   # covered too — otherwise the pre-commit hook would skip the very project
   # you are adding.
-  git -C "$root" ls-files --cached --others --exclude-standard -- '*tsconfig.json' |
+  git -C "$root" ls-files --cached --others --exclude-standard -- '*tsconfig*.json' |
     sort -u |
     grep -v '^modules/[^/]*/scripts/' |
+    # A `*.base.json` is a shared base to be `extends`-ed, not a project: its
+    # `${configDir}` includes only resolve against the config that extends it,
+    # so running it directly sweeps half the repo under the wrong options.
+    grep -v '\.base\.json$' |
     sed "s#^#$root/#" |
     sort
 )

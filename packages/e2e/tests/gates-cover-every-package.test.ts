@@ -20,7 +20,7 @@
  */
 
 import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const REPO_ROOT = join(import.meta.dir, '..', '..', '..');
@@ -36,50 +36,122 @@ const DEFINITELY_MISTYPED = 'export const n: number = "not a number";\n';
 const SWEEP_TIMEOUT_MS = 180_000;
 
 /**
- * Every workspace directory that ships TypeScript we expect a tsconfig for.
- * `modules/<id>/scripts` are excluded here for the same reason
- * `scripts/check-typecheck.sh` excludes them: `scripts/check-modules.sh` owns
- * them, and checks them against the npm-published `@celilo/*` they bundle.
+ * Directories whose TypeScript is deliberately NOT in the tsc sweep, each with
+ * the gate that DOES own it. An exception has to be named here to be allowed,
+ * so "we forgot" and "we decided" cannot look the same.
+ */
+const NOT_IN_THE_SWEEP: Record<string, string> = {
+  // Must be checked against the npm-published @celilo/* copies they bundle and
+  // run on the fleet, not against workspace source — so scripts/check-modules.sh
+  // installs each module's own deps first and checks it in place.
+  'modules/*/scripts': 'scripts/check-modules.sh',
+  // An Astro app: `astro:content` is a virtual module that only exists after
+  // `astro sync`, so a plain tsc project cannot resolve it. `astro build` is
+  // its gate — the same reason `**/*.astro` is excluded from biome.
+  'modules/celilo-website/site': 'astro build',
+};
+
+function isExcused(pkg: string): boolean {
+  return pkg in NOT_IN_THE_SWEEP || /^modules\/[^/]+\/scripts$/.test(pkg);
+}
+
+function git(...args: string[]): string[] {
+  const proc = Bun.spawnSync(['git', ...args], { cwd: REPO_ROOT, stdout: 'pipe', stderr: 'pipe' });
+  return proc.stdout.toString().split('\n').filter(Boolean);
+}
+
+/**
+ * Every tracked directory with a package.json that ships at least one tracked
+ * .ts/.tsx file — discovered, NOT a hardcoded `apps/` + `packages/` list.
+ *
+ * The list form was itself the bug this file guards against: it silently
+ * excused ~15 `modules/<id>/e2e` suites, none of which any gate typechecked,
+ * and it would have excused a brand-new top-level directory entirely.
+ *
+ * Tracked files only, deliberately: a PR's files are always tracked, and
+ * including untracked ones would turn every scratch directory on a developer's
+ * box into a red local gate.
  */
 function packagesShippingCode(): string[] {
+  const tsFiles = git('ls-files', '--', '*.ts', '*.tsx').filter(
+    (f) => !f.includes('node_modules/'),
+  );
   const out: string[] = [];
-  for (const group of ['apps', 'packages']) {
-    const dir = join(REPO_ROOT, group);
-    for (const name of readdirSync(dir)) {
-      const pkgDir = join(dir, name);
-      if (!existsSync(join(pkgDir, 'package.json'))) continue;
-      if (!existsSync(join(pkgDir, 'src'))) continue;
-      out.push(`${group}/${name}`);
+  for (const pkgJson of git('ls-files', '--', '*/package.json', 'package.json')) {
+    if (pkgJson.includes('node_modules/')) continue;
+    const dir = pkgJson.slice(0, pkgJson.lastIndexOf('/'));
+    if (dir === pkgJson) continue; // the repo-root package.json ships nothing
+    if (!tsFiles.some((f) => f.startsWith(`${dir}/`))) continue;
+    out.push(dir);
+  }
+  return out.sort();
+}
+
+/**
+ * The set of files the sweep's tsc projects actually READ, straight from the
+ * compiler (`--listFilesOnly`) rather than inferred from `include` globs. This
+ * is the behavioural half: a project can name a directory in `include` and
+ * still compile none of it.
+ */
+function filesTheSweepReads(): Set<string> {
+  const configs = git(
+    'ls-files',
+    '--cached',
+    '--others',
+    '--exclude-standard',
+    '--',
+    '*tsconfig*.json',
+  ).filter((c) => !/^modules\/[^/]+\/scripts\//.test(c) && !c.endsWith('.base.json'));
+
+  const read = new Set<string>();
+  for (const config of configs) {
+    const proc = Bun.spawnSync(
+      ['bun', 'node_modules/typescript/bin/tsc', '--noEmit', '--listFilesOnly', '-p', config],
+      { cwd: REPO_ROOT, stdout: 'pipe', stderr: 'pipe' },
+    );
+    for (const line of proc.stdout.toString().split('\n')) {
+      if (!line.startsWith(`${REPO_ROOT}/`)) continue;
+      read.add(line.slice(REPO_ROOT.length + 1));
     }
   }
-  return out;
+  return read;
 }
 
 describe('the typecheck gate covers every package that ships code', () => {
-  // Presence, not behaviour — but the thing being asserted IS presence: a
-  // package with no tsconfig is invisible to a sweep that enumerates them, so
-  // this is what stops the sweep from being quietly dodged by omission.
-  // `packages/cli-display` and `packages/core` both shipped to npm for months
-  // with no tsconfig and were never typechecked by anything.
-  test('every app and package with a src/ has a tsconfig.json', () => {
-    const missing = packagesShippingCode().filter(
-      (pkg) => !existsSync(join(REPO_ROOT, pkg, 'tsconfig.json')),
-    );
-    expect(missing).toEqual([]);
+  // The compiler is asked what it actually read. `packages/cli-display` and
+  // `packages/core` shipped to npm for months with no tsconfig, and every
+  // `modules/<id>/e2e` suite was unchecked by anything — all of them would have
+  // passed a check that only asked whether a config file mentions a directory.
+  test(
+    'tsc actually reads a file from every package that ships code',
+    () => {
+      const read = filesTheSweepReads();
+      const uncovered = packagesShippingCode()
+        .filter((pkg) => !isExcused(pkg))
+        .filter((pkg) => ![...read].some((f) => f.startsWith(`${pkg}/`)));
+      expect(uncovered).toEqual([]);
+    },
+    SWEEP_TIMEOUT_MS,
+  );
+
+  test('every excused directory names the gate that owns it instead', () => {
+    for (const [dir, owner] of Object.entries(NOT_IN_THE_SWEEP)) {
+      expect(owner.length).toBeGreaterThan(0);
+      if (dir.includes('*')) continue;
+      expect(existsSync(join(REPO_ROOT, dir))).toBe(true);
+    }
+    // The one non-glob excuse must still be checked by SOMETHING that exists.
+    expect(existsSync(join(REPO_ROOT, 'scripts', 'check-modules.sh'))).toBe(true);
   });
 
   test(
-    'the sweep enumerates them all, and says so',
+    'the sweep runs clean over every project it finds',
     () => {
       const proc = Bun.spawnSync(['bash', 'scripts/check-typecheck.sh'], {
         cwd: REPO_ROOT,
         stdout: 'pipe',
         stderr: 'pipe',
       });
-      const out = proc.stdout.toString() + proc.stderr.toString();
-      for (const pkg of packagesShippingCode()) {
-        expect(out).toContain(`==> ${pkg}`);
-      }
       expect(proc.exitCode).toBe(0);
     },
     SWEEP_TIMEOUT_MS,

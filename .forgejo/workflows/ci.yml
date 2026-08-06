@@ -92,9 +92,16 @@ jobs:
       # `packages/e2e/tests/gates-cover-every-package.test.ts` fails if a
       # package that ships code lacks one.
       #
-      # modules/*/scripts are NOT here — `check-modules.sh` (below) owns them,
+      # modules/<id>/scripts are NOT here — `check-modules.sh` (below) owns them,
       # because they must be checked against the npm-published @celilo/* copies
-      # they bundle and run, not against workspace source.
+      # they bundle and run, not against workspace source. Every OTHER module
+      # directory is: `modules/tsconfig.e2e.json` is one project covering all
+      # ~15 `modules/<id>/e2e` suites, which nothing typechecked before — they
+      # are workspace members, so `bun test` transpiles them without checking.
+      # The single non-sweep exception is `modules/celilo-website/site`, an
+      # Astro app whose `astro:content` imports only resolve after `astro sync`;
+      # `astro build` is its gate. Both exceptions are named in the recurrence
+      # test, so "we forgot" and "we decided" cannot look the same.
       - name: Typecheck (every project with a tsconfig)
         run: mise exec -- bash scripts/check-typecheck.sh
 
