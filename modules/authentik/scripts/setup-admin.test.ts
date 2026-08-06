@@ -12,12 +12,15 @@ import type {
   RegisterHostRequest,
   RegisterRouteRequest,
 } from '@celilo/capabilities';
-import {
-  authentikSetupAdmin,
-  setupAdminViaApi,
-  waitForApi,
-} from './setup-admin';
 import type { AuthentikConfig } from '../celilo/types';
+import { authentikSetupAdmin, setupAdminViaApi, waitForApi } from './setup-admin';
+
+// `find` is typed as possibly-undefined; in these assertions an absent call IS
+// the failure, so surface it as one instead of a non-null assertion.
+function must<T>(value: T | undefined, what: string): T {
+  if (value === undefined) throw new Error(`expected ${what}, but it was never made`);
+  return value;
+}
 
 const baseConfig = {
   hostname: 'authentik',
@@ -97,9 +100,7 @@ function makeDnsRegistrar(
 
 describe('waitForApi', () => {
   test('returns on first ok response', async () => {
-    const { fetch } = createMockFetcher([
-      { match: '/api/v3/admin/version/', status: 200 },
-    ]);
+    const { fetch } = createMockFetcher([{ match: '/api/v3/admin/version/', status: 200 }]);
 
     await waitForApi({
       fetchImpl: fetch,
@@ -112,9 +113,7 @@ describe('waitForApi', () => {
   });
 
   test('throws after maxRetries if API never ready', async () => {
-    const { fetch, calls } = createMockFetcher([
-      { match: '/api/v3/admin/version/', status: 503 },
-    ]);
+    const { fetch, calls } = createMockFetcher([{ match: '/api/v3/admin/version/', status: 503 }]);
 
     await expect(
       waitForApi({
@@ -131,9 +130,7 @@ describe('waitForApi', () => {
 
   test('retries when fetch throws, then succeeds', async () => {
     // First: match not found → throws. Then: match found → 200.
-    const { fetch } = createMockFetcher([
-      { match: '/api/v3/admin/version/', status: 200 },
-    ]);
+    const { fetch } = createMockFetcher([{ match: '/api/v3/admin/version/', status: 200 }]);
 
     await waitForApi({
       fetchImpl: fetch,
@@ -166,12 +163,16 @@ describe('setupAdminViaApi', () => {
       logger: createSilentLogger(),
     });
 
-    const pwCall = calls.find((c) => c.url.endsWith('/set_password/'))!;
+    const pwCall = must(
+      calls.find((c) => c.url.endsWith('/set_password/')),
+      'a set_password call',
+    );
     expect(JSON.parse(pwCall.init?.body as string)).toEqual({ password: 'pw' });
 
-    const emailCall = calls.find(
-      (c) => c.url.endsWith('/api/v3/core/users/7/') && c.init?.method === 'PATCH',
-    )!;
+    const emailCall = must(
+      calls.find((c) => c.url.endsWith('/api/v3/core/users/7/') && c.init?.method === 'PATCH'),
+      'a user PATCH',
+    );
     expect(JSON.parse(emailCall.init?.body as string)).toEqual({ email: 'admin@x.org' });
   });
 
@@ -233,9 +234,7 @@ describe('setupAdminViaApi', () => {
       logger,
     });
 
-    expect(logger.messages.some((m) => m.level === 'warn' && m.message.includes('500'))).toBe(
-      true,
-    );
+    expect(logger.messages.some((m) => m.level === 'warn' && m.message.includes('500'))).toBe(true);
   });
 });
 

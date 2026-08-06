@@ -30,7 +30,11 @@ if (sentinel) {
   await Bun.write(sentinel, JSON.stringify(event));
 }
 
-const subscriberId = process.env.SUBSCRIBER_ID!;
+const subscriberId = process.env.SUBSCRIBER_ID;
+if (!subscriberId) {
+  console.error('echo-handler: SUBSCRIBER_ID is not set');
+  process.exit(1);
+}
 const ack = spawnSync(
   'bun',
   [cliPath, '--db', dbPath, 'ack', eventId, '--subscriber', subscriberId],

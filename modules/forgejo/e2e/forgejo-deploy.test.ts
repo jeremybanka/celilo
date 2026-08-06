@@ -522,10 +522,7 @@ describe('forgejo deploy', () => {
         const filledVal = await pwdInput.inputValue();
         if (filledVal !== AUTHENTIK_ADMIN_PASSWORD) {
           throw new Error(
-            `Authentik password input mismatch — expected ` +
-              `${AUTHENTIK_ADMIN_PASSWORD.length} chars (${JSON.stringify(AUTHENTIK_ADMIN_PASSWORD)}), ` +
-              `got ${filledVal.length} (${JSON.stringify(filledVal)}). ` +
-              `Inspect /tmp/forgejo-oidc-timeout.png.`,
+            `Authentik password input mismatch — expected ${AUTHENTIK_ADMIN_PASSWORD.length} chars (${JSON.stringify(AUTHENTIK_ADMIN_PASSWORD)}), got ${filledVal.length} (${JSON.stringify(filledVal)}). Inspect /tmp/forgejo-oidc-timeout.png.`,
           );
         }
         await page.click('button[type="submit"]', { timeout: 15_000 });

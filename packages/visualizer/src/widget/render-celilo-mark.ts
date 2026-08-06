@@ -12,13 +12,13 @@ import { generateFlow } from '../gen/flow';
 import { drawObstacleMask } from '../render/raster';
 import { Animator } from './animator';
 import {
-  applyOverrides,
   type CeliloMarkOverrides,
   type FlickerOptions,
-  mergeOptions,
   type PulseOptions,
-  resolveSeed,
   type SeedMode,
+  applyOverrides,
+  mergeOptions,
+  resolveSeed,
 } from './preset';
 import { buildTextMask, ensureFontLoaded } from './text-mask';
 

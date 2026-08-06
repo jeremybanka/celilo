@@ -63,10 +63,7 @@ export function parseAccount(coordinates: string): RemoteTarget {
  * the framework run our `add_account` ensure interview and retry the publish
  * (the same path namecheap uses for an unmanaged domain).
  */
-export function resolveAccount(
-  hostname: string,
-  accounts: Record<string, string>,
-): RemoteTarget {
+export function resolveAccount(hostname: string, accounts: Record<string, string>): RemoteTarget {
   const coordinates = accounts[hostname];
   if (!coordinates) {
     throw new MissingProviderInputError({
@@ -102,10 +99,7 @@ export function resolveDocroot(
   const docroot = r.stdout.trim();
   if (!r.ok || !docroot) {
     throw new Error(
-      `Could not resolve the document root for "${hostname}" from ${userdata} on ` +
-        `${target.user}@${target.ipv4_address}. ${r.stderr.trim() || '(no documentroot line found)'}\n` +
-        `If this host is not cPanel, set it explicitly: ` +
-        `celilo module config set ${MODULE_ID} docroot_overrides.${hostname} /absolute/path`,
+      `Could not resolve the document root for "${hostname}" from ${userdata} on ${target.user}@${target.ipv4_address}. ${r.stderr.trim() || '(no documentroot line found)'}\nIf this host is not cPanel, set it explicitly: celilo module config set ${MODULE_ID} docroot_overrides.${hostname} /absolute/path`,
     );
   }
   return docroot.replace(/\/+$/, '');
@@ -162,10 +156,7 @@ export async function verifyRouteServes(o: VerifyRouteServesOptions): Promise<vo
   }
   if (status !== 200) {
     throw new Error(
-      `Published files to ${o.hostname}${o.path} but GET ${url} returned ${status}.\n` +
-        `The route is not being served. Check that the resolved document root is the one ` +
-        `${o.hostname} serves, and that the host passes real subdirectories through to disk ` +
-        `(a WordPress .htaccess does this via RewriteCond %{REQUEST_FILENAME} !-d).`,
+      `Published files to ${o.hostname}${o.path} but GET ${url} returned ${status}.\nThe route is not being served. Check that the resolved document root is the one ${o.hostname} serves, and that the host passes real subdirectories through to disk (a WordPress .htaccess does this via RewriteCond %{REQUEST_FILENAME} !-d).`,
     );
   }
 }

@@ -145,8 +145,6 @@ export function generateModuleTypes(manifest: ModuleManifest): string {
   lines.push(' * gives type aliases an implicit index signature but withholds one from');
   lines.push(' * interfaces (which can be declaration-merged). See v2/issues.');
   lines.push(' */');
-  lines.push(`export type ${typeName} = {`);
-
   const ownsFields: string[] = [];
   const importsFields: string[] = [];
 
@@ -172,6 +170,17 @@ export function generateModuleTypes(manifest: ModuleManifest): string {
     importsFields.push(...rendered);
   }
 
+  if (ownsFields.length === 0 && importsFields.length === 0) {
+    // `= {}` is the banned "any non-nullish value" type, not "no keys" — and an
+    // empty config surface means exactly no keys.
+    lines.push('// (No variables declared — module has no typed config surface)');
+    lines.push(`export type ${typeName} = Record<string, never>;`);
+    lines.push('');
+    return lines.map((line) => line.trimEnd()).join('\n');
+  }
+
+  lines.push(`export type ${typeName} = {`);
+
   if (ownsFields.length > 0) {
     lines.push('  // Module-owned variables (from variables.owns)');
     lines.push(...ownsFields);
@@ -183,12 +192,8 @@ export function generateModuleTypes(manifest: ModuleManifest): string {
     lines.push(...importsFields);
   }
 
-  if (ownsFields.length === 0 && importsFields.length === 0) {
-    lines.push('  // (No variables declared — module has no typed config surface)');
-  }
-
   lines.push('};');
   lines.push('');
 
-  return lines.join('\n');
+  return lines.map((line) => line.trimEnd()).join('\n');
 }

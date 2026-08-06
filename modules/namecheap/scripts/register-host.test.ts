@@ -4,17 +4,13 @@ import {
   createSilentLogger,
   isMissingProviderInputError,
 } from '@celilo/capabilities';
-import {
-  buildDdnsUpdateUrl,
-  parseDdnsPasswords,
-  parseDdnsResponse,
-  splitFqdn,
-} from './ddns-core';
+import { buildDdnsUpdateUrl, parseDdnsPasswords, parseDdnsResponse, splitFqdn } from './ddns-core';
 import { createNamecheapRegistrar } from './register-host';
 
 describe('parseDdnsResponse', () => {
   test('parses success response', () => {
-    const xml = '<interface-response><ErrCount>0</ErrCount><IP>203.0.113.5</IP></interface-response>';
+    const xml =
+      '<interface-response><ErrCount>0</ErrCount><IP>203.0.113.5</IP></interface-response>';
     expect(parseDdnsResponse(xml)).toEqual({ errCount: 0, ip: '203.0.113.5', errors: [] });
   });
 

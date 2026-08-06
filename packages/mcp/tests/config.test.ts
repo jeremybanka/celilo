@@ -43,20 +43,14 @@ describe('loadConfig', () => {
   });
 
   test('rejects unknown keys (strict)', () => {
-    writeFileSync(
-      path,
-      JSON.stringify({ server: 's', defaultUser: 'u', port: 2222 }),
-    );
+    writeFileSync(path, JSON.stringify({ server: 's', defaultUser: 'u', port: 2222 }));
     expect(() => loadConfig(path)).toThrow();
   });
 });
 
 describe('saveConfig', () => {
   test('round-trips through the file', () => {
-    saveConfig(
-      { server: 's', defaultUser: 'u', roKeyPath: '/k/ro', rwKeyPath: '/k/rw' },
-      path,
-    );
+    saveConfig({ server: 's', defaultUser: 'u', roKeyPath: '/k/ro', rwKeyPath: '/k/rw' }, path);
     const loaded = loadConfig(path);
     expect(loaded.roKeyPath).toBe('/k/ro');
     expect(loaded.rwKeyPath).toBe('/k/rw');

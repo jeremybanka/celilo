@@ -8,7 +8,7 @@
  * 2. Whitelist the VPS IP address
  */
 
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { HookContext } from '@celilo/capabilities';
 import { createAuthenticatedSession } from './namecheap-browser';
@@ -47,9 +47,7 @@ function buildCookieHeader(
 /**
  * Extract the CSRF token from saved cookies
  */
-function extractCsrfToken(
-  cookies: Array<{ name: string; value: string }>,
-): string | undefined {
+function extractCsrfToken(cookies: Array<{ name: string; value: string }>): string | undefined {
   return cookies.find((c) => c.name === 'x-ncpl-csrf')?.value;
 }
 
@@ -104,9 +102,7 @@ async function ncApiCall(
   return data;
 }
 
-export default async function setupApiAccess(
-  context: HookContext,
-): Promise<SetupOutputs> {
+export default async function setupApiAccess(context: HookContext): Promise<SetupOutputs> {
   const vps_ip = context.vps_ip as string;
   const secrets = context.secrets as { password: string };
   const { logger } = context;

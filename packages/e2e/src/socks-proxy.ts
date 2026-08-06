@@ -165,8 +165,7 @@ async function waitForTcpAccept(port: number, timeoutMs = 10_000): Promise<void>
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error(
-    `SOCKS proxy on 127.0.0.1:${port} never accepted connections within ${timeoutMs}ms` +
-      (lastErr ? ` (last error: ${lastErr})` : ''),
+    `SOCKS proxy on 127.0.0.1:${port} never accepted connections within ${timeoutMs}ms${lastErr ? ` (last error: ${lastErr})` : ''}`,
   );
 }
 
@@ -233,8 +232,7 @@ function ensureProxyImage(): void {
   const dockerfilePath = join(PACKAGE_ROOT, PROXY_DOCKERFILE);
   if (!existsSync(dockerfilePath)) {
     throw new Error(
-      `SOCKS proxy Dockerfile not found at ${dockerfilePath}. ` +
-        `Expected it to ship with the @celilo/e2e package.`,
+      `SOCKS proxy Dockerfile not found at ${dockerfilePath}. Expected it to ship with the @celilo/e2e package.`,
     );
   }
 
@@ -247,18 +245,17 @@ function ensureProxyImage(): void {
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    throw new Error(
-      `Failed to build ${PROXY_IMAGE} from ${PROXY_DOCKERFILE}: ${msg}`,
-    );
+    throw new Error(`Failed to build ${PROXY_IMAGE} from ${PROXY_DOCKERFILE}: ${msg}`);
   }
 }
 
 function inspectContainer(name: string): boolean {
   try {
-    const result = execSync(
-      `docker inspect -f '{{.State.Running}}' ${name} 2>/dev/null`,
-      { timeout: 5_000, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] },
-    );
+    const result = execSync(`docker inspect -f '{{.State.Running}}' ${name} 2>/dev/null`, {
+      timeout: 5_000,
+      encoding: 'utf-8',
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
     return result.trim() === 'true';
   } catch {
     return false;
@@ -276,15 +273,15 @@ async function waitForContainerListening(name: string): Promise<void> {
   let lastInspect = '';
   while (Date.now() < deadline) {
     try {
-      lastInspect = execSync(
-        `docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' ${name}`,
-        { timeout: 3_000, encoding: 'utf-8', stdio: ['pipe', 'pipe', 'pipe'] },
-      ).trim();
+      lastInspect = execSync(`docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' ${name}`, {
+        timeout: 3_000,
+        encoding: 'utf-8',
+        stdio: ['pipe', 'pipe', 'pipe'],
+      }).trim();
     } catch {
       // Container may have already self-removed (--rm) after exiting
       throw new Error(
-        `SOCKS proxy container '${name}' disappeared during startup. ` +
-          `It likely exited immediately. Check the image's required env vars.`,
+        `SOCKS proxy container '${name}' disappeared during startup. It likely exited immediately. Check the image's required env vars.`,
       );
     }
     const [status] = lastInspect.split(/\s+/);

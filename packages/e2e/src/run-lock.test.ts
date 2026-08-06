@@ -3,10 +3,10 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  acquireRunLock,
-  clearLock,
   E2eBusyError,
   type LockHolder,
+  acquireRunLock,
+  clearLock,
   lockStatus,
   markKept,
   readHolder,

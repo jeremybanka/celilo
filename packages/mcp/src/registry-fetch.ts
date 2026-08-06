@@ -72,7 +72,9 @@ async function readJson(config: Config, argv: string[], opts: FetchOpts): Promis
   }
   const result = await runRemoteCapture(remoteDest(config), argv, config.roKeyPath, opts);
   if (!result.success) {
-    throw new Error(`\`celilo ${argv.join(' ')}\` failed (exit ${result.exitCode}): ${result.output}`);
+    throw new Error(
+      `\`celilo ${argv.join(' ')}\` failed (exit ${result.exitCode}): ${result.output}`,
+    );
   }
   return JSON.parse(result.output);
 }
@@ -84,6 +86,8 @@ export async function fetchRegistry(config: Config, opts: FetchOpts = {}): Promi
 
 /** Fetch the configured providers that gate auto-detected tool groups. */
 export async function fetchFleetState(config: Config, opts: FetchOpts = {}): Promise<FleetState> {
-  const services = ServiceListSchema.parse(await readJson(config, ['service', 'list', '--json'], opts));
+  const services = ServiceListSchema.parse(
+    await readJson(config, ['service', 'list', '--json'], opts),
+  );
   return { providers: [...new Set(services.map((s) => s.provider))] };
 }

@@ -55,8 +55,7 @@ export class RealUpstream implements UpstreamClient {
           // registries return the larger "fully-hydrated" packument
           // which includes README content per version — wastes
           // bytes for our use case.
-          accept:
-            'application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8, */*',
+          accept: 'application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8, */*',
         },
       });
     } catch (err) {
@@ -162,10 +161,7 @@ export function rewritePackumentTarballUrls(
  * Returns null if the version isn't in the packument. Caller
  * should then 404.
  */
-export function originalTarballUrl(
-  packument: unknown,
-  version: string,
-): string | null {
+export function originalTarballUrl(packument: unknown, version: string): string | null {
   if (!packument || typeof packument !== 'object') return null;
   const versions = (packument as Record<string, unknown>).versions;
   if (!versions || typeof versions !== 'object') return null;
@@ -184,10 +180,7 @@ export function originalTarballUrl(
  * integrity (very old packages, or packages re-published without
  * integrity).
  */
-export function expectedIntegrity(
-  packument: unknown,
-  version: string,
-): string | null {
+export function expectedIntegrity(packument: unknown, version: string): string | null {
   if (!packument || typeof packument !== 'object') return null;
   const versions = (packument as Record<string, unknown>).versions;
   if (!versions || typeof versions !== 'object') return null;

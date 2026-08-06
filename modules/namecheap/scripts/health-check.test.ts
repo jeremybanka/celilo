@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createMockFetcher, createSilentLogger } from '@celilo/capabilities';
-import { namecheapHealthCheck } from './health-check';
 import type { NamecheapConfig } from '../celilo/types';
+import { namecheapHealthCheck } from './health-check';
 
 const endpoint = 'https://ddns.test/update';
 

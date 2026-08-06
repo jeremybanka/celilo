@@ -12,7 +12,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { openBus, type Bus } from '../src/bus';
+import { type Bus, openBus } from '../src/bus';
 import { runDispatcher } from '../src/dispatcher';
 import { defineEvents } from '../src/registry';
 import { makeTempDb } from './helpers';
@@ -49,7 +49,12 @@ describe('concurrent dispatchers on one bus (#580)', () => {
     // If claiming ever stops being a compare-and-swap, this is what goes red.
     const a = open('host-a:1');
     const b = open('host-b:2');
-    a.subscribe({ name: 'tally', pattern: 'work', handler: `bun ${handlerPath}`, timeoutMs: 10_000 });
+    a.subscribe({
+      name: 'tally',
+      pattern: 'work',
+      handler: `bun ${handlerPath}`,
+      timeoutMs: 10_000,
+    });
 
     const ids: number[] = [];
     for (let n = 0; n < 8; n++) ids.push(a.emit('work', { n }).id);
@@ -102,7 +107,13 @@ describe('concurrent dispatchers on one bus (#580)', () => {
     bus.db.run(
       `INSERT INTO dispatcher_heartbeat (dispatcher_id, last_heartbeat, started_at, pid, version)
        VALUES (?, ?, ?, ?, ?)`,
-      [`${hostname()}:${dead.pid}`, Date.now() - 60_000, Date.now() - 60_000, dead.pid, '0.0.0-test'],
+      [
+        `${hostname()}:${dead.pid}`,
+        Date.now() - 60_000,
+        Date.now() - 60_000,
+        dead.pid,
+        '0.0.0-test',
+      ],
     );
 
     const run = runDispatcher(bus, { pollIntervalMs: 5 });

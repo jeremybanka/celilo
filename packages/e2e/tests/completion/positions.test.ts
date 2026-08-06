@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, test } from 'bun:test';
-import { getCompletions, expectNoCompletions } from './harness';
+import { expectNoCompletions, getCompletions } from './harness';
 
 describe('Top-level position (position 1)', () => {
   test('completes top-level commands after cele2e', () => {

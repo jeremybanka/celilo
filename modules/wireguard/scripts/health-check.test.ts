@@ -38,7 +38,11 @@ describe('wireguard health_check', () => {
       { match: 'wg show wg0', result: { ok: true, stdout: WG_SHOW, stderr: '' } },
       {
         match: 'iptables-save',
-        result: { ok: true, stdout: '-A FORWARD -s 10.255.255.0/24 -d 10.0.10.0/24 -j ACCEPT', stderr: '' },
+        result: {
+          ok: true,
+          stdout: '-A FORWARD -s 10.255.255.0/24 -d 10.0.10.0/24 -j ACCEPT',
+          stderr: '',
+        },
       },
     ]);
 
@@ -68,7 +72,13 @@ describe('wireguard health_check', () => {
     ]);
 
     const out = await wireguardHealthCheck({
-      config: { ...config, peers: [...(config.peers ?? []), { name: 'phone', public_key: PEER_B, allowed_ips: '10.255.255.3/32' }] },
+      config: {
+        ...config,
+        peers: [
+          ...(config.peers ?? []),
+          { name: 'phone', public_key: PEER_B, allowed_ips: '10.255.255.3/32' },
+        ],
+      },
       logger: silentLogger(),
       run,
     });
@@ -85,7 +95,10 @@ describe('wireguard health_check', () => {
     const out = await wireguardHealthCheck({
       config: {
         ...config,
-        peers: [...(config.peers ?? []), { name: 'phone', public_key: PEER_B, allowed_ips: '10.255.255.3/32', enabled: false }],
+        peers: [
+          ...(config.peers ?? []),
+          { name: 'phone', public_key: PEER_B, allowed_ips: '10.255.255.3/32', enabled: false },
+        ],
       },
       logger: silentLogger(),
       run,

@@ -714,7 +714,7 @@ describe('module-owner authorization (ce-1ch)', () => {
     const res = await fetch(`${url}/api/v1/modules/owners/caddy`, {
       headers: { Authorization: 'Bearer opaque-admin' },
     });
-    expect((await res.json() as { owner: { ownerSub: string } }).owner.ownerSub).toBe('ops');
+    expect(((await res.json()) as { owner: { ownerSub: string } }).owner.ownerSub).toBe('ops');
   });
 
   test('admin reassign lets a new owner publish the name', async () => {
@@ -741,7 +741,7 @@ describe('module-owner authorization (ce-1ch)', () => {
       headers: { Authorization: 'Bearer opaque-admin' },
     });
     expect(ok.status).toBe(200);
-    expect((await ok.json() as { owners: unknown[] }).owners).toEqual([]);
+    expect(((await ok.json()) as { owners: unknown[] }).owners).toEqual([]);
   });
 
   test('owner reassign requires admin (a plain publisher cannot)', async () => {

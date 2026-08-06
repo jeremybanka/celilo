@@ -4,8 +4,8 @@
 // an <a> (logo inside) over each chip body so they're real, accessible links.
 
 import { type ImageLike, makeImage } from '../core/image';
-import { generateIconBoard } from '../gen/icon-board';
 import { DARK_PALETTE, type Palette } from '../core/types';
+import { generateIconBoard } from '../gen/icon-board';
 import { drawComponent } from '../render/raster';
 import { Animator } from './animator';
 import type { FlickerOptions, PulseOptions } from './preset';

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createMockRunner, createSilentLogger } from '@celilo/capabilities';
-import { iptablesHealthCheck } from './health-check';
 import type { IptablesConfig } from '../celilo/types';
+import { iptablesHealthCheck } from './health-check';
 
 const baseConfig = {
   firewall_ip: '192.168.0.254',

@@ -3,9 +3,7 @@
   "type": "object",
   "title": "DNS External Configuration",
   "description": "Configuration for external authoritative DNS server",
-  "required": [
-    "vps_ip"
-  ],
+  "required": ["vps_ip"],
   "properties": {
     "vps_ip": {
       "type": "string",

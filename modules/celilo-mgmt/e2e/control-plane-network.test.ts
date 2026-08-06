@@ -37,7 +37,6 @@ const CELILO_MGMT_MODULE_DIR = `${import.meta.dir}/..`;
 
 /** Where the harness puts celilo-mgr when it has its own control-plane network. */
 const CONTROL_PLANE_SUBNET = '10.226.120.0/24';
-const CONTROL_PLANE_IP = '10.226.120.100';
 const INTERNAL_SUBNET = '10.226.1.0/24';
 
 describe('control plane on its own network', () => {
@@ -74,7 +73,7 @@ describe('control plane on its own network', () => {
     // that derivation would have nothing to read and would fall back to `internal`.
     progress('publishing + self-deploying celilo-mgmt', 'control plane registered');
     await net.publishModule(CELILO_MGMT_MODULE_DIR);
-    await net.celilo(`machine add 127.0.0.1 --zone secure-mgmt --earmark celilo-mgmt`);
+    await net.celilo('machine add 127.0.0.1 --zone secure-mgmt --earmark celilo-mgmt');
     await net.celilo('module import celilo-mgmt');
     await net.celilo('module config set celilo-mgmt install_docker false');
     await net.celilo('module config set celilo-mgmt install_terraform false');

@@ -50,27 +50,66 @@ jobs:
       - name: Install dependencies
         run: mise exec -- bun install --frozen-lockfile
 
-      # Cheap checks first — fail fast. Lint (~200ms) before typecheck (seconds)
+      # Cheap checks first — fail fast. Lint (~1s) before typecheck (seconds)
       # before the slow unit tests, so a style/type slip kills the PR in seconds.
-      # One lint for every app. There is no biome.json anywhere in the repo —
-      # biome runs on defaults — so a second, app-scoped invocation would apply
-      # the identical ruleset and exist only to be forgotten when a third app
-      # lands. Typecheck below cannot merge the same way: each app has its own
-      # tsconfig, and `tsc` takes its config from the directory it runs in.
-      - name: Lint (biome)
-        run: mise exec -- bunx biome check apps/celilo/src apps/wellspring/src
+      #
+      # ONE invocation over the WHOLE repo, deliberately. This step used to name
+      # `apps/celilo/src apps/wellspring/src`, so `packages/*` and
+      # `modules/*/scripts` — the code that actually runs on the fleet — were
+      # never linted at all, and ~290 violations accumulated there unseen
+      # (celilo#582). A hand-written directory list is a gate that silently
+      # shrinks: it covers what someone remembered, not what the repo contains.
+      #
+      # Config lives in the root `biome.json` (added by celilo#519), which
+      # extends `apps/celilo/biome.json` and records the exclusions:
+      #   - `**/*.astro` — biome 1.x parses only an .astro file's frontmatter,
+      #     never its template, so every prop reads as unused. `astro check` is
+      #     the right gate for those; biome cannot be.
+      #   - `**/package.json` — rewritten by `bun install` and by
+      #     `changeset version`, which expand arrays biome then wants collapsed.
+      #     Formatting them would make the RELEASE PR red for no benefit.
+      #   - rule `performance/noDelete` OFF — every use in this repo is
+      #     `delete process.env.X` in test teardown, where `delete` is the only
+      #     correct operation and biome's suggested `= undefined` is actively
+      #     wrong (it sets the literal string "undefined").
+      #   - rule `suspicious/noControlCharactersInRegex` OFF — every use is an
+      #     ANSI/CSI escape-stripping regex, which requires `\x1b` by
+      #     definition. apps/celilo already carried three per-site suppressions
+      #     for it; one recorded decision beats five scattered ones.
+      #   - rule `suspicious/noConfusingVoidType` off for
+      #     `packages/capabilities/src/contracts.ts` ONLY — the hook-output
+      #     contract genuinely means `void`; `undefined` would reject every
+      #     `async () => {}` handler in every module.
+      # Nothing else is excluded.
+      - name: Lint (biome, whole repo)
+        run: mise exec -- bunx biome check .
 
-      - name: Typecheck
-        run: cd apps/celilo && mise exec -- bunx tsc --noEmit
+      # Typecheck every project with a tsconfig, discovered rather than listed —
+      # same reasoning as the lint step. `tsc` takes its config from the project
+      # directory, so this cannot collapse into one invocation, but it CAN stop
+      # being a hand-maintained list: `packages/cli-display` and `packages/core`
+      # both shipped to npm for months with no tsconfig and no typecheck.
+      # `packages/e2e/tests/gates-cover-every-package.test.ts` fails if a
+      # package that ships code lacks one.
+      #
+      # modules/<id>/scripts are NOT here — `check-modules.sh` (below) owns them,
+      # because they must be checked against the npm-published @celilo/* copies
+      # they bundle and run, not against workspace source. Every OTHER module
+      # directory is: `modules/tsconfig.e2e.json` is one project covering all
+      # ~15 `modules/<id>/e2e` suites, which nothing typechecked before — they
+      # are workspace members, so `bun test` transpiles them without checking.
+      # The single non-sweep exception is `modules/celilo-website/site`, an
+      # Astro app whose `astro:content` imports only resolve after `astro sync`;
+      # `astro build` is its gate. Both exceptions are named in the recurrence
+      # test, so "we forgot" and "we decided" cannot look the same.
+      - name: Typecheck (every project with a tsconfig)
+        run: mise exec -- bash scripts/check-typecheck.sh
 
-      # apps/wellspring has its own tsconfig, so the typecheck above does not
-      # reach it. Its unit tests DO run in `test:unit` (it is an `@celilo/*`
-      # workspace member, so the `--filter` picks it up); lint is folded into
-      # the single step above.
-      - name: wellspring (typecheck + compiled binary)
+      # apps/wellspring's typecheck is covered by the sweep above; what is NOT
+      # is its compiled binary, which is the actual deliverable.
+      - name: wellspring (compiled binary)
         run: |
           cd apps/wellspring
-          mise exec -- bunx tsc --noEmit
           # The binary is the deliverable, and `bun build --compile` broke
           # silently the moment Ink was added (its reconciler resolves
           # react-devtools-core inside a branch Bun will not eliminate). tsc and
@@ -138,4 +177,5 @@ jobs:
             packages/e2e/tests/workflow-trigger-paths.test.ts \
             packages/e2e/tests/published-packages-in-sync.test.ts \
             packages/e2e/tests/consumer-load-isolation.test.ts \
-            packages/e2e/tests/root-biome-is-real.test.ts
+            packages/e2e/tests/root-biome-is-real.test.ts \
+            packages/e2e/tests/gates-cover-every-package.test.ts

@@ -113,5 +113,4 @@ type _CompleteCoverage = Exclude<keyof CapabilityRegistry, KnownCapabilityName> 
   ? true
   : false;
 const _CAPABILITY_REGISTRY_IS_COMPLETE: _CompleteCoverage = true;
-// biome-ignore lint/correctness/noUnusedVariables: compile-time coverage check
 void _CAPABILITY_REGISTRY_IS_COMPLETE;

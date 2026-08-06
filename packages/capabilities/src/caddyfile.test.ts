@@ -60,10 +60,10 @@ describe('generateCaddyfile', () => {
     });
 
     // Each hostname has its own block
-    expect(out.match(/auth\.example\.com \{[^]*?reverse_proxy 10\.0\.0\.5/)).toBeTruthy();
-    expect(out.match(/celilo\.computer \{[^]*?root \* \/srv\/www\/site/)).toBeTruthy();
+    expect(out.match(/auth\.example\.com \{[\s\S]*?reverse_proxy 10\.0\.0\.5/)).toBeTruthy();
+    expect(out.match(/celilo\.computer \{[\s\S]*?root \* \/srv\/www\/site/)).toBeTruthy();
     // www.example.com has no routes — gets the default handler
-    expect(out.match(/www\.example\.com \{[^]*?# Default handler/)).toBeTruthy();
+    expect(out.match(/www\.example\.com \{[\s\S]*?# Default handler/)).toBeTruthy();
   });
 
   test('routes within a hostname are sorted longest-path-first', () => {
@@ -215,9 +215,7 @@ describe('generateCaddyfile', () => {
   });
 
   test('reverse-proxy single-segment subpath forwards without rewrite', () => {
-    const routes = [
-      makeRoute({ path: '/lunacycle', hostname: 'www.example.com', slug: 'luna' }),
-    ];
+    const routes = [makeRoute({ path: '/lunacycle', hostname: 'www.example.com', slug: 'luna' })];
     const out = generateCaddyfile(routes, {
       hostnames: ['www.example.com'],
       email: 'admin@example.com',

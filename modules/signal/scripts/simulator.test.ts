@@ -102,7 +102,9 @@ describe('signal client against a realistic daemon', () => {
 
   test('a revoked device link makes sends fail loudly', async () => {
     await control('unlink');
-    await expect(notifier.send({ address: PETER, body: 'x' })).rejects.toThrow(/not registered|link/i);
+    await expect(notifier.send({ address: PETER, body: 'x' })).rejects.toThrow(
+      /not registered|link/i,
+    );
     await control('relink');
   });
 

@@ -54,9 +54,7 @@ describe('authentikTeardown', () => {
     await authentikTeardown({ logger, capabilities: { public_web } });
 
     expect(
-      logger.messages.some(
-        (m) => m.level === 'warn' && m.message.includes('already gone'),
-      ),
+      logger.messages.some((m) => m.level === 'warn' && m.message.includes('already gone')),
     ).toBe(true);
   });
 });

@@ -14,10 +14,10 @@ export async function startBrowser(
 ): Promise<BrowserHandle> {
   if (!options.chromium) {
     throw new Error(
-      "net.browser() requires a `chromium` launcher in options.\n\n" +
-        "Pass it from your own playwright install:\n" +
+      'net.browser() requires a `chromium` launcher in options.\n\n' +
+        'Pass it from your own playwright install:\n' +
         "  import { chromium } from 'playwright-core';\n" +
-        "  const browser = await net.browser({ vantage, chromium });",
+        '  const browser = await net.browser({ vantage, chromium });',
     );
   }
   const proxy = await startSocksProxy(projectName, options);

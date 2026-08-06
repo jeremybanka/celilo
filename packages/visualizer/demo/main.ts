@@ -1,18 +1,18 @@
 // app.ts — wire the control panel, board loading, the deterministic race, and
 // the live animated painter together. This is the only DOM-aware layer.
 
-import { cloneImage, type ImageLike, makeImage } from '../src/core/image';
+import { type ImageLike, cloneImage, makeImage } from '../src/core/image';
 import { DARK_PALETTE, LIGHT_PALETTE, type Palette } from '../src/core/types';
 import { generateBoard } from '../src/gen/board';
 import { traceToEvents } from '../src/gen/events';
-import { createFlowEngine, type FlowDir, generateFlow } from '../src/gen/flow';
+import { type FlowDir, createFlowEngine, generateFlow } from '../src/gen/flow';
 import { drawComponent, drawGroundFill, drawObstacleMask, drawRock } from '../src/render/raster';
 import type { SimEvent } from '../src/sim/lightcycle';
 import { runRace } from '../src/sim/runner';
 import { Animator } from '../src/widget/animator';
 import type { CeliloMarkOptions } from '../src/widget/preset';
 import { buildTextMask } from '../src/widget/text-mask';
-import { colorInput, select, slider, textInput, toggle } from './controls';
+import { colorInput, ctx2d, select, slider, textInput, toggle } from './controls';
 
 const DEFAULT_BOARD = '/reference-images/board_environment.png';
 
@@ -28,8 +28,8 @@ headCanvas.id = 'overlay';
 wrap.append(traceCanvas, headCanvas);
 stage.append(wrap);
 
-const traceCtx = traceCanvas.getContext('2d', { willReadFrequently: true })!;
-const headCtx = headCanvas.getContext('2d')!;
+const traceCtx = ctx2d(traceCanvas, { willReadFrequently: true });
+const headCtx = ctx2d(headCanvas);
 const animator = new Animator(traceCtx, headCtx);
 
 // --- controls ---
@@ -154,7 +154,7 @@ for (const c of [
   panel.append(c.el);
 
 // light mode: swap the page CSS theme + a sensible pulse-accent default.
-cLight.el.querySelector('input')!.addEventListener('change', () => {
+cLight.onChange(() => {
   const on = cLight.get();
   document.body.classList.toggle('light', on);
   cPulseColor.set(on ? '#0a3a52' : '#ffffff');
@@ -168,7 +168,7 @@ function syncMode(): void {
   // "no background" applies to every mode except celilo (its own widescreen board)
   if (g !== 'celilo') cBlank.el.style.display = '';
 }
-cGen.el.querySelector('select')!.addEventListener('change', syncMode);
+cGen.onChange(syncMode);
 syncMode();
 
 const row = document.createElement('div');
@@ -239,7 +239,7 @@ async function loadBoardFromURL(url: string): Promise<void> {
   const off = document.createElement('canvas');
   off.width = img.naturalWidth;
   off.height = img.naturalHeight;
-  const octx = off.getContext('2d')!;
+  const octx = ctx2d(off);
   octx.drawImage(img, 0, 0);
   board = imageDataToImageLike(octx.getImageData(0, 0, off.width, off.height));
   fitCanvas(board);
@@ -373,7 +373,7 @@ function run(): void {
   }
 
   const t0 = performance.now();
-  let events;
+  let events: SimEvent[] | undefined;
   let summary: string;
   let polys: Array<{ pts: [number, number][]; w: number }> = [];
   if (gen === 'routed') {
@@ -486,7 +486,6 @@ exportCfgBtn.addEventListener('click', () => {
   };
   const json = JSON.stringify(config, null, 2);
   navigator.clipboard?.writeText(json).catch(() => {});
-  // biome-ignore lint/suspicious/noConsole: demo dev tool — config dump is the point
   console.log(json);
   stats.textContent = `config copied to clipboard (${Object.keys(config).length} keys)\nalso logged to console`;
 });
@@ -500,5 +499,5 @@ loadBoardFromURL(DEFAULT_BOARD)
     stats.textContent = 'default board missing — using blank board';
   })
   .finally(() => {
-    stats.textContent = (stats.textContent ? stats.textContent + '\n' : '') + 'ready — press RUN';
+    stats.textContent = `${stats.textContent ? `${stats.textContent}\n` : ''}ready — press RUN`;
   });

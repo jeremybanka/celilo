@@ -59,7 +59,8 @@ function fwMock() {
       match: 'ip -o addr show scope global',
       result: {
         ok: true,
-        stdout: '2: eth0 inet 192.168.0.254/24 scope global eth0\n3: eth1 inet 203.0.113.5/24 scope global eth1',
+        stdout:
+          '2: eth0 inet 192.168.0.254/24 scope global eth0\n3: eth1 inet 203.0.113.5/24 scope global eth1',
         stderr: '',
       },
     },

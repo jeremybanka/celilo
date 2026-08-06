@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { Buffer } from 'node:buffer';
-import { parsePublishBody, PublishBodyError } from './publish-body';
+import { PublishBodyError, parsePublishBody } from './publish-body';
 import { computeIntegrity } from './storage';
 
 const TARBALL = new Uint8Array([0x1f, 0x8b, 0x08, 0x00, 1, 2, 3, 4]);
@@ -20,7 +20,11 @@ function publishDoc(overrides: Record<string, unknown> = {}): Record<string, unk
       },
     },
     _attachments: {
-      'cli-1.2.3.tgz': { content_type: 'application/octet-stream', data: BASE64, length: TARBALL.byteLength },
+      'cli-1.2.3.tgz': {
+        content_type: 'application/octet-stream',
+        data: BASE64,
+        length: TARBALL.byteLength,
+      },
     },
     ...overrides,
   };

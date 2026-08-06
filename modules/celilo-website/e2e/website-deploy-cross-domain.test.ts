@@ -50,10 +50,7 @@ describe('celilo-website cross-domain deploy', () => {
 
   test('stage 1: deploy with website on non-canonical domain', async () => {
     try {
-      net = await network()
-        .topology('direct-internet')
-        .dmz({ caddy: '10.226.10.10' })
-        .start();
+      net = await network().topology('direct-internet').dmz({ caddy: '10.226.10.10' }).start();
 
       progress('publishing celilo-website to e2e registry', 'module published');
       await net.publishModule(MODULE_DIR);

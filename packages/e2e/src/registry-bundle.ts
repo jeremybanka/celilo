@@ -39,9 +39,7 @@ export function ensureRegistryServerBundle(pkgDir: string): void {
   if (!existsSync(upstream)) {
     if (!existsSync(bundle)) {
       throw new Error(
-        `cele2e: ${bundle} is missing and ../registry-server doesn't exist either.\n` +
-          'The @celilo/e2e package was published without its registry-server bundle. ' +
-          'Re-publish from infra/scripts/publish.ts so the bundle is recreated.',
+        `cele2e: ${bundle} is missing and ../registry-server doesn't exist either.\nThe @celilo/e2e package was published without its registry-server bundle. Re-publish from infra/scripts/publish.ts so the bundle is recreated.`,
       );
     }
     return; // npm-installed; bundle ships in tarball

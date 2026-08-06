@@ -32,9 +32,7 @@ export type Config = z.infer<typeof ConfigSchema>;
 
 /** Config file path: `$CELILO_MCP_CONFIG` or `~/.config/celilo-mcp/config.json`. */
 export function configPath(): string {
-  return (
-    process.env.CELILO_MCP_CONFIG ?? join(homedir(), '.config', 'celilo-mcp', 'config.json')
-  );
+  return process.env.CELILO_MCP_CONFIG ?? join(homedir(), '.config', 'celilo-mcp', 'config.json');
 }
 
 /** Config items provided via environment variables (env wins over the file). */

@@ -1,9 +1,4 @@
-export type DeliveryStatus =
-  | 'pending'
-  | 'running'
-  | 'succeeded'
-  | 'failed'
-  | 'abandoned';
+export type DeliveryStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'abandoned';
 
 export interface BusEvent<TType extends string = string, TPayload = unknown> {
   id: number;

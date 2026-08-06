@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  OBSERVER_PLACEMENTS,
   createObserverTransport,
   normalizeObservers,
-  OBSERVER_PLACEMENTS,
   observerEnv,
   vantageContainer,
 } from './observer';
@@ -38,7 +38,9 @@ describe('placement faithfulness (the load-bearing invariants)', () => {
   test('segmented-zone observer IPs derive from their zone gateway (no pinned subnets)', () => {
     expect(OBSERVER_PLACEMENTS.dmzSystem.gateway).toBe(ZONE_GATEWAYS.dmz);
     expect(OBSERVER_PLACEMENTS.dmzSystem.ip).toBe(ZONE_GATEWAYS.dmz.replace(/\.\d+$/, '.240'));
-    expect(OBSERVER_PLACEMENTS.secureSystem.ip).toBe(ZONE_GATEWAYS.secure.replace(/\.\d+$/, '.240'));
+    expect(OBSERVER_PLACEMENTS.secureSystem.ip).toBe(
+      ZONE_GATEWAYS.secure.replace(/\.\d+$/, '.240'),
+    );
   });
 
   test('publicInternet uses only the public resolver (never the internal split-horizon view)', () => {
@@ -55,7 +57,9 @@ describe('placement faithfulness (the load-bearing invariants)', () => {
 
 describe('normalizeObservers + vantageContainer', () => {
   test('dedupes and rejects management as an injectable observer', () => {
-    expect(normalizeObservers([{ vantage: 'internalDevice' }, { vantage: 'internalDevice' }])).toHaveLength(1);
+    expect(
+      normalizeObservers([{ vantage: 'internalDevice' }, { vantage: 'internalDevice' }]),
+    ).toHaveLength(1);
     expect(() => normalizeObservers([{ vantage: 'management' }])).toThrow(/management/);
   });
   test('management vantage maps to the real management container; others to observers', () => {
@@ -70,15 +74,26 @@ describe('observer transport — parsing + container targeting', () => {
       cmd.startsWith('getent') ? { stdout: '10.226.1.253  www.iamtheinternet.org' } : {},
     );
     const t = createObserverTransport(handle);
-    const r = await t.resolve({ from: 'internalDevice', name: 'www.iamtheinternet.org', method: 'system' });
+    const r = await t.resolve({
+      from: 'internalDevice',
+      name: 'www.iamtheinternet.org',
+      method: 'system',
+    });
     expect(r.ips).toEqual(['10.226.1.253']);
     expect(calls[0].container).toBe('observer-internal');
   });
 
   test('resolve(dns) with explicit server', async () => {
-    const { handle, calls } = fakeHandle((_c, cmd) => (cmd.includes('dig') ? { stdout: '10.226.10.10\n' } : {}));
+    const { handle, calls } = fakeHandle((_c, cmd) =>
+      cmd.includes('dig') ? { stdout: '10.226.10.10\n' } : {},
+    );
     const t = createObserverTransport(handle);
-    const r = await t.resolve({ from: 'dmzSystem', name: 'auth.x', method: 'dns', server: '10.226.1.10' });
+    const r = await t.resolve({
+      from: 'dmzSystem',
+      name: 'auth.x',
+      method: 'dns',
+      server: '10.226.1.10',
+    });
     expect(r.ips).toEqual(['10.226.10.10']);
     expect(calls[0].cmd).toContain('@10.226.1.10');
   });
@@ -88,15 +103,23 @@ describe('observer transport — parsing + container targeting', () => {
       cmd.startsWith('grep -F') ? { stdout: '10.226.10.10 auth.iamtheinternet.org' } : {},
     );
     const t = createObserverTransport(handle);
-    const r = await t.resolve({ from: 'dmzSystem', name: 'auth.iamtheinternet.org', method: 'hostfiles' });
+    const r = await t.resolve({
+      from: 'dmzSystem',
+      name: 'auth.iamtheinternet.org',
+      method: 'hostfiles',
+    });
     expect(r.ips).toEqual(['10.226.10.10']);
   });
 
   test('tcpConnect maps the container exit code', async () => {
     const { handle } = fakeHandle((_c, cmd) => ({ exitCode: cmd.includes('443') ? 0 : 1 }));
     const t = createObserverTransport(handle);
-    expect((await t.tcpConnect({ from: 'internalDevice', host: '10.226.1.253', port: 443 })).connected).toBe(true);
-    expect((await t.tcpConnect({ from: 'internalDevice', host: '10.226.10.10', port: 22 })).connected).toBe(false);
+    expect(
+      (await t.tcpConnect({ from: 'internalDevice', host: '10.226.1.253', port: 443 })).connected,
+    ).toBe(true);
+    expect(
+      (await t.tcpConnect({ from: 'internalDevice', host: '10.226.10.10', port: 22 })).connected,
+    ).toBe(false);
   });
 
   test('httpsRequest parses cert (CN/issuer/SAN/selfSigned) + status', async () => {
@@ -113,7 +136,10 @@ describe('observer transport — parsing + container targeting', () => {
       return { stdout: 'Caddy reverse proxy is running' };
     });
     const t = createObserverTransport(handle);
-    const r = await t.httpsRequest({ from: 'publicInternet', url: 'https://deathstar.iamtheinternet.org' });
+    const r = await t.httpsRequest({
+      from: 'publicInternet',
+      url: 'https://deathstar.iamtheinternet.org',
+    });
     expect(r.status).toBe(200);
     expect(r.cert.cn).toBe('deathstar.iamtheinternet.org');
     expect(r.cert.issuer).toContain('Pebble');
@@ -140,7 +166,12 @@ describe('host-shell footgun guard', () => {
     const { handle, calls } = fakeHandle(() => ({ stdout: '200', exitCode: 0 }));
     const t = createObserverTransport(handle);
     await t.resolve({ from: 'internalDevice', name: 'www.x', method: 'system' });
-    await t.resolve({ from: 'internalDevice', name: 'www.x', method: 'dns', server: '10.226.1.10' });
+    await t.resolve({
+      from: 'internalDevice',
+      name: 'www.x',
+      method: 'dns',
+      server: '10.226.1.10',
+    });
     await t.resolve({ from: 'internalDevice', name: 'www.x', method: 'hostfiles' });
     await t.tcpConnect({ from: 'internalDevice', host: '10.226.10.10', port: 443 });
     await t.ping({ from: 'internalDevice', target: '10.226.1.253' });

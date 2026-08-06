@@ -249,7 +249,9 @@ async function main(): Promise<void> {
   }
 
   if (totalMissing > 0) {
-    console.error(`\n✗ check-publishable: ${totalMissing} unpublished dep(s); refusing to publish.`);
+    console.error(
+      `\n✗ check-publishable: ${totalMissing} unpublished dep(s); refusing to publish.`,
+    );
     process.exit(1);
   }
 }

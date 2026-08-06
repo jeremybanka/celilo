@@ -11,11 +11,11 @@
  * These tests pin that behavior so the stale-lock class can't silently return.
  */
 
+import { describe, expect, test } from 'bun:test';
 import { execSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, test } from 'bun:test';
 import { rewriteWorkspacePins } from '../scripts/pack-celilo-packages';
 
 describe('rewriteWorkspacePins (ISS-0103 — explicit workspace:^ rewrite)', () => {

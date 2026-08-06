@@ -1,11 +1,5 @@
 {
-  "cSpell.words": [
-    "doctl",
-    "filebeat",
-    "greenwave",
-    "Mailjet",
-    "Namecheap"
-  ],
+  "cSpell.words": ["doctl", "filebeat", "greenwave", "Mailjet", "Namecheap"],
   "yaml.schemas": {
     "./schemas/module-manifest.schema.json": "modules/*/manifest.yml"
   }

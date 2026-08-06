@@ -30,9 +30,20 @@ export interface EmailReaderInterface {
 }
 
 export interface NamecheapSession {
-  page: Awaited<ReturnType<Awaited<ReturnType<typeof import('playwright')>>['chromium']['launch']>> extends { newPage: () => Promise<infer P> } ? P : never;
-  browser: Awaited<ReturnType<Awaited<ReturnType<typeof import('playwright')>>['chromium']['launch']>>;
-  browserContext: { cookies: () => Promise<unknown[]>; addCookies: (cookies: unknown[]) => Promise<void>; setDefaultTimeout: (ms: number) => void; newPage: () => Promise<unknown> };
+  page: Awaited<
+    ReturnType<Awaited<ReturnType<typeof import('playwright')>>['chromium']['launch']>
+  > extends { newPage: () => Promise<infer P> }
+    ? P
+    : never;
+  browser: Awaited<
+    ReturnType<Awaited<ReturnType<typeof import('playwright')>>['chromium']['launch']>
+  >;
+  browserContext: {
+    cookies: () => Promise<unknown[]>;
+    addCookies: (cookies: unknown[]) => Promise<void>;
+    setDefaultTimeout: (ms: number) => void;
+    newPage: () => Promise<unknown>;
+  };
   logger: HookLogger;
   cookiePath: string;
   screenshotDir: string;
@@ -52,11 +63,7 @@ async function saveCookiesToDisk(
 ): Promise<void> {
   try {
     const cookies = await browserContext.cookies();
-    const domains = [
-      ...new Set(
-        cookies.map((c: { domain?: string }) => c.domain).filter(Boolean),
-      ),
-    ];
+    const domains = [...new Set(cookies.map((c: { domain?: string }) => c.domain).filter(Boolean))];
     writeFileSync(cookiePath, JSON.stringify(cookies, null, 2));
     logger.success(`Saved ${cookies.length} cookies to ${cookiePath}`);
     logger.info(`  Domains: ${domains.join(', ')}`);
@@ -77,18 +84,14 @@ async function saveCookiesToDisk(
  *
  * Returns a session object with an authenticated page ready for navigation.
  */
-export async function createAuthenticatedSession(
-  context: HookContext,
-): Promise<NamecheapSession> {
+export async function createAuthenticatedSession(context: HookContext): Promise<NamecheapSession> {
   const { chromium } = await import('playwright');
   const config = context.config as { username: string };
   const secrets = context.secrets as { password: string };
   const { logger } = context;
   const debug = context.debug as boolean;
   const screenshotDir = context.screenshotDir as string;
-  const emailReader = context.capabilities?.email_reader as
-    | EmailReaderInterface
-    | undefined;
+  const emailReader = context.capabilities?.email_reader as EmailReaderInterface | undefined;
 
   const cookiePath = join(screenshotDir, '..', 'cookies.json');
 
@@ -100,8 +103,7 @@ export async function createAuthenticatedSession(
   }
 
   const browser = await chromium.launch({ headless: !debug });
-  const browserContext =
-    browser.contexts()[0] || (await browser.newContext());
+  const browserContext = browser.contexts()[0] || (await browser.newContext());
 
   if (debug) {
     browserContext.setDefaultTimeout(300_000);
@@ -140,15 +142,9 @@ export async function createAuthenticatedSession(
     try {
       const savedCookies = JSON.parse(readFileSync(cookiePath, 'utf-8'));
       const domains = [
-        ...new Set(
-          savedCookies
-            .map((c: { domain?: string }) => c.domain)
-            .filter(Boolean),
-        ),
+        ...new Set(savedCookies.map((c: { domain?: string }) => c.domain).filter(Boolean)),
       ];
-      logger.info(
-        `Injecting ${savedCookies.length} cookies (domains: ${domains.join(', ')})`,
-      );
+      logger.info(`Injecting ${savedCookies.length} cookies (domains: ${domains.join(', ')})`);
       await browserContext.addCookies(savedCookies);
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
@@ -213,21 +209,21 @@ export async function createAuthenticatedSession(
 
   // Wait for submit button to become enabled (validation JS runs after typing)
   logger.info('Waiting for login form validation...');
-  await page.waitForSelector(
-    'input[type="submit"]:not([disabled]), button[type="submit"]:not([disabled]), button.nc_login_btn:not([disabled])',
-    { timeout: 5000 },
-  ).catch(() => {
-    logger.warn('Submit button still disabled after 5s — clicking with force');
-  });
+  await page
+    .waitForSelector(
+      'input[type="submit"]:not([disabled]), button[type="submit"]:not([disabled]), button.nc_login_btn:not([disabled])',
+      { timeout: 5000 },
+    )
+    .catch(() => {
+      logger.warn('Submit button still disabled after 5s — clicking with force');
+    });
 
   const submitTime = new Date();
   const loginUrl = page.url();
 
   logger.info('Submitting login...');
   const [_nav] = await Promise.all([
-    page
-      .waitForNavigation({ timeout: 15000, waitUntil: 'domcontentloaded' })
-      .catch(() => null),
+    page.waitForNavigation({ timeout: 15000, waitUntil: 'domcontentloaded' }).catch(() => null),
     page.click(
       'button.nc_login_btn, input[type="submit"], button[type="submit"]',
       { force: true }, // Force click even if still disabled (as fallback)
@@ -240,9 +236,7 @@ export async function createAuthenticatedSession(
 
   // Check for login error
   if (!navigated || currentUrl.includes('/login')) {
-    const errorEl = await page.$(
-      '.nc_error, .error-message, .alert-danger',
-    );
+    const errorEl = await page.$('.nc_error, .error-message, .alert-danger');
     if (errorEl) {
       const errorText = await errorEl.textContent();
       await session.close();
@@ -258,12 +252,7 @@ export async function createAuthenticatedSession(
         pageContent.includes('verify') ||
         pageContent.includes('check your email')
       ) {
-        await handleEmailVerification(
-          session,
-          emailReader,
-          config.username,
-          submitTime,
-        );
+        await handleEmailVerification(session, emailReader, submitTime);
         return session;
       }
 
@@ -287,19 +276,11 @@ export async function createAuthenticatedSession(
     currentUrl.includes('/verify')
   ) {
     logger.info('Detected 2FA/device verification page');
-    await handleEmailVerification(
-      session,
-      emailReader,
-      config.username,
-      submitTime,
-    );
+    await handleEmailVerification(session, emailReader, submitTime);
     return session;
   }
 
-  if (
-    currentUrl.includes('/myaccount') &&
-    !currentUrl.includes('/login')
-  ) {
+  if (currentUrl.includes('/myaccount') && !currentUrl.includes('/login')) {
     logger.success('Login successful');
     await session.saveCookies();
     return session;
@@ -307,8 +288,7 @@ export async function createAuthenticatedSession(
 
   await session.close();
   throw new Error(
-    `Login redirected to unexpected page: ${currentUrl}\n` +
-      'This may indicate a CAPTCHA or other challenge.',
+    `Login redirected to unexpected page: ${currentUrl}\nThis may indicate a CAPTCHA or other challenge.`,
   );
 }
 
@@ -318,7 +298,6 @@ export async function createAuthenticatedSession(
 async function handleEmailVerification(
   session: NamecheapSession,
   emailReader: EmailReaderInterface | undefined,
-  username: string,
   submitTime: Date,
 ): Promise<void> {
   const { page, logger } = session;
@@ -416,9 +395,7 @@ async function handleEmailVerification(
   logger.info('Submitting verification code...');
 
   const [_nav] = await Promise.all([
-    page
-      .waitForNavigation({ timeout: 15000, waitUntil: 'domcontentloaded' })
-      .catch(() => null),
+    page.waitForNavigation({ timeout: 15000, waitUntil: 'domcontentloaded' }).catch(() => null),
     submitBtn.click(),
   ]);
 
@@ -430,9 +407,7 @@ async function handleEmailVerification(
   if (
     postUrl.includes('/dashboard') ||
     postUrl.includes('ap.www.namecheap.com') ||
-    (postUrl.includes('/myaccount') &&
-      !postUrl.includes('/login') &&
-      !postUrl.includes('/twofa'))
+    (postUrl.includes('/myaccount') && !postUrl.includes('/login') && !postUrl.includes('/twofa'))
   ) {
     await session.saveCookies();
     logger.success('Email verification completed — login successful');
@@ -452,14 +427,10 @@ async function handleEmailVerification(
     visibleText.includes('incorrect code')
   ) {
     await session.close();
-    throw new Error(
-      'Verification code was rejected (may have expired). Try deploying again.',
-    );
+    throw new Error('Verification code was rejected (may have expired). Try deploying again.');
   }
 
   await session.screenshot('post-verification');
   await session.close();
-  throw new Error(
-    `Verification code submitted but login state unclear (URL: ${postUrl}).`,
-  );
+  throw new Error(`Verification code submitted but login state unclear (URL: ${postUrl}).`);
 }

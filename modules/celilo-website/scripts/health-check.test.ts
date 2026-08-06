@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createMockFetcher, createSilentLogger } from '@celilo/capabilities';
-import { evaluateIsitup, retryFetch, websiteHealthCheck } from './health-check';
 import type { CeliloWebsiteConfig } from '../celilo/types';
+import { evaluateIsitup, retryFetch, websiteHealthCheck } from './health-check';
 
 describe('evaluateIsitup', () => {
   test('pass on 2xx', () => {

@@ -15,7 +15,10 @@ describe('celilo machine add', () => {
 
     // Verify SSH works from management to caddy machine
     progress('verifying SSH connectivity', 'SSH connection verified');
-    const ssh = await net.exec('management', 'ssh -o ConnectTimeout=5 root@10.226.10.10 echo ready');
+    const ssh = await net.exec(
+      'management',
+      'ssh -o ConnectTimeout=5 root@10.226.10.10 echo ready',
+    );
     expect(ssh.stdout).toContain('ready');
 
     // Add the machine to celilo

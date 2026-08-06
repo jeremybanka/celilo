@@ -79,10 +79,7 @@ describe('published packages carry no unresolved workspace specs', () => {
 
       expect(
         offenders,
-        `${name} would be published with unresolved workspace spec(s): ${offenders.join(', ')}. ` +
-          'A consumer (and the .deb postinst) cannot install this. Publish via ' +
-          '`bun run publish` — `changeset publish` falls back to `npm publish`, ' +
-          'which does not rewrite bun workspace protocols.',
+        `${name} would be published with unresolved workspace spec(s): ${offenders.join(', ')}. A consumer (and the .deb postinst) cannot install this. Publish via \`bun run publish\` — \`changeset publish\` falls back to \`npm publish\`, which does not rewrite bun workspace protocols.`,
       ).toEqual([]);
     });
   }

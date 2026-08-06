@@ -52,7 +52,6 @@ function relaxAdditionalProperties(node: unknown): void {
   }
   const obj = node as Record<string, unknown>;
   if (obj.additionalProperties === false) {
-    // biome-ignore lint/performance/noDelete: we want the key gone, not set to undefined
     delete obj.additionalProperties;
   }
   for (const value of Object.values(obj)) {

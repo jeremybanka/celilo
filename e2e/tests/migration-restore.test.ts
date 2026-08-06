@@ -60,7 +60,10 @@ function sshKey(output: string): string | null {
  */
 async function seedSimPlumbing(net: NetworkHandle, box: string): Promise<void> {
   const bunfig = b64('[install.scopes]\n"@celilo" = "http://npm-registry.lab"\n');
-  await net.exec(box, `mkdir -p /var/celilo && echo ${bunfig} | base64 -d > /var/celilo/.bunfig.toml`);
+  await net.exec(
+    box,
+    `mkdir -p /var/celilo && echo ${bunfig} | base64 -d > /var/celilo/.bunfig.toml`,
+  );
   const celiloEnv = b64('CELILO_REGISTRY_URL=http://e2e-registry.lab\n');
   await net.exec(box, `mkdir -p /etc/celilo && echo ${celiloEnv} | base64 -d > /etc/celilo/env`);
 }
@@ -76,7 +79,9 @@ async function waitInternetReady(net: NetworkHandle, box: string): Promise<void>
     if (probe.exitCode === 0) return;
     await new Promise((r) => setTimeout(r, 1000));
   }
-  throw new Error(`[${box}] timed out (40s) waiting for https://mise.jdx.dev — Pebble CA / egress down`);
+  throw new Error(
+    `[${box}] timed out (40s) waiting for https://mise.jdx.dev — Pebble CA / egress down`,
+  );
 }
 
 /** Add the apt sources both boxes need: the celilo-bootstrap repo (sim,
@@ -85,17 +90,13 @@ async function addAptSources(net: NetworkHandle, box: string): Promise<void> {
   const arch = (await net.exec(box, 'dpkg --print-architecture')).stdout.trim();
   const res = await net.exec(
     box,
-    'apt-get update -qq && ' +
-      'DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gnupg ca-certificates >/dev/null && ' +
-      'echo "deb [trusted=yes] http://apt.celilo.lab/ stable main" > /etc/apt/sources.list.d/celilo.list && ' +
-      'install -dm755 /etc/apt/keyrings && ' +
-      'curl -fsSL https://mise.jdx.dev/gpg-key.pub | gpg --dearmor -o /etc/apt/keyrings/mise.gpg && ' +
-      `echo "deb [signed-by=/etc/apt/keyrings/mise.gpg arch=${arch}] https://mise.jdx.dev/deb stable main" > /etc/apt/sources.list.d/mise.list && ` +
-      'apt-get update -qq',
+    `apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gnupg ca-certificates >/dev/null && echo "deb [trusted=yes] http://apt.celilo.lab/ stable main" > /etc/apt/sources.list.d/celilo.list && install -dm755 /etc/apt/keyrings && curl -fsSL https://mise.jdx.dev/gpg-key.pub | gpg --dearmor -o /etc/apt/keyrings/mise.gpg && echo "deb [signed-by=/etc/apt/keyrings/mise.gpg arch=${arch}] https://mise.jdx.dev/deb stable main" > /etc/apt/sources.list.d/mise.list && apt-get update -qq`,
     90_000,
   );
   if (res.exitCode !== 0) {
-    throw new Error(`[${box}] adding apt sources failed (${res.exitCode}):\n${res.stdout}\n${res.stderr}`);
+    throw new Error(
+      `[${box}] adding apt sources failed (${res.exitCode}):\n${res.stdout}\n${res.stderr}`,
+    );
   }
 }
 
@@ -132,17 +133,25 @@ describe('celilo-mgr migration: backup → bootstrap → restore via S3', () => 
         270_000,
       );
       if (install.exitCode !== 0) {
-        throw new Error(`[management] apt install celilo-bootstrap exited ${install.exitCode}\n${install.stdout.slice(-3000)}`);
+        throw new Error(
+          `[management] apt install celilo-bootstrap exited ${install.exitCode}\n${install.stdout.slice(-3000)}`,
+        );
       }
       // The bootstrap deploy is deferred out of the postinst; its completion
       // signal is celilo-mgmt's on_install writing network.internal (never
       // seeded by the harness). Poll for it.
       for (let i = 0; i < 70; i++) {
-        const cfg = await net.exec('management', 'celilo system config get network.internal.subnet 2>&1');
+        const cfg = await net.exec(
+          'management',
+          'celilo system config get network.internal.subnet 2>&1',
+        );
         if (cfg.stdout.includes('10.226.1.0/24')) return;
         await new Promise((r) => setTimeout(r, 3000));
       }
-      const log = await net.exec('management', 'tail -40 /var/log/celilo-bootstrap-deploy.log 2>&1');
+      const log = await net.exec(
+        'management',
+        'tail -40 /var/log/celilo-bootstrap-deploy.log 2>&1',
+      );
       throw new Error(`[management] deferred deploy did not complete in 210s.\n${log.stdout}`);
     };
 
@@ -159,7 +168,9 @@ describe('celilo-mgr migration: backup → bootstrap → restore via S3', () => 
         180_000,
       );
       if (install.exitCode !== 0) {
-        throw new Error(`[celilo-mgr-2] apt install celilo exited ${install.exitCode}\n${install.stdout.slice(-3000)}`);
+        throw new Error(
+          `[celilo-mgr-2] apt install celilo exited ${install.exitCode}\n${install.stdout.slice(-3000)}`,
+        );
       }
     };
 
@@ -176,7 +187,9 @@ describe('celilo-mgr migration: backup → bootstrap → restore via S3', () => 
       (await net.exec('celilo-mgr-2', 'celilo system config get ssh.public_key 2>&1')).stdout,
     );
     expect(targetKeyBefore).not.toBe(sourceKey);
-    expect((await net.exec('celilo-mgr-2', 'celilo module list 2>&1')).stdout).not.toContain('celilo-mgmt');
+    expect((await net.exec('celilo-mgr-2', 'celilo module list 2>&1')).stdout).not.toContain(
+      'celilo-mgmt',
+    );
 
     // ISS-0051 setup: drop a sentinel into the SOURCE's celilo-mgmt SOURCE tree.
     // The backup must capture module source (on_backup) and the restore must lay
@@ -206,7 +219,9 @@ describe('celilo-mgr migration: backup → bootstrap → restore via S3', () => 
       120_000,
     );
     if (backup.exitCode !== 0) {
-      throw new Error(`[management] module backup celilo-mgmt failed (${backup.exitCode}):\n${backup.stdout}`);
+      throw new Error(
+        `[management] module backup celilo-mgmt failed (${backup.exitCode}):\n${backup.stdout}`,
+      );
     }
 
     // --- Stage 4: pull the backup down to the TARGET from S3 and restore ---
@@ -245,7 +260,9 @@ describe('celilo-mgr migration: backup → bootstrap → restore via S3', () => 
       120_000,
     );
     if (importMgmt.exitCode !== 0) {
-      throw new Error(`[celilo-mgr-2] module import celilo-mgmt failed (${importMgmt.exitCode}):\n${importMgmt.stdout}`);
+      throw new Error(
+        `[celilo-mgr-2] module import celilo-mgmt failed (${importMgmt.exitCode}):\n${importMgmt.stdout}`,
+      );
     }
 
     // ISS-0052 regression gate: simulate recovery onto a POLLUTED box. Set the
@@ -275,7 +292,9 @@ describe('celilo-mgr migration: backup → bootstrap → restore via S3', () => 
       60_000,
     );
     if (!pollute.stdout.includes('POLLUTED')) {
-      throw new Error(`[celilo-mgr-2] could not inject foreign source_path:\n${pollute.stdout}\n${pollute.stderr}`);
+      throw new Error(
+        `[celilo-mgr-2] could not inject foreign source_path:\n${pollute.stdout}\n${pollute.stderr}`,
+      );
     }
 
     // --- Transfer the source master key out-of-band (the one root secret) ---
@@ -298,11 +317,12 @@ describe('celilo-mgr migration: backup → bootstrap → restore via S3', () => 
     }
     const stageKey = await net.exec(
       'celilo-mgr-2',
-      `echo ${srcMasterKeyB64} | base64 -d > /var/celilo/master.key && ` +
-        'chown celilo:celilo /var/celilo/master.key && chmod 0600 /var/celilo/master.key && echo STAGED',
+      `echo ${srcMasterKeyB64} | base64 -d > /var/celilo/master.key && chown celilo:celilo /var/celilo/master.key && chmod 0600 /var/celilo/master.key && echo STAGED`,
     );
     if (!stageKey.stdout.includes('STAGED')) {
-      throw new Error(`[celilo-mgr-2] staging master key failed:\n${stageKey.stdout}\n${stageKey.stderr}`);
+      throw new Error(
+        `[celilo-mgr-2] staging master key failed:\n${stageKey.stdout}\n${stageKey.stderr}`,
+      );
     }
 
     // Restore with --force over the imported (non-empty) target — the documented
@@ -326,11 +346,16 @@ describe('celilo-mgr migration: backup → bootstrap → restore via S3', () => 
     expect(targetKeyAfter).toBe(sourceKey);
 
     // 5b. celilo-mgmt is now present on the migrated box.
-    expect((await net.exec('celilo-mgr-2', 'celilo module list 2>&1')).stdout).toContain('celilo-mgmt');
+    expect((await net.exec('celilo-mgr-2', 'celilo module list 2>&1')).stdout).toContain(
+      'celilo-mgmt',
+    );
 
     // 5c. System config matches the source (network.internal.subnet was set by
     // the source's deploy; the fresh box never had it until restore).
-    const targetSubnet = await net.exec('celilo-mgr-2', 'celilo system config get network.internal.subnet 2>&1');
+    const targetSubnet = await net.exec(
+      'celilo-mgr-2',
+      'celilo system config get network.internal.subnet 2>&1',
+    );
     expect(targetSubnet.stdout).toContain('10.226.1.0/24');
 
     // 5d. The source's registered machine (127.0.0.1 from the bootstrap) is on
@@ -359,6 +384,8 @@ describe('celilo-mgr migration: backup → bootstrap → restore via S3', () => 
     const gen = await net.exec('celilo-mgr-2', 'celilo module generate celilo-mgmt 2>&1', 120_000);
     expect(gen.stdout).not.toContain('Module path does not exist');
 
-    progress.done('fresh box migrated from S3: fleet key + celilo-mgmt + config + module SOURCE all match the source');
+    progress.done(
+      'fresh box migrated from S3: fleet key + celilo-mgmt + config + module SOURCE all match the source',
+    );
   }, 300_000);
 });

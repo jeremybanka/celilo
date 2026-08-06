@@ -2,8 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { composeBody } from './notification';
 import {
   type JsonRpcTransport,
-  type SignalRpcOptions,
   SignalRpcError,
+  type SignalRpcOptions,
   checkLinked,
   receiveMessages,
   sendMessage,
@@ -39,7 +39,11 @@ describe('sendMessage', () => {
     let captured = '';
     const transport: JsonRpcTransport = async (_url, init) => {
       captured = init.body;
-      return { ok: true, status: 200, text: async () => JSON.stringify({ result: { timestamp: 1 } }) };
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ result: { timestamp: 1 } }),
+      };
     };
     await sendMessage(options(transport), '+15559999999', 'disk full');
 
@@ -122,7 +126,9 @@ describe('receiveMessages', () => {
 
   test('falls back to source when sourceNumber is absent', async () => {
     const transport = transportReturning({
-      result: [{ envelope: { source: '+15558888888', timestamp: 5, dataMessage: { message: 'ok' } } }],
+      result: [
+        { envelope: { source: '+15558888888', timestamp: 5, dataMessage: { message: 'ok' } } },
+      ],
     });
     expect((await receiveMessages(options(transport)))[0].senderAddress).toBe('+15558888888');
   });

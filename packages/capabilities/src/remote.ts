@@ -159,16 +159,10 @@ export function installAuthorizedKey(
   // never exercise the password, so a wrong one would silently "succeed".
   const port = target.port === undefined ? '' : ` -p ${target.port}`;
   const identity = target.identityFile ? ` -i ${shellEscape(target.identityFile)}` : '';
-  const copyId =
-    `ssh-copy-id${identity}${port} ${SSH_OPTS} ` +
-    '-o PreferredAuthentications=password -o PubkeyAuthentication=no ' +
-    `-o NumberOfPasswordPrompts=1 ${target.user ?? 'root'}@${target.ipv4_address}`;
+  const copyId = `ssh-copy-id${identity}${port} ${SSH_OPTS} -o PreferredAuthentications=password -o PubkeyAuthentication=no -o NumberOfPasswordPrompts=1 ${target.user ?? 'root'}@${target.ipv4_address}`;
 
   const askpassBody = '#!/bin/sh\\necho "$CELILO_SSH_PASSWORD"\\n';
-  const cmd =
-    `A=$(mktemp) && printf '${askpassBody}' > "$A" && chmod 700 "$A" && ` +
-    `SSH_ASKPASS="$A" SSH_ASKPASS_REQUIRE=force DISPLAY=:0 ${copyId}; ` +
-    'rc=$?; rm -f "$A"; exit $rc';
+  const cmd = `A=$(mktemp) && printf '${askpassBody}' > "$A" && chmod 700 "$A" && SSH_ASKPASS="$A" SSH_ASKPASS_REQUIRE=force DISPLAY=:0 ${copyId}; rc=$?; rm -f "$A"; exit $rc`;
 
   return runner(cmd, {
     ...opts,

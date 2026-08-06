@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createMockRunner, createSilentLogger } from '@celilo/capabilities';
-import { iptablesValidateConfig, parseZones } from './validate-config';
 import type { IptablesConfig } from '../celilo/types';
+import { iptablesValidateConfig, parseZones } from './validate-config';
 
 const baseConfig = {
   firewall_ip: '192.168.0.254',

@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { createMockFetcher, createSilentLogger } from '@celilo/capabilities';
+import type { CeliloRegistryConfig } from '../celilo/types';
 import {
   evaluateIsitup,
   evaluateSparseConfigBody,
   registryHealthCheck,
   retryFetch,
 } from './health-check';
-import type { CeliloRegistryConfig } from '../celilo/types';
 
 describe('evaluateSparseConfigBody', () => {
   test('passes when body has dl + api fields', () => {
@@ -75,9 +75,7 @@ describe('evaluateIsitup', () => {
 
 describe('retryFetch', () => {
   test('returns on first successful response', async () => {
-    const { fetch } = createMockFetcher([
-      { match: 'https://x', status: 200, body: 'ok' },
-    ]);
+    const { fetch } = createMockFetcher([{ match: 'https://x', status: 200, body: 'ok' }]);
     const now = (() => {
       let t = 0;
       return () => {
@@ -186,10 +184,7 @@ describe('registryHealthCheck', () => {
     });
 
     expect(result.status).toBe('healthy');
-    expect(result.checks.map((c) => c.name)).toEqual([
-      'internal_http',
-      'external_reachability',
-    ]);
+    expect(result.checks.map((c) => c.name)).toEqual(['internal_http', 'external_reachability']);
   });
 
   test('unhealthy when internal config.json has wrong shape', async () => {

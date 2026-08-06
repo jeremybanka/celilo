@@ -14,7 +14,7 @@
  * elsewhere, so the verbs stay pure and unit-testable without Docker.
  */
 
-import { type Vantage, type Zone } from './types';
+import type { Vantage, Zone } from './types';
 import { classifyIp } from './zone-classifier';
 
 // `Vantage` is topology vocabulary — defined in ./types alongside Zone — and re-exported
@@ -64,11 +64,23 @@ export interface ResolutionInspection {
  * are the ONLY place raw shell / network calls live; the verbs below never touch I/O.
  */
 export interface ProbeTransport {
-  resolve(opts: { from: Vantage; name: string; method: ResolveMethod; server?: string }): Promise<{ ips: string[] }>;
-  tcpConnect(opts: { from: Vantage; host: string; port: number }): Promise<{ connected: boolean; detail?: string }>;
+  resolve(opts: { from: Vantage; name: string; method: ResolveMethod; server?: string }): Promise<{
+    ips: string[];
+  }>;
+  tcpConnect(opts: { from: Vantage; host: string; port: number }): Promise<{
+    connected: boolean;
+    detail?: string;
+  }>;
   ping(opts: { from: Vantage; target: string }): Promise<{ alive: boolean }>;
-  httpsRequest(opts: { from: Vantage; url: string }): Promise<{ status: number; body: string; cert: CertInfo }>;
-  inspectResolution(opts: { from: Vantage; name: string }): Promise<{ resolvConf: string; hostsLines: string[] }>;
+  httpsRequest(opts: { from: Vantage; url: string }): Promise<{
+    status: number;
+    body: string;
+    cert: CertInfo;
+  }>;
+  inspectResolution(opts: { from: Vantage; name: string }): Promise<{
+    resolvConf: string;
+    hostsLines: string[];
+  }>;
 }
 
 /** Thrown when a vantage assertion fails. Messages name the bug class they guard. */
@@ -163,10 +175,7 @@ export class VantageProbe {
     if (offenders.length > 0) {
       const detail = offenders.map((ip) => `${ip} (${describeZone(ip)})`).join(', ');
       throw new VantageAssertionError(
-        `${opts.name} from ${opts.from} resolved to ${detail}, expected zone "${opts.zone}". ` +
-          'A managed-zone container IP is unroutable from outside that zone — this is the ' +
-          'e2e-green/prod-broke class (ISS-0101, ISS-0111). The right answer from a consumer ' +
-          'vantage is the firewall natIp (internal) or a public address.',
+        `${opts.name} from ${opts.from} resolved to ${detail}, expected zone "${opts.zone}". A managed-zone container IP is unroutable from outside that zone — this is the e2e-green/prod-broke class (ISS-0101, ISS-0111). The right answer from a consumer vantage is the firewall natIp (internal) or a public address.`,
       );
     }
     return result;
@@ -178,7 +187,9 @@ export class VantageProbe {
    * the internal split-horizon resolver vs the public resolver). Used by the DNS suites to
    * check a DDNS-registered IP, an nsupdate'd A record, or a split-horizon answer.
    */
-  async assertResolvesTo(opts: ResolveOpts & { expected: string | string[] }): Promise<ResolveResult> {
+  async assertResolvesTo(
+    opts: ResolveOpts & { expected: string | string[] },
+  ): Promise<ResolveResult> {
     const result = await this.assertResolves(opts);
     const expected = Array.isArray(opts.expected) ? opts.expected : [opts.expected];
     const missing = expected.filter((ip) => !result.ips.includes(ip));
@@ -201,9 +212,7 @@ export class VantageProbe {
     const { connected, detail } = await this.transport.tcpConnect(opts);
     if (!connected) {
       throw new VantageAssertionError(
-        `${opts.host}:${opts.port} was NOT reachable from ${opts.from}` +
-          (detail ? ` (${detail})` : '') +
-          ', expected a successful TCP connection.',
+        `${opts.host}:${opts.port} was NOT reachable from ${opts.from}${detail ? ` (${detail})` : ''}, expected a successful TCP connection.`,
       );
     }
   }
@@ -213,8 +222,7 @@ export class VantageProbe {
     const { connected } = await this.transport.tcpConnect(opts);
     if (connected) {
       throw new VantageAssertionError(
-        `${opts.host}:${opts.port} WAS reachable from ${opts.from}, expected it to be blocked ` +
-          '(zone isolation / firewall boundary violated).',
+        `${opts.host}:${opts.port} WAS reachable from ${opts.from}, expected it to be blocked (zone isolation / firewall boundary violated).`,
       );
     }
   }
@@ -229,8 +237,7 @@ export class VantageProbe {
 
     if (res.cert.selfSigned) {
       throw new VantageAssertionError(
-        `${opts.url} from ${opts.from} presented a self-signed cert (issuer "${res.cert.issuer}"). ` +
-          'A real cert from the e2e CA (Pebble / Let’s Encrypt) is required — no --insecure.',
+        `${opts.url} from ${opts.from} presented a self-signed cert (issuer "${res.cert.issuer}"). A real cert from the e2e CA (Pebble / Let’s Encrypt) is required — no --insecure.`,
       );
     }
     if (opts.expectCN && res.cert.cn !== opts.expectCN) {

@@ -18,11 +18,11 @@
  * without the bus, just without observability hooks.
  */
 
-import { defineEvents, openBus, type Bus } from '@celilo/event-bus';
+import { existsSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { existsSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { type Bus, defineEvents, openBus } from '@celilo/event-bus';
 import { z } from 'zod';
 
 const NO_SCHEMAS = defineEvents({});

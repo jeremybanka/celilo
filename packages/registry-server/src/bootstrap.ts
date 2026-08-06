@@ -15,9 +15,9 @@
  * inert — storage.ts is the only code that touches disk.
  */
 
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
-import { createHash } from 'node:crypto';
 import type { IndexEntry } from './storage';
 
 export interface BootstrapEntry {

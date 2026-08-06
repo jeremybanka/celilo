@@ -296,7 +296,7 @@ describe('caddySetupNetwork', () => {
       failHosts: ['www.iamtheinternet.org', 'iamtheinternet.org'],
     });
 
-    const result = await caddySetupNetwork({
+    await caddySetupNetwork({
       config: baseConfig,
       systems: baseSystems,
       logger,
@@ -351,7 +351,10 @@ describe('caddySetupNetwork', () => {
       },
       { match: '.crt', result: { ok: true, stdout: '', stderr: '' } },
       // getent resolves; ss shows a :443 listener → public path is wired.
-      { match: 'getent', result: { ok: true, stdout: 'iamtheinternet.org 203.0.113.7', stderr: '' } },
+      {
+        match: 'getent',
+        result: { ok: true, stdout: 'iamtheinternet.org 203.0.113.7', stderr: '' },
+      },
       {
         match: 'ss -tlnp',
         result: { ok: true, stdout: 'LISTEN 0 4096 *:443 *:*', stderr: '' },
@@ -360,7 +363,7 @@ describe('caddySetupNetwork', () => {
       { match: /^ssh /, result: { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '' } },
     ]);
 
-    const result = await caddySetupNetwork({
+    await caddySetupNetwork({
       config: baseConfig,
       systems: baseSystems,
       logger,

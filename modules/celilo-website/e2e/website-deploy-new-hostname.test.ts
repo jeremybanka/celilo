@@ -99,9 +99,7 @@ describe('celilo-website deploy on a NEW public hostname', () => {
   async function ledgerIpFor(fqdn: string): Promise<string> {
     const table = await net.celilo('dns registrations');
     const plain = table.stdout.replace(/\x1b\[[0-9;]*m/g, '');
-    const match = plain.match(
-      new RegExp(`^[\\s│◆|]*${fqdn.replace(/\./g, '\\.')}\\s+(\\S+)`, 'm'),
-    );
+    const match = plain.match(new RegExp(`^[\\s│◆|]*${fqdn.replace(/\./g, '\\.')}\\s+(\\S+)`, 'm'));
     if (!match) throw new Error(`No dns_registrations row for ${fqdn}:\n${plain}`);
     return match[1];
   }

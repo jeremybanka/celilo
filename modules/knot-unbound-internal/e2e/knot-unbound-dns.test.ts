@@ -12,7 +12,13 @@
 
 import { afterAll, describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
-import { createObserverTransport, network, progress, publicResolverIp, VantageProbe } from '@celilo/e2e';
+import {
+  VantageProbe,
+  createObserverTransport,
+  network,
+  progress,
+  publicResolverIp,
+} from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
 const KNOT_MODULE_DIR = join(import.meta.dir, '..');
@@ -58,10 +64,7 @@ describe('knot + unbound internal DNS', () => {
 
   test('start network and deploy knot-unbound-internal', async () => {
     try {
-      net = await network()
-        .dmz({ 'dns-int': DNS_IP })
-        .observe('internalDevice')
-        .start();
+      net = await network().dmz({ 'dns-int': DNS_IP }).observe('internalDevice').start();
 
       // Publish the LOCAL knot + iptables modules so the test picks up current
       // source (manifest changes, base-module-aspect tree, the iptables
@@ -99,7 +102,9 @@ describe('knot + unbound internal DNS', () => {
 
       progress('configuring knot-unbound-internal', 'knot configured');
       await net.celilo(`module secret set knot-unbound-internal tsig_key ${TSIG_KEY}`);
-      await net.celilo(`module config set knot-unbound-internal upstream_dns ${publicResolverIp()}`);
+      await net.celilo(
+        `module config set knot-unbound-internal upstream_dns ${publicResolverIp()}`,
+      );
       // `domain` is required (manifest.yml: source: user, required: true)
       // since commit cea7aec renamed it from primary_zone — no more
       // auto-derivation from $capability:dns_registrar.primary_domain.
@@ -107,7 +112,9 @@ describe('knot + unbound internal DNS', () => {
       await net.celilo(`module config set knot-unbound-internal domain ${DOMAIN}`);
 
       // Diagnostic: show resolved config before deploy
-      const configOut = await net.celilo('module show-config knot-unbound-internal', { check: false });
+      const configOut = await net.celilo('module show-config knot-unbound-internal', {
+        check: false,
+      });
       console.log('[knot-unbound config pre-deploy]', configOut.stdout);
 
       progress('deploying knot-unbound-internal', 'knot-unbound-internal deployed');
@@ -170,10 +177,7 @@ describe('knot + unbound internal DNS', () => {
     progress('querying Unbound on port 53', 'Unbound responding');
     await net.waitFor(
       async () => {
-        const result = await net.exec(
-          'dns-int',
-          `dig @127.0.0.1 ${DOMAIN}. SOA +short +time=2`,
-        );
+        const result = await net.exec('dns-int', `dig @127.0.0.1 ${DOMAIN}. SOA +short +time=2`);
         return result.exitCode === 0 && result.stdout.trim().length > 0;
       },
       30_000,
@@ -207,7 +211,7 @@ describe('knot + unbound internal DNS', () => {
     const updateResult = await net.exec(
       'management',
       `printf 'server ${DNS_IP} 5353\\nzone ${DOMAIN}.\\nupdate add ${testHost}. 300 A ${testIp}\\nsend\\n' | ` +
-      `nsupdate -y hmac-sha256:celilo-key:${TSIG_KEY}`,
+        `nsupdate -y hmac-sha256:celilo-key:${TSIG_KEY}`,
     );
     if (updateResult.exitCode !== 0) {
       throw new Error(
@@ -219,10 +223,7 @@ describe('knot + unbound internal DNS', () => {
     progress('verifying A record resolution through Unbound', 'record resolves');
     await net.waitFor(
       async () => {
-        const result = await net.exec(
-          'management',
-          `dig @${DNS_IP} ${testHost}. A +short +time=3`,
-        );
+        const result = await net.exec('management', `dig @${DNS_IP} ${testHost}. A +short +time=3`);
         return result.exitCode === 0 && result.stdout.trim() === testIp;
       },
       30_000,
@@ -287,7 +288,10 @@ describe('knot + unbound internal DNS', () => {
     progress('verifying second-zone record resolves', 'second-zone record resolves');
     await net.waitFor(
       async () => {
-        const result = await net.exec('management', `dig @${DNS_IP} ${secondHost}. A +short +time=3`);
+        const result = await net.exec(
+          'management',
+          `dig @${DNS_IP} ${secondHost}. A +short +time=3`,
+        );
         return result.exitCode === 0 && result.stdout.trim() === secondIp;
       },
       30_000,
@@ -307,7 +311,7 @@ describe('knot + unbound internal DNS', () => {
     const deleteResult = await net.exec(
       'management',
       `printf 'server ${DNS_IP} 5353\\nzone ${DOMAIN}.\\nupdate delete ${testHost}. A ${testIp}\\nsend\\n' | ` +
-      `nsupdate -y hmac-sha256:celilo-key:${TSIG_KEY}`,
+        `nsupdate -y hmac-sha256:celilo-key:${TSIG_KEY}`,
     );
     if (deleteResult.exitCode !== 0) {
       throw new Error(

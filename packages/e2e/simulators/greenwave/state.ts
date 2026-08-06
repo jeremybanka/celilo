@@ -117,7 +117,12 @@ export function setDhcpPool(params: Record<string, string>): CgiObject[] {
     rewriteDnsmasqConfig();
   }
 
-  return [{ ObjName: 'Device.DHCPv4.Server.Pool.1.', Param: [{ ParamName: 'Success', ParamValue: 'Success' }] }];
+  return [
+    {
+      ObjName: 'Device.DHCPv4.Server.Pool.1.',
+      Param: [{ ParamName: 'Success', ParamValue: 'Success' }],
+    },
+  ];
 }
 
 function rewriteDnsmasqConfig(): void {
@@ -144,10 +149,13 @@ function rewriteDnsmasqConfig(): void {
     writeFileSync('/etc/dnsmasq.d/e2e.conf', `${lines.join('\n')}\n`);
     // dnsmasq requires full restart to re-read config files (SIGHUP only reloads /etc/hosts)
     try {
-      execSync('pkill -9 dnsmasq; sleep 0.5; dnsmasq --conf-dir=/etc/dnsmasq.d --log-facility=/dev/stderr', {
-        timeout: 5000,
-        shell: '/bin/bash',
-      });
+      execSync(
+        'pkill -9 dnsmasq; sleep 0.5; dnsmasq --conf-dir=/etc/dnsmasq.d --log-facility=/dev/stderr',
+        {
+          timeout: 5000,
+          shell: '/bin/bash',
+        },
+      );
     } catch {}
     console.log(`[greenwave] dnsmasq restarted: DNS=${dnsServers}, domain=${domainName}`);
   } catch (err) {
@@ -168,10 +176,9 @@ function applyIptablesRule(mapping: PortMapping): void {
       { timeout: 5000 },
     );
     // Allow forwarded traffic
-    execSync(
-      `iptables -A FORWARD -p ${p} -d ${intIp} --dport ${intPort} -j ACCEPT`,
-      { timeout: 5000 },
-    );
+    execSync(`iptables -A FORWARD -p ${p} -d ${intIp} --dport ${intPort} -j ACCEPT`, {
+      timeout: 5000,
+    });
   }
 
   try {
@@ -180,7 +187,7 @@ function applyIptablesRule(mapping: PortMapping): void {
       addRules('udp');
     }
   } catch (err) {
-    console.error(`[greenwave] Failed to apply iptables rule:`, err);
+    console.error('[greenwave] Failed to apply iptables rule:', err);
   }
 }
 

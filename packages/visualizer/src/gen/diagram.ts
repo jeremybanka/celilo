@@ -147,7 +147,7 @@ export function generateDiagram(
 
   for (const n of spec.nodes) {
     const [cx, cy] = centerOf(n);
-    const g = sidesOf.get(n.id)!;
+    const g = sidesOf.get(n.id) ?? { left: [], right: [], top: [], bottom: [] };
     const vertPins = Math.max(g.left.length, g.right.length);
     const horizPins = Math.max(g.top.length, g.bottom.length);
 

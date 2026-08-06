@@ -99,9 +99,7 @@ export function createIspRouter(deps: CreateIspRouterDeps) {
         const existing = await listPortForwards(session);
         const conflict = existing.find(
           (r) =>
-            r.externalPort === forward.externalPort &&
-            r.protocol === forward.protocol &&
-            r.enabled,
+            r.externalPort === forward.externalPort && r.protocol === forward.protocol && r.enabled,
         );
 
         if (conflict) {
@@ -129,9 +127,7 @@ export function createIspRouter(deps: CreateIspRouterDeps) {
         );
         if (!created) {
           throw new Error(
-            `Router accepted the request but did not create the rule. ` +
-              `This usually means the router cannot forward to ${forward.internalIp} ` +
-              `(it may be on a different subnet than the router).`,
+            `Router accepted the request but did not create the rule. This usually means the router cannot forward to ${forward.internalIp} (it may be on a different subnet than the router).`,
           );
         }
       });

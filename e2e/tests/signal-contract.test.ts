@@ -60,7 +60,11 @@ describe('signal-cli JSON-RPC contract', () => {
     net = await network().withSignalCli().start();
 
     progress('waiting for signal-cli to accept connections', 'daemon ready');
-    await net.waitFor(async () => (await status('/api/v1/check')) === 200, 120_000, 'signal-cli up');
+    await net.waitFor(
+      async () => (await status('/api/v1/check')) === 200,
+      120_000,
+      'signal-cli up',
+    );
 
     // 1. The health endpoint exists and needs no account.
     expect(await status('/api/v1/check')).toBe(200);

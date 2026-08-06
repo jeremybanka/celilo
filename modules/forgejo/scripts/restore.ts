@@ -131,7 +131,7 @@ export default defineHook<ForgejoConfig, [], [], 'on_restore'>({
     runAppCommand(self, `chown -R forgejo:forgejo ${WORK_PATH}`, run, { timeoutMs: 60000 });
     runAppCommand(
       self,
-      `chown root:forgejo /etc/forgejo/app.ini && chmod 0660 /etc/forgejo/app.ini`,
+      'chown root:forgejo /etc/forgejo/app.ini && chmod 0660 /etc/forgejo/app.ini',
       run,
       { timeoutMs: 15000 },
     );

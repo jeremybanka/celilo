@@ -402,7 +402,7 @@ async function wireOidc(deps: WireOidcDeps): Promise<void> {
       autoDiscoverUrl,
     });
   } else {
-    logger.info(`OAuth source new; registering via add-oauth`);
+    logger.info('OAuth source new; registering via add-oauth');
     runForgejoAuthCli({
       run,
       system,
@@ -431,21 +431,7 @@ function runForgejoAuthCli(args: RunForgejoAuthCliArgs): void {
   // The OIDC client secret rides STDIN ($SECRET) via runAppCommandWithSecret, so
   // it never appears on the ssh command line / argv (only briefly in `ps` on the
   // LXC during the register, which is acceptable for a root-only celilo LXC).
-  const cli =
-    `${FORGEJO_CLI} admin auth ${verb} ${idFlag}` +
-    `--name ${AUTH_SOURCE_NAME} ` +
-    `--provider openidConnect ` +
-    `--key ${shellEscape(clientId)} ` +
-    `--secret "$SECRET" ` +
-    `--auto-discover-url ${shellEscape(autoDiscoverUrl)} ` +
-    // Forgejo's --scopes is a REPEATABLE flag (one scope per occurrence), not a
-    // single space-separated string. Forgejo <=9 tolerated the space-separated
-    // form; Forgejo 15 parses only the first token and rejects the rest as
-    // "unexpected arguments". Pass each scope as its own --scopes. (ISS-0169)
-    `--scopes openid --scopes email --scopes profile --scopes groups ` +
-    `--group-claim-name groups ` +
-    `--admin-group forgejo-admins ` +
-    `--skip-local-2fa`;
+  const cli = `${FORGEJO_CLI} admin auth ${verb} ${idFlag}--name ${AUTH_SOURCE_NAME} --provider openidConnect --key ${shellEscape(clientId)} --secret "$SECRET" --auto-discover-url ${shellEscape(autoDiscoverUrl)} --scopes openid --scopes email --scopes profile --scopes groups --group-claim-name groups --admin-group forgejo-admins --skip-local-2fa`;
   // escape-hatch: forgejo OIDC-source config is CLI-only (no HTTP API); the
   // client secret is delivered on stdin (never argv) via runAppCommandWithSecret.
   // 30s timeout: add-oauth fetches the OIDC discovery URL (network I/O).
@@ -534,7 +520,9 @@ async function wirePublicDns(deps: WirePublicDnsDeps): Promise<void> {
       if (!result.success) {
         throw new Error(result.error ?? 'unknown dns_registrar error');
       }
-      logger.success(`DNS A record set: ${fqdn} → ${result.outputs.registered_ip || '(source IP)'}`);
+      logger.success(
+        `DNS A record set: ${fqdn} → ${result.outputs.registered_ip || '(source IP)'}`,
+      );
     } catch (error) {
       // MissingProviderInputError propagates so the cross-module
       // ensure interview can add the missing domain to the

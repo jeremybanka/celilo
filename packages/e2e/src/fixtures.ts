@@ -1,4 +1,4 @@
-import { NetworkBuilder, network } from './network-builder';
+import { type NetworkBuilder, network } from './network-builder';
 
 /** Single caddy machine in the DMZ — basic web server deployment */
 export const CADDY_DEPLOYMENT = (): NetworkBuilder => network().dmz({ caddy: '10.226.10.10' });
@@ -15,9 +15,7 @@ export const INFRASTRUCTURE_ONLY = (): NetworkBuilder => network();
 
 /** Caddy + Authentik: web server in DMZ, identity provider in app zone */
 export const AUTHENTIK_DEPLOYMENT = (): NetworkBuilder =>
-  network()
-    .dmz({ caddy: '10.226.10.10' })
-    .app({ authentik: '10.226.20.30' });
+  network().dmz({ caddy: '10.226.10.10' }).app({ authentik: '10.226.20.30' });
 
 /** Multiple DMZ machines for testing multi-service deployments */
 export const MULTI_DMZ = (): NetworkBuilder =>
@@ -28,13 +26,8 @@ export const MULTI_DMZ = (): NetworkBuilder =>
 
 /** Technitium DNS + Caddy: internal DNS resolver + full web stack */
 export const TECHNITIUM_STACK = (): NetworkBuilder =>
-  network()
-    .internal({ 'dns-int': '10.226.1.53' })
-    .dmz({ caddy: '10.226.10.10' });
+  network().internal({ 'dns-int': '10.226.1.53' }).dmz({ caddy: '10.226.10.10' });
 
 /** Technitium DNS with DHCP client: tests DHCP DNS propagation */
 export const TECHNITIUM_DHCP_STACK = (): NetworkBuilder =>
-  network()
-    .internal({ 'dns-int': '10.226.1.53' })
-    .dmz({ caddy: '10.226.10.10' })
-    .withDhcpClient();
+  network().internal({ 'dns-int': '10.226.1.53' }).dmz({ caddy: '10.226.10.10' }).withDhcpClient();

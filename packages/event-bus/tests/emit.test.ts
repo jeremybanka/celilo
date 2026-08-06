@@ -1,8 +1,8 @@
-import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { z } from 'zod';
+import { type Bus, openBus } from '../src/bus';
 import { defineEvents } from '../src/registry';
-import { openBus, type Bus } from '../src/bus';
-import { makeTempDb } from './helpers';
+import { makeTempDb, must } from './helpers';
 
 const events = defineEvents({
   'foo.bar': z.object({ value: z.number() }),
@@ -26,22 +26,17 @@ describe('emit', () => {
   it('roundtrips an event through getEvent', () => {
     const e = bus.emit('foo.bar', { value: 42 });
     expect(e.id).toBeGreaterThan(0);
-    const fetched = bus.getEvent(e.id);
-    expect(fetched).toBeDefined();
-    expect(fetched!.type).toBe('foo.bar');
-    expect(fetched!.payload).toEqual({ value: 42 });
+    const fetched = must(bus.getEvent(e.id), 'the emitted event');
+    expect(fetched.type).toBe('foo.bar');
+    expect(fetched.payload).toEqual({ value: 42 });
   });
 
   it('rejects unknown event types', () => {
-    expect(() =>
-      bus.emitRaw('not.registered', { value: 1 } as never),
-    ).toThrow(/not registered/);
+    expect(() => bus.emitRaw('not.registered', { value: 1 } as never)).toThrow(/not registered/);
   });
 
   it('rejects payloads that fail schema validation', () => {
-    expect(() =>
-      bus.emit('foo.bar', { value: 'not-a-number' } as never),
-    ).toThrow();
+    expect(() => bus.emit('foo.bar', { value: 'not-a-number' } as never)).toThrow();
   });
 
   it('is idempotent on dedup_key', () => {
@@ -53,8 +48,6 @@ describe('emit', () => {
   });
 
   it('emits internal events without registry validation', () => {
-    expect(() =>
-      bus.emitRaw('_internal.something', { custom: 'shape' }),
-    ).not.toThrow();
+    expect(() => bus.emitRaw('_internal.something', { custom: 'shape' })).not.toThrow();
   });
 });

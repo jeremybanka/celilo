@@ -24,7 +24,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, openSync, closeSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 
@@ -71,7 +71,10 @@ export class E2eBusyError extends Error {
 export function formatBusy(h: LockHolder): string {
   const age = ageString(Date.parse(h.startedAt));
   const verb = h.state === 'kept' ? 'holds a kept stack from' : 'running';
-  const what = h.state === 'kept' ? `(run \`cele2e release\` to free it)` : `${h.test}, started ${age} ago (pid ${h.pid})`;
+  const what =
+    h.state === 'kept'
+      ? '(run `cele2e release` to free it)'
+      : `${h.test}, started ${age} ago (pid ${h.pid})`;
   return `e2e busy: ${h.session} ${verb} ${what}`;
 }
 
@@ -88,7 +91,11 @@ function deriveSession(): string {
   const cwd = process.cwd();
   const git = (args: string[]): string => {
     try {
-      return execFileSync('git', args, { cwd, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+      return execFileSync('git', args, {
+        cwd,
+        encoding: 'utf-8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      }).trim();
     } catch {
       return '';
     }
@@ -164,7 +171,9 @@ export function acquireRunLock(opts: { test: string; runId: string; allowKept?: 
       // Reclaim when: corrupt/unreadable, the holder is stale, OR this is a
       // `--reuse` run taking over a `kept` stack it's deliberately reusing.
       if (!existing || isStale(existing) || (opts.allowKept && existing.state === 'kept')) {
-        try { unlinkSync(lockPath()); } catch {}
+        try {
+          unlinkSync(lockPath());
+        } catch {}
         continue;
       }
       throw new E2eBusyError(existing);
@@ -224,7 +233,12 @@ export function releaseRunLock(): void {
   if (held.keepOnRelease) {
     const cur = readHolder();
     if (cur && cur.pid === process.pid) {
-      try { writeFileSync(lockPath(), JSON.stringify({ ...cur, state: 'kept', beatAt: Date.now() }, null, 2)); } catch {}
+      try {
+        writeFileSync(
+          lockPath(),
+          JSON.stringify({ ...cur, state: 'kept', beatAt: Date.now() }, null, 2),
+        );
+      } catch {}
     }
     return;
   }

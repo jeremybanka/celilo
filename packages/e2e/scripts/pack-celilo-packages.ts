@@ -127,10 +127,7 @@ export function rewriteWorkspacePins(
       const version = versions.get(name);
       if (!version) {
         throw new Error(
-          `Cannot rewrite ${bucket} "${name}": "${spec}" — ${name} is not a known ` +
-            `@celilo/* workspace package. Add it to the workspace, or fix the dep name. ` +
-            `(This is the loud failure the old hardcoded pack list lacked — ` +
-            `see apps/celilo/designs/WORKSPACE_PACKAGE_GRAPH.md.)`,
+          `Cannot rewrite ${bucket} "${name}": "${spec}" — ${name} is not a known @celilo/* workspace package. Add it to the workspace, or fix the dep name. (This is the loud failure the old hardcoded pack list lacked — see apps/celilo/designs/WORKSPACE_PACKAGE_GRAPH.md.)`,
         );
       }
       const range = spec.slice('workspace:'.length);

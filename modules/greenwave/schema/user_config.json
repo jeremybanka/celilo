@@ -3,9 +3,7 @@
   "type": "object",
   "title": "GreenWave Router Configuration",
   "description": "Configuration for GreenWave C4000XG ISP router",
-  "required": [
-    "router_ip"
-  ],
+  "required": ["router_ip"],
   "properties": {
     "router_ip": {
       "type": "string",

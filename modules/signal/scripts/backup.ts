@@ -7,8 +7,8 @@
  * from day one rather than added after the first loss.
  */
 
-import { defineHook, streamBackup } from '@celilo/capabilities';
 import { statSync } from 'node:fs';
+import { defineHook, streamBackup } from '@celilo/capabilities';
 
 const SIGNAL_DATA_DIR = '/var/lib/signal-cli';
 
@@ -23,11 +23,7 @@ export default defineHook({
     const artifact = `${backupDir}/signal-cli-data.tar.gz`;
 
     logger.info(`Capturing signal-cli link state from ${target.hostname}`);
-    const result = streamBackup(
-      target,
-      `tar -czf - -C ${SIGNAL_DATA_DIR} .`,
-      artifact,
-    );
+    const result = streamBackup(target, `tar -czf - -C ${SIGNAL_DATA_DIR} .`, artifact);
     if (!result.ok) {
       throw new Error(`Failed to capture signal-cli data: ${result.stderr || result.stdout}`);
     }

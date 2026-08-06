@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createMockFetcher, createSilentLogger } from '@celilo/capabilities';
-import { greenwaveValidateConfig } from './validate-config';
 import type { GreenwaveConfig } from '../celilo/types';
+import { greenwaveValidateConfig } from './validate-config';
 
 const config = { router_ip: '192.168.0.1', port_forwards: [] } as unknown as GreenwaveConfig;
 const secrets = {

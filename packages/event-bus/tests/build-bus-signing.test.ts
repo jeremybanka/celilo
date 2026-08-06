@@ -5,12 +5,7 @@
  */
 
 import { describe, expect, test } from 'bun:test';
-import {
-  canonicalJsonStringify,
-  isFresh,
-  signEvent,
-  verifyEvent,
-} from '../src/build-bus/signing';
+import { canonicalJsonStringify, isFresh, signEvent, verifyEvent } from '../src/build-bus/signing';
 import type { PublishEvent } from '../src/build-bus/types';
 
 function buildEvent(overrides: Partial<PublishEvent> = {}): PublishEvent {
@@ -30,9 +25,7 @@ describe('canonicalJsonStringify', () => {
   });
 
   test('sorts nested object keys', () => {
-    expect(canonicalJsonStringify({ z: { b: 1, a: 2 }, a: 1 })).toBe(
-      '{"a":1,"z":{"a":2,"b":1}}',
-    );
+    expect(canonicalJsonStringify({ z: { b: 1, a: 2 }, a: 1 })).toBe('{"a":1,"z":{"a":2,"b":1}}');
   });
 
   test('preserves array order (indices have meaning)', () => {

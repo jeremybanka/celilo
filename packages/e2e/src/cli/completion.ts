@@ -3,13 +3,7 @@
  * All completions are static (no DB lookups needed).
  */
 
-import {
-  BUILD_INFRA_FLAGS,
-  COMMANDS,
-  DOWN_FLAGS,
-  RUN_FLAGS,
-  UP_PRESETS,
-} from './command-registry';
+import { BUILD_INFRA_FLAGS, COMMANDS, DOWN_FLAGS, RUN_FLAGS, UP_PRESETS } from './command-registry';
 import { findAllTestNames } from './module-discovery';
 
 export function getCompletions(words: string[], current: number): string[] {
@@ -58,7 +52,10 @@ export function getCompletions(words: string[], current: number): string[] {
 
   if (command === 'list' && currentIndex >= 1) {
     const used = new Set(args.slice(1));
-    return filterSuggestions(['--paths'].filter((f) => !used.has(f)), args[currentIndex] || '');
+    return filterSuggestions(
+      ['--paths'].filter((f) => !used.has(f)),
+      args[currentIndex] || '',
+    );
   }
 
   if (command === 'completion' && currentIndex === 1) {

@@ -156,13 +156,7 @@ export async function runnerSetup(deps: RunnerSetupDeps): Promise<void> {
     // org token; there's no HTTP API for it and it's neither desired-state nor a
     // service action. The token rides stdin via runAppCommandWithSecret, so it
     // never lands on the ssh command line.
-    const registerCmd =
-      `cd ${RUNNER_DIR} && sudo -u ${RUNNER_USER} ${RUNNER_BIN} register --no-interactive ` +
-      `--config ${RUNNER_CONFIG} ` +
-      `--instance ${shellEscape(instanceUrl)} ` +
-      `--token "$SECRET" ` +
-      `--name ${shellEscape(config.runner_name)} ` +
-      `--labels ${shellEscape(config.labels)}`;
+    const registerCmd = `cd ${RUNNER_DIR} && sudo -u ${RUNNER_USER} ${RUNNER_BIN} register --no-interactive --config ${RUNNER_CONFIG} --instance ${shellEscape(instanceUrl)} --token "$SECRET" --name ${shellEscape(config.runner_name)} --labels ${shellEscape(config.labels)}`;
     const reg = runAppCommandWithSecret(self, registerCmd, token, run);
     if (!reg.ok) {
       throw new Error(`forgejo-runner register failed: ${reg.stderr || reg.stdout}`);

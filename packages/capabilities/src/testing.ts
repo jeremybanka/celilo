@@ -112,10 +112,7 @@ export function createMockRunner(responses: MockRunnerResponse[]): MockRunner {
  * like `preconnect`. Production code passes the global `fetch` directly,
  * which satisfies this signature.
  */
-export type Fetcher = (
-  input: string | URL | Request,
-  init?: RequestInit,
-) => Promise<Response>;
+export type Fetcher = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 export interface MockFetchResponse {
   match: string | RegExp;
@@ -162,11 +159,7 @@ export function createMockFetcher(responses: MockFetchResponse[]): MockFetcher {
       const status = r.status ?? 200;
       const isJsonBody = r.body !== undefined && typeof r.body !== 'string';
       const bodyText =
-        typeof r.body === 'string'
-          ? r.body
-          : r.body === undefined
-            ? ''
-            : JSON.stringify(r.body);
+        typeof r.body === 'string' ? r.body : r.body === undefined ? '' : JSON.stringify(r.body);
 
       // Default to application/json when the caller passed an object body
       // so `response.json()` on the other side doesn't see a blank

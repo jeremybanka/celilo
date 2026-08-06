@@ -41,8 +41,7 @@ export function registerPrompts(server: McpServer): void {
     'set-up-alerting',
     {
       title: 'Set up alerting',
-      description:
-        'Walk an operator through alerting: who gets told, how, and in what order.',
+      description: 'Walk an operator through alerting: who gets told, how, and in what order.',
     },
     (): GetPromptResult =>
       userText([

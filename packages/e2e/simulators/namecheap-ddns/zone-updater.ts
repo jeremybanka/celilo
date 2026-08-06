@@ -33,21 +33,17 @@ export function isProtectedRecord(domain: string, host: string): boolean {
 export function updateZone(domain: string, host: string, ip: string): void {
   if (isProtectedRecord(domain, host)) {
     throw new Error(
-      `Refusing DDNS update to "${host}.${domain}": it is reserved e2e infrastructure ` +
-        `(the website-sim), not a DDNS-managed host (e2e-confidence #257).`,
+      `Refusing DDNS update to "${host}.${domain}": it is reserved e2e infrastructure (the website-sim), not a DDNS-managed host (e2e-confidence #257).`,
     );
   }
   const zoneFile = `${ZONE_DIR}/${domain}.zone`;
   let content = readFileSync(zoneFile, 'utf-8');
 
   // Increment SOA serial (YYYYMMDDnn format — just increment the number)
-  content = content.replace(
-    /(\d{10})(\s+\d+\s+\d+\s+\d+\s+\d+\s*\))/,
-    (_match, serial, rest) => {
-      const newSerial = String(Number(serial) + 1);
-      return `${newSerial}${rest}`;
-    },
-  );
+  content = content.replace(/(\d{10})(\s+\d+\s+\d+\s+\d+\s+\d+\s*\))/, (_match, serial, rest) => {
+    const newSerial = String(Number(serial) + 1);
+    return `${newSerial}${rest}`;
+  });
 
   // Check if host already has an A record. Match ANY existing value (\S+),
   // not just dotted-decimal: a prior update may have written a malformed
@@ -61,7 +57,7 @@ export function updateZone(domain: string, host: string, ip: string): void {
     content = content.replace(recordRegex, `${host}    IN A    ${ip}`);
   } else {
     // Append new record
-    content = content.trimEnd() + `\n${host}    IN A    ${ip}\n`;
+    content = `${content.trimEnd()}\n${host}    IN A    ${ip}\n`;
   }
 
   writeFileSync(zoneFile, content);
