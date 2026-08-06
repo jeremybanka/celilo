@@ -102,4 +102,7 @@ test('biome ignores every generated path declared in a nested .gitignore', () =>
     checked,
     `biome checks generated output; exclude these in biome.json:\n${checked.join('\n')}`,
   ).toEqual([]);
-});
+  // A whole-repo `biome check` is ~1s here and was 5s+ on the CI runner, which
+  // is over bun's default per-test timeout — `packages/e2e` runs `bun test`
+  // with no `--timeout`, unlike the packages that pass one.
+}, 120_000);
