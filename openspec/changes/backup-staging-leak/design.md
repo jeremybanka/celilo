@@ -162,6 +162,46 @@ cleanup, not deletion of live data — the safe direction.
 
 **Larger timeout delays reclamation of a wedged sweep** → Accepted, Decision 2.
 
+**OOM is a second, live failure mode — not a historical one** → Measured
+2026-08-06 by running `celilo module backup forgejo` manually (not
+bus-dispatched, so the 60 s limit did not apply). It succeeded, and the
+instrumentation is the point:
+
+```
+06:19:15  tmp=16K    mem_avail=2926MB   ← start
+06:20:16  tmp=1.4G   mem_avail=2766MB   ← 60s: the sweep kills it HERE
+06:24:03  tmp=3.9G   mem_avail=2449MB
+06:24:18  tmp=3.9G   mem_avail=1865MB
+06:24:33  tmp=3.9G   mem_avail=1350MB
+06:24:48  tmp=3.9G   mem_avail=101MB    ← ~100 MB from the OOM killer
+06:25:49  tmp=16K    mem_avail=2359MB   ← completed; `finally` ran
+```
+
+Three findings, and the third changes the shape of this change:
+
+1. **The timeout is confirmed as the dominant cause.** The backup needs ~5.5
+   minutes and is given 60 seconds — it is killed at ~1.4 GB of staging, which
+   is exactly the orphan size observed in the wild.
+2. **Staging peaks at 3.9 GB for a 1.3 GB result** — the ~3× amplification the
+   Non-Goals describe (`envelope/` + `envelope.tar` + `.enc`), now measured.
+3. **The encryption phase consumes ~2.6 GB and finished with ~100 MB of
+   headroom** on a 3.7 GB box with zero swap. The Jul 31 OOM was therefore not
+   a one-off from an older code path; it is this phase, and it survives by a
+   margin that will not hold as the forge grows.
+
+The consequence: fixing only the timeout means every hourly backup runs to the
+encryption phase and rolls the dice on a ~100 MB margin. When it eventually
+loses, the process is killed *later* than the timeout would have killed it — so
+the stranded staging is **larger**, not smaller.
+
+This does not invalidate the design; it is the strongest argument for it. The
+reaper is kill-mode agnostic by construction — it reclaims by pid liveness, not
+by knowing why the process died — so it covers OOM exactly as it covers the
+timeout. It does mean the timeout fix alone must never be shipped without the
+reaper, and that the encryption phase's memory ceiling deserves its own issue
+(the streaming tar→cipher change deferred in Non-Goals would also remove one
+full-size copy and much of this pressure).
+
 **`statfs` availability** → `node:fs.statfs` is present in the Bun version
 celilo already runs on; verify in the first task rather than discovering it at
 deploy.
