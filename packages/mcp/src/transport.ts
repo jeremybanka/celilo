@@ -25,7 +25,8 @@ import { type RemoteTransport, runRemoteClient } from '@celilo/core';
  * runtime test's local `api-serve` spawn, so both exercise the same adapter.
  */
 export function childProcessTransport(proc: ChildProcess): RemoteTransport {
-  if (!proc.stdout || !proc.stdin) throw new Error('child process was not spawned with piped stdio');
+  if (!proc.stdout || !proc.stdin)
+    throw new Error('child process was not spawned with piped stdio');
   return {
     stdin: { write: (chunk: string) => void proc.stdin?.write(chunk) },
     stdout: Readable.toWeb(proc.stdout) as unknown as ReadableStream<Uint8Array>,

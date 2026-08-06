@@ -44,10 +44,7 @@ export default async function healthCheck(
   const config = context.config as Record<string, string>;
   const { logger } = context;
   const ip = config['ip.primary'] || config.ip_primary || '';
-  const primaryDomain =
-    config.primary_domain ||
-    config.registrar_primary_domain ||
-    '';
+  const primaryDomain = config.primary_domain || config.registrar_primary_domain || '';
   const checks: HealthCheckItem[] = [];
 
   if (!ip) {
@@ -120,7 +117,9 @@ export default async function healthCheck(
   const hasWarn = checks.some((c) => c.status === 'warn');
   const status = hasFail ? 'unhealthy' : hasWarn ? 'degraded' : 'healthy';
 
-  logger.success(`Health: ${status} (${checks.filter((c) => c.status === 'pass').length}/${checks.length} pass)`);
+  logger.success(
+    `Health: ${status} (${checks.filter((c) => c.status === 'pass').length}/${checks.length} pass)`,
+  );
 
   return { status, checks };
 }

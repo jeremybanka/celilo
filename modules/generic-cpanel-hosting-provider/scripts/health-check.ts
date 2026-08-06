@@ -60,7 +60,10 @@ export function cpanelHealthCheck(deps: CpanelHealthDeps): HealthCheckOutput {
       }
 
       const docroot = resolveDocroot(target, hostname, docrootOverrides, exec);
-      const writable = exec(target, `test -d ${shellEscape(docroot)} && test -w ${shellEscape(docroot)}`);
+      const writable = exec(
+        target,
+        `test -d ${shellEscape(docroot)} && test -w ${shellEscape(docroot)}`,
+      );
       checks.push(
         writable.ok
           ? {

@@ -11,13 +11,14 @@
  * that was never delivered.
  */
 
-export interface JsonRpcTransport {
-  (url: string, init: { method: string; headers: Record<string, string>; body: string }): Promise<{
-    ok: boolean;
-    status: number;
-    text(): Promise<string>;
-  }>;
-}
+export type JsonRpcTransport = (
+  url: string,
+  init: { method: string; headers: Record<string, string>; body: string },
+) => Promise<{
+  ok: boolean;
+  status: number;
+  text(): Promise<string>;
+}>;
 
 export interface SignalRpcOptions {
   endpoint: string;
@@ -172,9 +173,7 @@ export interface InboundSignalMessage {
  * `syncMessage.sentMessage`, never as `dataMessage` — dropping them meant
  * acks could never work for the person who set the transport up (#460).
  */
-export async function receiveMessages(
-  options: SignalRpcOptions,
-): Promise<InboundSignalMessage[]> {
+export async function receiveMessages(options: SignalRpcOptions): Promise<InboundSignalMessage[]> {
   const result = (await call(options, 'receive', { account: options.account })) as
     | ReceivedEnvelope[]
     | undefined;
@@ -228,7 +227,11 @@ function extractReply(
   if (!sent?.message) return null;
   const destination = sent.destinationNumber ?? sent.destination;
   if (destination !== account) return null;
-  return { sender: account, body: sent.message, timestamp: sent.timestamp ?? envelope.timestamp ?? 0 };
+  return {
+    sender: account,
+    body: sent.message,
+    timestamp: sent.timestamp ?? envelope.timestamp ?? 0,
+  };
 }
 
 /**

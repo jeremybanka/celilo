@@ -30,7 +30,11 @@ import { flattenLeaves, isReadOnlyPath, opOf } from './tools-from-registry';
  * operator action, while the live tool *surface* still comes from the server.
  */
 export const RO_GRANTS: readonly string[] = [
-  ...new Set(flattenLeaves(COMMANDS).filter((l) => isReadOnlyPath(l.path)).map((l) => opOf(l.path))),
+  ...new Set(
+    flattenLeaves(COMMANDS)
+      .filter((l) => isReadOnlyPath(l.path))
+      .map((l) => opOf(l.path)),
+  ),
 ].sort();
 
 /** Full grant for celilo-mcp-rw. */

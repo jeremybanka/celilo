@@ -1,4 +1,15 @@
-// Tiny control-builder helpers for the left panel. No framework.
+// Tiny DOM helpers for the demo pages: the left-panel control builders, plus
+// the canvas-context lookup they all need. No framework.
+
+/** `getContext('2d')` is nullable by spec; on these pages it never is. Say so once. */
+export function ctx2d(
+  canvas: HTMLCanvasElement,
+  options?: CanvasRenderingContext2DSettings,
+): CanvasRenderingContext2D {
+  const ctx = canvas.getContext('2d', options);
+  if (!ctx) throw new Error('canvas 2d context unavailable');
+  return ctx;
+}
 
 export interface Slider {
   el: HTMLDivElement;
@@ -28,16 +39,26 @@ export function slider(
   input.max = String(max);
   input.step = String(step);
   input.value = String(value);
-  const sync = () => (val.textContent = fmt(Number(input.value)));
+  const sync = () => {
+    val.textContent = fmt(Number(input.value));
+  };
   input.addEventListener('input', sync);
   sync();
   el.append(lab, input);
-  return { el, get: () => Number(input.value), set: (v) => ((input.value = String(v)), sync()) };
+  return {
+    el,
+    get: () => Number(input.value),
+    set: (v) => {
+      input.value = String(v);
+      sync();
+    },
+  };
 }
 
 export interface Toggle {
   el: HTMLDivElement;
   get(): boolean;
+  onChange(handler: () => void): void;
 }
 
 export function toggle(label: string, value: boolean): Toggle {
@@ -53,7 +74,11 @@ export function toggle(label: string, value: boolean): Toggle {
   name.textContent = label;
   lab.append(name, input);
   el.append(lab);
-  return { el, get: () => input.checked };
+  return {
+    el,
+    get: () => input.checked,
+    onChange: (handler) => input.addEventListener('change', handler),
+  };
 }
 
 export interface TextInput {
@@ -84,6 +109,7 @@ export interface ColorInput {
   el: HTMLDivElement;
   get(): string;
   set(v: string): void;
+  onChange(handler: () => void): void;
 }
 
 export function colorInput(label: string, value: string): ColorInput {
@@ -108,12 +134,14 @@ export function colorInput(label: string, value: string): ColorInput {
     set: (v) => {
       input.value = v;
     },
+    onChange: (handler) => input.addEventListener('input', handler),
   };
 }
 
 export interface Select<T extends string> {
   el: HTMLDivElement;
   get(): T;
+  onChange(handler: () => void): void;
 }
 
 export function select<T extends string>(label: string, options: T[], value: T): Select<T> {
@@ -132,5 +160,9 @@ export function select<T extends string>(label: string, options: T[], value: T):
     sel.append(opt);
   }
   el.append(lab, sel);
-  return { el, get: () => sel.value as T };
+  return {
+    el,
+    get: () => sel.value as T,
+    onChange: (handler) => sel.addEventListener('change', handler),
+  };
 }

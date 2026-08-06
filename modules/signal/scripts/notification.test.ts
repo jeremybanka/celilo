@@ -19,16 +19,19 @@ import notificationFactory from './notification';
 
 const SYSTEMS = [{ name: 'main', ipv4_address: '10.0.120.11', hostname: 'signal' }];
 
-function context(over: Record<string, unknown> = {}) {
+// The loader calls this factory with a framework-built context; the test
+// mirrors its shape, not its full type, so it is cast to the factory's own
+// parameter type rather than spelled out.
+type FactoryContext = Parameters<typeof notificationFactory>[0];
+
+function context(over: Record<string, unknown> = {}): FactoryContext {
   return {
     config: { rpc_port: 8080 },
     secrets: { account_number: '+15551234567' },
     systems: SYSTEMS,
     logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
     ...over,
-    // biome-ignore lint/suspicious/noExplicitAny: the loader calls this factory
-    // with a framework-built context; the test mirrors its shape, not its types.
-  } as any;
+  } as unknown as FactoryContext;
 }
 
 describe('notification capability factory', () => {

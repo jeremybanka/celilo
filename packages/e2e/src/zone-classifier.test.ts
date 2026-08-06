@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { classifyIp, inCidr, isPublicLeakSafe, isSegmentedZoneIp, parseIpv4 } from './zone-classifier';
+import {
+  classifyIp,
+  inCidr,
+  isPublicLeakSafe,
+  isSegmentedZoneIp,
+  parseIpv4,
+} from './zone-classifier';
 
 describe('parseIpv4', () => {
   test('parses dotted-quad to unsigned 32-bit', () => {

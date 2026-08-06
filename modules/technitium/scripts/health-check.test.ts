@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import type { DeployedSystem } from '@celilo/capabilities';
 import { createMockRunner, createSilentLogger } from '@celilo/capabilities';
-import { technitiumHealthCheck } from './health-check';
 import type { TechnitiumConfig } from '../celilo/types';
+import { technitiumHealthCheck } from './health-check';
 
 const baseConfig = {
   hostname: 'dns',

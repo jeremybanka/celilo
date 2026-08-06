@@ -52,9 +52,7 @@ import type { DeployedSystem, HookLogger } from './types';
  * plain-factory pattern. Exported under a well-known symbol name so the
  * loader can detect it without importing this package directly.
  */
-export const CELILO_CAPABILITY_FACTORY_BRAND = Symbol.for(
-  'celilo.capability-factory',
-);
+export const CELILO_CAPABILITY_FACTORY_BRAND = Symbol.for('celilo.capability-factory');
 
 /**
  * The context a capability factory receives. Config and secrets are
@@ -91,9 +89,7 @@ export interface CapabilityFunctionDefinition<
   Secrets extends Record<string, string>,
 > {
   capability: CapName;
-  handler: (
-    ctx: CapabilityFactoryContext<Config, Secrets>,
-  ) => CapabilityRegistry[CapName];
+  handler: (ctx: CapabilityFactoryContext<Config, Secrets>) => CapabilityRegistry[CapName];
 }
 
 /**
@@ -165,8 +161,5 @@ export function isCompiledCapabilityFactory(
   Record<string, unknown>,
   Record<string, string>
 > {
-  return (
-    typeof fn === 'function' &&
-    Reflect.get(fn, CELILO_CAPABILITY_FACTORY_BRAND) === true
-  );
+  return typeof fn === 'function' && Reflect.get(fn, CELILO_CAPABILITY_FACTORY_BRAND) === true;
 }

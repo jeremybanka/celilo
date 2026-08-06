@@ -180,11 +180,7 @@ describe('wireguard admin VPN', () => {
     );
 
     progress('reaching the dmz host from inside the tunnel', 'reached over VPN');
-    const ping = await net.exec(
-      'observer-public',
-      `ping -c 3 -W 5 -I wg0 ${CADDY_IP}`,
-      60_000,
-    );
+    const ping = await net.exec('observer-public', `ping -c 3 -W 5 -I wg0 ${CADDY_IP}`, 60_000);
     expect(ping.exitCode).toBe(0);
   }, 300_000);
 

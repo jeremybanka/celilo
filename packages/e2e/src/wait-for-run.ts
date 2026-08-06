@@ -10,7 +10,7 @@
  * decides whether to spawn cele2e themselves or just observe.
  */
 
-import { defineEvents, openBus, type Bus, type BusEvent } from '@celilo/event-bus';
+import { type Bus, type BusEvent, defineEvents, openBus } from '@celilo/event-bus';
 
 export type WaitResult =
   | {

@@ -124,9 +124,7 @@ export interface HookDefinition<
   hook?: Hook;
   requires: Required;
   optional?: Optional;
-  handler: (
-    ctx: TypedHookContext<Config, Required, Optional>,
-  ) => Promise<HookOutput<Hook>>;
+  handler: (ctx: TypedHookContext<Config, Required, Optional>) => Promise<HookOutput<Hook>>;
 }
 
 /**
@@ -170,9 +168,7 @@ export function defineHook<
   Required extends readonly CapName[] = readonly CapName[],
   Optional extends readonly CapName[] = [],
   const Hook extends HookName | undefined = undefined,
->(
-  def: HookDefinition<Config, Required, Optional, Hook>,
-): CompiledHook<HookOutput<Hook>> {
+>(def: HookDefinition<Config, Required, Optional, Hook>): CompiledHook<HookOutput<Hook>> {
   const requires = def.requires;
   const optional = def.optional ?? ([] as readonly CapName[] as Optional);
 
@@ -214,8 +210,5 @@ export function defineHook<
  * to the legacy raw-function path (Phases 1–7) / reject (Phase 8+).
  */
 export function isCompiledHook(fn: unknown): fn is CompiledHook<unknown> {
-  return (
-    typeof fn === 'function' &&
-    Reflect.get(fn, CELILO_HOOK_BRAND) === true
-  );
+  return typeof fn === 'function' && Reflect.get(fn, CELILO_HOOK_BRAND) === true;
 }

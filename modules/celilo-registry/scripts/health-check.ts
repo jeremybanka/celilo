@@ -6,12 +6,7 @@
  */
 
 import { defineHook } from '@celilo/capabilities';
-import type {
-  Fetcher,
-  HealthCheckItem,
-  HealthCheckOutput,
-  HookLogger,
-} from '@celilo/capabilities';
+import type { Fetcher, HealthCheckItem, HealthCheckOutput, HookLogger } from '@celilo/capabilities';
 import type { CeliloRegistryConfig } from '../celilo/types';
 
 interface IsitupResponse {
@@ -115,8 +110,7 @@ export function evaluateSparseConfigBody(body: string, url: string): HealthCheck
 }
 
 export function evaluateIsitup(body: IsitupResponse, domain: string): HealthCheckItem {
-  const isUp =
-    body.status_code === 1 && body.response_code >= 200 && body.response_code < 400;
+  const isUp = body.status_code === 1 && body.response_code >= 200 && body.response_code < 400;
   return {
     name: 'external_reachability',
     status: isUp ? 'pass' : 'fail',
@@ -133,9 +127,7 @@ export interface RegistryHealthDeps {
   sleep?: (ms: number) => Promise<void>;
 }
 
-export async function registryHealthCheck(
-  deps: RegistryHealthDeps,
-): Promise<HealthCheckOutput> {
+export async function registryHealthCheck(deps: RegistryHealthDeps): Promise<HealthCheckOutput> {
   const { fetchImpl, config, logger, sleep } = deps;
   const checks: HealthCheckItem[] = [];
   const domain = config.domain || 'celilo.computer';
@@ -214,6 +206,5 @@ export async function registryHealthCheck(
 export default defineHook<CeliloRegistryConfig, [], [], 'health_check'>({
   hook: 'health_check',
   requires: [],
-  handler: async ({ config, logger }) =>
-    registryHealthCheck({ fetchImpl: fetch, config, logger }),
+  handler: async ({ config, logger }) => registryHealthCheck({ fetchImpl: fetch, config, logger }),
 });

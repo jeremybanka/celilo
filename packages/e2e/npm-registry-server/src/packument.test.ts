@@ -1,8 +1,8 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { execSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
 import {
   buildPackument,
@@ -28,10 +28,7 @@ function packFixture(name: string, version: string): string {
   const slug = `${name.replace(/[@/]/g, '_')}-${version}`;
   const pkgDir = join(tmp, 'pkg', slug);
   mkdirSync(pkgDir, { recursive: true });
-  writeFileSync(
-    join(pkgDir, 'package.json'),
-    JSON.stringify({ name, version, main: 'index.js' }),
-  );
+  writeFileSync(join(pkgDir, 'package.json'), JSON.stringify({ name, version, main: 'index.js' }));
   writeFileSync(join(pkgDir, 'index.js'), `module.exports = '${name}@${version}';\n`);
 
   const stagingDir = join(tmp, 'staging', slug);

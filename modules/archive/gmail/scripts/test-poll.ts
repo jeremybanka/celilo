@@ -9,9 +9,7 @@
 import type { HookContext } from '@celilo/capabilities';
 import { createEmailReader } from './email-reader';
 
-export default async function testPoll(
-  context: HookContext,
-): Promise<Record<string, unknown>> {
+export default async function testPoll(context: HookContext): Promise<Record<string, unknown>> {
   const config = context.config as { client_id: string };
   const secrets = context.secrets as {
     client_secret: string;
@@ -55,24 +53,32 @@ export default async function testPoll(
       }
       if (body.html) {
         // Strip HTML tags to get readable text
-        const stripped = body.html.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+        const stripped = body.html
+          .replace(/<[^>]+>/g, ' ')
+          .replace(/&nbsp;/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
 
         // Look for verification code patterns:
         // 1. Large/bold text that's just digits (usually styled prominently)
-        const boldCodeMatch = body.html.match(/(?:font-size:\s*\d{2,}px|font-weight:\s*(?:bold|[6-9]\d{2})|class="[^"]*code[^"]*")[^>]*>[\s]*(\d{4,8})[\s]*</i);
+        const boldCodeMatch = body.html.match(
+          /(?:font-size:\s*\d{2,}px|font-weight:\s*(?:bold|[6-9]\d{2})|class="[^"]*code[^"]*")[^>]*>[\s]*(\d{4,8})[\s]*</i,
+        );
         if (boldCodeMatch) {
           logger.info(`  Verification code (styled): ${boldCodeMatch[1]}`);
         }
 
         // 2. Text near "code", "verification", "confirm"
-        const contextMatch = stripped.match(/(?:code|verification|confirm)[^a-zA-Z]{0,30}(\d{4,8})/i);
+        const contextMatch = stripped.match(
+          /(?:code|verification|confirm)[^a-zA-Z]{0,30}(\d{4,8})/i,
+        );
         if (contextMatch) {
           logger.info(`  Verification code (context): ${contextMatch[1]}`);
         }
 
         // 3. Standalone large numbers not likely dates/zip codes
         const allNumbers = stripped.match(/\b(\d{4,8})\b/g) || [];
-        const filtered = allNumbers.filter(n => {
+        const filtered = allNumbers.filter((n) => {
           const num = Number.parseInt(n);
           // Filter out likely years, zip codes, css values
           return num >= 1000 && num <= 99999999 && num !== 2026 && num !== 2025 && n.length <= 6;

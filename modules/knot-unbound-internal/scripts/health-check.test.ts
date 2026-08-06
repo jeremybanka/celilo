@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import type { DeployedSystem } from '@celilo/capabilities';
 import { createMockRunner, createSilentLogger } from '@celilo/capabilities';
-import { knotHealthCheck } from './health-check';
 import type { KnotUnboundInternalConfig } from '../celilo/types';
+import { knotHealthCheck } from './health-check';
 
 const baseConfig = {
   domain: 'example.org',
@@ -33,7 +33,12 @@ describe('knotHealthCheck', () => {
       { match: 'dig @', result: { ok: true, stdout: 'soa', stderr: '' } },
     ]);
 
-    await knotHealthCheck({ run, config: baseConfig, systems: baseSystems, logger: createSilentLogger() });
+    await knotHealthCheck({
+      run,
+      config: baseConfig,
+      systems: baseSystems,
+      logger: createSilentLogger(),
+    });
 
     expect(calls[0].cmd).toContain('@10.0.10.5 ');
     expect(calls[0].cmd).not.toContain('/24');
@@ -42,10 +47,18 @@ describe('knotHealthCheck', () => {
   test('queries Knot on :5353 then Unbound on :53', async () => {
     const { run, calls } = createMockRunner([
       { match: '-p 5353', result: { ok: true, stdout: 'soa', stderr: '' } },
-      { match: /^dig @10\.0\.10\.5 example\.org\. SOA/, result: { ok: true, stdout: 'soa', stderr: '' } },
+      {
+        match: /^dig @10\.0\.10\.5 example\.org\. SOA/,
+        result: { ok: true, stdout: 'soa', stderr: '' },
+      },
     ]);
 
-    await knotHealthCheck({ run, config: baseConfig, systems: baseSystems, logger: createSilentLogger() });
+    await knotHealthCheck({
+      run,
+      config: baseConfig,
+      systems: baseSystems,
+      logger: createSilentLogger(),
+    });
 
     expect(calls).toHaveLength(2);
     expect(calls[0].cmd).toContain('-p 5353');
@@ -58,7 +71,12 @@ describe('knotHealthCheck', () => {
     ]);
 
     await expect(
-      knotHealthCheck({ run, config: baseConfig, systems: baseSystems, logger: createSilentLogger() }),
+      knotHealthCheck({
+        run,
+        config: baseConfig,
+        systems: baseSystems,
+        logger: createSilentLogger(),
+      }),
     ).rejects.toThrow(/Knot DNS at 10\.0\.10\.5:5353 is not responding/);
   });
 
@@ -69,7 +87,12 @@ describe('knotHealthCheck', () => {
     ]);
 
     await expect(
-      knotHealthCheck({ run, config: baseConfig, systems: baseSystems, logger: createSilentLogger() }),
+      knotHealthCheck({
+        run,
+        config: baseConfig,
+        systems: baseSystems,
+        logger: createSilentLogger(),
+      }),
     ).rejects.toThrow(/Unbound at 10\.0\.10\.5:53 is not responding/);
   });
 
@@ -82,8 +105,10 @@ describe('knotHealthCheck', () => {
 
     await knotHealthCheck({ run, config: baseConfig, systems: baseSystems, logger });
 
-    expect(logger.messages.some((m) => m.level === 'success' && m.message.includes('DNS server healthy'))).toBe(
-      true,
-    );
+    expect(
+      logger.messages.some(
+        (m) => m.level === 'success' && m.message.includes('DNS server healthy'),
+      ),
+    ).toBe(true);
   });
 });

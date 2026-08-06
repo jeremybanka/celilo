@@ -16,6 +16,7 @@
     "test:integration": "bun run --filter '@celilo/*' test && bun run --filter '@celilo/cli' test:integration && bun test ./scripts/",
     "publish": "bun scripts/publish.ts",
     "check:modules": "bash scripts/check-modules.sh",
+    "check:typecheck": "bash scripts/check-typecheck.sh",
     "changeset": "changeset",
     "build:deb": "bash packaging/celilo/scripts/build-deb.sh arm64 && bash packaging/celilo/scripts/build-deb.sh amd64",
     "build:deb:bootstrap": "bash packaging/celilo-bootstrap/scripts/build-deb.sh",

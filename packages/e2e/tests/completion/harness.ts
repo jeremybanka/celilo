@@ -3,9 +3,9 @@
  * Invokes the CLI with --get-completions and parses the output.
  */
 
+import { expect } from 'bun:test';
 import { execSync } from 'node:child_process';
 import { resolve } from 'node:path';
-import { expect } from 'bun:test';
 
 const CLI = resolve(import.meta.dir, '../../src/cli/index.ts');
 

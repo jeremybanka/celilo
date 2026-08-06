@@ -21,11 +21,6 @@ export interface DisplayWriter {
 // dots in any monospace font that has the Unicode Braille block.
 const SPINNER_FRAMES = ['⣾', '⣽', '⣻', '⢿', '⡿', '⣟', '⣯', '⣷'];
 const SPINNER_TICK_MS = 100;
-// Visible-column where a depth-0 spinner glyph sits on the pending line:
-// "  " (2) + " 217s" (5, padStart(4)+s) + "  " (2) = 9 columns precede it.
-// Nested steps add 2 columns of indent per depth level.
-const SPINNER_COLUMN_BASE = 10;
-const INDENT_PER_LEVEL = 2;
 
 export interface ProgressDisplayOptions {
   mode?: DisplayMode;

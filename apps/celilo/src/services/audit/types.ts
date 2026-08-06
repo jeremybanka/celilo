@@ -30,6 +30,7 @@ export type DriftCategory =
   | 'module_configs'
   | 'health'
   | 'backups'
+  | 'abandoned_operations'
   | 'undeployed_modules'
   | 'unconfigured_modules'
   | 'services_credentials'

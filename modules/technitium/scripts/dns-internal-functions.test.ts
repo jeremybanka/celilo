@@ -10,6 +10,13 @@ import {
   zonesFromConfig,
 } from './dns-internal-functions';
 
+// `find` is typed as possibly-undefined; in these assertions an absent call IS
+// the failure, so surface it as one instead of a non-null assertion.
+function must<T>(value: T | undefined, what: string): T {
+  if (value === undefined) throw new Error(`expected ${what}, but it was never made`);
+  return value;
+}
+
 const cfg = (over: Partial<TechnitiumConfig>): TechnitiumConfig =>
   ({
     hostname: 'dns-int',
@@ -112,7 +119,10 @@ describe('createTechnitiumDnsInternal.registerRecord', () => {
 
     await cap.registerRecord({ host: 'api', type: 'A', value: '10.0.0.1' });
 
-    const addCall = calls.find((c) => c.url.includes('zones/records/add'))!;
+    const addCall = must(
+      calls.find((c) => c.url.includes('zones/records/add')),
+      'a records/add call',
+    );
     expect(addCall.url).toContain('token=T0KEN');
     expect(addCall.url).toContain('domain=api');
     expect(addCall.url).toContain('zone=example.org');
@@ -136,7 +146,10 @@ describe('createTechnitiumDnsInternal.registerRecord', () => {
 
     await cap.registerRecord({ host: 'x', type: 'A', value: '1.1.1.1', zone: 'other.org' });
 
-    const addCall = calls.find((c) => c.url.includes('zones/records/add'))!;
+    const addCall = must(
+      calls.find((c) => c.url.includes('zones/records/add')),
+      'a records/add call',
+    );
     expect(addCall.url).toContain('zone=other.org');
   });
 
@@ -233,7 +246,10 @@ describe('createTechnitiumDnsInternal zone resolution', () => {
 
     await cap.registerRecord({ host: 'www.celilo.computer', type: 'A', value: '10.0.0.1' });
 
-    const addCall = calls.find((c) => c.url.includes('zones/records/add'))!;
+    const addCall = must(
+      calls.find((c) => c.url.includes('zones/records/add')),
+      'a records/add call',
+    );
     expect(addCall.url).toContain('zone=celilo.computer');
     expect(addCall.url).toContain('domain=www.celilo.computer');
   });
@@ -259,7 +275,10 @@ describe('createTechnitiumDnsInternal zone resolution', () => {
       zone: 'example.net',
     });
 
-    const addCall = calls.find((c) => c.url.includes('zones/records/add'))!;
+    const addCall = must(
+      calls.find((c) => c.url.includes('zones/records/add')),
+      'a records/add call',
+    );
     expect(addCall.url).toContain('zone=example.net');
   });
 
@@ -305,7 +324,10 @@ describe('createTechnitiumDnsInternal zone resolution', () => {
 
     await cap.registerRecord({ host: 'anything', type: 'A', value: '1.1.1.1' });
 
-    const addCall = calls.find((c) => c.url.includes('zones/records/add'))!;
+    const addCall = must(
+      calls.find((c) => c.url.includes('zones/records/add')),
+      'a records/add call',
+    );
     expect(addCall.url).toContain('zone=example.org');
   });
 });
@@ -326,7 +348,10 @@ describe('createTechnitiumDnsInternal.deleteRecord', () => {
 
     await cap.deleteRecord({ host: 'x', type: 'A', value: '1.1.1.1' });
 
-    const delCall = calls.find((c) => c.url.includes('zones/records/delete'))!;
+    const delCall = must(
+      calls.find((c) => c.url.includes('zones/records/delete')),
+      'a records/delete call',
+    );
     expect(delCall.url).toContain('domain=x');
     expect(delCall.url).toContain('ipAddress=1.1.1.1');
     expect(delCall.url).not.toContain('overwrite=');

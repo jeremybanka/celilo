@@ -52,4 +52,3 @@ export function coreMask(img: ImageLike, palette: Palette = DEFAULT_PALETTE): Ma
   }
   return m;
 }
-

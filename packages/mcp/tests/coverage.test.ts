@@ -8,9 +8,9 @@
  */
 
 import { expect, test } from 'bun:test';
+import { COMMANDS } from '@celilo/core';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { COMMANDS } from '@celilo/core';
 import type { Config } from '../src/config';
 import { createServer } from '../src/server';
 import { flattenLeaves, groupSurfaced, toolName } from '../src/tools-from-registry';
@@ -45,10 +45,7 @@ test('every registry leaf maps to a generated tool (100% coverage)', async () =>
     .map((l) => toolName(l.path))
     .filter((name) => !names.has(name));
 
-  expect(
-    missing,
-    `Registry leaves without a generated tool: ${missing.join(', ')}`,
-  ).toEqual([]);
+  expect(missing, `Registry leaves without a generated tool: ${missing.join(', ')}`).toEqual([]);
 });
 
 test('tool names are unique (no two leaves collide)', () => {

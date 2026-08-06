@@ -1,10 +1,10 @@
-import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { z } from 'zod';
+import { type Bus, openBus, recoverFromCrash, runDispatcher } from '../src/index';
 import { defineEvents } from '../src/registry';
-import { openBus, recoverFromCrash, runDispatcher, type Bus } from '../src/index';
-import { makeTempDb } from './helpers';
+import { makeTempDb, must } from './helpers';
 
-const events = defineEvents({ 'noop': z.object({}) });
+const events = defineEvents({ noop: z.object({}) });
 
 describe('crash recovery + health', () => {
   let bus: Bus;
@@ -32,7 +32,7 @@ describe('crash recovery + health', () => {
     const h = bus.health();
     expect(h.status).toBe('healthy');
     expect(h.lastHeartbeatAgeMs).not.toBeNull();
-    expect(h.lastHeartbeatAgeMs!).toBeLessThan(500);
+    expect(must(h.lastHeartbeatAgeMs, 'a heartbeat age')).toBeLessThan(500);
     await handle.stop();
   });
 
@@ -46,27 +46,26 @@ describe('crash recovery + health', () => {
     bus.emit('noop', {});
     // Force the row into 'running' as if a dispatcher claimed it then died.
     const ancient = Date.now() - 10_000;
-    bus.db.run(
-      `UPDATE deliveries SET status = 'running', started_at = ?, attempts = 1`,
-      [ancient],
-    );
+    bus.db.run(`UPDATE deliveries SET status = 'running', started_at = ?, attempts = 1`, [ancient]);
     bus.db.run(
       `INSERT INTO dispatcher_heartbeat (dispatcher_id, last_heartbeat, started_at, pid, version)
        VALUES (?, ?, ?, ?, ?)`,
       ['test', ancient, ancient, 99999, '0.0.0'],
     );
-    expect(
-      bus.db.query<{ status: string }, []>('SELECT status FROM deliveries').get()!
-        .status,
-    ).toBe('running');
+    const running = must(
+      bus.db.query<{ status: string }, []>('SELECT status FROM deliveries').get(),
+      'a delivery row',
+    );
+    expect(running.status).toBe('running');
 
     const result = recoverFromCrash(bus);
     expect(result.recovered).toBe(true);
     expect(result.stuckCount).toBe(1);
-    expect(
-      bus.db.query<{ status: string }, []>('SELECT status FROM deliveries').get()!
-        .status,
-    ).toBe('pending');
+    const reset = must(
+      bus.db.query<{ status: string }, []>('SELECT status FROM deliveries').get(),
+      'a delivery row',
+    );
+    expect(reset.status).toBe('pending');
   });
 
   it('recovery is a no-op when there is no prior heartbeat', () => {

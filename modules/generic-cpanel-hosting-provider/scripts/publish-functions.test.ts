@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { MissingProviderInputError } from '@celilo/capabilities';
-import { createMockFetcher, createMockRunner, createSilentLogger } from '@celilo/capabilities';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { MissingProviderInputError } from '@celilo/capabilities';
+import { createMockFetcher, createMockRunner, createSilentLogger } from '@celilo/capabilities';
 import { parseAccount, parseSecretMap, spaFallbackHtaccess } from './cpanel-core';
 import { createCpanelExternalWeb } from './publish-functions';
 
@@ -28,7 +28,12 @@ const HTACCESS_RESPONSE = { match: '.htaccess', result: { ok: true, stdout: '', 
 const SERVES_200 = { match: 'https://example.com', status: 200 };
 
 function subject(overrides: Partial<Parameters<typeof createCpanelExternalWeb>[0]> = {}) {
-  const runner = createMockRunner([DOCROOT_RESPONSE, HTACCESS_RESPONSE, TAR_RESPONSE, UPLOAD_RESPONSE]);
+  const runner = createMockRunner([
+    DOCROOT_RESPONSE,
+    HTACCESS_RESPONSE,
+    TAR_RESPONSE,
+    UPLOAD_RESPONSE,
+  ]);
   const fetcher = createMockFetcher([SERVES_200]);
   return {
     runner,
@@ -135,7 +140,12 @@ describe('publishStaticSite', () => {
   });
 
   test('throws when the published route does not serve (authoritative publish)', async () => {
-    const runner = createMockRunner([DOCROOT_RESPONSE, HTACCESS_RESPONSE, TAR_RESPONSE, UPLOAD_RESPONSE]);
+    const runner = createMockRunner([
+      DOCROOT_RESPONSE,
+      HTACCESS_RESPONSE,
+      TAR_RESPONSE,
+      UPLOAD_RESPONSE,
+    ]);
     const fetcher = createMockFetcher([{ match: 'https://example.com', status: 404 }]);
     const web = createCpanelExternalWeb({
       accounts: ACCOUNTS,

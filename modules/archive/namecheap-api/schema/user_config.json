@@ -3,9 +3,7 @@
   "type": "object",
   "title": "Namecheap Registrar Configuration",
   "description": "Configuration for Namecheap domain registrar integration",
-  "required": [
-    "username"
-  ],
+  "required": ["username"],
   "properties": {
     "username": {
       "type": "string",

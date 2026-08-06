@@ -40,7 +40,7 @@ export function probeDispatcher(): DispatcherStatus {
  * ago. Returns the final status; never throws on `no_dispatcher`
  * (callers decide how loud to be), only on an unanswerable bus.
  */
-export async function waitForDispatcher(attempts: number = 5): Promise<DispatcherStatus> {
+export async function waitForDispatcher(attempts = 5): Promise<DispatcherStatus> {
   let status: DispatcherStatus = 'no_dispatcher';
   for (let i = 0; i < attempts; i++) {
     status = probeDispatcher();

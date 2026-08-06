@@ -28,7 +28,7 @@ describe('celilo-website deploy', () => {
   let stageError: string | null = null;
 
   function requireStage(label: string) {
-    if (stageError) throw new Error(`Skipped — prior stage failed (${stageError})`);
+    if (stageError) throw new Error(`Skipped ${label} — prior stage failed (${stageError})`);
   }
 
   afterAll(async () => {

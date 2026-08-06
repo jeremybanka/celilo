@@ -75,10 +75,15 @@ bun run src/cli/index.ts module list
 
 **CRITICAL: All validation must pass. No exceptions. No "existing errors" excuses.**
 
-This project maintains three validation gates that MUST be green at all times:
+This project maintains three validation gates that MUST be green at all times.
+Run them from the **repo root** — every one of them covers the WHOLE repo, not
+just the app you happen to be in (celilo#582: they used to cover two app
+directories, and `packages/*` + `modules/*/scripts` drifted for months unseen):
 1. **Tests** - `bun test` must show 100% pass rate
-2. **Linting** - `bunx biome check src/` must report zero errors
-3. **Type checking** - `bunx tsc --noEmit` must report zero errors
+2. **Linting** - `bunx biome check .` must report zero errors
+3. **Type checking** - `bun run check:typecheck` (every project with a
+   tsconfig) and `bun run check:modules` (every `modules/<id>/scripts`) must
+   both report zero errors
 
 ### Non-Negotiable Standards
 
@@ -114,9 +119,9 @@ workflow: biome + tsc + the full `bun test`). So **you do not need to block
 locally on the full `bun test` suite before opening a PR** — it's several
 minutes and CI re-runs it anyway.
 
-**Before opening a PR, run locally (fast):** `bunx tsc --noEmit` + `bunx biome
-check` (the pre-commit hook already runs these) and the test files **directly
-affected** by your change. Then push and let CI run the full pass.
+**Before opening a PR, run locally (fast):** `bunx biome check .` + `bun run
+check:typecheck` (the pre-commit hook already runs these) and the test files
+**directly affected** by your change. Then push and let CI run the full pass.
 
 **This does NOT relax zero-tolerance.** A red CI is a blocker (Rule 7.4 / 9.4):
 watch the PR's CI and fix every failure before merge — never merge red, never

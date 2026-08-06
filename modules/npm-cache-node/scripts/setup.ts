@@ -81,9 +81,7 @@ export async function npmCacheNodeSetup(deps: NpmCacheNodeSetupDeps): Promise<vo
   // 1. Reverse-proxy via Caddy. The cache server speaks plain HTTP;
   //    caddy terminates TLS and forwards.
   if (!capabilities.public_web) {
-    throw new Error(
-      'public_web capability not available — deploy a Caddy module first',
-    );
+    throw new Error('public_web capability not available — deploy a Caddy module first');
   }
   try {
     logger.info(`Registering reverse proxy: https://${fqdn} → ${containerIp}:${cachePort}`);

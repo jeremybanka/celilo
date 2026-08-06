@@ -29,8 +29,8 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { defineEvents, openBus } from '@celilo/event-bus';
-import { waitForRunCompletion } from '../src/wait-for-run';
 import { emitRunCompleted, emitRunFailed } from '../src/bus-events';
+import { waitForRunCompletion } from '../src/wait-for-run';
 
 const NO_SCHEMAS = defineEvents({});
 
@@ -234,9 +234,21 @@ if (!runId || !dbPath) {
 await new Promise((r) => setTimeout(r, ${opts.runDelayMs ?? 50}));
 const bus = openBus({ dbPath, events: defineEvents({}) });
 try {
-  ${opts.failurePayload
-    ? `bus.emitRaw(\`e2e.run.failed.\${runId}\`, ${JSON.stringify({ runId: '__RUNID__', ...opts.failurePayload })}.replaceAll ? ${JSON.stringify({ ...opts.failurePayload })} : ${JSON.stringify({ ...opts.failurePayload })});`
-    : `bus.emitRaw(\`e2e.run.completed.\${runId}\`, { runId, ${Object.entries(opts.completionPayload ?? { total: 1, passed: 1, failed: 0, durationMs: 100, resultsDir: '/r/x' }).map(([k, v]) => `${k}: ${JSON.stringify(v)}`).join(', ')} });`}
+  ${
+    opts.failurePayload
+      ? `bus.emitRaw(\`e2e.run.failed.\${runId}\`, ${JSON.stringify({ runId: '__RUNID__', ...opts.failurePayload })}.replaceAll ? ${JSON.stringify({ ...opts.failurePayload })} : ${JSON.stringify({ ...opts.failurePayload })});`
+      : `bus.emitRaw(\`e2e.run.completed.\${runId}\`, { runId, ${Object.entries(
+          opts.completionPayload ?? {
+            total: 1,
+            passed: 1,
+            failed: 0,
+            durationMs: 100,
+            resultsDir: '/r/x',
+          },
+        )
+          .map(([k, v]) => `${k}: ${JSON.stringify(v)}`)
+          .join(', ')} });`
+  }
 } finally {
   bus.close();
 }
@@ -328,23 +340,19 @@ process.exit(${opts.exitCode ?? 0});
   }, 15_000);
 
   it('reports unconfigured (exit 3) when EVENT_BUS_DB is not set and no celilo data dir', () => {
-    const r = spawnSync(
-      'bun',
-      [binPath, '--poll-ms', '50', '--timeout-ms', '500', 'sometest'],
-      {
-        env: {
-          // strip both the bus env and any celilo data dir
-          ...Object.fromEntries(
-            Object.entries(process.env).filter(
-              ([k]) => k !== 'EVENT_BUS_DB' && k !== 'CELILO_DATA_DIR',
-            ),
+    const r = spawnSync('bun', [binPath, '--poll-ms', '50', '--timeout-ms', '500', 'sometest'], {
+      env: {
+        // strip both the bus env and any celilo data dir
+        ...Object.fromEntries(
+          Object.entries(process.env).filter(
+            ([k]) => k !== 'EVENT_BUS_DB' && k !== 'CELILO_DATA_DIR',
           ),
-          // Force a non-existent celilo data dir.
-          CELILO_DATA_DIR: join(dir, 'no-such-dir-on-purpose'),
-        },
-        encoding: 'utf-8',
+        ),
+        // Force a non-existent celilo data dir.
+        CELILO_DATA_DIR: join(dir, 'no-such-dir-on-purpose'),
       },
-    );
+      encoding: 'utf-8',
+    });
     expect(r.status).toBe(3);
     const result = JSON.parse(r.stdout);
     expect(result.status, diagnose(r, -1)).toBe('unconfigured');

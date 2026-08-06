@@ -1,27 +1,24 @@
 #!/bin/bash
-# Pre-commit hook to check code quality
-# This hook is installed by: apps/conductor/scripts/install-hooks.sh
+# Pre-commit hook to check code quality — the local mirror of ci.yml's cheap
+# gates, so a style/type slip dies here instead of in CI.
+#
+# It used to `cd "$GIT_ROOT/apps/conductor"` and, finding no such directory,
+# print "skipping checks" and exit 0 — a gate that could not fail, for an app
+# that has not existed under that name in a long time. It also ran
+# `biome check src/` and a single `tsc` from one app, which is the same
+# hand-listed-directory defect celilo#582 fixed in CI. Both gates below are now
+# whole-repo, matching what CI will run.
 
 set -e
 
 echo "Running pre-commit checks..."
 
-# Find git root and backend directory
 GIT_ROOT=$(git rev-parse --show-toplevel)
-BACKEND_DIR="$GIT_ROOT/apps/conductor"
-
-# Check if backend directory exists
-if [ ! -d "$BACKEND_DIR" ]; then
-  echo "⚠ Warning: apps/conductor directory not found, skipping checks"
-  exit 0
-fi
-
-# Change to backend directory to run checks
-cd "$BACKEND_DIR"
+cd "$GIT_ROOT"
 
 # Check for incorrect Drizzle where() patterns
 echo "  → Checking Drizzle ORM query patterns..."
-if ! ./scripts/check-drizzle-queries.sh; then
+if ! apps/celilo/scripts/check-drizzle-queries.sh; then
   echo ""
   echo "❌ Pre-commit check failed: Drizzle query issues found"
   echo ""
@@ -29,20 +26,20 @@ if ! ./scripts/check-drizzle-queries.sh; then
   exit 1
 fi
 
-# Run Biome linting
-echo "  → Running Biome linting..."
-if ! bunx biome check src/ --error-on-warnings; then
+# Run Biome over the WHOLE repo — same invocation as ci.yml
+echo "  → Running Biome linting (whole repo)..."
+if ! bunx biome check . --error-on-warnings; then
   echo ""
   echo "❌ Pre-commit check failed: Biome linting errors found"
   echo ""
-  echo "Fix the issues above with: bunx biome check src/ --write"
+  echo "Fix the issues above with: bunx biome check . --write"
   echo "Or use 'git commit --no-verify' to bypass (not recommended)"
   exit 1
 fi
 
-# Run TypeScript type checking
-echo "  → Running TypeScript type checking..."
-if ! bunx tsc --noEmit; then
+# Typecheck every project with a tsconfig — same sweep as ci.yml
+echo "  → Running TypeScript type checking (every project)..."
+if ! bash scripts/check-typecheck.sh; then
   echo ""
   echo "❌ Pre-commit check failed: TypeScript type errors found"
   echo ""

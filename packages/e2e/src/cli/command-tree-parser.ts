@@ -21,8 +21,14 @@ function parseCommandsFromHelp(text: string): string[] {
   let inCommandsSection = false;
 
   for (const line of text.split('\n')) {
-    if (/^\s*Commands?:\s*$/i.test(line)) { inCommandsSection = true; continue; }
-    if (inCommandsSection && /^\s*(Options|Examples|Usage):/i.test(line)) { inCommandsSection = false; continue; }
+    if (/^\s*Commands?:\s*$/i.test(line)) {
+      inCommandsSection = true;
+      continue;
+    }
+    if (inCommandsSection && /^\s*(Options|Examples|Usage):/i.test(line)) {
+      inCommandsSection = false;
+      continue;
+    }
     if (!inCommandsSection) continue;
 
     // Match "  command-name" at 2-3 spaces indent, followed by space/bracket/end

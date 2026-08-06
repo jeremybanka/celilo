@@ -27,9 +27,7 @@ describe('ansible output streaming', () => {
 
   test('start network', async () => {
     progress('starting network', 'network started');
-    net = await network()
-      .app({ 'test-target': '10.226.20.10' })
-      .start();
+    net = await network().app({ 'test-target': '10.226.20.10' }).start();
     progress.done();
   }, 120_000);
 
@@ -90,8 +88,8 @@ describe('ansible output streaming', () => {
     expect(seenTasks.length).toBeGreaterThan(0);
 
     // First marker must arrive well before deploy finishes (streaming, not buffered)
-    expect(firstMarkerMs).not.toBeNull();
-    expect(firstMarkerMs!).toBeLessThan(STREAMING_DEADLINE_MS);
+    if (firstMarkerMs === null) throw new Error('no ansible marker was ever seen');
+    expect(firstMarkerMs).toBeLessThan(STREAMING_DEADLINE_MS);
 
     // Should have seen most of the 25 tasks
     const taskMarkers = seenTasks.filter((l) => l.startsWith('[ansible:task]'));

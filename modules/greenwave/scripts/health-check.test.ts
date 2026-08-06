@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { createMockFetcher, createSilentLogger } from '@celilo/capabilities';
 import type { MockFetchResponse } from '@celilo/capabilities';
+import type { GreenwaveConfig } from '../celilo/types';
 import { diffPortForwards, greenwaveHealthCheck } from './health-check';
 import type { PortForwardRecord } from './port-forward-registry';
-import type { GreenwaveConfig } from '../celilo/types';
 
 const config = { router_ip: '192.168.0.1', port_forwards: [] } as unknown as GreenwaveConfig;
 const secrets = { router_username: 'admin', router_password: 'pw' };
@@ -68,10 +68,7 @@ describe('diffPortForwards', () => {
   });
 
   test('matches on port + protocol + internalIp triple', () => {
-    const expected = [
-      makeForward(80, '192.168.0.253'),
-      makeForward(443, '192.168.0.253'),
-    ];
+    const expected = [makeForward(80, '192.168.0.253'), makeForward(443, '192.168.0.253')];
     const actual = [
       {
         objName: 'Device.NAT.PortMapping.1.',

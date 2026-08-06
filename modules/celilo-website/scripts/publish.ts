@@ -1,5 +1,5 @@
-import { defineHook } from '@celilo/capabilities';
 import { join } from 'node:path';
+import { defineHook } from '@celilo/capabilities';
 import type { HookLogger, PublicWebCapability } from '@celilo/capabilities';
 import type { CeliloWebsiteConfig } from '../celilo/types';
 
@@ -39,12 +39,7 @@ export async function websitePublish(deps: WebsitePublishDeps): Promise<void> {
   logger.success(`Published ${result.filesUploaded} files to ${domain}`);
 }
 
-export default defineHook<
-  CeliloWebsiteConfig,
-  [],
-  ['public_web', 'dns_registrar'],
-  'on_install'
->({
+export default defineHook<CeliloWebsiteConfig, [], ['public_web', 'dns_registrar'], 'on_install'>({
   hook: 'on_install',
   requires: [],
   optional: ['public_web', 'dns_registrar'],

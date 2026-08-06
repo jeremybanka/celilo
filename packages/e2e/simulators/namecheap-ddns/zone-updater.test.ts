@@ -23,7 +23,9 @@ describe('namecheap-ddns protected records (e2e-confidence #257)', () => {
     // The guard runs before any readFileSync, so this throws the protection
     // error (not an ENOENT) even with no /config present — proving a DDNS apex
     // clobber of the website-sim can never reach the zone file.
-    expect(() => updateZone('celilo.computer', '@', '100.64.0.1')).toThrow(/reserved e2e infrastructure/);
+    expect(() => updateZone('celilo.computer', '@', '100.64.0.1')).toThrow(
+      /reserved e2e infrastructure/,
+    );
     expect(() => updateZone('celilo.computer', 'www', '100.64.0.1')).toThrow(
       /reserved e2e infrastructure/,
     );

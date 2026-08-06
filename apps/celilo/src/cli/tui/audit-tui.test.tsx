@@ -35,7 +35,6 @@ const FIXTURE: SystemAuditReport = {
 };
 
 function strip(s: string): string {
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping CSI escape sequences
   return s.replace(/\[[0-9;]*m/g, '');
 }
 

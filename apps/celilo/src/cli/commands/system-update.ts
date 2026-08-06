@@ -26,6 +26,7 @@ import { backups, moduleConfigs as moduleConfigsTbl, modules } from '../../db/sc
 import type { ModuleManifest } from '../../manifest/schema';
 import { RegistryClient } from '../../registry/client';
 import { runAudit } from '../../services/audit';
+import { loadAbandonedOperations } from '../../services/audit/abandoned-operations';
 import { fetchLatestCliVersion } from '../../services/audit/cli-version';
 import { makeJournalReader, readAppliedMigrations } from '../../services/audit/schema';
 import { createModuleBackup, createSystemStateBackup } from '../../services/backup-create';
@@ -567,6 +568,7 @@ export async function handleSystemUpdate(
         lastSuccessfulBackupAt: latestBackupByModule.get(m.id) ?? null,
       })),
     },
+    abandonedOperations: { records: loadAbandonedOperations(db) },
     undeployedModules: {
       modules: installed.map((m) => ({ id: m.id, state: m.state })),
     },
@@ -778,6 +780,9 @@ export function rebuildAuditDepsForRerun(
         configs: configsByModule.get(m.id) ?? {},
       })),
     },
+    // Unchanged across an orchestrator run — an upgrade does not reclaim
+    // abandoned operations, so re-reading them would be the same rows.
+    abandonedOperations: original.abandonedOperations,
     backups: {
       ...original.backups,
       modules: upgradable.map((m) => ({

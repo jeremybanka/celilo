@@ -92,7 +92,9 @@ describe('base-module aspect fan-out (knot-unbound-internal)', () => {
       const sshKeyFlag = '--ssh-key-file /root/.ssh/id_ed25519';
       await net.celilo(`machine add ${DNS_IP} --ssh-user root ${sshKeyFlag} --zone dmz`);
       for (const fleet of FLEET_SYSTEMS) {
-        await net.celilo(`machine add ${fleet.ip} --ssh-user root ${sshKeyFlag} --zone ${fleet.zone}`);
+        await net.celilo(
+          `machine add ${fleet.ip} --ssh-user root ${sshKeyFlag} --zone ${fleet.zone}`,
+        );
       }
 
       progress('importing modules', 'modules imported');
@@ -104,7 +106,9 @@ describe('base-module aspect fan-out (knot-unbound-internal)', () => {
         `module secret set namecheap ddns_passwords '${JSON.stringify({ [DOMAIN]: 'test123' })}'`,
       );
       await net.celilo(`module secret set knot-unbound-internal tsig_key ${TSIG_KEY}`);
-      await net.celilo(`module config set knot-unbound-internal upstream_dns ${publicResolverIp()}`);
+      await net.celilo(
+        `module config set knot-unbound-internal upstream_dns ${publicResolverIp()}`,
+      );
       await net.celilo(`module config set knot-unbound-internal domain ${DOMAIN}`);
 
       progress('deploying namecheap (registers dns_registrar capability)', 'namecheap deployed');

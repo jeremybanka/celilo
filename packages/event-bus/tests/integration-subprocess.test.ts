@@ -1,14 +1,14 @@
-import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
-import { z } from 'zod';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { defineEvents } from '../src/registry';
-import { openBus, type Bus } from '../src/bus';
+import { z } from 'zod';
+import { type Bus, openBus } from '../src/bus';
 import { drainOnce } from '../src/dispatcher';
-import { makeTempDb } from './helpers';
+import { defineEvents } from '../src/registry';
+import { makeTempDb, must } from './helpers';
 
 const events = defineEvents({
-  'echo': z.object({ msg: z.string() }),
+  echo: z.object({ msg: z.string() }),
 });
 
 describe('subprocess handler + CLI ack (integration)', () => {
@@ -52,10 +52,8 @@ describe('subprocess handler + CLI ack (integration)', () => {
     const fixed = JSON.parse(readFileSync(sentinel, 'utf-8'));
     expect(fixed.payload).toEqual({ msg: 'hello' });
 
-    const row = bus.db
-      .query<{ status: string }, []>('SELECT status FROM deliveries')
-      .get();
-    expect(row!.status).toBe('succeeded');
+    const row = bus.db.query<{ status: string }, []>('SELECT status FROM deliveries').get();
+    expect(must(row, 'the delivery row').status).toBe('succeeded');
   });
 
   // A handler that reports its failure on stdout (the celilo CLI does) used to
@@ -78,7 +76,8 @@ describe('subprocess handler + CLI ack (integration)', () => {
         'SELECT status, last_error FROM deliveries',
       )
       .get();
-    expect(row!.status).toBe('abandoned');
-    expect(row!.last_error).toContain('Module not found: 5517');
+    const delivery = must(row, 'the delivery row');
+    expect(delivery.status).toBe('abandoned');
+    expect(delivery.last_error).toContain('Module not found: 5517');
   });
 });

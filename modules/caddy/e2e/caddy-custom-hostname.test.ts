@@ -1,5 +1,10 @@
 import { afterAll, describe, test } from 'bun:test';
-import { assertFrontedServicePositives, greenwaveRouterIp, internalNatIp, progress } from '@celilo/e2e';
+import {
+  assertFrontedServicePositives,
+  greenwaveRouterIp,
+  internalNatIp,
+  progress,
+} from '@celilo/e2e';
 import { CADDY_DEPLOYMENT } from '@celilo/e2e/fixtures';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
@@ -63,8 +68,7 @@ describe('caddy custom hostname', () => {
     progress('verifying ACME certificate', 'ACME certificate issued');
     await net.waitFor(
       async () => {
-        const result = await net.exec('caddy',
-          'find /var/lib/caddy -name "*.crt" 2>/dev/null');
+        const result = await net.exec('caddy', 'find /var/lib/caddy -name "*.crt" 2>/dev/null');
         return result.stdout.trim().length > 0;
       },
       60_000,
@@ -74,8 +78,10 @@ describe('caddy custom hostname', () => {
     progress('verifying HTTPS from internet', 'HTTPS verified with custom hostname deathstar');
     await net.waitFor(
       async () => {
-        const result = await net.exec('fw-ext',
-          'curl -sf --max-time 5 --cacert /usr/local/share/ca-certificates/pebble-acme-root.crt https://deathstar.iamtheinternet.org 2>&1');
+        const result = await net.exec(
+          'fw-ext',
+          'curl -sf --max-time 5 --cacert /usr/local/share/ca-certificates/pebble-acme-root.crt https://deathstar.iamtheinternet.org 2>&1',
+        );
         return result.stdout.includes('Caddy reverse proxy is running');
       },
       30_000,

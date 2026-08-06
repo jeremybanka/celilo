@@ -11,9 +11,7 @@ describe('caddy wrong zone', () => {
 
   test('fails to deploy caddy when target machine is on the wrong zone', async () => {
     // Start network with caddy machine on the APP network instead of DMZ
-    net = await network()
-      .app({ caddy: '10.226.20.10' })
-      .start();
+    net = await network().app({ caddy: '10.226.20.10' }).start();
 
     // Honest model: the firewall provides only the app zone here. caddy
     // requires dmz, which is deliberately NOT provided — so the deploy

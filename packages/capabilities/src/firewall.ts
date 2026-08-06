@@ -236,9 +236,6 @@ export function requireTrustedSources(
   if (supportsTrustedSources(firewall)) return firewall;
   const provider = firewall.providerModuleId ?? 'unknown';
   throw new Error(
-    `Firewall provider '${provider}' does not support trusted-source registration, ` +
-      `so ${context.subnet} cannot be granted reach into the managed zones ` +
-      `(required by '${context.consumer}'). Deploy a firewall module that renders ` +
-      'its own ruleset (e.g. iptables) for the zones this network must reach.',
+    `Firewall provider '${provider}' does not support trusted-source registration, so ${context.subnet} cannot be granted reach into the managed zones (required by '${context.consumer}'). Deploy a firewall module that renders its own ruleset (e.g. iptables) for the zones this network must reach.`,
   );
 }

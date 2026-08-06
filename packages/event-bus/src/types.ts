@@ -1,9 +1,4 @@
-export type DeliveryStatus =
-  | 'pending'
-  | 'running'
-  | 'succeeded'
-  | 'failed'
-  | 'abandoned';
+export type DeliveryStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'abandoned';
 
 export interface BusEvent<TType extends string = string, TPayload = unknown> {
   id: number;
@@ -48,11 +43,22 @@ export interface DispatcherHeartbeat {
   version: string | null;
 }
 
+export interface LiveDispatcher {
+  dispatcherId: string;
+  pid: number;
+  version: string | null;
+  lastHeartbeatAgeMs: number;
+  startedAgoMs: number;
+}
+
 export interface BusHealth {
-  status: 'healthy' | 'recovering' | 'stuck' | 'no_dispatcher';
+  status: 'healthy' | 'recovering' | 'stuck' | 'no_dispatcher' | 'duplicate_dispatcher';
   lastHeartbeatAgeMs: number | null;
   stuckRunningCount: number;
   oldestPendingAgeMs: number | null;
+  /** Dispatchers whose process still exists. >1 means a duplicate is running. */
+  dispatcherCount: number;
+  dispatchers: LiveDispatcher[];
 }
 
 export interface EmitOptions {

@@ -1,12 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import type { DeployedSystem } from '@celilo/capabilities';
-import {
-  createMockFetcher,
-  createMockRunner,
-  createSilentLogger,
-} from '@celilo/capabilities';
-import { authentikHealthCheck, parseDockerComposePs } from './health-check';
+import { createMockFetcher, createMockRunner, createSilentLogger } from '@celilo/capabilities';
 import type { AuthentikConfig } from '../celilo/types';
+import { authentikHealthCheck, parseDockerComposePs } from './health-check';
 
 const baseConfig = {
   hostname: 'authentik',
@@ -72,7 +68,10 @@ describe('authentikHealthCheck', () => {
 
   test('uses the deployed system ipv4_address when SSHing', async () => {
     const { run, calls: runCalls } = createMockRunner([
-      { match: 'docker compose', result: { ok: true, stdout: 'server Up\npostgresql Up\nredis Up', stderr: '' } },
+      {
+        match: 'docker compose',
+        result: { ok: true, stdout: 'server Up\npostgresql Up\nredis Up', stderr: '' },
+      },
       { match: 'curl -s', result: { ok: true, stdout: '200', stderr: '' } },
     ]);
     const { fetch } = createMockFetcher([{ match: '/api/v3/admin/version/', status: 200 }]);
@@ -120,19 +119,18 @@ describe('authentikHealthCheck', () => {
       'web_ui',
     ]);
     // token should be sent as Bearer
-    expect(
-      (calls[0].init?.headers as Record<string, string>)?.Authorization,
-    ).toBe('Bearer tok');
+    expect((calls[0].init?.headers as Record<string, string>)?.Authorization).toBe('Bearer tok');
   });
 
   test('no Authorization header sent when bootstrap token is empty', async () => {
     const { run } = createMockRunner([
-      { match: 'docker compose', result: { ok: true, stdout: 'server Up\npostgresql Up\nredis Up', stderr: '' } },
+      {
+        match: 'docker compose',
+        result: { ok: true, stdout: 'server Up\npostgresql Up\nredis Up', stderr: '' },
+      },
       { match: 'curl -s', result: { ok: true, stdout: '200', stderr: '' } },
     ]);
-    const { fetch, calls } = createMockFetcher([
-      { match: '/api/v3/admin/version/', status: 200 },
-    ]);
+    const { fetch, calls } = createMockFetcher([{ match: '/api/v3/admin/version/', status: 200 }]);
 
     await authentikHealthCheck({
       run,
@@ -148,7 +146,10 @@ describe('authentikHealthCheck', () => {
 
   test('API check fails when fetch throws', async () => {
     const { run } = createMockRunner([
-      { match: 'docker compose', result: { ok: true, stdout: 'server Up\npostgresql Up\nredis Up', stderr: '' } },
+      {
+        match: 'docker compose',
+        result: { ok: true, stdout: 'server Up\npostgresql Up\nredis Up', stderr: '' },
+      },
       { match: 'curl -s', result: { ok: true, stdout: '200', stderr: '' } },
     ]);
     const { fetch } = createMockFetcher([]); // no matching response -> throws
@@ -170,12 +171,13 @@ describe('authentikHealthCheck', () => {
 
   test('reports docker_containers fail when SSH fails (no per-service breakdown)', async () => {
     const { run } = createMockRunner([
-      { match: 'docker compose', result: { ok: false, stdout: '', stderr: 'ssh: Connection closed' } },
+      {
+        match: 'docker compose',
+        result: { ok: false, stdout: '', stderr: 'ssh: Connection closed' },
+      },
       { match: 'curl -s', result: { ok: true, stdout: '200', stderr: '' } },
     ]);
-    const { fetch } = createMockFetcher([
-      { match: '/api/v3/admin/version/', status: 200 },
-    ]);
+    const { fetch } = createMockFetcher([{ match: '/api/v3/admin/version/', status: 200 }]);
 
     const result = await authentikHealthCheck({
       run,
@@ -195,7 +197,10 @@ describe('authentikHealthCheck', () => {
 
   test('web UI accepts 301/302 redirects as healthy', async () => {
     const { run } = createMockRunner([
-      { match: 'docker compose', result: { ok: true, stdout: 'server Up\npostgresql Up\nredis Up', stderr: '' } },
+      {
+        match: 'docker compose',
+        result: { ok: true, stdout: 'server Up\npostgresql Up\nredis Up', stderr: '' },
+      },
       { match: 'curl -s', result: { ok: true, stdout: '302', stderr: '' } },
     ]);
     const { fetch } = createMockFetcher([{ match: '/api/v3/admin/version/', status: 200 }]);

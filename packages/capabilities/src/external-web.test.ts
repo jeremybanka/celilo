@@ -7,9 +7,10 @@ import type { PublishStaticSiteRequest } from './public-web';
 
 describe('validatePublishExternalSiteRequest', () => {
   test('accepts a subfolder route', () => {
-    expect(
-      validatePublishExternalSiteRequest({ path: '/nexus', sourceDir: '/build' }),
-    ).toEqual({ valid: true, errors: [] });
+    expect(validatePublishExternalSiteRequest({ path: '/nexus', sourceDir: '/build' })).toEqual({
+      valid: true,
+      errors: [],
+    });
   });
 
   test('rejects the docroot root, naming the collision risk', () => {

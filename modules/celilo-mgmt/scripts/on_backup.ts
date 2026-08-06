@@ -20,17 +20,10 @@
  * The on_restore hook (sibling file) reverses every step.
  */
 
-import { execSync } from 'node:child_process';
-import {
-  copyFileSync,
-  cpSync,
-  existsSync,
-  readdirSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
-import { dirname, join } from 'node:path';
 import { Database } from 'bun:sqlite';
+import { execSync } from 'node:child_process';
+import { copyFileSync, cpSync, existsSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { defineHook } from '@celilo/capabilities';
 import type { CeliloMgmtConfig } from '../celilo/types';
 

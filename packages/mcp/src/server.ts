@@ -9,23 +9,23 @@
  * enablement and the SDK emits `notifications/tools/list_changed` automatically.
  */
 
+import type { CommandDef, RemoteTransport } from '@celilo/core';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { RegisteredTool } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import type { CommandDef, RemoteTransport } from '@celilo/core';
 import { z } from 'zod';
 import { type Config, loadConfig, remoteDest } from './config';
 import { registerPrompts } from './prompts';
 import { type FleetState, fetchFleetState, fetchRegistry } from './registry-fetch';
 import { registerResources } from './resources';
 import {
+  type Leaf,
   buildArgv,
   buildInputShape,
   flattenLeaves,
   groupSurfaced,
   isReadOnlyPath,
-  type Leaf,
   opOf,
   toolName,
 } from './tools-from-registry';
@@ -113,10 +113,18 @@ export function createServer(
   registerRunEscapeHatch(server, config, deps.openTransport);
 
   // Composite RO troubleshooting tools (D6): correlate audit --json + roster.
-  registerTroubleshootTools(server, config, deps.openTransport ? { openTransport: deps.openTransport } : {});
+  registerTroubleshootTools(
+    server,
+    config,
+    deps.openTransport ? { openTransport: deps.openTransport } : {},
+  );
 
   // Grounding: shipped docs + live-gather resources, and the guided prompts (D5).
-  registerResources(server, config, deps.openTransport ? { openTransport: deps.openTransport } : {});
+  registerResources(
+    server,
+    config,
+    deps.openTransport ? { openTransport: deps.openTransport } : {},
+  );
   registerPrompts(server);
 
   // Apply the initial auto-detect state: hide groups whose precondition fails.
@@ -146,7 +154,9 @@ function registerLeaf(
   openTransport?: OpenTransport,
 ): GroupedTool {
   const readOnly = isReadOnlyPath(leaf.path);
-  const routing = readOnly ? 'Read-only — routes through celilo-mcp-ro.' : 'Mutating — routes through celilo-mcp-rw.';
+  const routing = readOnly
+    ? 'Read-only — routes through celilo-mcp-ro.'
+    : 'Mutating — routes through celilo-mcp-rw.';
   const tool = server.registerTool(
     toolName(leaf.path),
     {

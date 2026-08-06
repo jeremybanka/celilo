@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
+import type { RemoteTransport } from '@celilo/core';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import type { RemoteTransport } from '@celilo/core';
 import type { Config } from '../src/config';
 import { createServer } from '../src/server';
 
@@ -38,7 +38,11 @@ async function connect(
   openTransport?: (dest: string) => RemoteTransport,
 ): Promise<Client> {
   // Resources/prompts don't depend on the registry, so an empty one is fine.
-  const { server } = createServer(config, { registry: [], state: { providers: [] }, openTransport });
+  const { server } = createServer(config, {
+    registry: [],
+    state: { providers: [] },
+    openTransport,
+  });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'test', version: '0' });
   await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);

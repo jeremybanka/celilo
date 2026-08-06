@@ -173,13 +173,35 @@ describe('register / unregister roundtrip', () => {
     try {
       const row = bus.db
         .query<{ name: string; pattern: string; handler: string }, []>(
-          'SELECT name, pattern, handler FROM subscribers',
+          "SELECT name, pattern, handler FROM subscribers WHERE name = 'celilo-backup-sweep'",
         )
         .get();
       expect(row).toEqual({
         name: 'celilo-backup-sweep',
         pattern: 'timer.tick.1h',
         handler: 'celilo backup sweep',
+      });
+    } finally {
+      bus.close();
+    }
+  });
+
+  // Any module can hold the operation lock, so registering ANY module — even
+  // one with no subscriptions and no backup hook — is enough to arm the sweep
+  // that reclaims abandoned rows (#581).
+  it('arms the abandoned-operations sweep for any module', () => {
+    registerModuleSubscriptions(baseManifest({}), '/p');
+
+    const bus = openBus({ dbPath, events: defineEvents({}) });
+    try {
+      const row = bus.db
+        .query<{ pattern: string; handler: string }, []>(
+          "SELECT pattern, handler FROM subscribers WHERE name = 'celilo-operations-sweep'",
+        )
+        .get();
+      expect(row).toEqual({
+        pattern: 'timer.tick.1h',
+        handler: 'celilo module operations clear',
       });
     } finally {
       bus.close();
@@ -210,7 +232,7 @@ describe('register / unregister roundtrip', () => {
     try {
       const rows = bus.db
         .query<{ name: string; pattern: string; handler: string }, []>(
-          'SELECT name, pattern, handler FROM subscribers ORDER BY name',
+          "SELECT name, pattern, handler FROM subscribers WHERE name LIKE '%.%' ORDER BY name",
         )
         .all();
       expect(rows).toEqual([
@@ -243,10 +265,14 @@ describe('register / unregister roundtrip', () => {
     const bus = openBus({ dbPath, events: defineEvents({}) });
     try {
       const rows = bus.db
-        .query<{ count: number }, []>('SELECT COUNT(*) AS count FROM subscribers')
+        .query<{ count: number }, []>(
+          "SELECT COUNT(*) AS count FROM subscribers WHERE name LIKE '%.%'",
+        )
         .get();
       expect(rows?.count).toBe(1);
-      const row = bus.db.query<{ handler: string }, []>('SELECT handler FROM subscribers').get();
+      const row = bus.db
+        .query<{ handler: string }, []>("SELECT handler FROM subscribers WHERE name LIKE '%.%'")
+        .get();
       expect(row?.handler).toBe('echo second');
     } finally {
       bus.close();
@@ -279,7 +305,9 @@ describe('register / unregister roundtrip', () => {
     const bus = openBus({ dbPath, events: defineEvents({}) });
     try {
       const rows = bus.db
-        .query<{ name: string }, []>('SELECT name FROM subscribers ORDER BY name')
+        .query<{ name: string }, []>(
+          "SELECT name FROM subscribers WHERE name LIKE '%.%' ORDER BY name",
+        )
         .all();
       expect(rows).toEqual([{ name: 'authentik.a' }]);
     } finally {
@@ -337,8 +365,13 @@ describe('resyncAllSubscriptions (ISS-0088)', () => {
   function subscriberNames(): string[] {
     const bus = openBus({ dbPath: busPath, events: defineEvents({}) });
     try {
+      // Module subscriptions are dot-scoped (`<module-id>.<sub-name>`); celilo's
+      // own housekeeping subscribers (the backup and operations sweeps) are not,
+      // and are not what these tests are about.
       return bus.db
-        .query<{ name: string }, []>('SELECT name FROM subscribers ORDER BY name')
+        .query<{ name: string }, []>(
+          "SELECT name FROM subscribers WHERE name LIKE '%.%' ORDER BY name",
+        )
         .all()
         .map((r) => r.name);
     } finally {

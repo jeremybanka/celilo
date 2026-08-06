@@ -41,11 +41,7 @@ async function probe(targetUrl: string): Promise<ProbeResponse> {
     };
   }
 
-  const port = parsed.port
-    ? Number(parsed.port)
-    : parsed.protocol === 'https:'
-      ? 443
-      : 80;
+  const port = parsed.port ? Number(parsed.port) : parsed.protocol === 'https:' ? 443 : 80;
 
   const start = Date.now();
   try {

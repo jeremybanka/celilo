@@ -1,6 +1,7 @@
-import { describe, it, expect } from 'bun:test';
+import { describe, expect, it } from 'bun:test';
 import { z } from 'zod';
 import { defineEvents } from '../src/registry';
+import { must } from './helpers';
 
 describe('defineEvents', () => {
   it('accepts a raw zod schema as shorthand for the payload', () => {
@@ -9,10 +10,9 @@ describe('defineEvents', () => {
     });
     expect(events.has('cert.rotated')).toBe(true);
     expect(events.has('does.not.exist')).toBe(false);
-    const schema = events.payloadSchema('cert.rotated');
-    expect(schema).toBeDefined();
-    expect(() => schema!.parse({ domain: 'foo.com' })).not.toThrow();
-    expect(() => schema!.parse({ domain: 123 })).toThrow();
+    const schema = must(events.payloadSchema('cert.rotated'), 'a payload schema');
+    expect(() => schema.parse({ domain: 'foo.com' })).not.toThrow();
+    expect(() => schema.parse({ domain: 123 })).toThrow();
   });
 
   it('accepts {payload, replies} for query events', () => {

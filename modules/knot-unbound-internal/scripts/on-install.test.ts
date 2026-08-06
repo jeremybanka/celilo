@@ -151,7 +151,9 @@ describe('knotOnInstall', () => {
     await knotOnInstall({ config: baseConfig, systems: [], logger, capabilities: {} });
 
     expect(
-      logger.messages.some((m) => m.level === 'warn' && m.message.includes('No deployed system found')),
+      logger.messages.some(
+        (m) => m.level === 'warn' && m.message.includes('No deployed system found'),
+      ),
     ).toBe(true);
   });
 
@@ -236,7 +238,12 @@ describe('knotOnInstall', () => {
 
   test('skips the dns handoff entirely when no runCelilo is injected', async () => {
     // Existing callers (and unit tests) that omit runCelilo must not break.
-    await knotOnInstall({ config: baseConfig, systems: baseSystems, logger: createSilentLogger(), capabilities: {} });
+    await knotOnInstall({
+      config: baseConfig,
+      systems: baseSystems,
+      logger: createSilentLogger(),
+      capabilities: {},
+    });
     // Nothing to assert beyond "did not throw" — the dhcp path still no-ops.
   });
 });

@@ -74,7 +74,7 @@ async function getAccessToken(creds: GmailCredentials): Promise<string> {
     throw new Error(`Token refresh failed (${response.status}): ${error}`);
   }
 
-  const data = await response.json() as { access_token: string; expires_in: number };
+  const data = (await response.json()) as { access_token: string; expires_in: number };
   tokenCache = {
     accessToken: data.access_token,
     expiresAt: Date.now() + data.expires_in * 1000,
@@ -120,9 +120,7 @@ async function gmailFetch(
 /**
  * Parse email headers from Gmail API message format
  */
-function parseHeaders(
-  headers: Array<{ name: string; value: string }>,
-): Record<string, string> {
+function parseHeaders(headers: Array<{ name: string; value: string }>): Record<string, string> {
   const result: Record<string, string> = {};
   for (const header of headers) {
     result[header.name.toLowerCase()] = header.value;
@@ -184,10 +182,10 @@ export function createEmailReader(creds: GmailCredentials) {
      * Search for emails matching a Gmail search query
      */
     async searchEmails(query: string, maxResults = 5): Promise<EmailSummary[]> {
-      const listResult = await gmailFetch(creds, 'messages', {
+      const listResult = (await gmailFetch(creds, 'messages', {
         q: query,
         maxResults: String(maxResults),
-      }) as { messages?: Array<{ id: string; threadId: string }> };
+      })) as { messages?: Array<{ id: string; threadId: string }> };
 
       if (!listResult.messages || listResult.messages.length === 0) {
         return [];
@@ -195,10 +193,10 @@ export function createEmailReader(creds: GmailCredentials) {
 
       const summaries: EmailSummary[] = [];
       for (const msg of listResult.messages) {
-        const full = await gmailFetch(creds, `messages/${msg.id}`, {
+        const full = (await gmailFetch(creds, `messages/${msg.id}`, {
           format: 'metadata',
           metadataHeaders: ['From', 'Subject', 'Date'],
-        }) as {
+        })) as {
           id: string;
           threadId: string;
           snippet: string;
@@ -235,7 +233,7 @@ export function createEmailReader(creds: GmailCredentials) {
       const epochSeconds = Math.floor(adjustedAfter.getTime() / 1000);
 
       // Use a broad time-only query first, then filter matches client-side
-      const timeQuery = `newer_than:10m`;
+      const timeQuery = 'newer_than:10m';
       const verbose = process.env.CELILO_DEBUG === '1';
       const debugLog = verbose
         ? (msg: string) => process.stderr.write(`[email-reader] ${msg}\n`)
@@ -265,7 +263,9 @@ export function createEmailReader(creds: GmailCredentials) {
         const matches = await this.searchEmails(matchQuery, 1);
         debugLog(`  Matched "${query}": ${matches.length} result(s)`);
         if (matches.length > 0) {
-          debugLog(`  MATCH FOUND: [${matches[0].id}] ${matches[0].from} — "${matches[0].subject}"`);
+          debugLog(
+            `  MATCH FOUND: [${matches[0].id}] ${matches[0].from} — "${matches[0].subject}"`,
+          );
           const body = await this.getEmailBody(matches[0].id);
           return { ...matches[0], body };
         }
@@ -281,9 +281,9 @@ export function createEmailReader(creds: GmailCredentials) {
      * Get the full body of an email by message ID
      */
     async getEmailBody(messageId: string): Promise<EmailBody> {
-      const message = await gmailFetch(creds, `messages/${messageId}`, {
+      const message = (await gmailFetch(creds, `messages/${messageId}`, {
         format: 'full',
-      }) as {
+      })) as {
         payload: {
           mimeType?: string;
           body?: { data?: string };

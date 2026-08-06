@@ -37,7 +37,9 @@ async function main() {
 
     if (newDns.includes(dnsIp)) {
       console.log('\nSuccess! DHCP clients will now receive Technitium as their DNS server.');
-      console.log('Note: Existing clients need to renew their lease (or reconnect) to pick up the change.');
+      console.log(
+        'Note: Existing clients need to renew their lease (or reconnect) to pick up the change.',
+      );
     } else {
       console.log('\nWarning: Value may not have been applied. Check the router web UI.');
     }

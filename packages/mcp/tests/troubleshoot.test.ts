@@ -8,9 +8,9 @@
  */
 
 import { expect, test } from 'bun:test';
+import type { RemoteTransport } from '@celilo/core';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import type { RemoteTransport } from '@celilo/core';
 import type { Config } from '../src/config';
 import { createServer } from '../src/server';
 import {
@@ -26,10 +26,34 @@ const REPORT: AuditReport = {
   verdict: 'BLOCKED',
   generatedAt: '2026-07-12T00:00:00Z',
   findings: [
-    { category: 'health', severity: 'drift', code: 'unhealthy', message: 'caddy degraded', subject: 'caddy' },
-    { category: 'capability_abi', severity: 'blocked', code: 'abi', message: 'caddy ABI', subject: 'caddy' },
-    { category: 'module_versions', severity: 'todo', code: 'newer', message: 'dns behind', subject: 'dns-external' },
-    { category: 'backups', severity: 'blocked', code: 'no-backup', message: 'no backup target', subject: 'system' },
+    {
+      category: 'health',
+      severity: 'drift',
+      code: 'unhealthy',
+      message: 'caddy degraded',
+      subject: 'caddy',
+    },
+    {
+      category: 'capability_abi',
+      severity: 'blocked',
+      code: 'abi',
+      message: 'caddy ABI',
+      subject: 'caddy',
+    },
+    {
+      category: 'module_versions',
+      severity: 'todo',
+      code: 'newer',
+      message: 'dns behind',
+      subject: 'dns-external',
+    },
+    {
+      category: 'backups',
+      severity: 'blocked',
+      code: 'no-backup',
+      message: 'no backup target',
+      subject: 'system',
+    },
   ],
 };
 
@@ -43,8 +67,12 @@ const MODULES: ModuleRow[] = [
 
 test('verdictOf folds by severity precedence', () => {
   expect(verdictOf([])).toBe('READY');
-  expect(verdictOf([{ category: 'x', severity: 'todo', code: 'c', message: 'm', subject: 's' }])).toBe('READY');
-  expect(verdictOf([{ category: 'x', severity: 'drift', code: 'c', message: 'm', subject: 's' }])).toBe('DRIFT');
+  expect(
+    verdictOf([{ category: 'x', severity: 'todo', code: 'c', message: 'm', subject: 's' }]),
+  ).toBe('READY');
+  expect(
+    verdictOf([{ category: 'x', severity: 'drift', code: 'c', message: 'm', subject: 's' }]),
+  ).toBe('DRIFT');
   expect(
     verdictOf([
       { category: 'x', severity: 'drift', code: 'c', message: 'm', subject: 's' },
@@ -94,7 +122,12 @@ test('fleetStatus rolls up every module + severity tally + non-module findings',
 
 // ---- tool adapters over a fake transport ----
 
-const CONFIG: Config = { server: 'celilo-mgr', defaultUser: 'peba', roKeyPath: '/keys/ro', rwKeyPath: '/keys/rw' };
+const CONFIG: Config = {
+  server: 'celilo-mgr',
+  defaultUser: 'peba',
+  roKeyPath: '/keys/ro',
+  rwKeyPath: '/keys/rw',
+};
 
 /**
  * Fake ssh transport that answers each round trip by its argv: emits the matching
@@ -137,8 +170,15 @@ function keyedTransport(sink: { argvs: string[][] }): RemoteTransport {
   };
 }
 
-async function connect(config: Config, openTransport?: (dest: string) => RemoteTransport): Promise<Client> {
-  const { server } = createServer(config, { registry: [], state: { providers: [] }, openTransport });
+async function connect(
+  config: Config,
+  openTransport?: (dest: string) => RemoteTransport,
+): Promise<Client> {
+  const { server } = createServer(config, {
+    registry: [],
+    state: { providers: [] },
+    openTransport,
+  });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'test', version: '0' });
   await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
@@ -146,7 +186,7 @@ async function connect(config: Config, openTransport?: (dest: string) => RemoteT
 }
 
 function parseResult(res: unknown): unknown {
-  return JSON.parse(((res as { content: Array<{ text: string }> }).content)[0].text);
+  return JSON.parse((res as { content: Array<{ text: string }> }).content[0].text);
 }
 
 test('the composite tools are registered', async () => {
@@ -160,12 +200,19 @@ test('the composite tools are registered', async () => {
 test('celilo_assess_module gathers audit + roster over RO and correlates', async () => {
   const sink = { argvs: [] as string[][] };
   const client = await connect(CONFIG, () => keyedTransport(sink));
-  const res = await client.callTool({ name: 'celilo_assess_module', arguments: { module_id: 'caddy' } });
+  const res = await client.callTool({
+    name: 'celilo_assess_module',
+    arguments: { module_id: 'caddy' },
+  });
   expect(sink.argvs).toEqual([
     ['audit', '--json'],
     ['module', 'list', '--json'],
   ]);
-  expect(parseResult(res)).toMatchObject({ moduleId: 'caddy', installed: true, verdict: 'BLOCKED' });
+  expect(parseResult(res)).toMatchObject({
+    moduleId: 'caddy',
+    installed: true,
+    verdict: 'BLOCKED',
+  });
   await client.close();
 });
 
@@ -173,7 +220,10 @@ test('celilo_fleet_status rolls up the whole fleet', async () => {
   const sink = { argvs: [] as string[][] };
   const client = await connect(CONFIG, () => keyedTransport(sink));
   const res = await client.callTool({ name: 'celilo_fleet_status', arguments: {} });
-  expect(parseResult(res)).toMatchObject({ verdict: 'BLOCKED', findingsBySeverity: { blocked: 2, drift: 1, todo: 1 } });
+  expect(parseResult(res)).toMatchObject({
+    verdict: 'BLOCKED',
+    findingsBySeverity: { blocked: 2, drift: 1, todo: 1 },
+  });
   await client.close();
 });
 

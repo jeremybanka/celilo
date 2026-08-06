@@ -36,7 +36,9 @@ const LAN: Vantage = 'internalDevice';
 
 describe('resolveFrom', () => {
   test('defaults method to system, passes through ips', async () => {
-    const probe = new VantageProbe(fakeTransport({ resolve: async () => ({ ips: ['10.226.1.253'] }) }));
+    const probe = new VantageProbe(
+      fakeTransport({ resolve: async () => ({ ips: ['10.226.1.253'] }) }),
+    );
     const r = await probe.resolveFrom({ from: LAN, name: 'www.example.com' });
     expect(r.method).toBe('system');
     expect(r.ips).toEqual(['10.226.1.253']);
@@ -51,7 +53,9 @@ describe('assertResolves / assertNxdomain', () => {
     );
   });
   test('assertNxdomain throws when a public vantage CAN see an internal-only name', async () => {
-    const probe = new VantageProbe(fakeTransport({ resolve: async () => ({ ips: ['10.226.20.5'] }) }));
+    const probe = new VantageProbe(
+      fakeTransport({ resolve: async () => ({ ips: ['10.226.20.5'] }) }),
+    );
     await expect(
       probe.assertNxdomain({ from: 'publicInternet', name: 'authentik.internal' }),
     ).rejects.toThrow(/expected NXDOMAIN/);
@@ -60,25 +64,45 @@ describe('assertResolves / assertNxdomain', () => {
 
 describe('assertResolvesInZone — the killer verb', () => {
   test('ISS-0101: www at caddy DMZ container IP FAILS from internalDevice', async () => {
-    const probe = new VantageProbe(fakeTransport({ resolve: async () => ({ ips: ['10.226.10.10'] }) }));
+    const probe = new VantageProbe(
+      fakeTransport({ resolve: async () => ({ ips: ['10.226.10.10'] }) }),
+    );
     await expect(
       probe.assertResolvesInZone({ from: LAN, name: 'www.example.com', zone: 'internal' }),
     ).rejects.toThrow(/ISS-0101/);
   });
 
   test('www at the firewall natIp PASSES from internalDevice (the right answer)', async () => {
-    const probe = new VantageProbe(fakeTransport({ resolve: async () => ({ ips: ['10.226.1.253'] }) }));
-    const r = await probe.assertResolvesInZone({ from: LAN, name: 'www.example.com', zone: 'internal' });
+    const probe = new VantageProbe(
+      fakeTransport({ resolve: async () => ({ ips: ['10.226.1.253'] }) }),
+    );
+    const r = await probe.assertResolvesInZone({
+      from: LAN,
+      name: 'www.example.com',
+      zone: 'internal',
+    });
     expect(r.ips).toEqual(['10.226.1.253']);
   });
 
   test('public vantage expecting a public answer passes; a leaked zone IP fails', async () => {
-    const ok = new VantageProbe(fakeTransport({ resolve: async () => ({ ips: ['100.100.0.100'] }) }));
-    await ok.assertResolvesInZone({ from: 'publicInternet', name: 'www.example.com', zone: 'public' });
+    const ok = new VantageProbe(
+      fakeTransport({ resolve: async () => ({ ips: ['100.100.0.100'] }) }),
+    );
+    await ok.assertResolvesInZone({
+      from: 'publicInternet',
+      name: 'www.example.com',
+      zone: 'public',
+    });
 
-    const leaked = new VantageProbe(fakeTransport({ resolve: async () => ({ ips: ['10.226.1.253'] }) }));
+    const leaked = new VantageProbe(
+      fakeTransport({ resolve: async () => ({ ips: ['10.226.1.253'] }) }),
+    );
     await expect(
-      leaked.assertResolvesInZone({ from: 'publicInternet', name: 'www.example.com', zone: 'public' }),
+      leaked.assertResolvesInZone({
+        from: 'publicInternet',
+        name: 'www.example.com',
+        zone: 'public',
+      }),
     ).rejects.toThrow(VantageAssertionError);
   });
 
@@ -94,7 +118,9 @@ describe('assertResolvesInZone — the killer verb', () => {
 
 describe('assertResolvesTo — exact-IP DNS correctness', () => {
   test('passes when the resolver returns the expected IP (via a specific server)', async () => {
-    const probe = new VantageProbe(fakeTransport({ resolve: async () => ({ ips: ['10.226.1.53'] }) }));
+    const probe = new VantageProbe(
+      fakeTransport({ resolve: async () => ({ ips: ['10.226.1.53'] }) }),
+    );
     const r = await probe.assertResolvesTo({
       from: 'internalDevice',
       name: 'host.infra.example.com',
@@ -106,7 +132,9 @@ describe('assertResolvesTo — exact-IP DNS correctness', () => {
   });
 
   test('fails (naming the server) when the expected IP is absent', async () => {
-    const probe = new VantageProbe(fakeTransport({ resolve: async () => ({ ips: ['10.226.10.99'] }) }));
+    const probe = new VantageProbe(
+      fakeTransport({ resolve: async () => ({ ips: ['10.226.10.99'] }) }),
+    );
     await expect(
       probe.assertResolvesTo({
         from: 'internalDevice',
@@ -119,31 +147,49 @@ describe('assertResolvesTo — exact-IP DNS correctness', () => {
   });
 
   test('accepts an array of expected IPs (all must be present)', async () => {
-    const probe = new VantageProbe(fakeTransport({ resolve: async () => ({ ips: ['1.2.3.4', '5.6.7.8'] }) }));
-    await probe.assertResolvesTo({ from: 'publicInternet', name: 'x', expected: ['1.2.3.4', '5.6.7.8'] });
+    const probe = new VantageProbe(
+      fakeTransport({ resolve: async () => ({ ips: ['1.2.3.4', '5.6.7.8'] }) }),
+    );
+    await probe.assertResolvesTo({
+      from: 'publicInternet',
+      name: 'x',
+      expected: ['1.2.3.4', '5.6.7.8'],
+    });
     await expect(
-      probe.assertResolvesTo({ from: 'publicInternet', name: 'x', expected: ['1.2.3.4', '9.9.9.9'] }),
+      probe.assertResolvesTo({
+        from: 'publicInternet',
+        name: 'x',
+        expected: ['1.2.3.4', '9.9.9.9'],
+      }),
     ).rejects.toThrow(/9\.9\.9\.9/);
   });
 });
 
 describe('reachability + isolation (§D6)', () => {
   test('assertReachable throws when the connection fails (ISS-0111 git-ssh:2222)', async () => {
-    const probe = new VantageProbe(fakeTransport({ tcpConnect: async () => ({ connected: false, detail: 'timeout' }) }));
-    await expect(probe.assertReachable({ from: LAN, host: 'git-ssh.example.com', port: 2222 })).rejects.toThrow(
-      /timeout/,
+    const probe = new VantageProbe(
+      fakeTransport({ tcpConnect: async () => ({ connected: false, detail: 'timeout' }) }),
     );
+    await expect(
+      probe.assertReachable({ from: LAN, host: 'git-ssh.example.com', port: 2222 }),
+    ).rejects.toThrow(/timeout/);
   });
   test('assertUnreachable throws when isolation is violated', async () => {
-    const probe = new VantageProbe(fakeTransport({ tcpConnect: async () => ({ connected: true }) }));
-    await expect(probe.assertUnreachable({ from: 'appSystem', host: '10.226.30.5', port: 443 })).rejects.toThrow(
-      /zone isolation/,
+    const probe = new VantageProbe(
+      fakeTransport({ tcpConnect: async () => ({ connected: true }) }),
     );
+    await expect(
+      probe.assertUnreachable({ from: 'appSystem', host: '10.226.30.5', port: 443 }),
+    ).rejects.toThrow(/zone isolation/);
   });
   test('the reachable/unreachable happy paths do not throw', async () => {
-    const reachable = new VantageProbe(fakeTransport({ tcpConnect: async () => ({ connected: true }) }));
+    const reachable = new VantageProbe(
+      fakeTransport({ tcpConnect: async () => ({ connected: true }) }),
+    );
     await reachable.assertReachable({ from: LAN, host: '10.226.1.253', port: 443 });
-    const blocked = new VantageProbe(fakeTransport({ tcpConnect: async () => ({ connected: false }) }));
+    const blocked = new VantageProbe(
+      fakeTransport({ tcpConnect: async () => ({ connected: false }) }),
+    );
     await blocked.assertUnreachable({ from: 'appSystem', host: '10.226.30.5', port: 443 });
   });
 });
@@ -151,9 +197,17 @@ describe('reachability + isolation (§D6)', () => {
 describe('assertHttps — cert provenance', () => {
   test('self-signed cert is rejected (catches --insecure / skip-cert cheats)', async () => {
     const probe = new VantageProbe(
-      fakeTransport({ httpsRequest: async () => ({ status: 200, body: 'ok', cert: realCert({ selfSigned: true }) }) }),
+      fakeTransport({
+        httpsRequest: async () => ({
+          status: 200,
+          body: 'ok',
+          cert: realCert({ selfSigned: true }),
+        }),
+      }),
     );
-    await expect(probe.assertHttps({ from: LAN, url: 'https://www.example.com' })).rejects.toThrow(/self-signed/);
+    await expect(probe.assertHttps({ from: LAN, url: 'https://www.example.com' })).rejects.toThrow(
+      /self-signed/,
+    );
   });
   test('wrong CA issuer is rejected', async () => {
     const probe = new VantageProbe(fakeTransport());

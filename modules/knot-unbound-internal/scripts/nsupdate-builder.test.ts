@@ -23,9 +23,9 @@ describe('fqdn', () => {
 
 describe('buildAddUpdateLine', () => {
   test('defaults TTL to 300', () => {
-    expect(
-      buildAddUpdateLine({ host: 'www.example.org', type: 'A', value: '1.2.3.4' }),
-    ).toBe('update add www.example.org. 300 A 1.2.3.4');
+    expect(buildAddUpdateLine({ host: 'www.example.org', type: 'A', value: '1.2.3.4' })).toBe(
+      'update add www.example.org. 300 A 1.2.3.4',
+    );
   });
 
   test('uses supplied TTL', () => {
@@ -35,17 +35,17 @@ describe('buildAddUpdateLine', () => {
   });
 
   test('qualifies unqualified host', () => {
-    expect(
-      buildAddUpdateLine({ host: 'api', type: 'A', value: '10.0.0.1' }),
-    ).toBe('update add api. 300 A 10.0.0.1');
+    expect(buildAddUpdateLine({ host: 'api', type: 'A', value: '10.0.0.1' })).toBe(
+      'update add api. 300 A 10.0.0.1',
+    );
   });
 });
 
 describe('buildDeleteUpdateLine', () => {
   test('omits TTL', () => {
-    expect(
-      buildDeleteUpdateLine({ host: 'www.example.org', type: 'A', value: '1.2.3.4' }),
-    ).toBe('update delete www.example.org. A 1.2.3.4');
+    expect(buildDeleteUpdateLine({ host: 'www.example.org', type: 'A', value: '1.2.3.4' })).toBe(
+      'update delete www.example.org. A 1.2.3.4',
+    );
   });
 });
 
@@ -81,10 +81,7 @@ describe('buildNsupdateScript', () => {
     const script = buildNsupdateScript({
       serverIp: '10.0.10.5',
       zone: 'example.org',
-      updates: [
-        'update delete www. A 1.1.1.1',
-        'update add www. 300 A 2.2.2.2',
-      ],
+      updates: ['update delete www. A 1.1.1.1', 'update add www. 300 A 2.2.2.2'],
     });
 
     const lines = script.split('\n');

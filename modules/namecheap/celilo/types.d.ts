@@ -16,6 +16,5 @@
  * gives type aliases an implicit index signature but withholds one from
  * interfaces (which can be declaration-merged). See v2/issues.
  */
-export type NamecheapConfig = {
-  // (No variables declared — module has no typed config surface)
-};
+// (No variables declared — module has no typed config surface)
+export type NamecheapConfig = Record<string, never>;

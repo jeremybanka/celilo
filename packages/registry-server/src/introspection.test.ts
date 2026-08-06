@@ -1,10 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { ADMIN_SCOPE } from './auth';
-import {
-  IntrospectionVerifier,
-  claimToScope,
-  introspectionConfigFromEnv,
-} from './introspection';
+import { IntrospectionVerifier, claimToScope, introspectionConfigFromEnv } from './introspection';
 
 const CONFIG = {
   endpoint: 'https://idp.test/application/o/introspect/',
@@ -88,9 +84,7 @@ describe('IntrospectionVerifier.scopeOf', () => {
   const verifier = new IntrospectionVerifier(CONFIG);
 
   test('active admin-group token → ADMIN_SCOPE', async () => {
-    stubFetch(() =>
-      introspectResponse({ active: true, sub: 'alice', groups: ['celilo-admins'] }),
-    );
+    stubFetch(() => introspectResponse({ active: true, sub: 'alice', groups: ['celilo-admins'] }));
     expect(await verifier.scopeOf('Bearer idp-token')).toBe(ADMIN_SCOPE);
   });
 
@@ -106,9 +100,7 @@ describe('IntrospectionVerifier.scopeOf', () => {
 
   test('expired exp → null even if active', async () => {
     const pastSec = Math.floor(Date.now() / 1000) - 60;
-    stubFetch(() =>
-      introspectResponse({ active: true, groups: ['celilo-admins'], exp: pastSec }),
-    );
+    stubFetch(() => introspectResponse({ active: true, groups: ['celilo-admins'], exp: pastSec }));
     expect(await verifier.scopeOf('idp-token')).toBeNull();
   });
 
@@ -238,7 +230,11 @@ describe('IntrospectionVerifier.identify (ce-1ch)', () => {
   });
 
   test('admin group is configurable, not a literal', async () => {
-    const custom = new IntrospectionVerifier({ ...CONFIG, adminGroup: 'ops', publisherGroup: 'devs' });
+    const custom = new IntrospectionVerifier({
+      ...CONFIG,
+      adminGroup: 'ops',
+      publisherGroup: 'devs',
+    });
     stubFetch(() => introspectResponse({ active: true, sub: 'dan', groups: ['ops'] }));
     const id = await custom.identify('Bearer t');
     expect(id?.isAdmin).toBe(true);

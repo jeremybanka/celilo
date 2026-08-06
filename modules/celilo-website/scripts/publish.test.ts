@@ -1,11 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { createSilentLogger } from '@celilo/capabilities';
-import type {
-  PublicWebCapability,
-  PublishStaticSiteRequest,
-} from '@celilo/capabilities';
-import { websitePublish } from './publish';
+import type { PublicWebCapability, PublishStaticSiteRequest } from '@celilo/capabilities';
 import type { CeliloWebsiteConfig } from '../celilo/types';
+import { websitePublish } from './publish';
 
 function makePublicWeb(
   result = { success: true, path: '/', filesUploaded: 42, contentHash: 'abc' },
@@ -77,7 +74,12 @@ describe('websitePublish', () => {
   });
 
   test('throws when publishStaticSite returns success=false', async () => {
-    const public_web = makePublicWeb({ success: false, path: '/', filesUploaded: 0, contentHash: '' });
+    const public_web = makePublicWeb({
+      success: false,
+      path: '/',
+      filesUploaded: 0,
+      contentHash: '',
+    });
 
     await expect(
       websitePublish({
@@ -90,7 +92,12 @@ describe('websitePublish', () => {
   });
 
   test('logs files-uploaded count on success', async () => {
-    const public_web = makePublicWeb({ success: true, path: '/', filesUploaded: 7, contentHash: 'x' });
+    const public_web = makePublicWeb({
+      success: true,
+      path: '/',
+      filesUploaded: 7,
+      contentHash: 'x',
+    });
     const logger = createSilentLogger();
 
     await websitePublish({

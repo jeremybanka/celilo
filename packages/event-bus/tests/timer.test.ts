@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { type Bus, openBus } from '../src/bus';
 import { defineEvents } from '../src/registry';
-import { openBus, type Bus } from '../src/bus';
 import { emitDueTimerTicks } from '../src/timer';
 import { makeTempDb } from './helpers';
 

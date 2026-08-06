@@ -46,10 +46,7 @@ describe('install.sh end-to-end', () => {
     const expectedVersion = workspaceCliVersion();
 
     progress('bringing up vanilla management', 'management ready');
-    net = await network()
-      .topology('default')
-      .managementVariant('vanilla')
-      .start();
+    net = await network().topology('default').managementVariant('vanilla').start();
 
     // Sanity: confirm celilo is NOT on PATH yet.
     progress('confirming celilo absent before install.sh', 'celilo absent');

@@ -33,9 +33,7 @@ export interface NpmCacheNodeTeardownDeps {
   };
 }
 
-export async function npmCacheNodeTeardown(
-  deps: NpmCacheNodeTeardownDeps,
-): Promise<void> {
+export async function npmCacheNodeTeardown(deps: NpmCacheNodeTeardownDeps): Promise<void> {
   const { logger, capabilities } = deps;
 
   if (capabilities.public_web) {

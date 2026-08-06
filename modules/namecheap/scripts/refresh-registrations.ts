@@ -79,8 +79,7 @@ export async function refreshRegistrations(
 
   if (failures.length > 0) {
     throw new Error(
-      `DDNS refresh failed for ${failures.length}/${registrations.length} registration(s):\n` +
-        failures.map((f) => `  - ${f}`).join('\n'),
+      `DDNS refresh failed for ${failures.length}/${registrations.length} registration(s):\n${failures.map((f) => `  - ${f}`).join('\n')}`,
     );
   }
 

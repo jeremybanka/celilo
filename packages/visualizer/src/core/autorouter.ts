@@ -44,8 +44,8 @@ class MinHeap<T> {
     const a = this.a;
     if (a.length === 0) return undefined;
     const top = a[0];
-    const last = a.pop()!;
-    if (a.length > 0) {
+    const last = a.pop();
+    if (a.length > 0 && last !== undefined) {
       a[0] = last;
       let i = 0;
       for (;;) {
@@ -151,7 +151,8 @@ export function autoroute(
   let expand = 0;
 
   while (open.size && expand < maxExpand) {
-    const cur = open.pop()!;
+    const cur = open.pop();
+    if (!cur) break;
     const sk = stateKey(cur.x, cur.y, cur.di);
     if ((gcost.get(sk) ?? Number.POSITIVE_INFINITY) < cur.g) continue; // stale heap entry
     if (Math.abs(cur.x - goal[0]) <= step && Math.abs(cur.y - goal[1]) <= step) {
@@ -180,7 +181,7 @@ export function autoroute(
   if (found < 0) return null;
 
   const pts: Point[] = [];
-  for (let sk = found; sk >= 0; sk = came.get(sk)!) {
+  for (let sk = found; sk >= 0; sk = came.get(sk) ?? -1) {
     const cell = cellOf(sk);
     pts.push([cell % W, Math.floor(cell / W)]);
   }

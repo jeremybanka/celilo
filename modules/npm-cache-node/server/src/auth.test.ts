@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { hashToken, PublishAuth } from './auth';
+import { PublishAuth, hashToken } from './auth';
 
 describe('PublishAuth', () => {
   test('no tokens configured → fail-closed (nothing authorizes)', () => {

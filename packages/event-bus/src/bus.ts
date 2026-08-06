@@ -1,16 +1,10 @@
 import { Database } from 'bun:sqlite';
 import { hostname } from 'node:os';
 import pkg from '../package.json';
+import { type CompiledPattern, compilePattern, matchPattern } from './pattern';
+import type { AnyEventRegistry, EventTypeOf, PayloadOf, ReplyOf } from './registry';
 import { applySchema } from './schema';
-import type {
-  AnyEventRegistry,
-  EventRegistry,
-  EventTypeOf,
-  PayloadOf,
-  ReplyOf,
-} from './registry';
-import { compilePattern, type CompiledPattern, matchPattern } from './pattern';
-import { encodePayload, decodePayload, serializeError } from './serialize';
+import { decodePayload, encodePayload, serializeError } from './serialize';
 import type {
   BusEvent,
   BusHealth,
@@ -18,6 +12,7 @@ import type {
   DeliveryStatus,
   DispatcherOptions,
   EmitOptions,
+  LiveDispatcher,
   QueryOptions,
   RetentionOptions,
   SubscribeOptions,
@@ -57,6 +52,27 @@ const DEFAULT_RETENTION: Required<RetentionOptions> = {
 // dispatcher-currency detail wrong — ISS-0121).
 export const BUS_VERSION: string = pkg.version;
 
+/** How long an un-probeable (off-host) heartbeat still counts as live. */
+const REMOTE_HEARTBEAT_LIVE_MS = 120_000;
+
+export interface DispatcherHeartbeatRow {
+  dispatcher_id: string;
+  last_heartbeat: number;
+  started_at: number;
+  pid: number;
+  version: string | null;
+}
+
+/** Signal 0 tests existence without delivering. EPERM = alive but not ours. */
+export function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
 /**
  * The Bus is the entry point for everything. Holds the database
  * handle, the event registry, and runtime-only state (transient
@@ -95,7 +111,13 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
     applySchema(this.db);
     this.registry = opts.events;
     this.retention = { ...DEFAULT_RETENTION, ...(opts.retention ?? {}) };
-    this.dispatcherId = opts.dispatcherId ?? hostname();
+    // Per-PROCESS, not per-host. Two dispatchers on one box used to write the
+    // same `hostname()` row, so pid/started_at/version flip-flopped between them
+    // every tick: the row said whichever process wrote last, the duplicate was
+    // invisible without `ps`, and the doctor's started_at currency check (ISS-0121)
+    // read a coin flip. One row per process is what makes a duplicate countable
+    // (see liveDispatchers).
+    this.dispatcherId = opts.dispatcherId ?? `${hostname()}:${process.pid}`;
   }
 
   // --- emit -----------------------------------------------------------
@@ -136,9 +158,7 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
     const dedupKey = opts?.dedupKey ?? null;
     if (dedupKey) {
       const existing = this.db
-        .query<{ id: number }, [string]>(
-          'SELECT id FROM events WHERE dedup_key = ? LIMIT 1',
-        )
+        .query<{ id: number }, [string]>('SELECT id FROM events WHERE dedup_key = ? LIMIT 1')
         .get(dedupKey);
       if (existing) {
         return this.getEvent(existing.id) as BusEvent;
@@ -261,7 +281,7 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
           existing.id,
         ],
       );
-      return this.getSubscriber(existing.id)!;
+      return this.requireSubscriber(existing.id);
     }
 
     const result = this.db.run(
@@ -280,7 +300,7 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
         opts.registeredBy ?? null,
       ],
     );
-    return this.getSubscriber(Number(result.lastInsertRowid))!;
+    return this.requireSubscriber(Number(result.lastInsertRowid));
   }
 
   unsubscribe(name: string): void {
@@ -345,9 +365,7 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
     const pollIntervalMs = opts?.pollIntervalMs ?? 250;
     const poll = setInterval(() => {
       const rows = this.db
-        .query<EventRow, [number]>(
-          'SELECT * FROM events WHERE id > ? ORDER BY id ASC LIMIT 100',
-        )
+        .query<EventRow, [number]>('SELECT * FROM events WHERE id > ? ORDER BY id ASC LIMIT 100')
         .all(entry.lastPolledId);
       for (const row of rows) {
         entry.lastPolledId = Math.max(entry.lastPolledId, row.id);
@@ -414,11 +432,7 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
     });
 
     const expectedCount =
-      expect === 'first'
-        ? 1
-        : expect === 'all'
-          ? Infinity
-          : expect.count;
+      expect === 'first' ? 1 : expect === 'all' ? Number.POSITIVE_INFINITY : expect.count;
 
     const recordReply = (event: BusEvent): void => {
       if (seenReplyIds.has(event.id)) return;
@@ -429,7 +443,7 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
 
     // Fast path: in-process watch fires synchronously when a responder
     // running in this same Bus instance calls bus.reply.
-    const watch = this.watch(`**`, (event) => {
+    const watch = this.watch('**', (event) => {
       if (event.replyFor !== queryEventId) return;
       recordReply(event);
     });
@@ -446,9 +460,7 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
     // (SQLite has no LISTEN/NOTIFY equivalent across processes).
     const poll = setInterval(() => {
       const rows = this.db
-        .query<EventRow, [number]>(
-          'SELECT * FROM events WHERE reply_for = ? ORDER BY id ASC',
-        )
+        .query<EventRow, [number]>('SELECT * FROM events WHERE reply_for = ? ORDER BY id ASC')
         .all(queryEventId);
       for (const row of rows) {
         if (seenReplyIds.has(row.id)) continue;
@@ -536,10 +548,15 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
   // --- reads ----------------------------------------------------------
 
   getEvent(id: number): BusEvent | null {
-    const row = this.db
-      .query<EventRow, [number]>('SELECT * FROM events WHERE id = ?')
-      .get(id);
+    const row = this.db.query<EventRow, [number]>('SELECT * FROM events WHERE id = ?').get(id);
     return row ? rowToEvent(row) : null;
+  }
+
+  /** The row was just written in this transaction; its absence is corruption, not a miss. */
+  private requireSubscriber(id: number): Subscriber {
+    const subscriber = this.getSubscriber(id);
+    if (!subscriber) throw new Error(`subscriber ${id} is missing right after being written`);
+    return subscriber;
   }
 
   getSubscriber(id: number): Subscriber | null {
@@ -590,9 +607,7 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
           )
           .all(opts.type, limit)
       : this.db
-          .query<EventRow, [number]>(
-            'SELECT * FROM events ORDER BY id DESC LIMIT ?',
-          )
+          .query<EventRow, [number]>('SELECT * FROM events ORDER BY id DESC LIMIT ?')
           .all(limit);
     return rows.map(rowToEvent);
   }
@@ -628,6 +643,38 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
     return rows.map(rowToDelivery);
   }
 
+  /**
+   * Every dispatcher that still exists, newest heartbeat first.
+   *
+   * Liveness is decided by the PROCESS, not the heartbeat age: a dispatcher tick
+   * blocks for as long as its slowest handler runs (a 60s timeout means a 60s-old
+   * heartbeat on a perfectly healthy bus), so freshness alone would declare a busy
+   * dispatcher dead and wave a second one through. `kill(pid, 0)` is exact for
+   * same-host peers, which is the only shape that matters — the bus DB is a local
+   * SQLite file. An off-host row can't be probed, so it falls back to heartbeat age.
+   */
+  liveDispatchers(now: number = Date.now()): LiveDispatcher[] {
+    const host = hostname();
+    return this.db
+      .query<DispatcherHeartbeatRow, []>(
+        `SELECT dispatcher_id, last_heartbeat, started_at, pid, version
+           FROM dispatcher_heartbeat ORDER BY last_heartbeat DESC`,
+      )
+      .all()
+      .filter((row) => {
+        const sameHost = row.dispatcher_id.split(':')[0] === host;
+        if (!sameHost) return now - row.last_heartbeat < REMOTE_HEARTBEAT_LIVE_MS;
+        return isProcessAlive(row.pid);
+      })
+      .map((row) => ({
+        dispatcherId: row.dispatcher_id,
+        pid: row.pid,
+        version: row.version,
+        lastHeartbeatAgeMs: now - row.last_heartbeat,
+        startedAgoMs: now - row.started_at,
+      }));
+  }
+
   health(opts?: { staleHandlerMultiplier?: number }): BusHealth {
     const mult = opts?.staleHandlerMultiplier ?? 2;
     const now = Date.now();
@@ -636,6 +683,7 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
         'SELECT last_heartbeat FROM dispatcher_heartbeat ORDER BY last_heartbeat DESC LIMIT 1',
       )
       .get();
+    const live = this.liveDispatchers(now);
     const stuck = this.db
       .query<{ count: number }, [number]>(
         `SELECT COUNT(*) AS count FROM deliveries d
@@ -662,13 +710,17 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
       else if (lastHeartbeatAgeMs > 30_000) status = 'no_dispatcher';
       else if (stuck.count > 0) status = 'recovering';
     }
+    // Only override the healthy case: a stuck/recovering bus has a more urgent
+    // headline, and `dispatchers` below reports the duplicate either way.
+    if (status === 'healthy' && live.length > 1) status = 'duplicate_dispatcher';
 
     return {
       status,
       lastHeartbeatAgeMs,
       stuckRunningCount: stuck.count,
-      oldestPendingAgeMs:
-        oldest?.next_attempt_at != null ? now - oldest.next_attempt_at : null,
+      oldestPendingAgeMs: oldest?.next_attempt_at != null ? now - oldest.next_attempt_at : null,
+      dispatcherCount: live.length,
+      dispatchers: live,
     };
   }
 

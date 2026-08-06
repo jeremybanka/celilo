@@ -21,7 +21,6 @@
 
 import { join } from 'node:path';
 import { ADMIN_SCOPE, TokenAuth } from './auth';
-import { IntrospectionVerifier } from './introspection';
 import {
   type BootstrapEntry,
   bootstrapIndexEntry,
@@ -29,6 +28,7 @@ import {
   scanBootstrapDir,
   scanUploadsDir,
 } from './bootstrap';
+import { IntrospectionVerifier } from './introspection';
 import { landingResponse } from './landing';
 import { ModuleOwnerStore, fileModuleOwnerPersistence } from './module-owner-store';
 import { type RateLimiter, clientIp, createRateLimiter } from './rate-limit';

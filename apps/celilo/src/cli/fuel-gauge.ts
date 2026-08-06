@@ -334,7 +334,6 @@ export class FuelGauge {
    * Strip ANSI codes from text
    */
   private stripAnsi(text: string): string {
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: ESC character needed for ANSI code matching
     return text.replace(/\u001b\[[0-9;]*m/g, '');
   }
 

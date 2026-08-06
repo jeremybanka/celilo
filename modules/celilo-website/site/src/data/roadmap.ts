@@ -37,7 +37,8 @@ const roadmapGroupsRaw: RoadmapGroup[] = [
       },
       {
         title: 'Backup & Restore',
-        description: 'A self-describing, encrypted backup envelope and a one-command `celilo restore`.',
+        description:
+          'A self-describing, encrypted backup envelope and a one-command `celilo restore`.',
         status: 'shipped',
         icon: '💾',
         date: '2025-03',
@@ -53,7 +54,8 @@ const roadmapGroupsRaw: RoadmapGroup[] = [
       },
       {
         title: 'Progressive Zone Disclosure',
-        description: 'celilo stopped guessing your network; it discovers zones as a firewall reveals them.',
+        description:
+          'celilo stopped guessing your network; it discovers zones as a firewall reveals them.',
         status: 'shipped',
         icon: '🔍',
         date: '2025-04',
@@ -69,7 +71,8 @@ const roadmapGroupsRaw: RoadmapGroup[] = [
       },
       {
         title: 'Base-Module Aspects',
-        description: 'Per-zone fleet configuration by module composition (e.g. every box in a zone gets the internal resolver).',
+        description:
+          'Per-zone fleet configuration by module composition (e.g. every box in a zone gets the internal resolver).',
         status: 'shipped',
         icon: '🧩',
         date: '2025-04',
@@ -77,7 +80,8 @@ const roadmapGroupsRaw: RoadmapGroup[] = [
       },
       {
         title: 'Self-Hosted Forge',
-        description: "celilo's source code now lives on celilo's own Forgejo. We host our own code.",
+        description:
+          "celilo's source code now lives on celilo's own Forgejo. We host our own code.",
         status: 'shipped',
         icon: '🏛️',
         date: '2025-05',
@@ -93,7 +97,8 @@ const roadmapGroupsRaw: RoadmapGroup[] = [
       },
       {
         title: 'It Was DNS',
-        description: 'Untangled split-horizon and the firewall `natIp` so LAN devices reach celilo sites without a VPN.',
+        description:
+          'Untangled split-horizon and the firewall `natIp` so LAN devices reach celilo sites without a VPN.',
         status: 'shipped',
         icon: '🔧',
         date: '2025-05',
@@ -114,7 +119,7 @@ const roadmapGroupsRaw: RoadmapGroup[] = [
     cards: [
       {
         title: 'Honest Tests',
-        description: 'The e2e-confidence push; a suite that can\'t lie.',
+        description: "The e2e-confidence push; a suite that can't lie.",
         status: 'in-progress',
         icon: '✅',
         date: '2025-06',
@@ -251,13 +256,13 @@ const roadmapGroupsRaw: RoadmapGroup[] = [
 ];
 
 // Export with cards sorted chronologically by date
-export const roadmapGroups = roadmapGroupsRaw.map(group => ({
+export const roadmapGroups = roadmapGroupsRaw.map((group) => ({
   ...group,
   cards: sortByDate(group.cards),
 }));
 
 // Flat list for the detail route's getStaticPaths / slug lookups.
-export const allRoadmapCards: RoadmapCard[] = roadmapGroups.flatMap(g => g.cards);
+export const allRoadmapCards: RoadmapCard[] = roadmapGroups.flatMap((g) => g.cards);
 
 // ponytail: slug derived from title; renaming a card's title orphans its
 // detail md (filename won't match). Add an explicit `slug` field if titles churn.

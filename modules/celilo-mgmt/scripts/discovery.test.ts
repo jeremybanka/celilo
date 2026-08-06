@@ -9,12 +9,7 @@
  */
 
 import { describe, expect, test } from 'bun:test';
-import {
-  chooseDns,
-  networkOverrides,
-  parseInternalNetwork,
-  parseNameservers,
-} from './discovery';
+import { chooseDns, networkOverrides, parseInternalNetwork, parseNameservers } from './discovery';
 
 /** Build an `ip route` output for a given /24 base, gateway, and host IP. */
 function ipRouteFor(base: string, gateway: string, hostIp: string, dev = 'eth0'): string {
@@ -133,9 +128,7 @@ describe('networkOverrides (issue #300 redeploy idempotency)', () => {
   });
 
   test('box IS on the configured internal network → nothing to record', () => {
-    expect(
-      networkOverrides(internal, true, { internalSubnet: '192.168.1.0/24' }),
-    ).toEqual([]);
+    expect(networkOverrides(internal, true, { internalSubnet: '192.168.1.0/24' })).toEqual([]);
   });
 
   test('box is OFF the internal network → records it as secure-mgmt, not discarded', () => {
@@ -143,9 +136,7 @@ describe('networkOverrides (issue #300 redeploy idempotency)', () => {
     // blind to its own network: untrusted by the firewall, and absent from the
     // resolver's split-horizon views (NOERROR/0-records → public DNS → hairpin).
     const mgmtBox = { subnet: '10.0.120.0/24', gateway: '10.0.120.1' };
-    expect(
-      networkOverrides(mgmtBox, true, { internalSubnet: '192.168.0.0/24' }),
-    ).toEqual([
+    expect(networkOverrides(mgmtBox, true, { internalSubnet: '192.168.0.0/24' })).toEqual([
       'network.secure-mgmt.subnet=10.0.120.0/24',
       'network.secure-mgmt.gateway=10.0.120.1',
     ]);

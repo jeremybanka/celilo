@@ -10,10 +10,7 @@ import {
 
 // A synthetic workspace mirroring the real graph shape (plus a couple of extra
 // nodes) so these tests never touch disk or the live package.json set.
-function pkg(
-  name: string,
-  opts: Partial<Omit<WorkspacePackage, 'name'>> = {},
-): WorkspacePackage {
+function pkg(name: string, opts: Partial<Omit<WorkspacePackage, 'name'>> = {}): WorkspacePackage {
   return {
     name,
     dir: `packages/${name.replace('@celilo/', '')}`,

@@ -16,7 +16,7 @@
  * caller's policy, layered on top of this primitive.)
  */
 
-import { type Zone, ZONE_SUBNETS } from './types';
+import { ZONE_SUBNETS, type Zone } from './types';
 
 export type ZoneClass =
   | { kind: 'zone'; zone: Zone }
@@ -62,7 +62,7 @@ export function inCidr(ip: string, cidr: string): boolean {
   if (ipN === null || baseN === null || Number.isNaN(bits) || bits < 0 || bits > 32) return false;
   if (bits === 0) return true;
   const mask = (0xffffffff << (32 - bits)) >>> 0;
-  return (ipN & mask) >>> 0 === ((baseN & mask) >>> 0);
+  return (ipN & mask) >>> 0 === (baseN & mask) >>> 0;
 }
 
 /** Classify a resolved IPv4 against the e2e topology. */

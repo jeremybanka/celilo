@@ -24,12 +24,17 @@ export interface ValidateConfigDeps {
 export function validateWireguardConfig(config: WireguardConfig): void {
   if (!config.interface || !IFACE.test(config.interface)) {
     throw new Error(
-      `interface must be a valid WireGuard interface name (got ${JSON.stringify(config.interface)}). ` +
-        'Name the tunnel explicitly — a host may run more than one, serving unrelated purposes.',
+      `interface must be a valid WireGuard interface name (got ${JSON.stringify(config.interface)}). Name the tunnel explicitly — a host may run more than one, serving unrelated purposes.`,
     );
   }
-  if (!Number.isInteger(config.listen_port) || config.listen_port < 1 || config.listen_port > 65535) {
-    throw new Error(`listen_port must be a port number (got ${JSON.stringify(config.listen_port)})`);
+  if (
+    !Number.isInteger(config.listen_port) ||
+    config.listen_port < 1 ||
+    config.listen_port > 65535
+  ) {
+    throw new Error(
+      `listen_port must be a port number (got ${JSON.stringify(config.listen_port)})`,
+    );
   }
   if (!config.client_subnet || !CIDR.test(config.client_subnet)) {
     throw new Error(

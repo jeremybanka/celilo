@@ -1,6 +1,5 @@
 ---
 import { getCollection } from 'astro:content';
-import Base from '../../layouts/Base.astro';
 import { allRoadmapCards, slugify } from '../../data/roadmap';
 
 // One page per detail file in src/content/roadmap/. Card metadata is joined
@@ -18,9 +17,13 @@ const { Content } = await entry.render();
 
 const title = card?.title ?? entry.data.title ?? entry.slug;
 const statusLabel =
-  card?.status === 'shipped' ? '✓ Shipped' :
-  card?.status === 'in-progress' ? '⚡ In Progress' :
-  card?.status === 'upcoming' ? '⏳ Upcoming' : null;
+  card?.status === 'shipped'
+    ? '✓ Shipped'
+    : card?.status === 'in-progress'
+      ? '⚡ In Progress'
+      : card?.status === 'upcoming'
+        ? '⏳ Upcoming'
+        : null;
 ---
 
 <Base title={title} description={card?.description}>

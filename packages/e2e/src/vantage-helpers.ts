@@ -52,7 +52,11 @@ export async function assertFrontedServicePositives(
   const url = `https://${expectation.fqdn}${expectation.path ?? ''}`;
 
   // The internet sees the service at a public IP and a valid HTTPS endpoint.
-  await probe.assertResolvesInZone({ from: 'publicInternet', name: expectation.fqdn, zone: 'public' });
+  await probe.assertResolvesInZone({
+    from: 'publicInternet',
+    name: expectation.fqdn,
+    zone: 'public',
+  });
   await probe.assertHttps({
     from: 'publicInternet',
     url,

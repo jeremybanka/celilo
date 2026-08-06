@@ -52,7 +52,7 @@ function* iterTarEntries(tar: Buffer): Generator<{ name: string; data: Buffer }>
 
     const rawName = header.subarray(0, 100).toString('utf-8').replace(/\0.*$/, '');
     const sizeStr = header.subarray(124, 136).toString('utf-8').replace(/\0.*$/, '').trim();
-    const size = parseInt(sizeStr, 8) || 0;
+    const size = Number.parseInt(sizeStr, 8) || 0;
     const dataStart = offset + 512;
     const dataEnd = dataStart + size;
 
@@ -109,8 +109,8 @@ export function loadTarballsFromDir(dir: string): TarballMeta[] {
  */
 export function highestVersion(versions: string[]): string {
   return [...versions].sort((a, b) => {
-    const pa = a.split('.').map((s) => parseInt(s, 10) || 0);
-    const pb = b.split('.').map((s) => parseInt(s, 10) || 0);
+    const pa = a.split('.').map((s) => Number.parseInt(s, 10) || 0);
+    const pb = b.split('.').map((s) => Number.parseInt(s, 10) || 0);
     for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
       const da = pa[i] ?? 0;
       const db = pb[i] ?? 0;

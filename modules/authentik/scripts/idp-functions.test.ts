@@ -3,6 +3,13 @@ import { createMockFetcher } from '@celilo/capabilities';
 import type { MockFetchResponse } from '@celilo/capabilities';
 import { createAuthentikIdp } from './idp-functions';
 
+// `find` is typed as possibly-undefined; in these assertions an absent call IS
+// the failure, so surface it as one instead of a non-null assertion.
+function must<T>(value: T | undefined, what: string): T {
+  if (value === undefined) throw new Error(`expected ${what}, but it was never made`);
+  return value;
+}
+
 const apiUrl = 'http://authentik:9000';
 const token = 'TOK';
 
@@ -23,13 +30,10 @@ describe('createAuthentikIdp.create_oidc_client — new client flow', () => {
       results('/api/v3/flows/instances/?slug=default-provider-authorization-implicit-consent', [
         { pk: 'flow-auth' },
       ]),
-      results('/api/v3/flows/instances/?slug=default-invalidation-flow', [
-        { pk: 'flow-inv' },
+      results('/api/v3/flows/instances/?slug=default-invalidation-flow', [{ pk: 'flow-inv' }]),
+      results('/api/v3/crypto/certificatekeypairs/?name=authentik+Self-signed+Certificate', [
+        { pk: 'cert1' },
       ]),
-      results(
-        '/api/v3/crypto/certificatekeypairs/?name=authentik+Self-signed+Certificate',
-        [{ pk: 'cert1' }],
-      ),
       results('/api/v3/propertymappings/scope/?scope_name=groups', [{ pk: 'grp-scope' }]),
       results('/api/v3/propertymappings/scope/?ordering=scope_name', [
         { pk: 'pk-openid', scope_name: 'openid' },
@@ -54,9 +58,10 @@ describe('createAuthentikIdp.create_oidc_client — new client flow', () => {
     expect(result.client_secret).toBe('sekret');
     expect(result.application_slug).toBe('app');
 
-    const providerCreate = calls.find(
-      (c) => c.url.endsWith('/api/v3/providers/oauth2/') && c.init?.method === 'POST',
-    )!;
+    const providerCreate = must(
+      calls.find((c) => c.url.endsWith('/api/v3/providers/oauth2/') && c.init?.method === 'POST'),
+      'a provider-create POST',
+    );
     expect(providerCreate).toBeDefined();
     const body = JSON.parse(providerCreate.init?.body as string);
     expect(body.name).toBe('App-oauth');
@@ -91,9 +96,10 @@ describe('createAuthentikIdp.create_oidc_client — new client flow', () => {
     });
 
     expect(result.application_slug).toBe('my-cool-app-');
-    const appCall = calls.find(
-      (c) => c.url.endsWith('/api/v3/core/applications/') && c.init?.method === 'POST',
-    )!;
+    const appCall = must(
+      calls.find((c) => c.url.endsWith('/api/v3/core/applications/') && c.init?.method === 'POST'),
+      'an application-create POST',
+    );
     expect(JSON.parse(appCall.init?.body as string).slug).toBe('my-cool-app-');
   });
 });
@@ -118,15 +124,16 @@ describe('createAuthentikIdp.create_oidc_client — idempotent flow', () => {
 
     expect(result.client_id).toBe('existing');
 
-    const patchCall = calls.find(
-      (c) => c.url.includes('/api/v3/providers/oauth2/42/') && c.init?.method === 'PATCH',
-    )!;
+    const patchCall = must(
+      calls.find(
+        (c) => c.url.includes('/api/v3/providers/oauth2/42/') && c.init?.method === 'PATCH',
+      ),
+      'a provider PATCH',
+    );
     expect(JSON.parse(patchCall.init?.body as string).redirect_uris).toBe('https://new/cb');
     // No POST to create another provider
     expect(
-      calls.filter(
-        (c) => c.url.endsWith('/api/v3/providers/oauth2/') && c.init?.method === 'POST',
-      ),
+      calls.filter((c) => c.url.endsWith('/api/v3/providers/oauth2/') && c.init?.method === 'POST'),
     ).toHaveLength(0);
   });
 });
@@ -319,20 +326,16 @@ describe('createAuthentikIdp.create_token', () => {
 
     expect(result).toEqual({ token: 'BEARER-KEY-EXISTING', created: false });
     // No POST to /tokens/ — we re-used the existing one
-    expect(calls.some((c) => c.init?.method === 'POST' && c.url.endsWith('/tokens/'))).toBe(
-      false,
-    );
+    expect(calls.some((c) => c.init?.method === 'POST' && c.url.endsWith('/tokens/'))).toBe(false);
   });
 
   test('throws if the user does not exist', async () => {
-    const { fetch } = createMockFetcher([
-      emptyResults('/api/v3/core/users/?username=ghost', true),
-    ]);
+    const { fetch } = createMockFetcher([emptyResults('/api/v3/core/users/?username=ghost', true)]);
     const idp = createAuthentikIdp({ fetchImpl: fetch, apiUrl, token });
 
-    await expect(
-      idp.create_token({ username: 'ghost', identifier: 'whatever' }),
-    ).rejects.toThrow(/user 'ghost' not found/);
+    await expect(idp.create_token({ username: 'ghost', identifier: 'whatever' })).rejects.toThrow(
+      /user 'ghost' not found/,
+    );
   });
 });
 
@@ -384,7 +387,10 @@ describe('createAuthentikIdp.revoke_token', () => {
     const result = await idp.revoke_token({ identifier: 'celilo-publish-alice' });
 
     expect(result).toEqual({ revoked: true });
-    const del = calls.find((c) => c.init?.method === 'DELETE')!;
+    const del = must(
+      calls.find((c) => c.init?.method === 'DELETE'),
+      'a DELETE call',
+    );
     expect(del.url).toBe('http://authentik:9000/api/v3/core/tokens/celilo-publish-alice/');
   });
 

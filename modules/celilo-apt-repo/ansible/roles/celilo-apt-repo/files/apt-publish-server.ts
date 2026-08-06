@@ -68,7 +68,11 @@ function checkAuth(authHeader: string | null): boolean {
  * Run a shell command, capture output, resolve to { exitCode, stdout,
  * stderr }. Used for reprepro invocations.
  */
-function run(cmd: string, args: string[], opts: { cwd?: string } = {}): Promise<{
+function run(
+  cmd: string,
+  args: string[],
+  opts: { cwd?: string } = {},
+): Promise<{
   exitCode: number;
   stdout: string;
   stderr: string;
@@ -144,13 +148,7 @@ async function handlePublish(req: Request): Promise<Response> {
   // includedeb takes a single .deb and registers it under the named
   // distribution. Idempotent: repeat-include of the same version is
   // an error reprepro returns gracefully.
-  const result = await run('reprepro', [
-    '-b',
-    APT_REPO_ROOT,
-    'includedeb',
-    'stable',
-    dest,
-  ]);
+  const result = await run('reprepro', ['-b', APT_REPO_ROOT, 'includedeb', 'stable', dest]);
 
   if (result.exitCode !== 0) {
     return new Response(
