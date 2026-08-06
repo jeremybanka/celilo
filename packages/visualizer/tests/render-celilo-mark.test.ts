@@ -114,3 +114,31 @@ describe('renderCeliloMark — wordmark text', () => {
     handle.destroy();
   });
 });
+
+describe('pulse laneFraction', () => {
+  // steady-state pulse draws per frame, measured over a fixed frame window
+  async function pulseDrawDelta(laneFraction: number): Promise<number> {
+    installDom();
+    const container = document.createElement('div');
+    const handle = renderCeliloMark(container, {
+      ...SMALL,
+      seed: 1,
+      pulse: { intensity: 0.6, density: 0.6, color: '#fff', speed: 1, laneFraction },
+    });
+    await tick();
+    flushFrames(); // drain the paint-in; what follows is pure pulse loop
+    const before = drawCallCount();
+    flushFrames(20);
+    const delta = drawCallCount() - before;
+    handle.destroy();
+    return delta;
+  }
+
+  it('gating lanes draws fewer pulses than the full field', async () => {
+    const full = await pulseDrawDelta(1);
+    uninstallDom(); // fresh DOM for the second run; afterEach handles the last
+    const gated = await pulseDrawDelta(0);
+    expect(gated).toBeLessThan(full);
+    expect(gated).toBeGreaterThan(0); // the loop itself still runs (ring fills)
+  });
+});

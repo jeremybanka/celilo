@@ -226,6 +226,7 @@ export class Animator {
       intensity?: () => number;
       density?: () => number;
       color?: () => string;
+      laneFraction?: () => number;
       flicker?: () => number;
       flickerSpeed?: () => number;
     } = {},
@@ -237,6 +238,7 @@ export class Animator {
     const getInten = opts.intensity ?? (() => 0.6);
     const getDensity = opts.density ?? (() => 0.55);
     const getColor = opts.color ?? (() => '#ffffff');
+    const getLaneFraction = opts.laneFraction ?? (() => 1);
     const getFlicker = opts.flicker ?? (() => 0);
     const getFlickerSpeed = opts.flickerSpeed ?? (() => 1);
     const hctx = this.headCtx;
@@ -354,7 +356,11 @@ export class Animator {
         // shadow on a batched path is NOT the answer, since the shadow's
         // bounding box then spans the whole canvas and costs more, not less.
         let n = 0;
+        const laneFrac = Math.max(0, Math.min(1, getLaneFraction()));
         for (const lane of lanes) {
+          // per-lane stable pseudo-random gate: phase/len is uniform-ish 0..1,
+          // so laneFraction 0.01 keeps ~1% of lanes pulsing, the rest dark
+          if (laneFrac < 1 && lane.phase / Math.max(1, lane.len) > laneFrac) continue;
           const nPulse = Math.max(1, Math.round(lane.len / spacingPx));
           const spacing = lane.len / nPulse;
           const r = Math.max(0.8, lane.w * (0.55 + 0.9 * inten));

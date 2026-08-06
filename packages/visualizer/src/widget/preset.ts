@@ -20,6 +20,8 @@ export interface PulseOptions {
   color: string;
   /** pulse travel speed (px/frame at 60fps) */
   speed: number;
+  /** fraction of lanes that carry pulses at all, 0..1 (default 1) */
+  laneFraction?: number;
 }
 
 export interface FlickerOptions {
@@ -32,6 +34,10 @@ export interface FlickerOptions {
 export interface CeliloMarkOptions {
   // --- letterform ---
   text: string;
+  /** left-align the wordmark at this x (logical px); omit = centered */
+  textInsetX?: number;
+  /** width the wordmark is shrunk to fit; omit = derived from placement */
+  textFitWidth?: number;
   font: string;
   fontWeight: number;
   // --- canvas size (logical CSS px; backing store is scaled by devicePixelRatio) ---
