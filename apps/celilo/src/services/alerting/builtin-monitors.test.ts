@@ -27,6 +27,12 @@ describe('targetKindForCategory', () => {
     expect(targetKindForCategory('backups')).toBe('module');
   });
 
+  // Machine-scoped so suppression inherits the machine topology: an unreachable
+  // host suppresses its own disk alert instead of paging twice for one dead box.
+  test('disk_space is machine-scoped', () => {
+    expect(targetKindForCategory('disk_space')).toBe('machine');
+  });
+
   // Whole-system categories have no narrower subject to suppress against.
   test('unmapped category falls back to system', () => {
     expect(targetKindForCategory('cli_version')).toBe('system');
@@ -46,6 +52,42 @@ describe('severityForDriftSeverity', () => {
 });
 
 describe('failingKeysFromFindings', () => {
+  // Asserts the WHOLE key, not a prefix. A prefix-only assertion is exactly why
+  // #596 survived — machines_reachable emits a UUID where suppression expects a
+  // hostname, and `toContain('builtin:machines_reachable/machine:')` passes for
+  // both. This check must be pinned to the identifier itself.
+  test('disk_space keys on the hostname, in full', () => {
+    const keys = failingKeysFromFindings(
+      'disk_space',
+      [
+        finding({
+          category: 'disk_space',
+          code: 'disk_critical',
+          severity: 'blocked',
+          subject: 'celilo-mgr',
+          message: 'celilo-mgr: root filesystem 96% full',
+        }),
+      ],
+      'critical',
+    );
+
+    expect(keys).toHaveLength(1);
+    expect(keys[0]?.key).toBe('builtin:disk_space/machine:celilo-mgr');
+    expect(keys[0]?.severity).toBe('critical');
+  });
+
+  // An unmeasurable host records without paging.
+  test('an unmeasured disk downgrades to warning', () => {
+    const keys = failingKeysFromFindings(
+      'disk_space',
+      [finding({ category: 'disk_space', severity: 'todo', subject: 'iot' })],
+      'critical',
+    );
+
+    expect(keys[0]?.key).toBe('builtin:disk_space/machine:iot');
+    expect(keys[0]?.severity).toBe('warning');
+  });
+
   test('projects findings into builtin keys', () => {
     const keys = failingKeysFromFindings('machines_reachable', [finding()], 'critical');
     expect(keys).toEqual([
