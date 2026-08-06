@@ -892,9 +892,6 @@ a real `manifest.yml#version` bump (a fix is a patch). The `+N` suffix is an
 auto-assigned build revision — never write it, and never let it stand in for a
 content bump: consumers can't `require` it.
 
-Pick the semver bump with the operator — patch-vs-minor-vs-major is their call,
-not one to make alone.
-
 ### Recommended flow
 
 ```bash
@@ -926,7 +923,7 @@ bun run publish
 
 - Always run `bun run publish --dry-run` first and report the full preflight to the user before any action.
 - If only modules drifted, `bun run publish` will offer to touch + commit + continue in one step. The auto-commit message lists the touched module names — that's the documented release event.
-- For workspace drift, ask before bumping. Patch-vs-minor-vs-major is a judgment call you don't make alone.
+- For workspace drift, pick the semver bump and bump it. Patch-vs-minor-vs-major follows from what changed: a fix is a patch, new backward-compatible surface is a minor, a breaking change is a major. Say which you chose and why when you report; the operator can override.
 - **NEVER pass `--allow-stale` without the operator's explicit OK.** It bypasses
   the stale-manifest check AND the ISS-0104 bundled-dep gate — the exact
   safeguards that stop a stale-bundle or stale-manifest publish from silently
@@ -2223,9 +2220,9 @@ Resolve review feedback before merging.
     a dependency bump, a rename that wasn't specced).
   - A commit that would be red on any gate — that's Rule 9.4, and no standing
     approval overrides it.
-  - Anything touching release machinery: `.changeset/` semver levels, version
-    fields, or publish config. Per `feedback_changesets_before_pr`, the semver
-    call is the operator's.
+  - Publish config, and hand-edited `package.json` version fields. (The semver
+    LEVEL in a `.changeset/` entry is not on this list — choose it yourself from
+    what changed, and state the choice.)
   - **Merging.** Approval to commit is not approval to land; see Rule 9.1/9.2.
 
   Absent an approved change, the default stands: ask first.
