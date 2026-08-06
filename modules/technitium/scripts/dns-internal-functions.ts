@@ -7,11 +7,7 @@
  */
 
 import { defineCapabilityFunction, registrableDomain } from '@celilo/capabilities';
-import type {
-  DnsInternalCapability,
-  Fetcher,
-  HookLogger,
-} from '@celilo/capabilities';
+import type { DnsInternalCapability, Fetcher, HookLogger } from '@celilo/capabilities';
 import type { TechnitiumConfig } from '../celilo/types';
 
 interface TechnitiumSecrets {
@@ -182,7 +178,11 @@ export function buildApiUrl(
   return `${baseUrl}/api/${endpoint}?${query}`;
 }
 
-async function technitiumLogin(fetchImpl: Fetcher, baseUrl: string, password: string): Promise<string> {
+async function technitiumLogin(
+  fetchImpl: Fetcher,
+  baseUrl: string,
+  password: string,
+): Promise<string> {
   const response = await fetchImpl(buildLoginUrl(baseUrl, password));
   if (!response.ok) {
     throw new Error(`Technitium login failed: HTTP ${response.status}`);
@@ -459,8 +459,9 @@ export default defineCapabilityFunction<'dns_internal', TechnitiumConfig, Techni
     if (config.secure_subnet) zoneSubnets.push({ zone: 'secure', subnet: config.secure_subnet });
     // WireGuard VPN clients route into the 10-net to reach this dmz resolver, so
     // they get the in-zone (caddy dmz) split-horizon view — same as a protected
-    // zone — not the natIp hairpin (#275). Derived from network.vpn.subnet.
-    if (config.vpn_subnet) zoneSubnets.push({ zone: 'vpn', subnet: config.vpn_subnet });
+    // zone — not the natIp hairpin (#275). From network.control-plane-vpn.subnet.
+    if (config.vpn_subnet)
+      zoneSubnets.push({ zone: 'control-plane-vpn', subnet: config.vpn_subnet });
     // celilo's control plane. Mechanically like vpn_subnet, but `secure-mgmt` is a
     // HOSTING zone rather than a pure-client range: the management server (and any
     // management-plane module) lives there and must resolve internal names to an

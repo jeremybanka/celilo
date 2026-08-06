@@ -249,14 +249,31 @@ export const moduleBuilds = sqliteTable('module_builds', {
 });
 
 /**
- * Network zones type
- * - internal: Home network (192.168.0.0/24)
- * - dmz: Public-facing services in home lab (10.0.10.0/24)
- * - app: Internal application services (10.0.20.0/24)
- * - secure: Authentication and database services (10.0.30.0/24)
+ * Network zones — the DEFINED vocabulary, not the active set.
+ *
+ * A zone being listed here means celilo knows the name and will accept
+ * `network.<zone>.*` config for it. It does NOT mean the zone exists on a given
+ * fleet: per openspec/specs/progressive-zone-disclosure/spec.md, "deployable
+ * zones are those with a configured subnet", so a zone becomes REAL only when
+ * something declares `network.<zone>.subnet` — normally the module that supplies
+ * the network. Defining a zone here costs nothing and activates nothing.
+ *
+ * - internal: the semi-trusted LAN the management server sits on
+ * - dmz: public-facing services
+ * - app: internal application services
+ * - secure: authentication and database services
  * - secure-mgmt: celilo's own control plane (management server + management-plane
  *   modules). Outside the data-plane tier chain; reaches every tier by trust.
- * - external: Internet-hosted services (outside home network)
+ * - external: internet-hosted services — a cloud/VPS provider's network, NOT a
+ *   VPN. Addressed by the provider, which is why it is excluded from IPAM below.
+ * - control-plane-vpn: the ADMINISTRATIVE remote-access client subnet, activated
+ *   by the module that terminates the tunnel (`wireguard` writes
+ *   `network.control-plane-vpn.subnet`). Named for its purpose rather than its
+ *   technology because a fleet may run more than one VPN — a site-to-site link
+ *   or a user VPN is a different network with different trust, and `vpn` would
+ *   have been the wrong name to have to share. Distinct from `external` too:
+ *   that is someone else's cloud, this is a network the fleet's own firewall
+ *   holds a leg on and must translate for.
  */
 export const NETWORK_ZONES = [
   'internal',
@@ -265,6 +282,7 @@ export const NETWORK_ZONES = [
   'secure',
   'secure-mgmt',
   'external',
+  'control-plane-vpn',
 ] as const;
 
 /**
@@ -276,15 +294,36 @@ export const NETWORK_ZONES = [
 export type NetworkZone = (typeof NETWORK_ZONES)[number];
 
 /**
- * Zones an IP allocation or reservation can name: every NetworkZone except
- * `external`, whose systems are addressed by the provider, not by our IPAM.
+ * Zones an IP allocation or reservation can name: every NetworkZone whose
+ * addresses celilo hands out.
+ *
+ * Two are excluded, for the same underlying reason — somebody else is the
+ * address authority:
+ *   - `external`, whose systems are addressed by the cloud/VPS provider;
+ *   - `vpn`, whose client addresses are assigned by the module terminating the
+ *     tunnel. celilo allocating into that subnet would collide with the VPN
+ *     server's own assignments.
  *
  * Derived rather than hand-written for the same reason as NetworkZone above —
  * the previous hand-written union was copied into two column definitions and a
  * cast in machine-pool.ts, and the cast had already drifted (it was missing
  * `secure-mgmt`, and its comment claimed the only difference was `external`).
  */
-export type AllocatableZone = Exclude<NetworkZone, 'external'>;
+export type AllocatableZone = Exclude<NetworkZone, 'external' | 'control-plane-vpn'>;
+
+/** The zones whose addresses celilo hands out, as a runtime list. */
+export const ALLOCATABLE_ZONES: AllocatableZone[] = NETWORK_ZONES.filter(
+  (zone): zone is AllocatableZone => zone !== 'external' && zone !== 'control-plane-vpn',
+);
+
+/**
+ * Is this a zone celilo allocates addresses in? Use this rather than testing
+ * `zone !== 'external'` by hand — that check predates `vpn` and read as "the one
+ * externally-addressed zone" when there are now two.
+ */
+export function isAllocatableZone(zone: NetworkZone): zone is AllocatableZone {
+  return (ALLOCATABLE_ZONES as string[]).includes(zone);
+}
 
 /**
  * Container services table

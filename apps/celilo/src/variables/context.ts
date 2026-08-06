@@ -5,6 +5,7 @@ import type { DbClient } from '../db/client';
 import {
   capabilities,
   containerServices,
+  isAllocatableZone,
   machines,
   moduleConfigs,
   moduleInfrastructure,
@@ -391,7 +392,11 @@ export async function buildResolutionContext(
             .get();
           isProxmox = svc?.providerName === 'proxmox';
         }
-        if (isProxmox && zone !== 'external') {
+        // `isAllocatableZone`, not `zone !== 'external'`: that check was written
+        // when `external` was the only zone celilo does not address, and it
+        // silently became wrong the moment `vpn` joined it — a VPN client subnet
+        // is assigned by the tunnel module, so allocating into it would collide.
+        if (isProxmox && isAllocatableZone(zone)) {
           await db.transaction(async (tx) => {
             const existing = await getAllocation(moduleId, tx);
             const allocation = existing ?? (await allocateResources(moduleId, zone, tx));

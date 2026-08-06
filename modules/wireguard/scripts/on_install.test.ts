@@ -87,14 +87,16 @@ describe('wireguard on_install', () => {
     expect(exposed[0].protocol).toBe('UDP');
   });
 
-  test('records network.vpn.subnet so DNS and firewall share ONE declaration', async () => {
+  test('records network.control-plane-vpn.subnet so DNS and firewall share ONE declaration', async () => {
     const { run } = hostMock();
     const { firewall } = capableFirewall();
     const applySystemConfig = mock(() => {});
 
     await wireguardInstall({ config, firewall, logger: silentLogger(), run, applySystemConfig });
 
-    expect(applySystemConfig).toHaveBeenCalledWith(['network.vpn.subnet=10.255.255.0/24']);
+    expect(applySystemConfig).toHaveBeenCalledWith([
+      'network.control-plane-vpn.subnet=10.255.255.0/24',
+    ]);
   });
 
   test('never sends key material to the host — the rendered body carries none', async () => {

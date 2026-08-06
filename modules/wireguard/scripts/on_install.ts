@@ -9,7 +9,7 @@
  *      before touching anything. A provider that cannot (a consumer router with
  *      no ruleset to render) fails here, loudly, naming itself and the subnet.
  *   2. APPLY the tunnel, adopting existing keys and peers in place.
- *   3. RECORD `network.vpn.subnet`, so the firewall and the internal resolver
+ *   3. RECORD `network.control-plane-vpn.subnet`, so the firewall and the resolver
  *      consume one declaration rather than each learning of the VPN separately.
  *   4. EXPOSE the listen port and REGISTER the client subnet as a trusted
  *      source, so the reach is in the registry and every converge re-emits it.
@@ -48,7 +48,7 @@ export interface WireguardInstallDeps {
   firewall: FirewallCapability | undefined;
   logger: HookLogger;
   run?: Runner;
-  /** Records `network.vpn.subnet`; injected so the hook is testable. */
+  /** Records `network.control-plane-vpn.subnet`; injected so the hook is testable. */
   applySystemConfig?: (args: string[]) => void;
 }
 
@@ -56,9 +56,7 @@ function realApplySystemConfig(args: string[]): void {
   execFileSync('celilo', ['system', 'apply-config', ...args], { stdio: 'inherit' });
 }
 
-export async function wireguardInstall(
-  deps: WireguardInstallDeps,
-): Promise<{ success: boolean }> {
+export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ success: boolean }> {
   const {
     config,
     firewall,
@@ -148,8 +146,8 @@ export async function wireguardInstall(
 
   // 4. One declaration of the VPN's network, consumed by firewall trust and by
   // the internal resolver's split-horizon view.
-  applySystemConfig([`network.vpn.subnet=${config.client_subnet}`]);
-  logger.info(`wireguard: network.vpn.subnet = ${config.client_subnet}`);
+  applySystemConfig([`network.control-plane-vpn.subnet=${config.client_subnet}`]);
+  logger.info(`wireguard: network.control-plane-vpn.subnet = ${config.client_subnet}`);
 
   // 5. The listen port, exposed like any other service.
   const exposed = await trustedFirewall.exposeService({

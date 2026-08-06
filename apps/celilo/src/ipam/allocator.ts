@@ -9,16 +9,26 @@ import type { BunSQLiteDatabase } from 'drizzle-orm/bun-sqlite';
 import type { DbClient } from '../db/client';
 import { ipAllocations, ipReservations, systemConfig, vmidReservations } from '../db/schema';
 import type { NewIpAllocation, NewIpReservation, NewVmidReservation } from '../db/schema';
+import { ALLOCATABLE_ZONES, type AllocatableZone } from '../db/schema';
 import type * as schema from '../db/schema';
 import { generateIPsInSubnet, isIPInRange, isInSubnet, stripCIDR } from './subnet-parser';
 
 // Type that accepts both database client and transaction
 type DbOrTransaction = BunSQLiteDatabase<typeof schema> | DbClient;
 
-/** Zones that support IPAM auto-allocation of VMID and container IP */
-export type IpamZone = 'dmz' | 'app' | 'secure' | 'secure-mgmt' | 'internal';
+/**
+ * Zones that support IPAM auto-allocation of VMID and container IP.
+ *
+ * ALIASED to `AllocatableZone`, not hand-written. This was its own union
+ * (`'dmz' | 'app' | 'secure' | 'secure-mgmt' | 'internal'`) that happened to
+ * agree with `AllocatableZone` — a fourth hand-maintained copy of the zone list,
+ * in a repo where three earlier copies had already drifted and left comments
+ * saying so. Deriving means a zone celilo stops allocating for (as `vpn` is,
+ * since the tunnel module assigns client addresses) cannot be missed here.
+ */
+export type IpamZone = AllocatableZone;
 
-const IPAM_ZONES: IpamZone[] = ['internal', 'dmz', 'app', 'secure', 'secure-mgmt'];
+const IPAM_ZONES: IpamZone[] = ALLOCATABLE_ZONES;
 
 /**
  * Infer which zone an IP address belongs to by checking configured zone subnets.

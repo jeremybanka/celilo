@@ -260,7 +260,7 @@ export async function autoDeriveMachineConfig(
     upsertModuleConfig(db, moduleId, variable.name, derived);
     configured.push(variable.name);
 
-    // Handle per_selection follow-ups (e.g., zone_ip_* from zone list)
+    // Handle per_selection follow-ups (e.g., `zone.<zone>.ip` from the zone list)
     if (variable.options && variable.per_selection) {
       for (const selectedVal of derived.split(',')) {
         const followUpKey = variable.per_selection.key_pattern.replace('{value}', selectedVal);

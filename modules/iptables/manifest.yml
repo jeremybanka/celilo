@@ -42,6 +42,15 @@ variables:
       description: "Zones this firewall has interfaces on"
       source: user
       derive_from: "$machine:zones"
+      # MUST list every entry of NETWORK_ZONES (apps/celilo/src/db/schema.ts).
+      # This is a hand-maintained copy of that list, and it had already dropped
+      # `secure-mgmt` and `external` — so an operator could not declare, through
+      # the supported surface, that the firewall holds a leg on celilo's own
+      # control plane, which it does. That is the SECOND instance of this bug
+      # class: schema.ts carries a comment about a runtime copy dropping
+      # `secure-mgmt` and callers falling back to a wrong-but-valid zone.
+      # `test-integration/manifest/zone-options-cover-network-zones.test.ts`
+      # fails if the two lists diverge again.
       options:
         - value: dmz
           label: dmz
@@ -52,11 +61,30 @@ variables:
         - value: secure
           label: secure
           hint: Sensitive services
+        - value: secure-mgmt
+          label: secure-mgmt
+          hint: celilo's own control plane
         - value: internal
           label: internal
           hint: Home network
+        - value: external
+          label: external
+          hint: Cloud / VPS-hosted services
+        - value: control-plane-vpn
+          label: control-plane-vpn
+          hint: Administrative remote access (activated by the tunnel module)
       per_selection:
-        key_pattern: "zone_ip_{value}"
+        # `zone.{value}.ip`, not `zone_ip_{value}`: zone names are kebab-case, so
+        # concatenating them onto a snake_case prefix yields `zone_ip_secure-mgmt`
+        # — two conventions inside one identifier, and no way to tell where the
+        # prefix ends. This is the shape system config already uses
+        # (`network.secure-mgmt.subnet`): namespace, the zone VERBATIM as its own
+        # segment, then the attribute. Verbatim matters — normalising to
+        # `secure_mgmt` would create a second spelling of every zone name, which
+        # is the hand-maintained-duplicate failure this change spent its time
+        # removing. Trailing attribute so a second per-zone value (vlan, gateway)
+        # has somewhere to go.
+        key_pattern: "zone.{value}.ip"
         prompt: "Firewall IP on {label} ({hint}):"
         derive_from: "$machine:zone_ip"
 
