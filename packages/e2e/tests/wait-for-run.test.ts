@@ -50,6 +50,24 @@ function makeTempDb(): { dir: string; dbPath: string; cleanup: () => void } {
   };
 }
 
+/**
+ * Emit after a delay, with the handle registered so `afterEach` can cancel it.
+ *
+ * A bare `setTimeout` here is a trap on a loaded machine: if the timer is
+ * starved past the end of its own test, it fires after the temp dir has been
+ * removed and dies with `SQLiteError: unable to open database file` — reported
+ * against whichever test happens to be running at that moment, not the one that
+ * scheduled it. That misattribution sent a real investigation looking at an
+ * innocent test in a different `describe`.
+ */
+const pendingEmits: ReturnType<typeof setTimeout>[] = [];
+function emitLater(fn: () => void, ms: number): void {
+  pendingEmits.push(setTimeout(fn, ms));
+}
+function clearPendingEmits(): void {
+  for (const handle of pendingEmits.splice(0)) clearTimeout(handle);
+}
+
 describe('waitForRunCompletion (unit)', () => {
   let dbPath: string;
   let cleanup: () => void;
@@ -59,12 +77,15 @@ describe('waitForRunCompletion (unit)', () => {
     dbPath = t.dbPath;
     cleanup = t.cleanup;
   });
-  afterEach(() => cleanup());
+  afterEach(() => {
+    clearPendingEmits();
+    cleanup();
+  });
 
   it('returns completed result when e2e.run.completed.<runId> arrives', async () => {
     const runId = 'unit-run-1';
     // Emit the completion event after a short delay; helper polls 100ms.
-    setTimeout(() => {
+    emitLater(() => {
       const bus = openBus({ dbPath, events: NO_SCHEMAS });
       try {
         bus.emitRaw(`e2e.run.completed.${runId}`, {
@@ -96,7 +117,7 @@ describe('waitForRunCompletion (unit)', () => {
 
   it('returns failed result when e2e.run.failed.<runId> arrives', async () => {
     const runId = 'unit-run-2';
-    setTimeout(() => {
+    emitLater(() => {
       const bus = openBus({ dbPath, events: NO_SCHEMAS });
       try {
         bus.emitRaw(`e2e.run.failed.${runId}`, {
@@ -155,7 +176,7 @@ describe('waitForRunCompletion (unit)', () => {
     // helper still resolves events. If we ever shell out to event-bus
     // again, this fails.
     const runId = 'no-cli-on-path';
-    setTimeout(() => {
+    emitLater(() => {
       const bus = openBus({ dbPath, events: NO_SCHEMAS });
       try {
         bus.emitRaw(`e2e.run.completed.${runId}`, {
@@ -178,7 +199,7 @@ describe('waitForRunCompletion (unit)', () => {
         runId,
         busPath: dbPath,
         pollIntervalMs: 30,
-        timeoutMs: 2_000,
+        timeoutMs: 5_000,
       });
       expect(result.status).toBe('completed');
     } finally {
@@ -409,7 +430,7 @@ describe('emit ↔ wait round-trip via the package APIs', () => {
 
   it('emitRunCompleted lands where waitForRunCompletion looks', async () => {
     const runId = 'roundtrip-1';
-    setTimeout(() => {
+    emitLater(() => {
       emitRunCompleted({
         runId,
         total: 4,
@@ -433,7 +454,7 @@ describe('emit ↔ wait round-trip via the package APIs', () => {
 
   it('emitRunFailed lands where waitForRunCompletion looks', async () => {
     const runId = 'roundtrip-2';
-    setTimeout(() => {
+    emitLater(() => {
       emitRunFailed({ runId, durationMs: 100, error: 'kaboom' });
     }, 50);
 

@@ -108,8 +108,10 @@ test('a command parks on an unanswered interview, then resumes with an answer gi
       return r;
     });
 
-    // 1. It parks. Well past any plausible short timeout, still waiting.
-    await sleep(3000);
+    // 1. It parks. The sweep resolves in milliseconds if it does NOT park, so
+    //    any interval well past the 250ms bus poll proves the point — no reason
+    //    to hold a CI runner for seconds to say it.
+    await sleep(600);
     expect(settled).toBe(false);
 
     // 2. The question is on the bus, unanswered, and identifiable by event id.
@@ -155,7 +157,7 @@ test('events list-pending cannot see a parked interview — it reads a different
 
   try {
     const sweep = handleModuleUpdate([], { registry: registryUrl });
-    await sleep(2000);
+    await sleep(600);
 
     // The question is genuinely there...
     const queries = observer.recentEvents({ type: QUERY_TYPE });
