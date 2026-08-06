@@ -164,7 +164,21 @@ describe('technitium DNS pipeline', () => {
     await net.configureAcme();
 
     progress.done('network ready, modules configured');
-  }, 120_000);
+    // 300s, not 120s. This stage does more setup than any other suite's: the
+    // same startNetwork + deployFirewall({dmz,app}) that is ALL of
+    // iptables-deploy (budgeted 180s on its own), plus 3 publishModule, 4
+    // machine adds, 4 module imports, ~15 config/secret sets and configureAcme.
+    // At 120s it was the only multi-heavy-op setup stage in the repo under
+    // 300s; its two structural twins (caddy-route-lifecycle-*, knot
+    // split-horizon-views) both get 300s for the same four heavy ops.
+    //
+    // Blowing the budget did not read as a timeout. bun kills in-flight child
+    // processes when a test times out ("killed 1 dangling process"), so
+    // whichever `celilo module import` was running died with `exit 130`,
+    // stderr `canceled` — which looks exactly like a SIGINT nobody sent, and
+    // was chased as one across four runs. The import that dies varies with
+    // wall-clock, so the module named in the failure is meaningless.
+  }, 300_000);
 
   // Stage 1: Deploy infrastructure
   test('deploy infrastructure (namecheap, greenwave)', async () => {
