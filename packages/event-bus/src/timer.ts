@@ -51,20 +51,23 @@ export function emitDueTimerTicks(bus: Bus, now: number = Date.now()): string[] 
     const type = `timer.tick.${name}`;
     if (!bus.hasSubscriberMatching(type)) continue;
 
-    const last = bus.db
-      .query<{ last_emitted_at: number }, [string]>(
-        'SELECT last_emitted_at FROM timer_state WHERE interval = ?',
-      )
-      .get(name);
-    if (last && now - last.last_emitted_at < ms) continue;
+    // Claim the slot BEFORE emitting, in one statement. Read-then-emit-then-write
+    // let two dispatchers both see a tick as due and emit it twice — two distinct
+    // events, two deliveries, and a handler that genuinely runs twice per interval.
+    // Per-delivery claiming can't catch that: each duplicate event is legitimately
+    // its own delivery. The window is sub-millisecond, which is why it produced a
+    // rare mystery rather than an obvious one (#580). The conditional upsert makes
+    // the loser's `changes` 0, so only one dispatcher emits.
+    const claimed = bus.db.run(
+      `INSERT INTO timer_state (interval, last_emitted_at) VALUES (?, ?)
+       ON CONFLICT(interval) DO UPDATE SET last_emitted_at = excluded.last_emitted_at
+        WHERE excluded.last_emitted_at - timer_state.last_emitted_at >= ?`,
+      [name, now, ms],
+    );
+    if (claimed.changes === 0) continue;
 
     const payload: TimerTickPayload = { interval: name, scheduled_at: now };
     bus.emitRaw(type, payload, { emittedBy: 'dispatcher-timer' });
-    bus.db.run(
-      `INSERT INTO timer_state (interval, last_emitted_at) VALUES (?, ?)
-       ON CONFLICT(interval) DO UPDATE SET last_emitted_at = excluded.last_emitted_at`,
-      [name, now],
-    );
     emitted.push(type);
   }
   return emitted;

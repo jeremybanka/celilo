@@ -67,7 +67,13 @@ export function runDispatcher(
     haltOnRecovery: opts?.haltOnRecovery ?? DEFAULT_DISPATCHER.haltOnRecovery,
   };
 
+  assertSoleDispatcher(bus);
+
   const recovery = crashRecovery(bus, cfg);
+  // AFTER recovery, never before: crash recovery reads the dead dispatcher's
+  // heartbeat to decide whether to sweep stuck deliveries. Pruning first would
+  // make every crash look like a fresh start and strand the stuck rows.
+  pruneDeadHeartbeats(bus);
   if (recovery.recovered && cfg.haltOnRecovery) {
     throw new Error(
       `event-bus: dispatcher recovered from crash (${recovery.stuckCount} stuck deliveries reset). ` +
@@ -138,6 +144,53 @@ export function runDispatcher(
   };
 }
 
+/**
+ * Refuse to start when another dispatcher already holds this bus (#580).
+ *
+ * celilo-mgr ran two dispatchers for 40 days. The systemd unit could not have
+ * prevented it: the elder process was not in the unit's cgroup at all — it was
+ * started outside systemd and outlived a restart — so KillMode/Restart tuning
+ * has no reach. Exclusion has to live here, where every launch path passes,
+ * whether it came from systemd, launchd, cron, or a shell.
+ *
+ * Claiming a delivery is already safe under concurrency (see claimPending), so
+ * the duplicate did not double-execute deliveries. What it did do was burn a
+ * core polling, throw SQLITE_BUSY at every claim, and corrupt the single
+ * heartbeat row both processes were writing.
+ */
+function assertSoleDispatcher(bus: Bus): void {
+  const peers = bus
+    .liveDispatchers()
+    // Never mistake ourselves for a peer: a recycled pid could match a stale row.
+    .filter((d) => d.dispatcherId !== bus.dispatcherId && d.pid !== process.pid);
+  if (peers.length === 0) return;
+
+  const list = peers
+    .map((p) => `pid ${p.pid} (${p.dispatcherId}, up ${Math.round(p.startedAgoMs / 1000)}s)`)
+    .join(', ');
+  throw new Error(
+    `event-bus: another dispatcher is already running on this bus: ${list}. ` +
+      'Only one dispatcher may run per bus. Stop the other process ' +
+      `(\`kill ${peers[0]?.pid}\`) or check \`celilo events status\`, then retry.`,
+  );
+}
+
+/**
+ * Drop heartbeat rows whose process is gone. Rows are per-process now, so
+ * without this every restart leaks one and `dispatcherCount` counts corpses.
+ */
+function pruneDeadHeartbeats(bus: Bus): void {
+  const liveIds = new Set(bus.liveDispatchers().map((d) => d.dispatcherId));
+  liveIds.add(bus.dispatcherId);
+  const stale = bus.db
+    .query<{ dispatcher_id: string }, []>('SELECT dispatcher_id FROM dispatcher_heartbeat')
+    .all()
+    .filter((r) => !liveIds.has(r.dispatcher_id));
+  for (const row of stale) {
+    bus.db.run('DELETE FROM dispatcher_heartbeat WHERE dispatcher_id = ?', [row.dispatcher_id]);
+  }
+}
+
 function writeHeartbeat(bus: Bus, startedAt: number): void {
   const now = Date.now();
   // Refresh started_at AND version on conflict — not just last_heartbeat/pid.
@@ -168,8 +221,13 @@ function writeHeartbeat(bus: Bus, startedAt: number): void {
  */
 function claimPending(bus: Bus, n: number): ClaimRow[] {
   const now = Date.now();
-  // bun:sqlite supports transactions via .transaction(); using IMMEDIATE
-  // gates writers without blocking readers.
+  // IMMEDIATE, not the default DEFERRED. Deferred takes a read lock for the
+  // SELECT and then tries to UPGRADE at the first UPDATE, which is the classic
+  // SQLITE_BUSY_SNAPSHOT path — and busy_timeout does NOT retry an upgrade, so
+  // the whole tick throws. celilo-mgr's journal was full of "database is locked"
+  // from exactly this line while two dispatchers overlapped. IMMEDIATE takes the
+  // write lock up front, where busy_timeout does apply. The comment here claimed
+  // IMMEDIATE for a long time while the code did not (#580).
   const txn = bus.db.transaction(() => {
     const candidates = bus.db
       .query<{ event_id: number; subscriber_id: number }, [number, number]>(
@@ -206,7 +264,7 @@ function claimPending(bus: Bus, n: number): ClaimRow[] {
     }
     return claimed;
   });
-  return txn();
+  return txn.immediate();
 }
 
 async function runOne(bus: Bus, claim: ClaimRow): Promise<void> {

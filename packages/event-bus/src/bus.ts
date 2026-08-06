@@ -18,6 +18,7 @@ import type {
   DeliveryStatus,
   DispatcherOptions,
   EmitOptions,
+  LiveDispatcher,
   QueryOptions,
   RetentionOptions,
   SubscribeOptions,
@@ -57,6 +58,27 @@ const DEFAULT_RETENTION: Required<RetentionOptions> = {
 // dispatcher-currency detail wrong — ISS-0121).
 export const BUS_VERSION: string = pkg.version;
 
+/** How long an un-probeable (off-host) heartbeat still counts as live. */
+const REMOTE_HEARTBEAT_LIVE_MS = 120_000;
+
+export interface DispatcherHeartbeatRow {
+  dispatcher_id: string;
+  last_heartbeat: number;
+  started_at: number;
+  pid: number;
+  version: string | null;
+}
+
+/** Signal 0 tests existence without delivering. EPERM = alive but not ours. */
+export function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
 /**
  * The Bus is the entry point for everything. Holds the database
  * handle, the event registry, and runtime-only state (transient
@@ -95,7 +117,13 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
     applySchema(this.db);
     this.registry = opts.events;
     this.retention = { ...DEFAULT_RETENTION, ...(opts.retention ?? {}) };
-    this.dispatcherId = opts.dispatcherId ?? hostname();
+    // Per-PROCESS, not per-host. Two dispatchers on one box used to write the
+    // same `hostname()` row, so pid/started_at/version flip-flopped between them
+    // every tick: the row said whichever process wrote last, the duplicate was
+    // invisible without `ps`, and the doctor's started_at currency check (ISS-0121)
+    // read a coin flip. One row per process is what makes a duplicate countable
+    // (see liveDispatchers).
+    this.dispatcherId = opts.dispatcherId ?? `${hostname()}:${process.pid}`;
   }
 
   // --- emit -----------------------------------------------------------
@@ -628,6 +656,38 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
     return rows.map(rowToDelivery);
   }
 
+  /**
+   * Every dispatcher that still exists, newest heartbeat first.
+   *
+   * Liveness is decided by the PROCESS, not the heartbeat age: a dispatcher tick
+   * blocks for as long as its slowest handler runs (a 60s timeout means a 60s-old
+   * heartbeat on a perfectly healthy bus), so freshness alone would declare a busy
+   * dispatcher dead and wave a second one through. `kill(pid, 0)` is exact for
+   * same-host peers, which is the only shape that matters — the bus DB is a local
+   * SQLite file. An off-host row can't be probed, so it falls back to heartbeat age.
+   */
+  liveDispatchers(now: number = Date.now()): LiveDispatcher[] {
+    const host = hostname();
+    return this.db
+      .query<DispatcherHeartbeatRow, []>(
+        `SELECT dispatcher_id, last_heartbeat, started_at, pid, version
+           FROM dispatcher_heartbeat ORDER BY last_heartbeat DESC`,
+      )
+      .all()
+      .filter((row) => {
+        const sameHost = row.dispatcher_id.split(':')[0] === host;
+        if (!sameHost) return now - row.last_heartbeat < REMOTE_HEARTBEAT_LIVE_MS;
+        return isProcessAlive(row.pid);
+      })
+      .map((row) => ({
+        dispatcherId: row.dispatcher_id,
+        pid: row.pid,
+        version: row.version,
+        lastHeartbeatAgeMs: now - row.last_heartbeat,
+        startedAgoMs: now - row.started_at,
+      }));
+  }
+
   health(opts?: { staleHandlerMultiplier?: number }): BusHealth {
     const mult = opts?.staleHandlerMultiplier ?? 2;
     const now = Date.now();
@@ -636,6 +696,7 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
         'SELECT last_heartbeat FROM dispatcher_heartbeat ORDER BY last_heartbeat DESC LIMIT 1',
       )
       .get();
+    const live = this.liveDispatchers(now);
     const stuck = this.db
       .query<{ count: number }, [number]>(
         `SELECT COUNT(*) AS count FROM deliveries d
@@ -662,6 +723,9 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
       else if (lastHeartbeatAgeMs > 30_000) status = 'no_dispatcher';
       else if (stuck.count > 0) status = 'recovering';
     }
+    // Only override the healthy case: a stuck/recovering bus has a more urgent
+    // headline, and `dispatchers` below reports the duplicate either way.
+    if (status === 'healthy' && live.length > 1) status = 'duplicate_dispatcher';
 
     return {
       status,
@@ -669,6 +733,8 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
       stuckRunningCount: stuck.count,
       oldestPendingAgeMs:
         oldest?.next_attempt_at != null ? now - oldest.next_attempt_at : null,
+      dispatcherCount: live.length,
+      dispatchers: live,
     };
   }
 
