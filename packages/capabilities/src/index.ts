@@ -131,6 +131,7 @@ export type {
   RegisterRepoRequest,
   RegisterRepoResult,
 } from './source-forge';
+export { buildRunnerTokenRequest, describeRunnerScope } from './source-forge';
 export type {
   RegistryPublishCapability,
   MintScopedTokenRequest,
