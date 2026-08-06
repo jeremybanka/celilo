@@ -8,28 +8,135 @@
  * registered in `apps/celilo/src/hooks/capability-loader.ts`.
  *
  * openspec/specs/forgejo-runner/spec.md Decision 2. The forgejo-actions runner module's
- * `on_install` hook calls `issue_runner_token` to obtain a registration
- * token. Runner DEREGISTRATION on teardown is intentionally NOT here: Forgejo
- * exposes no REST/CLI path to delete a runner (only the web UI), so it belongs
- * in the runner module's own `on_uninstall` via web-UI automation — see
- * ISS-0110.
+ * `on_install` hook calls `issue_runner_token` to obtain a registration token.
+ *
+ * Runner DEREGISTRATION is still not here, but NOT for the reason previously
+ * documented: Forgejo 15 does expose `DELETE /{scope}/actions/runners/{id}` at
+ * all four scopes, so the "web UI only" claim that justified deferring it was
+ * simply wrong. Implementing `revoke_runner` is tracked in celilo#631.
  */
 
-/** Scope of a runner registration token / runner lookup. */
-export type SourceForgeScope = 'org' | 'repo';
+/**
+ * Scope of a runner registration token / runner lookup.
+ *
+ * These are Forgejo's four registration levels, and they form a tree, not a
+ * ladder: a runner is visible to a repo only from that repo's own scope, its
+ * OWNER's scope, or `instance`. Crucially `org` and `user` are SIBLINGS — an
+ * org-scoped runner is invisible to a user-namespace repo and vice versa,
+ * because a user is not "above" an org. Only `instance` covers both.
+ *
+ * That sibling relationship is the whole of celilo#627: a runner scoped to the
+ * `celilo` org could never claim jobs in `forgejo-admin/*`, and the run simply
+ * sat in `waiting` forever with no error anywhere.
+ */
+export type SourceForgeScope = 'instance' | 'org' | 'user' | 'repo';
 
 export interface IssueRunnerTokenRequest {
   /**
-   * Registration scope. `org` (default) issues a token valid for every repo
-   * in `owner`'s organization; `repo` scopes it to a single repository
-   * (tighter privilege). Decided default per openspec/specs/forgejo-runner/spec.md: `org`,
-   * so one pool serves every repo in the org (infra, lunacycle, …).
+   * Registration scope. `org` (the default, kept for backward compatibility)
+   * issues a token valid for every repo in `owner`'s organization. `user`
+   * covers every repo owned by the user `owner`. `repo` scopes to a single
+   * repository (tightest privilege). `instance` covers EVERY repo on the
+   * forge, at every owner — the only scope that spans orgs and users.
+   *
+   * Widening beyond `org` is a deliberate security decision, not a default:
+   * see openspec/specs/forgejo-runner/spec.md, which specifies `org` as
+   * "least-privilege beyond global".
    */
   scope?: SourceForgeScope;
-  /** Organization name (scope `org`) or repository owner (scope `repo`). */
-  owner: string;
-  /** Repository name. Required for `repo` scope; ignored for `org`. */
+  /**
+   * Organization name (`org`), user login (`user`), or repository owner
+   * (`repo`). Required for all three. MUST be omitted for `instance`, which
+   * has no owner — passing one is rejected rather than ignored, so a caller
+   * that believes it is scoping to an owner never silently gets the whole
+   * forge.
+   */
+  owner?: string;
+  /** Repository name. Required for `repo` scope; rejected for every other. */
   repo?: string;
+}
+
+/** The scopes a runner module may be configured with, for runtime validation. */
+const SOURCE_FORGE_SCOPES: readonly SourceForgeScope[] = ['instance', 'org', 'user', 'repo'];
+
+/**
+ * Turn a runner module's scope configuration into a validated
+ * `IssueRunnerTokenRequest`.
+ *
+ * This lives here rather than in either runner module because `forgejo-runner`
+ * and `forgejo-builder` configure registration identically and have already
+ * drifted once; a scope rule enforced in one and not the other is a runner that
+ * registers at the wrong level, which fails as an eternally-`waiting` job
+ * rather than an error (celilo#627).
+ *
+ * Module config is operator-supplied data crossing into the system, so it is
+ * validated at the boundary (Rule 3.7) — the manifest `pattern` constrains the
+ * shape of each field, but only this can enforce the relationships BETWEEN
+ * them (owner required here, forbidden there).
+ */
+export function buildRunnerTokenRequest(input: {
+  /** Raw `runner_scope` from module config. */
+  scope: string;
+  /** Raw `runner_owner`; empty string is treated as absent. */
+  owner?: string;
+  /** Raw `runner_repo`; empty string is treated as absent. */
+  repo?: string;
+}): IssueRunnerTokenRequest {
+  const scope = input.scope as SourceForgeScope;
+  if (!SOURCE_FORGE_SCOPES.includes(scope)) {
+    throw new Error(
+      `runner_scope must be one of ${SOURCE_FORGE_SCOPES.join(', ')} — got "${input.scope}"`,
+    );
+  }
+
+  // Treat "" as absent: manifest defaults supply empty strings for fields that
+  // only some scopes use, and an empty owner must not read as a real one.
+  const owner = input.owner?.trim() || undefined;
+  const repo = input.repo?.trim() || undefined;
+
+  if (scope === 'instance') {
+    if (owner) {
+      throw new Error(
+        `runner_scope 'instance' covers every repo on the forge and takes no runner_owner (got "${owner}") — set runner_scope to 'org' or 'user' to scope to "${owner}"`,
+      );
+    }
+    if (repo) {
+      throw new Error(`runner_scope 'instance' takes no runner_repo (got "${repo}")`);
+    }
+    return { scope };
+  }
+
+  if (!owner) {
+    throw new Error(`runner_scope '${scope}' requires runner_owner`);
+  }
+
+  if (scope === 'repo') {
+    if (!repo) {
+      throw new Error("runner_scope 'repo' requires runner_repo");
+    }
+    return { scope, owner, repo };
+  }
+
+  if (repo) {
+    throw new Error(
+      `runner_scope '${scope}' takes no runner_repo (got "${repo}") — use runner_scope 'repo' to scope to a single repository`,
+    );
+  }
+  return { scope, owner };
+}
+
+/** Human-readable description of what a request will cover, for hook logs. */
+export function describeRunnerScope(request: IssueRunnerTokenRequest): string {
+  switch (request.scope ?? 'org') {
+    case 'instance':
+      return 'the whole forge (every repo, every owner)';
+    case 'user':
+      return `every repo owned by user '${request.owner}'`;
+    case 'repo':
+      return `the single repo '${request.owner}/${request.repo}'`;
+    default:
+      return `every repo in org '${request.owner}'`;
+  }
 }
 
 export interface IssueRunnerTokenResult {
