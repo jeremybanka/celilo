@@ -76,9 +76,9 @@ export function createAuthentikIdp(deps: CreateAuthentikIdpDeps): IdpCapability 
   }
 
   async function ensureGroupsScopeMapping(): Promise<string> {
-    const data = (await authentikApiJson(
-      '/api/v3/propertymappings/scope/?scope_name=groups',
-    )) as { results: Array<{ pk: string }> };
+    const data = (await authentikApiJson('/api/v3/propertymappings/scope/?scope_name=groups')) as {
+      results: Array<{ pk: string }>;
+    };
     if (data.results.length > 0) return data.results[0].pk;
 
     const mapping = (await authentikApiJson('/api/v3/propertymappings/scope/', {
@@ -273,9 +273,7 @@ export function createAuthentikIdp(deps: CreateAuthentikIdpDeps): IdpCapability 
           });
           if (!resp.ok && resp.status !== 400) {
             const body = await resp.text();
-            throw new Error(
-              `Failed to add user to group ${groupName}: ${resp.status} ${body}`,
-            );
+            throw new Error(`Failed to add user to group ${groupName}: ${resp.status} ${body}`);
           }
         }
 

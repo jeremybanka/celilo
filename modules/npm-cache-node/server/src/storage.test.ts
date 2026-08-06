@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { computeIntegrity, TarballStore } from './storage';
+import { TarballStore, computeIntegrity } from './storage';
 
 let dataDir: string;
 let store: TarballStore;
@@ -101,9 +101,7 @@ describe('TarballStore', () => {
     expect(meta.versions['0.5.0'].upstream_url).toContain('0.5.0.tgz');
     expect(meta.versions['0.5.0'].size).toBe(1);
     expect(meta.versions['0.5.0'].integrity).toMatch(/^sha512-/);
-    expect(meta.versions['0.5.0'].fetched_at).toMatch(
-      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/,
-    );
+    expect(meta.versions['0.5.0'].fetched_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/);
   });
 
   test('readMetadata for an uncached package returns empty', async () => {
@@ -187,9 +185,7 @@ describe('computeIntegrity', () => {
   });
 
   test('different bytes produce different integrity', () => {
-    expect(computeIntegrity(new Uint8Array([1]))).not.toBe(
-      computeIntegrity(new Uint8Array([2])),
-    );
+    expect(computeIntegrity(new Uint8Array([1]))).not.toBe(computeIntegrity(new Uint8Array([2])));
   });
 
   test('same bytes produce same integrity (deterministic)', () => {

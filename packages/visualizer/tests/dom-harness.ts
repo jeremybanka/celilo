@@ -46,9 +46,9 @@ function fakeContext(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
     fillRect: draw,
     strokeRect: draw,
     clearRect: noop,
-    fillText: (t: string, ...rest: unknown[]) => {
+    fillText: (t: string) => {
       filledText.push(String(t));
-      return draw(t, ...rest);
+      return draw();
     },
     strokeText: draw,
     putImageData: draw,

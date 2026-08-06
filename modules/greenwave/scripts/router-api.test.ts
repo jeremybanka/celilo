@@ -11,6 +11,13 @@ import {
   routerLogout,
 } from './router-api';
 
+// `find` is typed as possibly-undefined; in these assertions an absent call IS
+// the failure, so surface it as one instead of a non-null assertion.
+function must<T>(value: T | undefined, what: string): T {
+  if (value === undefined) throw new Error(`expected ${what}, but it was never made`);
+  return value;
+}
+
 describe('extractParam', () => {
   test('returns value when parameter exists', () => {
     const data = {
@@ -142,7 +149,10 @@ describe('buildAddPortForwardBody', () => {
       protocol: 'TCP',
       description: 'Hello World! / port@80',
     });
-    const descField = body.split('&').find((p) => p.startsWith('Description='))!;
+    const descField = must(
+      body.split('&').find((p) => p.startsWith('Description=')),
+      'a Description= field',
+    );
     expect(descField).toBe('Description=Hello_World____port_80');
   });
 
@@ -189,18 +199,14 @@ describe('routerLogin', () => {
   });
 
   test('maps HTTP 444 to "invalid credentials"', async () => {
-    const { fetch } = createMockFetcher([
-      { match: '/cgi/cgi_action', status: 444 },
-    ]);
+    const { fetch } = createMockFetcher([{ match: '/cgi/cgi_action', status: 444 }]);
     await expect(routerLogin('192.168.0.1', 'admin', 'pw', fetch)).rejects.toThrow(
       /invalid credentials.*HTTP 444/,
     );
   });
 
   test('throws on other non-2xx responses', async () => {
-    const { fetch } = createMockFetcher([
-      { match: '/cgi/cgi_action', status: 500 },
-    ]);
+    const { fetch } = createMockFetcher([{ match: '/cgi/cgi_action', status: 500 }]);
     await expect(routerLogin('192.168.0.1', 'admin', 'pw', fetch)).rejects.toThrow(/HTTP 500/);
   });
 });
@@ -272,9 +278,7 @@ describe('listPortForwards', () => {
 
 describe('addPortForward', () => {
   test('POSTs the ordered body with X-Requested-With header', async () => {
-    const { fetch, calls } = createMockFetcher([
-      { match: 'cgi_set', body: { Result: 'OK' } },
-    ]);
+    const { fetch, calls } = createMockFetcher([{ match: 'cgi_set', body: { Result: 'OK' } }]);
     const session = { baseUrl: 'https://router', sessionId: 's', fetchImpl: fetch };
 
     await addPortForward(session, {

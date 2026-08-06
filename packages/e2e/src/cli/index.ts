@@ -333,6 +333,7 @@ switch (command) {
     }
     console.log(`\n${tests.length} tests. Run all: cele2e run --all`);
     process.exit(0);
+    break;
   }
 
   case 'up': {
@@ -350,15 +351,18 @@ switch (command) {
       throw err;
     }
     runScript('e2e-up', args);
+    break;
   }
 
   case 'down':
     // Tearing the network down frees the (possibly kept) lock.
     clearLock();
     runScript('e2e-down', args, { E2E_TEST_DIR: stateDir });
+    break;
 
   case 'shell':
     runScript('e2e-shell', args);
+    break;
 
   case 'release': {
     // Free a lock left by `--keep`/`up` (a `kept` stack) so the next run can
@@ -366,6 +370,7 @@ switch (command) {
     const had = clearLock();
     console.log(had ? 'Released the e2e run-lock.' : 'No e2e run-lock held.');
     process.exit(0);
+    break;
   }
 
   case 'status': {
@@ -394,18 +399,20 @@ switch (command) {
         console.log(`  Project:  ${data.projectName}`);
         console.log(`  Test:     ${data.testFile}`);
         console.log(`  Created:  ${data.createdAt}`);
-        console.log(`  Reuse:    cele2e run --reuse`);
-        console.log(`  Tear down: cele2e down`);
+        console.log('  Reuse:    cele2e run --reuse');
+        console.log('  Tear down: cele2e down');
         console.log('');
       } catch {
         /* ignore parse errors */
       }
     }
     runScript('e2e-status', args, projectName ? { CELILO_E2E_PROJECT: projectName } : undefined);
+    break;
   }
 
   case 'load':
     runScript('e2e-load', args);
+    break;
 
   case 'build-infra': {
     const save = args.includes('--save');

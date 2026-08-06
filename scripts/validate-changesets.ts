@@ -71,14 +71,12 @@ function main(): void {
       ok = false;
       const base = file.slice(file.lastIndexOf('/') + 1);
       console.error(
-        `✗ ${base} names non-publishable package(s): ${invalid.join(', ')}\n` +
-          `  A changeset may only bump non-private @celilo/* workspace packages. ` +
-          `Fix the name, or use \`bunx changeset --empty\` for a no-release change.`,
+        `✗ ${base} names non-publishable package(s): ${invalid.join(', ')}\n  A changeset may only bump non-private @celilo/* workspace packages. Fix the name, or use \`bunx changeset --empty\` for a no-release change.`,
       );
     }
   }
   if (!ok) {
-    console.error('\nKnown publishable packages: ' + [...names].filter(Boolean).sort().join(', '));
+    console.error(`\nKnown publishable packages: ${[...names].filter(Boolean).sort().join(', ')}`);
     process.exit(1);
   }
   console.log('✓ all changesets name publishable packages');

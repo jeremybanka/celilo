@@ -74,8 +74,7 @@ describe('caddy with direct internet (fw-main on isp-external)', () => {
     progress('verifying ACME certificate', 'ACME certificate issued');
     await net.waitFor(
       async () => {
-        const result = await net.exec('caddy',
-          'find /var/lib/caddy -name "*.crt" 2>/dev/null');
+        const result = await net.exec('caddy', 'find /var/lib/caddy -name "*.crt" 2>/dev/null');
         return result.stdout.trim().length > 0;
       },
       60_000,
@@ -86,8 +85,10 @@ describe('caddy with direct internet (fw-main on isp-external)', () => {
     progress('verifying HTTPS from internet', 'HTTPS serves correctly');
     await net.waitFor(
       async () => {
-        const result = await net.exec('fw-ext',
-          'curl -sf --max-time 5 --cacert /usr/local/share/ca-certificates/pebble-acme-root.crt https://www.iamtheinternet.org 2>&1');
+        const result = await net.exec(
+          'fw-ext',
+          'curl -sf --max-time 5 --cacert /usr/local/share/ca-certificates/pebble-acme-root.crt https://www.iamtheinternet.org 2>&1',
+        );
         return result.stdout.includes('Caddy reverse proxy is running');
       },
       30_000,

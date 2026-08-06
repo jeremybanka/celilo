@@ -49,10 +49,7 @@ export async function drainOnce(
  *
  * On startup, runs the crash-recovery sweep (see crashRecovery below).
  */
-export function runDispatcher(
-  bus: Bus,
-  opts?: DispatcherOptions,
-): { stop: () => Promise<void> } {
+export function runDispatcher(bus: Bus, opts?: DispatcherOptions): { stop: () => Promise<void> } {
   // Coalesce per-field rather than spread: a caller that passes an explicit
   // `undefined` (e.g. `celilo events run` with no --concurrency flag) would
   // otherwise OVERWRITE the default with undefined, and `claimPending(bus,
@@ -76,8 +73,7 @@ export function runDispatcher(
   pruneDeadHeartbeats(bus);
   if (recovery.recovered && cfg.haltOnRecovery) {
     throw new Error(
-      `event-bus: dispatcher recovered from crash (${recovery.stuckCount} stuck deliveries reset). ` +
-        `haltOnRecovery is true — refusing to start. Run \`event-bus resume\` to acknowledge.`,
+      `event-bus: dispatcher recovered from crash (${recovery.stuckCount} stuck deliveries reset). haltOnRecovery is true — refusing to start. Run \`event-bus resume\` to acknowledge.`,
     );
   }
 
@@ -94,10 +90,7 @@ export function runDispatcher(
 
   // Run retention infrequently — every Nth idle tick — so it doesn't
   // dominate the loop on a busy bus. 1 sweep per ~5 minutes by default.
-  const RETENTION_TICK_INTERVAL = Math.max(
-    1,
-    Math.floor((5 * 60 * 1000) / cfg.pollIntervalMs),
-  );
+  const RETENTION_TICK_INTERVAL = Math.max(1, Math.floor((5 * 60 * 1000) / cfg.pollIntervalMs));
   let tick = 0;
 
   const loop = (async () => {
@@ -110,7 +103,7 @@ export function runDispatcher(
         try {
           emitDueTimerTicks(bus);
         } catch (err) {
-          console.error(`[event-bus dispatcher] timer emission failed:`, err);
+          console.error('[event-bus dispatcher] timer emission failed:', err);
         }
         const claims = claimPending(bus, cfg.concurrency);
         if (claims.length > 0) {
@@ -124,11 +117,11 @@ export function runDispatcher(
           try {
             retentionSweep(bus);
           } catch (err) {
-            console.error(`[event-bus dispatcher] retention sweep failed:`, err);
+            console.error('[event-bus dispatcher] retention sweep failed:', err);
           }
         }
       } catch (err) {
-        console.error(`[event-bus dispatcher] loop error:`, err);
+        console.error('[event-bus dispatcher] loop error:', err);
         await sleep(cfg.pollIntervalMs);
       }
     }
@@ -169,9 +162,7 @@ function assertSoleDispatcher(bus: Bus): void {
     .map((p) => `pid ${p.pid} (${p.dispatcherId}, up ${Math.round(p.startedAgoMs / 1000)}s)`)
     .join(', ');
   throw new Error(
-    `event-bus: another dispatcher is already running on this bus: ${list}. ` +
-      'Only one dispatcher may run per bus. Stop the other process ' +
-      `(\`kill ${peers[0]?.pid}\`) or check \`celilo events status\`, then retry.`,
+    `event-bus: another dispatcher is already running on this bus: ${list}. Only one dispatcher may run per bus. Stop the other process (\`kill ${peers[0]?.pid}\`) or check \`celilo events status\`, then retry.`,
   );
 }
 
@@ -360,14 +351,7 @@ async function runOne(bus: Bus, claim: ClaimRow): Promise<void> {
     bus.markSucceeded(id);
     return;
   }
-  handleFailure(
-    bus,
-    id,
-    claim,
-    new Error(`handler exited with code ${exitCode}`),
-    log,
-    output,
-  );
+  handleFailure(bus, id, claim, new Error(`handler exited with code ${exitCode}`), log, output);
 }
 
 function handleFailure(
@@ -534,4 +518,3 @@ async function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
     );
   });
 }
-

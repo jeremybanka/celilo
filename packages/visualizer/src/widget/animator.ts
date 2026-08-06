@@ -186,11 +186,11 @@ export class Animator {
       if (arr) arr.push(e);
       else byCycle.set(e.cycle, [e]);
     }
-    const ids = [...byCycle.keys()].sort(
-      (a, b) => byCycle.get(a)![0].t - byCycle.get(b)![0].t || a - b,
+    const ordered = [...byCycle.entries()].sort(
+      ([aId, aEvents], [bId, bEvents]) => aEvents[0].t - bEvents[0].t || aId - bId,
     );
-    const stagger = Math.max(1, Math.floor(120 / Math.max(1, ids.length)));
-    const lanes = ids.map((id, i) => this.makeLane(byCycle.get(id)!, i * stagger));
+    const stagger = Math.max(1, Math.floor(120 / Math.max(1, ordered.length)));
+    const lanes = ordered.map(([, cycleEvents], i) => this.makeLane(cycleEvents, i * stagger));
     const total = events.length;
     let frameNo = 0;
     const frame = (): void => {

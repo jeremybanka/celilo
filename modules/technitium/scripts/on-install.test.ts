@@ -2,8 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import type { DeployedSystem } from '@celilo/capabilities';
 import { createSilentLogger } from '@celilo/capabilities';
 import type { DhcpServerCapability } from '@celilo/capabilities';
-import { technitiumOnInstall } from './on-install';
 import type { TechnitiumConfig } from '../celilo/types';
+import { technitiumOnInstall } from './on-install';
 
 const baseConfig = {
   hostname: 'dns',
@@ -51,19 +51,24 @@ describe('technitiumOnInstall', () => {
 
     await technitiumOnInstall({ config: baseConfig, systems: [], logger, capabilities: {} });
 
-    expect(logger.messages.some((m) => m.level === 'warn' && m.message.includes('No deployed system found'))).toBe(
-      true,
-    );
+    expect(
+      logger.messages.some(
+        (m) => m.level === 'warn' && m.message.includes('No deployed system found'),
+      ),
+    ).toBe(true);
   });
 
   test('info-logs and exits when dhcp_server missing', async () => {
     const logger = createSilentLogger();
 
-    await technitiumOnInstall({ config: baseConfig, systems: baseSystems, logger, capabilities: {} });
+    await technitiumOnInstall({
+      config: baseConfig,
+      systems: baseSystems,
+      logger,
+      capabilities: {},
+    });
 
-    expect(logger.messages.some((m) => m.message.includes('No dhcp_server capability'))).toBe(
-      true,
-    );
+    expect(logger.messages.some((m) => m.message.includes('No dhcp_server capability'))).toBe(true);
   });
 
   test('uses the deployed system ipv4_address', async () => {
@@ -90,9 +95,9 @@ describe('technitiumOnInstall', () => {
       capabilities: { dhcp_server: dhcp },
     });
 
-    expect(logger.messages.some((m) => m.message.includes('Previous DHCP DNS servers: 192.168.0.1'))).toBe(
-      true,
-    );
+    expect(
+      logger.messages.some((m) => m.message.includes('Previous DHCP DNS servers: 192.168.0.1')),
+    ).toBe(true);
   });
 
   test('sets search domain to domain', async () => {

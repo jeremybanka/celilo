@@ -74,12 +74,7 @@ export async function aptRepoSetup(deps: AptRepoSetupDeps): Promise<void> {
   );
 }
 
-export default defineHook<
-  CeliloAptRepoConfig,
-  ['public_web', 'dns_registrar'],
-  [],
-  'on_install'
->({
+export default defineHook<CeliloAptRepoConfig, ['public_web', 'dns_registrar'], [], 'on_install'>({
   hook: 'on_install',
   requires: ['public_web', 'dns_registrar'],
   optional: [],

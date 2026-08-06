@@ -109,7 +109,9 @@ export const OBSERVER_PLACEMENTS: Record<Exclude<Vantage, 'management'>, Observe
 /** The placement for an injectable vantage; throws for `management` (not injectable). */
 export function observerPlacement(vantage: Vantage): ObserverPlacement {
   if (vantage === 'management') {
-    throw new Error('management has no observer placement — it reuses the real management container.');
+    throw new Error(
+      'management has no observer placement — it reuses the real management container.',
+    );
   }
   return OBSERVER_PLACEMENTS[vantage];
 }
@@ -209,7 +211,10 @@ export function createObserverTransport(handle: NetworkHandle): ProbeTransport {
         `timeout 4 bash -c 'exec 3<>/dev/tcp/${opts.host}/${opts.port}'`,
         8_000,
       );
-      return { connected: res.exitCode === 0, detail: res.exitCode === 0 ? undefined : 'connect failed/timed out' };
+      return {
+        connected: res.exitCode === 0,
+        detail: res.exitCode === 0 ? undefined : 'connect failed/timed out',
+      };
     },
 
     async ping(opts) {
@@ -223,8 +228,7 @@ export function createObserverTransport(handle: NetworkHandle): ProbeTransport {
       const { host, port } = hostPort(opts.url);
       const certRes = await handle.exec(
         c,
-        `echo | openssl s_client -connect ${host}:${port} -servername ${host} 2>/dev/null | ` +
-          'openssl x509 -noout -subject -issuer -ext subjectAltName',
+        `echo | openssl s_client -connect ${host}:${port} -servername ${host} 2>/dev/null | openssl x509 -noout -subject -issuer -ext subjectAltName`,
         10_000,
       );
       // -k gathers the status even for an untrusted chain; the cert is reported truthfully
@@ -249,7 +253,10 @@ export function createObserverTransport(handle: NetworkHandle): ProbeTransport {
       const hosts = await handle.exec(c, `grep -F ${opts.name} /etc/hosts`, 5_000);
       return {
         resolvConf: resolv.stdout.trim(),
-        hostsLines: hosts.stdout.split('\n').map((l) => l.trim()).filter(Boolean),
+        hostsLines: hosts.stdout
+          .split('\n')
+          .map((l) => l.trim())
+          .filter(Boolean),
       };
     },
   };

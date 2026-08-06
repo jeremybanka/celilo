@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { network, progress, ZONE_GATEWAYS, type NetworkHandle } from '@celilo/e2e';
+import { type NetworkHandle, ZONE_GATEWAYS, network, progress } from '@celilo/e2e';
 
 describe('e2e smoke test', () => {
   let net: NetworkHandle;
@@ -9,10 +9,7 @@ describe('e2e smoke test', () => {
   });
 
   test('starts the network and verifies basic connectivity', async () => {
-    net = await network()
-      .dmz({ caddy: '10.226.10.10' })
-      .withRoutingVerification()
-      .start();
+    net = await network().dmz({ caddy: '10.226.10.10' }).withRoutingVerification().start();
 
     // Management can reach fw-main
     progress('pinging fw-main from management', 'fw-main reachable');

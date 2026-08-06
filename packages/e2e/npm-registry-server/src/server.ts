@@ -16,7 +16,7 @@
  * different staging directory in tests.
  */
 
-import { indexTarballs, loadTarballsFromDir, type TarballMeta } from './packument';
+import { type TarballMeta, indexTarballs, loadTarballsFromDir } from './packument';
 import { buildPackument } from './packument';
 
 interface ServerOptions {

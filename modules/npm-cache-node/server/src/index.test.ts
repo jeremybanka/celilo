@@ -14,11 +14,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startServer } from './index';
-import {
-  type UpstreamClient,
-  UpstreamNotFoundError,
-  UpstreamUnavailableError,
-} from './upstream';
+import { type UpstreamClient, UpstreamNotFoundError, UpstreamUnavailableError } from './upstream';
 
 class MockUpstream implements UpstreamClient {
   packumentFetches: string[] = [];
@@ -59,7 +55,10 @@ let baseUrl: string;
 const PUBLISH_TOKEN = 'test-publish-token';
 
 const TARBALL_BYTES = new Uint8Array([
-  0x1f, 0x8b, 0x08, 0x00, // gzip magic + flags (just so it "looks" like a tarball)
+  0x1f,
+  0x8b,
+  0x08,
+  0x00, // gzip magic + flags (just so it "looks" like a tarball)
   ...Array.from({ length: 64 }, (_, i) => i),
 ]);
 // Compute integrity once for the test sample.
@@ -88,10 +87,7 @@ beforeEach(async () => {
   dataDir = await mkdtemp(join(tmpdir(), 'npm-cache-srv-'));
   upstream = new MockUpstream();
   upstream.packuments.set('@celilo/cli', SAMPLE_PACKUMENT);
-  upstream.tarballs.set(
-    'https://upstream.example/@celilo/cli/-/cli-0.5.0.tgz',
-    TARBALL_BYTES,
-  );
+  upstream.tarballs.set('https://upstream.example/@celilo/cli/-/cli-0.5.0.tgz', TARBALL_BYTES);
 
   server = startServer({
     dataDir,

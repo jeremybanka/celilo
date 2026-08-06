@@ -280,7 +280,9 @@ Bun.serve({
 
     // Verified endpoints on the real daemon.
     if (url.pathname === '/api/v1/check') {
-      return req.method === 'GET' ? new Response(null, { status: 200 }) : new Response(null, { status: 405 });
+      return req.method === 'GET'
+        ? new Response(null, { status: 200 })
+        : new Response(null, { status: 405 });
     }
     if (url.pathname === '/api/v1/events') {
       return new Response('', { status: 200, headers: { 'content-type': 'text/event-stream' } });

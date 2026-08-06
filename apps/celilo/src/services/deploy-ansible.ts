@@ -22,7 +22,6 @@ export interface AnsibleResult {
  * Parse raw Ansible output lines into concise human-readable status.
  * Returns null for lines that should be suppressed (decorative separators, etc.)
  */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: intentionally stripping ANSI escape codes
 const ANSI_ESCAPE = /\x1b\[[0-9;]*m/g;
 
 /**

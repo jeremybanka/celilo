@@ -3,17 +3,19 @@ import { createMockRunner, createSilentLogger } from '@celilo/capabilities';
 import { bootstrapAccounts } from './bootstrap';
 
 const ACCOUNTS = { 'example.com': 'theglo18@example.com:7822' };
-const KEY_WORKS = { match: 'celilo-key-ok', result: { ok: true, stdout: 'celilo-key-ok', stderr: '' } };
-const KEY_FAILS = { match: 'celilo-key-ok', result: { ok: false, stdout: '', stderr: 'Permission denied' } };
+const KEY_WORKS = {
+  match: 'celilo-key-ok',
+  result: { ok: true, stdout: 'celilo-key-ok', stderr: '' },
+};
+const KEY_FAILS = {
+  match: 'celilo-key-ok',
+  result: { ok: false, stdout: '', stderr: 'Permission denied' },
+};
 const COPY_ID_OK = { match: 'ssh-copy-id', result: { ok: true, stdout: '', stderr: '' } };
 
 describe('bootstrapAccounts', () => {
   test('installs the key with the password, verifies it, and discards the password', () => {
-    const runner = createMockRunner([
-      { ...KEY_FAILS, once: true },
-      COPY_ID_OK,
-      KEY_WORKS,
-    ]);
+    const runner = createMockRunner([{ ...KEY_FAILS, once: true }, COPY_ID_OK, KEY_WORKS]);
     const out = bootstrapAccounts({
       accounts: ACCOUNTS,
       pendingPasswords: { 'example.com': 'hunter2' },

@@ -56,9 +56,7 @@ function realApplySystemConfig(args: string[]): void {
   execFileSync('celilo', ['system', 'apply-config', ...args], { stdio: 'inherit' });
 }
 
-export async function wireguardInstall(
-  deps: WireguardInstallDeps,
-): Promise<{ success: boolean }> {
+export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ success: boolean }> {
   const {
     config,
     firewall,

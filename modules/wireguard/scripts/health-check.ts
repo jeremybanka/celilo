@@ -14,12 +14,7 @@
  */
 
 import { defineHook, execRunner, runAppCommand } from '@celilo/capabilities';
-import type {
-  HealthCheckItem,
-  HealthCheckOutput,
-  HookLogger,
-  Runner,
-} from '@celilo/capabilities';
+import type { HealthCheckItem, HealthCheckOutput, HookLogger, Runner } from '@celilo/capabilities';
 import type { WireguardConfig } from '../celilo/types';
 import { type WireguardPeer, parsePeerPublicKeys } from './wireguard-config';
 
@@ -31,9 +26,7 @@ export interface WireguardHealthDeps {
   run?: Runner;
 }
 
-export async function wireguardHealthCheck(
-  deps: WireguardHealthDeps,
-): Promise<HealthCheckOutput> {
+export async function wireguardHealthCheck(deps: WireguardHealthDeps): Promise<HealthCheckOutput> {
   const { config, logger, run = execRunner } = deps;
   const target = { ipv4_address: config.host_ip };
   const opts = { timeoutMs: SSH_TIMEOUT_MS };

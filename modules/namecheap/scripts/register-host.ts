@@ -8,12 +8,7 @@
  */
 
 import { MissingProviderInputError, defineCapabilityFunction } from '@celilo/capabilities';
-import type {
-  DnsRegistrarCapability,
-  Fetcher,
-  HookLogger,
-  HookResult,
-} from '@celilo/capabilities';
+import type { DnsRegistrarCapability, Fetcher, HookLogger, HookResult } from '@celilo/capabilities';
 import type { NamecheapConfig } from '../celilo/types';
 import { DDNS_ENDPOINT, parseDdnsPasswords, sendDdnsUpdate, splitFqdn } from './ddns-core';
 
@@ -30,9 +25,7 @@ export interface CreateNamecheapDeps {
   logger: HookLogger;
 }
 
-export function createNamecheapRegistrar(
-  deps: CreateNamecheapDeps,
-): DnsRegistrarCapability {
+export function createNamecheapRegistrar(deps: CreateNamecheapDeps): DnsRegistrarCapability {
   const { fetchImpl, endpoint, domains, passwords, logger } = deps;
 
   return {
@@ -83,14 +76,7 @@ export function createNamecheapRegistrar(
       if (!result.ok) {
         let errorMsg = `Dynamic DNS update failed: ${result.error}`;
         if (result.isRecordNotFound) {
-          errorMsg +=
-            `\n\n` +
-            `The A record for "${fqdn}" does not exist in Namecheap's Dynamic DNS.\n` +
-            `To fix this:\n` +
-            `  1. Log into Namecheap → Domain List → ${domain} → Advanced DNS\n` +
-            `  2. Ensure "Dynamic DNS" is enabled (toggle at bottom of page)\n` +
-            `  3. Add an A record: Host="${host}", Value="127.0.0.1" (any IP — it will be updated)\n` +
-            `  4. Re-run: celilo module run-hook <module> on_install`;
+          errorMsg += `\n\nThe A record for "${fqdn}" does not exist in Namecheap's Dynamic DNS.\nTo fix this:\n  1. Log into Namecheap → Domain List → ${domain} → Advanced DNS\n  2. Ensure "Dynamic DNS" is enabled (toggle at bottom of page)\n  3. Add an A record: Host="${host}", Value="127.0.0.1" (any IP — it will be updated)\n  4. Re-run: celilo module run-hook <module> on_install`;
         }
 
         return {

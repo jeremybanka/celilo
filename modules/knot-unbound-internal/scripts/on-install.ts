@@ -128,8 +128,7 @@ export async function knotOnInstall(deps: KnotOnInstallDeps): Promise<void> {
     logger.success(`DNS :53 reachable from the internal zone at ${dnsIngressIp}`);
   } else if (dnsIngressIp && !firewall) {
     logger.warn(
-      `dns_ingress_ip ${dnsIngressIp} allocated but no firewall capability — internal-zone ` +
-        'devices cannot reach this dmz resolver. Protected zones still reach it directly.',
+      `dns_ingress_ip ${dnsIngressIp} allocated but no firewall capability — internal-zone devices cannot reach this dmz resolver. Protected zones still reach it directly.`,
     );
   }
 
@@ -155,16 +154,18 @@ export async function knotOnInstall(deps: KnotOnInstallDeps): Promise<void> {
   }
 }
 
-export default defineHook<KnotUnboundInternalConfig, [], ['dhcp_server', 'firewall'], 'on_install'>({
-  hook: 'on_install',
-  requires: [],
-  optional: ['dhcp_server', 'firewall'],
-  handler: async ({ config, systems, capabilities, logger }) =>
-    knotOnInstall({
-      config,
-      systems,
-      logger,
-      capabilities,
-      runCelilo: (args) => execFileSync('celilo', args, { encoding: 'utf-8' }),
-    }),
-});
+export default defineHook<KnotUnboundInternalConfig, [], ['dhcp_server', 'firewall'], 'on_install'>(
+  {
+    hook: 'on_install',
+    requires: [],
+    optional: ['dhcp_server', 'firewall'],
+    handler: async ({ config, systems, capabilities, logger }) =>
+      knotOnInstall({
+        config,
+        systems,
+        logger,
+        capabilities,
+        runCelilo: (args) => execFileSync('celilo', args, { encoding: 'utf-8' }),
+      }),
+  },
+);

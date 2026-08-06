@@ -116,17 +116,13 @@ describe('celilo-bootstrap apt install end-to-end', () => {
       // gpg BEFORE installing celilo to dearmor the mise repo key) — a real
       // bare-box user installs it first too. The box has Debian-archive
       // access via greenwave.
-      'apt-get update -qq && ' +
-        'DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gnupg ca-certificates >/dev/null && ' +
-        'echo "deb [trusted=yes] http://apt.celilo.lab/ stable main" > /etc/apt/sources.list.d/celilo.list && ' +
-        'install -dm755 /etc/apt/keyrings && ' +
-        'curl -fsSL https://mise.jdx.dev/gpg-key.pub | gpg --dearmor -o /etc/apt/keyrings/mise.gpg && ' +
-        `echo "deb [signed-by=/etc/apt/keyrings/mise.gpg arch=${arch}] https://mise.jdx.dev/deb stable main" > /etc/apt/sources.list.d/mise.list && ` +
-        'apt-get update -qq',
+      `apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gnupg ca-certificates >/dev/null && echo "deb [trusted=yes] http://apt.celilo.lab/ stable main" > /etc/apt/sources.list.d/celilo.list && install -dm755 /etc/apt/keyrings && curl -fsSL https://mise.jdx.dev/gpg-key.pub | gpg --dearmor -o /etc/apt/keyrings/mise.gpg && echo "deb [signed-by=/etc/apt/keyrings/mise.gpg arch=${arch}] https://mise.jdx.dev/deb stable main" > /etc/apt/sources.list.d/mise.list && apt-get update -qq`,
       90_000,
     );
     if (addSources.exitCode !== 0) {
-      throw new Error(`adding apt sources failed (${addSources.exitCode}):\n${addSources.stdout}\n${addSources.stderr}`);
+      throw new Error(
+        `adding apt sources failed (${addSources.exitCode}):\n${addSources.stdout}\n${addSources.stderr}`,
+      );
     }
 
     // The real one-step install. Pulls celilo + celilo-bootstrap (sim), mise
@@ -174,7 +170,10 @@ describe('celilo-bootstrap apt install end-to-end', () => {
     progress('waiting for the deferred deploy to complete', 'deploy completed');
     let deployed = false;
     for (let i = 0; i < 70; i++) {
-      const cfg = await net.exec('management', 'celilo system config get network.internal.subnet 2>&1');
+      const cfg = await net.exec(
+        'management',
+        'celilo system config get network.internal.subnet 2>&1',
+      );
       if (cfg.stdout.includes('10.226.1.0/24')) {
         deployed = true;
         break;
@@ -182,7 +181,10 @@ describe('celilo-bootstrap apt install end-to-end', () => {
       await new Promise((r) => setTimeout(r, 3000));
     }
     if (!deployed) {
-      const log = await net.exec('management', 'tail -50 /var/log/celilo-bootstrap-deploy.log 2>&1');
+      const log = await net.exec(
+        'management',
+        'tail -50 /var/log/celilo-bootstrap-deploy.log 2>&1',
+      );
       throw new Error(
         `deferred deploy did not complete in 210s.\n--- /var/log/celilo-bootstrap-deploy.log (tail):\n${log.stdout}`,
       );
@@ -195,7 +197,9 @@ describe('celilo-bootstrap apt install end-to-end', () => {
     const sshKey = await net.exec('management', 'celilo system config get ssh.public_key 2>&1');
     expect(sshKey.stdout).toContain('ssh-ed25519');
 
-    progress.done('apt install celilo-bootstrap → working management server (celilo user + sudo grant)');
+    progress.done(
+      'apt install celilo-bootstrap → working management server (celilo user + sudo grant)',
+    );
   }, 300_000);
 
   // Reuses the box provisioned by the test above (same `net`). Exercises the
@@ -250,7 +254,9 @@ describe('celilo-bootstrap apt install end-to-end', () => {
       'celilo api grant tester --key /var/celilo/.ssh/id_ed25519.pub --can module:list',
     );
     if (grant.exitCode !== 0) {
-      throw new Error(`celilo api grant failed (${grant.exitCode}):\n${grant.stdout}\n${grant.stderr}`);
+      throw new Error(
+        `celilo api grant failed (${grant.exitCode}):\n${grant.stdout}\n${grant.stderr}`,
+      );
     }
     const install = await net.exec(
       'management',
@@ -259,7 +265,9 @@ describe('celilo-bootstrap apt install end-to-end', () => {
         'chmod 600 /var/celilo-api/.ssh/authorized_keys',
     );
     if (install.exitCode !== 0) {
-      throw new Error(`installing authorized_keys failed (${install.exitCode}):\n${install.stdout}\n${install.stderr}`);
+      throw new Error(
+        `installing authorized_keys failed (${install.exitCode}):\n${install.stdout}\n${install.stderr}`,
+      );
     }
 
     // 4. Authorized command over the wire → exit 0, streamed output present.

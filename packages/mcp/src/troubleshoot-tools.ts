@@ -15,18 +15,18 @@
  * correlation to the pure, separately-tested functions in troubleshoot.ts.
  */
 
+import type { RemoteTransport } from '@celilo/core';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import type { RemoteTransport } from '@celilo/core';
 import { z } from 'zod';
 import { type Config, remoteDest } from './config';
 import { runRemoteCapture } from './transport';
 import {
+  type AuditReport,
   AuditReportSchema,
   ModuleListSchema,
   type ModuleRow,
   assessModule,
-  type AuditReport,
   fleetStatus,
 } from './troubleshoot';
 
@@ -45,7 +45,9 @@ function errorResult(message: string): CallToolResult {
 async function readJson(config: Config, argv: string[], opts: Opts): Promise<unknown> {
   const result = await runRemoteCapture(remoteDest(config), argv, config.roKeyPath as string, opts);
   if (!result.success) {
-    throw new Error(`\`celilo ${argv.join(' ')}\` failed (exit ${result.exitCode}): ${result.output}`);
+    throw new Error(
+      `\`celilo ${argv.join(' ')}\` failed (exit ${result.exitCode}): ${result.output}`,
+    );
   }
   return JSON.parse(result.output);
 }
@@ -78,7 +80,10 @@ const NO_RO_KEY =
   'No read-only key configured. Run `celilo-mcp auth setup` and grant celilo-mcp-ro on the server.';
 
 /** Wrap an orchestrator: fail closed on a missing RO key, surface gather errors. */
-async function guarded(config: Config, run: () => Promise<CallToolResult>): Promise<CallToolResult> {
+async function guarded(
+  config: Config,
+  run: () => Promise<CallToolResult>,
+): Promise<CallToolResult> {
   if (!config.roKeyPath) return errorResult(NO_RO_KEY);
   try {
     return await run();
@@ -98,7 +103,7 @@ export function registerTroubleshootTools(
     {
       title: 'celilo assess module',
       description:
-        "Quick assessment of one module: its state + version and every system-audit finding about it, correlated into a per-module verdict (READY/DRIFT/BLOCKED). Read-only — routes through celilo-mcp-ro.",
+        'Quick assessment of one module: its state + version and every system-audit finding about it, correlated into a per-module verdict (READY/DRIFT/BLOCKED). Read-only — routes through celilo-mcp-ro.',
       inputSchema: { module_id: z.string().describe('Module ID, e.g. "caddy"') },
     },
     ({ module_id }: { module_id: string }): Promise<CallToolResult> =>

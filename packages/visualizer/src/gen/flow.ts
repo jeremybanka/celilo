@@ -219,14 +219,19 @@ export function createFlowEngine(W: number, H: number, opts: FlowOptions = {}): 
   const stepLen = 4;
   const maxSteps = Math.ceil((W + H) / stepLen) + 20;
 
-  // snap-mode persistent occupancy (accumulates across stream() calls)
-  const occ = snap ? new Uint8Array(W * H) : null;
-  const owner = snap ? new Int32Array(W * H).fill(-1) : null;
-  const ostamp = snap ? new Int32Array(W * H) : null;
-  const staticOcc = snap ? new Uint8Array(W * H) : null;
-  if (snap && staticOcc) {
-    if (obstacleMask) staticOcc.set(obstacleMask);
-    else for (const rk of rocks) discInto(staticOcc, W, H, rk.c[0], rk.c[1], rk.r);
+  // snap-mode persistent occupancy (accumulates across stream() calls). One
+  // nullable group rather than four, so the snap-only consumers narrow once.
+  const grid = snap
+    ? {
+        occ: new Uint8Array(W * H),
+        owner: new Int32Array(W * H).fill(-1),
+        ostamp: new Int32Array(W * H),
+        staticOcc: new Uint8Array(W * H),
+      }
+    : null;
+  if (grid) {
+    if (obstacleMask) grid.staticOcc.set(obstacleMask);
+    else for (const rk of rocks) discInto(grid.staticOcc, W, H, rk.c[0], rk.c[1], rk.r);
   }
   const traceW = 1;
   const c = Math.max(0, clearance);
@@ -239,17 +244,18 @@ export function createFlowEngine(W: number, H: number, opts: FlowOptions = {}): 
   // continuation seeds (queued when a rivulet ties off on an obstacle).
   const pending: Point[] = [];
   // lee seeds: extra sources behind the obstacle to fill its flow-shadow.
-  const lee = df
-    ? leeSeeds(
-        obstacleMask!,
-        df,
-        W,
-        H,
-        base,
-        (snap ? clearance : 0) + 2,
-        Math.max(7, clearance + 4),
-      )
-    : [];
+  const lee =
+    df && obstacleMask
+      ? leeSeeds(
+          obstacleMask,
+          df,
+          W,
+          H,
+          base,
+          (snap ? clearance : 0) + 2,
+          Math.max(7, clearance + 4),
+        )
+      : [];
   let leeI = 0;
 
   // pool seeds: one horizontal source per row of the outflow band, entering from
@@ -279,7 +285,8 @@ export function createFlowEngine(W: number, H: number, opts: FlowOptions = {}): 
   };
 
   const nextSeed = (): Point => {
-    if (pending.length) return pending.shift()!; // continuations first
+    const cont = pending.shift(); // continuations first
+    if (cont) return cont;
     callN++;
     // interleave edge inflow with lee seeds (obstacle dark side) and pool seeds
     // (the outflow basin) so all three regions fill together.
@@ -288,15 +295,15 @@ export function createFlowEngine(W: number, H: number, opts: FlowOptions = {}): 
     return edgeSeed();
   };
 
-  // is a rock/obstacle within radius r of (x,y)? (snap mode only — staticOcc set)
+  // is a rock/obstacle within radius r of (x,y)? (snap mode only — grid set)
   const staticNearR = (x: number, y: number, r: number): boolean => {
-    if (!staticOcc) return false;
+    if (!grid) return false;
     const x0 = Math.max(0, x - r);
     const x1 = Math.min(W - 1, x + r);
     const y0 = Math.max(0, y - r);
     const y1 = Math.min(H - 1, y + r);
     for (let yy = y0; yy <= y1; yy++)
-      for (let xx = x0; xx <= x1; xx++) if (staticOcc[yy * W + xx]) return true;
+      for (let xx = x0; xx <= x1; xx++) if (grid.staticOcc[yy * W + xx]) return true;
     return false;
   };
 
@@ -357,8 +364,24 @@ export function createFlowEngine(W: number, H: number, opts: FlowOptions = {}): 
     return { pts, w: pickW(rng, brightPct) };
   };
 
+  // snap mode only: gridStream is the sole caller and runs only when `grid` is set.
   const blockedAt = (x: number, y: number, self: number, selfStamp: number): boolean =>
-    obstacleInWindow(occ!, owner!, ostamp!, staticOcc!, W, H, x, y, c, self, selfStamp, recent);
+    grid
+      ? obstacleInWindow(
+          grid.occ,
+          grid.owner,
+          grid.ostamp,
+          grid.staticOcc,
+          W,
+          H,
+          x,
+          y,
+          c,
+          self,
+          selfStamp,
+          recent,
+        )
+      : false;
   const segClear = (
     x0: number,
     y0: number,
@@ -440,7 +463,22 @@ export function createFlowEngine(W: number, H: number, opts: FlowOptions = {}): 
       if (exit || !chosen) break;
       const nx = x + chosen.dx * stepLen;
       const ny = y + chosen.dy * stepLen;
-      stampIndex = stampSeg(occ!, owner!, ostamp!, W, H, x, y, nx, ny, traceW, id, stampIndex);
+      if (grid) {
+        stampIndex = stampSeg(
+          grid.occ,
+          grid.owner,
+          grid.ostamp,
+          W,
+          H,
+          x,
+          y,
+          nx,
+          ny,
+          traceW,
+          id,
+          stampIndex,
+        );
+      }
       if (lastD && (chosen.dx !== lastD.dx || chosen.dy !== lastD.dy)) pts.push([x, y]);
       x = nx;
       y = ny;

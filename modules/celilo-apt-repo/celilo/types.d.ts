@@ -9,7 +9,7 @@
  * Runs reprepro + a small Bun HTTP server exposing the apt_publish capability
  * (authenticated POST to drop .debs into incoming/ and trigger
  * reprepro processincoming).
- * 
+ *
  *
  * Fields are derived from `variables.owns` and `variables.imports` in the
  * module manifest. Optional fields (marked with `?`) correspond to variables

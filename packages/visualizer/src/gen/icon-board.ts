@@ -7,11 +7,11 @@
 import { autoroute } from '../core/autorouter';
 import { type Rng, mulberry32 } from '../core/rng';
 import type { BBox, Polyline } from '../core/types';
+import type { SimEvent } from '../sim/lightcycle';
 import type { Component, Pin } from './components';
 import { traceToEvents } from './events';
 import { buildNets } from './nets';
 import { discInto, rectInto, stampLineInto } from './stamp';
-import type { SimEvent } from '../sim/lightcycle';
 
 const PAD_OFF = 9; // pad distance outside the chip body edge
 const PAD_R = 3;

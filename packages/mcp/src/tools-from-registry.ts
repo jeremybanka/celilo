@@ -75,7 +75,12 @@ export function flattenLeaves(commands: CommandDef[], prefix: string[] = []): Le
     if (cmd.subcommands && cmd.subcommands.length > 0) {
       leaves.push(...flattenLeaves(cmd.subcommands, path));
     } else {
-      leaves.push({ path, description: cmd.description, args: cmd.args ?? [], flags: cmd.flags ?? [] });
+      leaves.push({
+        path,
+        description: cmd.description,
+        args: cmd.args ?? [],
+        flags: cmd.flags ?? [],
+      });
     }
   }
   return leaves;

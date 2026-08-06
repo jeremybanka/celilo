@@ -60,9 +60,7 @@ describe('tarballStoragePath', () => {
   });
 
   test('scoped with bad name (no slash) throws', () => {
-    expect(() => tarballStoragePath('@no-slash', '1.0.0')).toThrow(
-      /Invalid scoped name/,
-    );
+    expect(() => tarballStoragePath('@no-slash', '1.0.0')).toThrow(/Invalid scoped name/);
   });
 });
 
@@ -74,9 +72,7 @@ describe('versionFromFilename', () => {
   });
 
   test('scoped modern with hyphenated name', () => {
-    expect(versionFromFilename('celilo-event-bus-0.1.4.tgz', '@celilo/event-bus')).toBe(
-      '0.1.4',
-    );
+    expect(versionFromFilename('celilo-event-bus-0.1.4.tgz', '@celilo/event-bus')).toBe('0.1.4');
   });
 
   test('scoped modern with prerelease', () => {
@@ -94,15 +90,13 @@ describe('versionFromFilename', () => {
   // lastIndexOf('-') returns the dash between `3` and `alpha`,
   // yielding `alpha.0` instead of `1.2.3-alpha.0`.
   test('scoped legacy prerelease', () => {
-    expect(versionFromFilename('cli-1.2.3-alpha.0.tgz', '@celilo/cli')).toBe(
-      '1.2.3-alpha.0',
-    );
+    expect(versionFromFilename('cli-1.2.3-alpha.0.tgz', '@celilo/cli')).toBe('1.2.3-alpha.0');
   });
 
   test('unscoped with hyphenated name + prerelease', () => {
-    expect(
-      versionFromFilename('react-router-dom-6.20.0-rc.1.tgz', 'react-router-dom'),
-    ).toBe('6.20.0-rc.1');
+    expect(versionFromFilename('react-router-dom-6.20.0-rc.1.tgz', 'react-router-dom')).toBe(
+      '6.20.0-rc.1',
+    );
   });
 
   test('filename without .tgz → null', () => {

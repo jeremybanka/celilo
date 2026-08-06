@@ -54,8 +54,7 @@ export async function technitiumOnInstall(deps: TechnitiumOnInstallDeps): Promis
     logger.success(`DNS :53 reachable from the internal zone at ${dnsIngressIp}`);
   } else if (dnsIngressIp && !firewall) {
     logger.warn(
-      `dns_ingress_ip ${dnsIngressIp} allocated but no firewall capability -- internal-zone ` +
-        'devices cannot reach this dmz resolver. Protected zones still reach it directly.',
+      `dns_ingress_ip ${dnsIngressIp} allocated but no firewall capability -- internal-zone devices cannot reach this dmz resolver. Protected zones still reach it directly.`,
     );
   }
 

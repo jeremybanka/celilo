@@ -1,16 +1,10 @@
 import { Database } from 'bun:sqlite';
 import { hostname } from 'node:os';
 import pkg from '../package.json';
+import { type CompiledPattern, compilePattern, matchPattern } from './pattern';
+import type { AnyEventRegistry, EventTypeOf, PayloadOf, ReplyOf } from './registry';
 import { applySchema } from './schema';
-import type {
-  AnyEventRegistry,
-  EventRegistry,
-  EventTypeOf,
-  PayloadOf,
-  ReplyOf,
-} from './registry';
-import { compilePattern, type CompiledPattern, matchPattern } from './pattern';
-import { encodePayload, decodePayload, serializeError } from './serialize';
+import { decodePayload, encodePayload, serializeError } from './serialize';
 import type {
   BusEvent,
   BusHealth,
@@ -164,9 +158,7 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
     const dedupKey = opts?.dedupKey ?? null;
     if (dedupKey) {
       const existing = this.db
-        .query<{ id: number }, [string]>(
-          'SELECT id FROM events WHERE dedup_key = ? LIMIT 1',
-        )
+        .query<{ id: number }, [string]>('SELECT id FROM events WHERE dedup_key = ? LIMIT 1')
         .get(dedupKey);
       if (existing) {
         return this.getEvent(existing.id) as BusEvent;
@@ -289,7 +281,7 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
           existing.id,
         ],
       );
-      return this.getSubscriber(existing.id)!;
+      return this.requireSubscriber(existing.id);
     }
 
     const result = this.db.run(
@@ -308,7 +300,7 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
         opts.registeredBy ?? null,
       ],
     );
-    return this.getSubscriber(Number(result.lastInsertRowid))!;
+    return this.requireSubscriber(Number(result.lastInsertRowid));
   }
 
   unsubscribe(name: string): void {
@@ -373,9 +365,7 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
     const pollIntervalMs = opts?.pollIntervalMs ?? 250;
     const poll = setInterval(() => {
       const rows = this.db
-        .query<EventRow, [number]>(
-          'SELECT * FROM events WHERE id > ? ORDER BY id ASC LIMIT 100',
-        )
+        .query<EventRow, [number]>('SELECT * FROM events WHERE id > ? ORDER BY id ASC LIMIT 100')
         .all(entry.lastPolledId);
       for (const row of rows) {
         entry.lastPolledId = Math.max(entry.lastPolledId, row.id);
@@ -442,11 +432,7 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
     });
 
     const expectedCount =
-      expect === 'first'
-        ? 1
-        : expect === 'all'
-          ? Infinity
-          : expect.count;
+      expect === 'first' ? 1 : expect === 'all' ? Number.POSITIVE_INFINITY : expect.count;
 
     const recordReply = (event: BusEvent): void => {
       if (seenReplyIds.has(event.id)) return;
@@ -457,7 +443,7 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
 
     // Fast path: in-process watch fires synchronously when a responder
     // running in this same Bus instance calls bus.reply.
-    const watch = this.watch(`**`, (event) => {
+    const watch = this.watch('**', (event) => {
       if (event.replyFor !== queryEventId) return;
       recordReply(event);
     });
@@ -474,9 +460,7 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
     // (SQLite has no LISTEN/NOTIFY equivalent across processes).
     const poll = setInterval(() => {
       const rows = this.db
-        .query<EventRow, [number]>(
-          'SELECT * FROM events WHERE reply_for = ? ORDER BY id ASC',
-        )
+        .query<EventRow, [number]>('SELECT * FROM events WHERE reply_for = ? ORDER BY id ASC')
         .all(queryEventId);
       for (const row of rows) {
         if (seenReplyIds.has(row.id)) continue;
@@ -564,10 +548,15 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
   // --- reads ----------------------------------------------------------
 
   getEvent(id: number): BusEvent | null {
-    const row = this.db
-      .query<EventRow, [number]>('SELECT * FROM events WHERE id = ?')
-      .get(id);
+    const row = this.db.query<EventRow, [number]>('SELECT * FROM events WHERE id = ?').get(id);
     return row ? rowToEvent(row) : null;
+  }
+
+  /** The row was just written in this transaction; its absence is corruption, not a miss. */
+  private requireSubscriber(id: number): Subscriber {
+    const subscriber = this.getSubscriber(id);
+    if (!subscriber) throw new Error(`subscriber ${id} is missing right after being written`);
+    return subscriber;
   }
 
   getSubscriber(id: number): Subscriber | null {
@@ -618,9 +607,7 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
           )
           .all(opts.type, limit)
       : this.db
-          .query<EventRow, [number]>(
-            'SELECT * FROM events ORDER BY id DESC LIMIT ?',
-          )
+          .query<EventRow, [number]>('SELECT * FROM events ORDER BY id DESC LIMIT ?')
           .all(limit);
     return rows.map(rowToEvent);
   }
@@ -731,8 +718,7 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
       status,
       lastHeartbeatAgeMs,
       stuckRunningCount: stuck.count,
-      oldestPendingAgeMs:
-        oldest?.next_attempt_at != null ? now - oldest.next_attempt_at : null,
+      oldestPendingAgeMs: oldest?.next_attempt_at != null ? now - oldest.next_attempt_at : null,
       dispatcherCount: live.length,
       dispatchers: live,
     };

@@ -7,11 +7,7 @@
  */
 
 import { defineCapabilityFunction, registrableDomain } from '@celilo/capabilities';
-import type {
-  DnsInternalCapability,
-  Fetcher,
-  HookLogger,
-} from '@celilo/capabilities';
+import type { DnsInternalCapability, Fetcher, HookLogger } from '@celilo/capabilities';
 import type { TechnitiumConfig } from '../celilo/types';
 
 interface TechnitiumSecrets {
@@ -182,7 +178,11 @@ export function buildApiUrl(
   return `${baseUrl}/api/${endpoint}?${query}`;
 }
 
-async function technitiumLogin(fetchImpl: Fetcher, baseUrl: string, password: string): Promise<string> {
+async function technitiumLogin(
+  fetchImpl: Fetcher,
+  baseUrl: string,
+  password: string,
+): Promise<string> {
   const response = await fetchImpl(buildLoginUrl(baseUrl, password));
   if (!response.ok) {
     throw new Error(`Technitium login failed: HTTP ${response.status}`);

@@ -18,7 +18,7 @@ export async function fetchOpenIssues(): Promise<FetchIssuesResult> {
   try {
     const response = await fetch(
       'https://git.celilo.computer/api/v1/repos/celilo/celilo/issues?state=open&limit=100',
-      { headers: { Accept: 'application/json' } }
+      { headers: { Accept: 'application/json' } },
     );
 
     if (!response.ok) {

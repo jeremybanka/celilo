@@ -52,7 +52,10 @@ describe('wireguard against a firewall that cannot grant reach', () => {
     await net.celilo(`module config set wireguard client_subnet ${VPN_SUBNET}`);
 
     progress('attempting wireguard deploy (expect a named failure)', 'deploy refused');
-    const deploy = await net.celilo('module deploy wireguard', { check: false, timeoutMs: 180_000 });
+    const deploy = await net.celilo('module deploy wireguard', {
+      check: false,
+      timeoutMs: 180_000,
+    });
 
     expect(deploy.exitCode).not.toBe(0);
 

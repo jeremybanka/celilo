@@ -63,9 +63,7 @@ export function registerPortForward(record: Omit<PortForwardRecord, 'registeredA
   const key = (r: Pick<PortForwardRecord, 'externalPort' | 'protocol'>) =>
     `${r.externalPort}/${r.protocol}`;
 
-  const existing = registry.forwards.findIndex(
-    (r) => key(r) === key(record),
-  );
+  const existing = registry.forwards.findIndex((r) => key(r) === key(record));
 
   const entry: PortForwardRecord = { ...record, registeredAt: new Date().toISOString() };
 

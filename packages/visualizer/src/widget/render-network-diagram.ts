@@ -7,8 +7,8 @@
 // aria-label listing the components + connections.
 
 import { type ImageLike, makeImage } from '../core/image';
-import { type DiagramResult, type DiagramSpec, generateDiagram } from '../gen/diagram';
 import { DARK_PALETTE, type Palette, type RGB } from '../core/types';
+import { type DiagramResult, type DiagramSpec, generateDiagram } from '../gen/diagram';
 import { drawComponent, drawGroundFill } from '../render/raster';
 import { Animator } from './animator';
 import type { FlickerOptions, PulseOptions } from './preset';

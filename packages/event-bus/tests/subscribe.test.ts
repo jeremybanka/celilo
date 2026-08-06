@@ -1,8 +1,8 @@
-import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { z } from 'zod';
+import { type Bus, openBus } from '../src/bus';
 import { defineEvents } from '../src/registry';
-import { openBus, type Bus } from '../src/bus';
-import { makeTempDb } from './helpers';
+import { makeTempDb, must } from './helpers';
 
 const events = defineEvents({
   'deploy.completed.lunacycle': z.object({ version: z.string() }),
@@ -63,14 +63,13 @@ describe('subscribe + materialize', () => {
       pattern: 'deploy.failed.lunacycle',
       handler: 'echo second',
     });
-    const sub = bus.getSubscriberByName('smoke');
-    expect(sub).toBeDefined();
-    expect(sub!.pattern).toBe('deploy.failed.lunacycle');
-    expect(sub!.handler).toBe('echo second');
+    const sub = must(bus.getSubscriberByName('smoke'), 'the subscriber');
+    expect(sub.pattern).toBe('deploy.failed.lunacycle');
+    expect(sub.handler).toBe('echo second');
     const all = bus.db
       .query<{ count: number }, []>('SELECT COUNT(*) AS count FROM subscribers')
       .get();
-    expect(all!.count).toBe(1);
+    expect(must(all, 'a COUNT row').count).toBe(1);
   });
 
   it('matches glob patterns and respects single-segment semantics', () => {
@@ -142,10 +141,7 @@ describe('watch (transient)', () => {
     bus.emit('deploy.completed.authentik', { version: '2.0' });
     // Watch handlers run async; flush microtasks.
     await new Promise((r) => setTimeout(r, 10));
-    expect(seen.sort()).toEqual([
-      'deploy.completed.authentik',
-      'deploy.completed.lunacycle',
-    ]);
+    expect(seen.sort()).toEqual(['deploy.completed.authentik', 'deploy.completed.lunacycle']);
     w.close();
   });
 

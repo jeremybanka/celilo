@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -50,10 +50,7 @@ describe('cele2e bus-events', () => {
     const events = recent();
     expect(events).toHaveLength(1);
     expect(events[0].type).toBe('e2e.run.started.abc123');
-    expect((events[0].payload as { testNames: string[] }).testNames).toEqual([
-      'deploy',
-      'auth',
-    ]);
+    expect((events[0].payload as { testNames: string[] }).testNames).toEqual(['deploy', 'auth']);
   });
 
   it('emits e2e.run.completed.<runId> with summary', () => {
@@ -89,10 +86,7 @@ describe('cele2e bus-events', () => {
       logDir: '/r/2026-05-01/deploy',
     });
     const events = recent().reverse(); // recent() returns newest first
-    expect(events.map((e) => e.type)).toEqual([
-      'e2e.test.started.r1',
-      'e2e.test.completed.r1',
-    ]);
+    expect(events.map((e) => e.type)).toEqual(['e2e.test.started.r1', 'e2e.test.completed.r1']);
   });
 
   it('respects subscribers — completion creates pending deliveries', () => {

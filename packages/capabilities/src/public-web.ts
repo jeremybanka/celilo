@@ -439,9 +439,9 @@ export function generateCaddyfile(routes: WebRoute[], config: CaddyfileConfig): 
   const lines = ['{', ...globalLines, '}', ''];
 
   for (const hostname of config.hostnames) {
-    const hostRoutes = (routesByHostname.get(hostname) ?? []).slice().sort(
-      (a, b) => b.path.length - a.path.length,
-    );
+    const hostRoutes = (routesByHostname.get(hostname) ?? [])
+      .slice()
+      .sort((a, b) => b.path.length - a.path.length);
     lines.push(...generateHostnameBlock(hostname, hostRoutes));
     lines.push('');
   }
@@ -753,8 +753,7 @@ export function createPublicWeb({
           });
         }
         throw new Error(
-          `Hostname "${requestHostname}" is not in any zone managed by a dns_registrar.\n` +
-            `Deploy a dns_registrar module (e.g. namecheap) first.`,
+          `Hostname "${requestHostname}" is not in any zone managed by a dns_registrar.\nDeploy a dns_registrar module (e.g. namecheap) first.`,
         );
       }
 
@@ -763,10 +762,7 @@ export function createPublicWeb({
       // module re-registering the same (hostname, path) is an upsert.
       const existingRoutes = routeOps.getAllRoutes();
       const conflict = existingRoutes.find(
-        (r) =>
-          r.moduleId !== moduleId &&
-          r.path === request.path &&
-          r.hostname === requestHostname,
+        (r) => r.moduleId !== moduleId && r.path === request.path && r.hostname === requestHostname,
       );
       if (conflict) {
         throw new Error(
@@ -813,8 +809,7 @@ export function createPublicWeb({
       if (!alreadyRegisteredByProvider.has(requestHostname)) {
         if (!dnsRegistrar) {
           throw new Error(
-            `Cannot make "${requestHostname}" publicly reachable: no dns_registrar capability is available.\n` +
-              `Deploy a dns_registrar module (e.g. namecheap) so register_route can create the public A record.`,
+            `Cannot make "${requestHostname}" publicly reachable: no dns_registrar capability is available.\nDeploy a dns_registrar module (e.g. namecheap) so register_route can create the public A record.`,
           );
         }
         // Omitting `ip` means "use the source IP of this request". The registrar
@@ -832,8 +827,7 @@ export function createPublicWeb({
         const result = await dnsRegistrar.registerHost({ fqdn: requestHostname });
         if (!result.success) {
           throw new Error(
-            `Public DNS registration for ${requestHostname} failed: ${result.error ?? 'unknown error'}.\n` +
-              `The hostname will not be publicly reachable and its TLS certificate cannot validate. Fix the dns_registrar and redeploy.`,
+            `Public DNS registration for ${requestHostname} failed: ${result.error ?? 'unknown error'}.\nThe hostname will not be publicly reachable and its TLS certificate cannot validate. Fix the dns_registrar and redeploy.`,
           );
         }
       }
@@ -859,8 +853,7 @@ export function createPublicWeb({
       if (dnsInternal && requestHostname !== defaultHostname) {
         if (!internalDnsIp) {
           throw new Error(
-            `Cannot make "${requestHostname}" internally resolvable: no internal DNS target IP.\n` +
-              `Expected the firewall NAT IP or caddy's container IP (config.target_ip), but neither is set. Check caddy/firewall configuration and redeploy.`,
+            `Cannot make "${requestHostname}" internally resolvable: no internal DNS target IP.\nExpected the firewall NAT IP or caddy's container IP (config.target_ip), but neither is set. Check caddy/firewall configuration and redeploy.`,
           );
         }
         // Source-based split-horizon (ISS-0156): when the default answer is the
@@ -920,10 +913,10 @@ export function createPublicWeb({
       // header keyword 'LIBARCHIVE.xattr.com.apple.provenance'" warnings don't
       // leak into the parent terminal. On non-zero exit, execSync throws with
       // the captured stderr in the error.
-      execSync(
-        `ssh -o StrictHostKeyChecking=no root@${caddyIp} "mkdir -p ${escapedDest}"`,
-        { timeout: 30000, stdio: 'pipe' },
-      );
+      execSync(`ssh -o StrictHostKeyChecking=no root@${caddyIp} "mkdir -p ${escapedDest}"`, {
+        timeout: 30000,
+        stdio: 'pipe',
+      });
 
       execSync(
         `tar -cf - -C ${escapedSource} . | ssh -o StrictHostKeyChecking=no root@${caddyIp} "tar -xf - -C ${escapedDest}"`,

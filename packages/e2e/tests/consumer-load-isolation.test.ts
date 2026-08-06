@@ -15,9 +15,9 @@
  * gate a CLI-load regression ships unseen (which is exactly what happened).
  */
 
+import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, test } from 'bun:test';
 
 const REPO_ROOT = join(import.meta.dir, '..', '..', '..');
 const INDEX = join(REPO_ROOT, 'apps', 'celilo', 'src', 'cli', 'index.ts');

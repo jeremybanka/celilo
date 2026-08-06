@@ -56,6 +56,5 @@ export async function externalHealthCheck(deps: ExternalHealthDeps): Promise<Hea
 export default defineHook<HelloExternalWebConfig, [], [], 'health_check'>({
   hook: 'health_check',
   requires: [],
-  handler: async ({ config, logger }) =>
-    externalHealthCheck({ fetchImpl: fetch, config, logger }),
+  handler: async ({ config, logger }) => externalHealthCheck({ fetchImpl: fetch, config, logger }),
 });

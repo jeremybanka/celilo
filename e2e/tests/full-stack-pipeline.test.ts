@@ -87,10 +87,7 @@ describe('full stack pipeline', () => {
 
   // Stage 0: Start network with all machines we'll need
   test('start network', async () => {
-    net = await network()
-      .dmz({ caddy: '10.226.10.10' })
-      .app({ authentik: '10.226.20.30' })
-      .start();
+    net = await network().dmz({ caddy: '10.226.10.10' }).app({ authentik: '10.226.20.30' }).start();
 
     // Honest model: the firewall provides the dmz + app zones before any
     // service is placed in them.
@@ -184,8 +181,10 @@ describe('full stack pipeline', () => {
       progress('verifying HTTPS from internet', 'HTTPS verified from internet');
       await net.waitFor(
         async () => {
-          const result = await net.exec('fw-ext',
-            'curl -sf --max-time 5 --cacert /usr/local/share/ca-certificates/pebble-acme-root.crt https://www.iamtheinternet.org 2>&1');
+          const result = await net.exec(
+            'fw-ext',
+            'curl -sf --max-time 5 --cacert /usr/local/share/ca-certificates/pebble-acme-root.crt https://www.iamtheinternet.org 2>&1',
+          );
           return result.stdout.includes('Caddy reverse proxy is running');
         },
         30_000,
@@ -216,13 +215,15 @@ describe('full stack pipeline', () => {
 
       // Verify API responds
       progress('verifying API', 'API responding');
-      const apiProbe = await net.exec('authentik',
+      const apiProbe = await net.exec(
+        'authentik',
         'python3 -c "' +
-        "import urllib.request; " +
-        "token = open('/opt/authentik/.env').read().split('AUTHENTIK_BOOTSTRAP_TOKEN=')[1].split('\\n')[0]; " +
-        "req = urllib.request.Request('http://localhost:9000/api/v3/core/users/me/', headers={'Authorization': f'Bearer {token}'}); " +
-        "print(urllib.request.urlopen(req).read().decode())" +
-        '" 2>&1');
+          'import urllib.request; ' +
+          "token = open('/opt/authentik/.env').read().split('AUTHENTIK_BOOTSTRAP_TOKEN=')[1].split('\\n')[0]; " +
+          "req = urllib.request.Request('http://localhost:9000/api/v3/core/users/me/', headers={'Authorization': f'Bearer {token}'}); " +
+          'print(urllib.request.urlopen(req).read().decode())' +
+          '" 2>&1',
+      );
       expect(apiProbe.stdout).toContain('akadmin');
 
       // Verify on_install hook ran
@@ -246,7 +247,10 @@ const db = new Database('/var/lib/celilo/celilo.db');
 db.prepare('INSERT OR REPLACE INTO module_configs (module_id, key, value, created_at, updated_at) VALUES (?, ?, ?, unixepoch(), unixepoch())').run('authentik', 'target_ip', '10.226.20.30');
 console.log('OK');
 `;
-    await net.exec('management', `echo '${Buffer.from(setIpScript).toString('base64')}' | base64 -d | bun run -`);
+    await net.exec(
+      'management',
+      `echo '${Buffer.from(setIpScript).toString('base64')}' | base64 -d | bun run -`,
+    );
 
     // Set up backup storage
     progress('setting up backup storage', 'backup storage ready');
@@ -254,7 +258,10 @@ console.log('OK');
 
     // Create test user
     progress('creating test user', 'test user created');
-    await net.exec('authentik', `echo ${b64(CREATE_USER_SCRIPT)} | base64 -d > /tmp/create-user.py`);
+    await net.exec(
+      'authentik',
+      `echo ${b64(CREATE_USER_SCRIPT)} | base64 -d > /tmp/create-user.py`,
+    );
     const createResult = await net.exec('authentik', 'python3 /tmp/create-user.py 2>&1');
     progress(`create user: ${createResult.stdout.trim()}`);
     expect(createResult.exitCode).toBe(0);
@@ -272,14 +279,19 @@ console.log('OK');
 
     // Get backup ID
     const backupList = await net.celilo('backup list');
-    const authentikLine = backupList.stdout.split('\n').find((line) => line.includes('authentik') && line.includes('✓'));
+    const authentikLine = backupList.stdout
+      .split('\n')
+      .find((line) => line.includes('authentik') && line.includes('✓'));
     const backupId = authentikLine?.trim().match(/[a-f0-9]{8}/)?.[0];
     expect(backupId).toBeDefined();
     progress(`backup ID: ${backupId}`);
 
     // Delete user
     progress('deleting test user', 'test user deleted');
-    await net.exec('authentik', `echo ${b64(DELETE_USER_SCRIPT)} | base64 -d > /tmp/delete-user.py`);
+    await net.exec(
+      'authentik',
+      `echo ${b64(DELETE_USER_SCRIPT)} | base64 -d > /tmp/delete-user.py`,
+    );
     const deleteResult = await net.exec('authentik', 'python3 /tmp/delete-user.py 2>&1');
     expect(deleteResult.stdout).toMatch(/DELETED:\d+/);
 
@@ -296,8 +308,10 @@ console.log('OK');
     progress('waiting for API after restore', 'API healthy after restore');
     await net.waitFor(
       async () => {
-        const r = await net.exec('authentik',
-          'curl -sf -o /dev/null -w "%{http_code}" http://localhost:9000/-/health/ready/ 2>/dev/null');
+        const r = await net.exec(
+          'authentik',
+          'curl -sf -o /dev/null -w "%{http_code}" http://localhost:9000/-/health/ready/ 2>/dev/null',
+        );
         return r.stdout.trim() === '204';
       },
       300_000,

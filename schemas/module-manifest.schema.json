@@ -7,9 +7,7 @@
   "properties": {
     "celilo_contract": {
       "type": "string",
-      "enum": [
-        "1.0"
-      ]
+      "enum": ["1.0"]
     },
     "id": {
       "type": "string",
@@ -32,19 +30,13 @@
       "properties": {
         "kind": {
           "type": "string",
-          "enum": [
-            "pin",
-            "changeset",
-            "recipe"
-          ]
+          "enum": ["pin", "changeset", "recipe"]
         },
         "resolver": {
           "type": "string"
         }
       },
-      "required": [
-        "kind"
-      ]
+      "required": ["kind"]
     },
     "requires": {
       "type": "object",
@@ -63,10 +55,7 @@
                 "minLength": 1
               }
             },
-            "required": [
-              "name",
-              "version"
-            ]
+            "required": ["name", "version"]
           },
           "default": []
         },
@@ -104,35 +93,20 @@
                   },
                   "type": {
                     "type": "string",
-                    "enum": [
-                      "lxc",
-                      "vm"
-                    ],
+                    "enum": ["lxc", "vm"],
                     "default": "lxc",
                     "description": "Proxmox provisioning type: lxc (default) or vm (qemu, for Docker / kernel-module workloads). Modules declare this explicitly; celilo never infers it. Moot for machine-pool / external infra."
                   },
                   "zone": {
                     "type": "string",
-                    "enum": [
-                      "internal",
-                      "dmz",
-                      "app",
-                      "secure",
-                      "secure-mgmt",
-                      "external"
-                    ],
+                    "enum": ["internal", "dmz", "app", "secure", "secure-mgmt", "external"],
                     "description": "Required security zone for this module"
                   }
                 },
-                "required": [
-                  "zone"
-                ]
+                "required": ["zone"]
               }
             },
-            "required": [
-              "name",
-              "resources"
-            ]
+            "required": ["name", "resources"]
           }
         },
         "system": {
@@ -197,11 +171,7 @@
                       "type": "string"
                     }
                   },
-                  "required": [
-                    "name",
-                    "type",
-                    "value"
-                  ]
+                  "required": ["name", "type", "value"]
                 }
               },
               "secrets": {
@@ -215,11 +185,7 @@
                     },
                     "type": {
                       "type": "string",
-                      "enum": [
-                        "string",
-                        "number",
-                        "boolean"
-                      ],
+                      "enum": ["string", "number", "boolean"],
                       "default": "string"
                     },
                     "description": {
@@ -235,9 +201,7 @@
                       "type": "string"
                     }
                   },
-                  "required": [
-                    "name"
-                  ]
+                  "required": ["name"]
                 }
               },
               "functions": {
@@ -281,10 +245,7 @@
                                 "pattern": "^(config|secret)\\.[A-Za-z_][A-Za-z0-9_]*$"
                               }
                             },
-                            "required": [
-                              "kind",
-                              "target"
-                            ]
+                            "required": ["kind", "target"]
                           },
                           {
                             "type": "object",
@@ -309,12 +270,7 @@
                                 "type": "string"
                               }
                             },
-                            "required": [
-                              "kind",
-                              "target",
-                              "key",
-                              "prompt"
-                            ]
+                            "required": ["kind", "target", "key", "prompt"]
                           }
                         ]
                       },
@@ -322,22 +278,14 @@
                     },
                     "post": {
                       "type": "string",
-                      "enum": [
-                        "redeploy_self"
-                      ]
+                      "enum": ["redeploy_self"]
                     }
                   },
-                  "required": [
-                    "id",
-                    "inputs"
-                  ]
+                  "required": ["id", "inputs"]
                 }
               }
             },
-            "required": [
-              "name",
-              "version"
-            ]
+            "required": ["name", "version"]
           },
           "default": []
         }
@@ -360,14 +308,7 @@
               },
               "type": {
                 "type": "string",
-                "enum": [
-                  "string",
-                  "integer",
-                  "number",
-                  "boolean",
-                  "array",
-                  "object"
-                ]
+                "enum": ["string", "integer", "number", "boolean", "array", "object"]
               },
               "required": {
                 "type": "boolean"
@@ -377,13 +318,7 @@
               },
               "source": {
                 "type": "string",
-                "enum": [
-                  "user",
-                  "capability",
-                  "system",
-                  "terraform",
-                  "infrastructure"
-                ]
+                "enum": ["user", "capability", "system", "terraform", "infrastructure"]
               },
               "default": {},
               "derive_from": {
@@ -413,10 +348,7 @@
                       "type": "string"
                     }
                   },
-                  "required": [
-                    "value",
-                    "label"
-                  ]
+                  "required": ["value", "label"]
                 }
               },
               "per_selection": {
@@ -435,18 +367,10 @@
                     "type": "string"
                   }
                 },
-                "required": [
-                  "key_pattern",
-                  "prompt"
-                ]
+                "required": ["key_pattern", "prompt"]
               }
             },
-            "required": [
-              "name",
-              "type",
-              "required",
-              "source"
-            ]
+            "required": ["name", "type", "required", "source"]
           },
           "default": []
         },
@@ -467,11 +391,7 @@
                 "minLength": 1
               }
             },
-            "required": [
-              "name",
-              "source",
-              "from"
-            ]
+            "required": ["name", "source", "from"]
           },
           "default": []
         }
@@ -495,12 +415,7 @@
               },
               "type": {
                 "type": "string",
-                "enum": [
-                  "string",
-                  "integer",
-                  "number",
-                  "string-map"
-                ],
+                "enum": ["string", "integer", "number", "string-map"],
                 "default": "string"
               },
               "required": {
@@ -519,10 +434,7 @@
                 "properties": {
                   "method": {
                     "type": "string",
-                    "enum": [
-                      "random",
-                      "gpg"
-                    ],
+                    "enum": ["random", "gpg"],
                     "default": "random"
                   },
                   "length": {
@@ -532,10 +444,7 @@
                   },
                   "encoding": {
                     "type": "string",
-                    "enum": [
-                      "base64",
-                      "hex"
-                    ],
+                    "enum": ["base64", "hex"],
                     "default": "base64"
                   },
                   "identity": {
@@ -571,9 +480,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "name"
-            ]
+            "required": ["name"]
           },
           "default": []
         }
@@ -594,9 +501,7 @@
               "exclusiveMinimum": 0
             }
           },
-          "required": [
-            "script"
-          ]
+          "required": ["script"]
         },
         "on_install": {
           "$ref": "#/properties/hooks/properties/container_created"
@@ -619,9 +524,7 @@
               "description": "Suggested monitoring cadence, e.g. \"15m\", \"1h\", \"1d\". Must be 5m or longer — the monitor sweep runs on a 5-minute grid."
             }
           },
-          "required": [
-            "script"
-          ],
+          "required": ["script"],
           "description": "Health check hook. `interval` is the module's SUGGESTED monitoring cadence; the operator's monitor row is the effective schedule and always wins."
         },
         "validate_config": {
@@ -677,9 +580,7 @@
                 "exclusiveMinimum": 0
               }
             },
-            "required": [
-              "script"
-            ]
+            "required": ["script"]
           }
         }
       },
@@ -711,13 +612,7 @@
       "properties": {
         "schedule": {
           "type": "string",
-          "enum": [
-            "hourly",
-            "daily",
-            "weekly",
-            "monthly",
-            "manual"
-          ],
+          "enum": ["hourly", "daily", "weekly", "monthly", "manual"],
           "default": "manual"
         },
         "retention": {
@@ -765,10 +660,7 @@
                 "type": "string"
               }
             },
-            "required": [
-              "name",
-              "version"
-            ]
+            "required": ["name", "version"]
           },
           "default": []
         }
@@ -782,9 +674,7 @@
           "minLength": 1
         }
       },
-      "required": [
-        "tests_dir"
-      ]
+      "required": ["tests_dir"]
     },
     "subscriptions": {
       "type": "array",
@@ -811,11 +701,7 @@
           "hook_inputs": {
             "type": "object",
             "additionalProperties": {
-              "type": [
-                "string",
-                "number",
-                "boolean"
-              ]
+              "type": ["string", "number", "boolean"]
             }
           },
           "max_attempts": {
@@ -827,10 +713,7 @@
             "exclusiveMinimum": 0
           }
         },
-        "required": [
-          "name",
-          "pattern"
-        ]
+        "required": ["name", "pattern"]
       }
     },
     "base_module_aspect": {
@@ -861,9 +744,7 @@
             ]
           },
           "minItems": 1,
-          "default": [
-            "on_install"
-          ]
+          "default": ["on_install"]
         },
         "ansible_vars": {
           "type": "object",
@@ -881,22 +762,12 @@
               }
             }
           },
-          "required": [
-            "tfvars"
-          ]
+          "required": ["tfvars"]
         }
       },
-      "required": [
-        "ansible_role",
-        "applicable_zones"
-      ]
+      "required": ["ansible_role", "applicable_zones"]
     }
   },
-  "required": [
-    "celilo_contract",
-    "id",
-    "name",
-    "version"
-  ],
+  "required": ["celilo_contract", "id", "name", "version"],
   "additionalProperties": false
 }

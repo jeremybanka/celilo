@@ -44,16 +44,14 @@ export function validateNameAndVersion(
     return {
       ok: false,
       field: 'name',
-      message:
-        'Invalid module name — must be kebab-case lowercase, 1-128 chars (e.g. "my-module")',
+      message: 'Invalid module name — must be kebab-case lowercase, 1-128 chars (e.g. "my-module")',
     };
   }
   if (!isValidVersion(vers)) {
     return {
       ok: false,
       field: 'vers',
-      message:
-        'Invalid version — must match "<major>.<minor>.<patch>+<pkgrev>" (e.g. "1.4.2+1")',
+      message: 'Invalid version — must match "<major>.<minor>.<patch>+<pkgrev>" (e.g. "1.4.2+1")',
     };
   }
   return { ok: true };

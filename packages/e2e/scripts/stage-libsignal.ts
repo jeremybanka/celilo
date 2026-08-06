@@ -102,9 +102,7 @@ export function stageLibsignal(repoRoot: string, pkgDir: string): boolean {
       console.log(`${yellow}skip${reset}  ${dim}(build failed)${reset}`);
       return false;
     }
-    console.log(
-      `${green}✔${reset}  ${dim}${Math.round((Date.now() - t0) / 1000)}s${reset}`,
-    );
+    console.log(`${green}✔${reset}  ${dim}${Math.round((Date.now() - t0) / 1000)}s${reset}`);
   }
 
   process.stdout.write(`  ${'libsignal-jni (stage)'.padEnd(28)} `);

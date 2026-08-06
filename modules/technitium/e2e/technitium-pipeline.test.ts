@@ -188,7 +188,10 @@ describe('technitium DNS pipeline', () => {
   test('DHCP client has default DNS before technitium', async () => {
     requireStage('infrastructure');
 
-    const leaseCheck = await net.exec('dhcp-client', 'cat /var/lib/dhcp/dhclient.leases 2>/dev/null');
+    const leaseCheck = await net.exec(
+      'dhcp-client',
+      'cat /var/lib/dhcp/dhclient.leases 2>/dev/null',
+    );
     expect(leaseCheck.exitCode).toBe(0);
     expect(leaseCheck.stdout).toContain(greenwaveRouterIp());
     progress.done(`DHCP client has default DNS (${greenwaveRouterIp()})`);
@@ -235,7 +238,10 @@ describe('technitium DNS pipeline', () => {
       // Verify web UI responding
       await net.waitFor(
         async () => {
-          const result = await net.exec('dns-int', "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5380/");
+          const result = await net.exec(
+            'dns-int',
+            "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5380/",
+          );
           return result.stdout.trim() === '200' || result.stdout.trim() === '302';
         },
         30_000,
@@ -245,7 +251,10 @@ describe('technitium DNS pipeline', () => {
       // Verify DNS port 53
       await net.waitFor(
         async () => {
-          const result = await net.exec('dns-int', 'dig @127.0.0.1 version.server CH TXT +short +time=2');
+          const result = await net.exec(
+            'dns-int',
+            'dig @127.0.0.1 version.server CH TXT +short +time=2',
+          );
           return result.exitCode === 0;
         },
         30_000,
@@ -262,7 +271,10 @@ describe('technitium DNS pipeline', () => {
       progress('verifying recursive DNS resolution', 'recursive DNS works');
       await net.waitFor(
         async () => {
-          const result = await net.exec('dns-int', 'dig @127.0.0.1 ns1.park-your-domain.com +short +time=5');
+          const result = await net.exec(
+            'dns-int',
+            'dig @127.0.0.1 ns1.park-your-domain.com +short +time=5',
+          );
           return result.exitCode === 0 && result.stdout.trim().includes('100.64.0.55');
         },
         30_000,
@@ -271,7 +283,10 @@ describe('technitium DNS pipeline', () => {
 
       // Verify authoritative zone — query the SOA for the zone itself
       progress('verifying authoritative zone', 'authoritative zone responding');
-      const internalZone = await net.exec('dns-int', 'dig @127.0.0.1 iamtheinternet.org SOA +short +time=5');
+      const internalZone = await net.exec(
+        'dns-int',
+        'dig @127.0.0.1 iamtheinternet.org SOA +short +time=5',
+      );
       expect(internalZone.exitCode).toBe(0);
       expect(internalZone.stdout.trim().length).toBeGreaterThan(0);
 
@@ -280,10 +295,7 @@ describe('technitium DNS pipeline', () => {
       // is NOT technitium's configured `domain`; it came from the dns_registrar
       // computed `domain_list` via the variables.imports path.
       progress('verifying second managed zone', 'second managed zone authoritative');
-      const secondZone = await net.exec(
-        'dns-int',
-        'dig @127.0.0.1 example.net SOA +short +time=5',
-      );
+      const secondZone = await net.exec('dns-int', 'dig @127.0.0.1 example.net SOA +short +time=5');
       expect(secondZone.exitCode).toBe(0);
       expect(secondZone.stdout.trim().length).toBeGreaterThan(0);
 
@@ -310,7 +322,10 @@ describe('technitium DNS pipeline', () => {
       progress('verifying cross-zone DNS', 'cross-zone DNS works');
       await net.waitFor(
         async () => {
-          const result = await net.exec('caddy', `dig @${DNS_DMZ_IP} ns1.park-your-domain.com +short +time=5`);
+          const result = await net.exec(
+            'caddy',
+            `dig @${DNS_DMZ_IP} ns1.park-your-domain.com +short +time=5`,
+          );
           return result.exitCode === 0 && result.stdout.trim().includes('100.64.0.55');
         },
         30_000,
@@ -336,16 +351,25 @@ describe('technitium DNS pipeline', () => {
 
     // Restart dnsmasq to serve updated config from on_install hook
     progress('restarting dnsmasq', 'dnsmasq restarted');
-    await net.exec('fw-isp', 'pkill -9 dnsmasq; sleep 1; dnsmasq --conf-dir=/etc/dnsmasq.d --log-facility=/dev/stderr');
+    await net.exec(
+      'fw-isp',
+      'pkill -9 dnsmasq; sleep 1; dnsmasq --conf-dir=/etc/dnsmasq.d --log-facility=/dev/stderr',
+    );
 
     // Renew DHCP lease
     progress('renewing DHCP lease', 'DHCP lease renewed');
-    await net.exec('dhcp-client', 'pkill dhclient 2>/dev/null; rm -f /var/lib/dhcp/dhclient.leases; sleep 1; dhclient -v eth0 2>&1 || true');
+    await net.exec(
+      'dhcp-client',
+      'pkill dhclient 2>/dev/null; rm -f /var/lib/dhcp/dhclient.leases; sleep 1; dhclient -v eth0 2>&1 || true',
+    );
 
     // Verify DHCP client now has the DNS-ingress IP as its DNS server — NOT the
     // raw dmz IP, which the internal LAN can't route to.
     progress('verifying DHCP lease DNS', 'DHCP lease has DNS-ingress IP');
-    const leaseAfter = await net.exec('dhcp-client', 'cat /var/lib/dhcp/dhclient.leases 2>/dev/null');
+    const leaseAfter = await net.exec(
+      'dhcp-client',
+      'cat /var/lib/dhcp/dhclient.leases 2>/dev/null',
+    );
     expect(leaseAfter.stdout).toContain(dnsIngressIp);
 
     // Verify DHCP client can resolve through Technitium via the ingress IP.
@@ -353,7 +377,10 @@ describe('technitium DNS pipeline', () => {
     // record is the resolver's own dmz address (the ANSWER is the real dmz IP for
     // this non-fronted infra name — only the QUERY path goes via the ingress).
     progress('verifying DHCP client DNS resolution', 'DHCP client resolves via DNS-ingress IP');
-    const digResult = await net.exec('dhcp-client', `dig @${dnsIngressIp} dns-int.iamtheinternet.org +short +time=5`);
+    const digResult = await net.exec(
+      'dhcp-client',
+      `dig @${dnsIngressIp} dns-int.iamtheinternet.org +short +time=5`,
+    );
     expect(digResult.exitCode).toBe(0);
     expect(digResult.stdout.trim()).toBe(DNS_DMZ_IP);
 

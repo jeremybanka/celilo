@@ -51,10 +51,7 @@ export function shellEscapeArray(paths: string[]): string[] {
  * });
  * ```
  */
-export function subdomainOf(
-  publicWeb: { defaultHostname: string },
-  label: string,
-): string {
+export function subdomainOf(publicWeb: { defaultHostname: string }, label: string): string {
   if (!label || label.includes('.')) {
     throw new Error(`subdomainOf label must be a single DNS label (got "${label}")`);
   }

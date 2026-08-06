@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { createMockFetcher, createSilentLogger } from '@celilo/capabilities';
+import type { TechnitiumConfig } from '../celilo/types';
 import {
   buildApiUrl,
   buildLoginUrl,
@@ -8,10 +9,21 @@ import {
   deriveZone,
   zonesFromConfig,
 } from './dns-internal-functions';
-import type { TechnitiumConfig } from '../celilo/types';
+
+// `find` is typed as possibly-undefined; in these assertions an absent call IS
+// the failure, so surface it as one instead of a non-null assertion.
+function must<T>(value: T | undefined, what: string): T {
+  if (value === undefined) throw new Error(`expected ${what}, but it was never made`);
+  return value;
+}
 
 const cfg = (over: Partial<TechnitiumConfig>): TechnitiumConfig =>
-  ({ hostname: 'dns-int', domain: 'iamtheinternet.org', upstream_dns: '1.1.1.1', ...over }) as TechnitiumConfig;
+  ({
+    hostname: 'dns-int',
+    domain: 'iamtheinternet.org',
+    upstream_dns: '1.1.1.1',
+    ...over,
+  }) as TechnitiumConfig;
 
 describe('deriveZone', () => {
   const zones = ['example.net', 'celilo.computer'];
@@ -27,7 +39,9 @@ describe('deriveZone', () => {
 
   test('picks the LONGEST matching suffix', () => {
     // both 'computer' and 'celilo.computer' are suffixes; the longer wins
-    expect(deriveZone('a.celilo.computer', ['computer', 'celilo.computer'])).toBe('celilo.computer');
+    expect(deriveZone('a.celilo.computer', ['computer', 'celilo.computer'])).toBe(
+      'celilo.computer',
+    );
   });
 
   test('no match returns undefined', () => {
@@ -105,7 +119,10 @@ describe('createTechnitiumDnsInternal.registerRecord', () => {
 
     await cap.registerRecord({ host: 'api', type: 'A', value: '10.0.0.1' });
 
-    const addCall = calls.find((c) => c.url.includes('zones/records/add'))!;
+    const addCall = must(
+      calls.find((c) => c.url.includes('zones/records/add')),
+      'a records/add call',
+    );
     expect(addCall.url).toContain('token=T0KEN');
     expect(addCall.url).toContain('domain=api');
     expect(addCall.url).toContain('zone=example.org');
@@ -129,7 +146,10 @@ describe('createTechnitiumDnsInternal.registerRecord', () => {
 
     await cap.registerRecord({ host: 'x', type: 'A', value: '1.1.1.1', zone: 'other.org' });
 
-    const addCall = calls.find((c) => c.url.includes('zones/records/add'))!;
+    const addCall = must(
+      calls.find((c) => c.url.includes('zones/records/add')),
+      'a records/add call',
+    );
     expect(addCall.url).toContain('zone=other.org');
   });
 
@@ -171,15 +191,13 @@ describe('createTechnitiumDnsInternal.registerRecord', () => {
       logger: createSilentLogger(),
     });
 
-    await expect(
-      cap.registerRecord({ host: 'x', type: 'A', value: '1.1.1.1' }),
-    ).rejects.toThrow(/Invalid zone/);
+    await expect(cap.registerRecord({ host: 'x', type: 'A', value: '1.1.1.1' })).rejects.toThrow(
+      /Invalid zone/,
+    );
   });
 
   test('fails when login returns non-ok status', async () => {
-    const { fetch } = createMockFetcher([
-      { match: '/api/user/login', status: 401 },
-    ]);
+    const { fetch } = createMockFetcher([{ match: '/api/user/login', status: 401 }]);
     const cap = createTechnitiumDnsInternal({
       fetchImpl: fetch,
       baseUrl: 'http://srv',
@@ -188,9 +206,9 @@ describe('createTechnitiumDnsInternal.registerRecord', () => {
       logger: createSilentLogger(),
     });
 
-    await expect(
-      cap.registerRecord({ host: 'x', type: 'A', value: '1.1.1.1' }),
-    ).rejects.toThrow(/HTTP 401/);
+    await expect(cap.registerRecord({ host: 'x', type: 'A', value: '1.1.1.1' })).rejects.toThrow(
+      /HTTP 401/,
+    );
   });
 
   test('fails when login returns status !== ok', async () => {
@@ -205,9 +223,9 @@ describe('createTechnitiumDnsInternal.registerRecord', () => {
       logger: createSilentLogger(),
     });
 
-    await expect(
-      cap.registerRecord({ host: 'x', type: 'A', value: '1.1.1.1' }),
-    ).rejects.toThrow(/bad pw/);
+    await expect(cap.registerRecord({ host: 'x', type: 'A', value: '1.1.1.1' })).rejects.toThrow(
+      /bad pw/,
+    );
   });
 });
 
@@ -228,7 +246,10 @@ describe('createTechnitiumDnsInternal zone resolution', () => {
 
     await cap.registerRecord({ host: 'www.celilo.computer', type: 'A', value: '10.0.0.1' });
 
-    const addCall = calls.find((c) => c.url.includes('zones/records/add'))!;
+    const addCall = must(
+      calls.find((c) => c.url.includes('zones/records/add')),
+      'a records/add call',
+    );
     expect(addCall.url).toContain('zone=celilo.computer');
     expect(addCall.url).toContain('domain=www.celilo.computer');
   });
@@ -254,7 +275,10 @@ describe('createTechnitiumDnsInternal zone resolution', () => {
       zone: 'example.net',
     });
 
-    const addCall = calls.find((c) => c.url.includes('zones/records/add'))!;
+    const addCall = must(
+      calls.find((c) => c.url.includes('zones/records/add')),
+      'a records/add call',
+    );
     expect(addCall.url).toContain('zone=example.net');
   });
 
@@ -277,7 +301,9 @@ describe('createTechnitiumDnsInternal zone resolution', () => {
     // celilo.computer split-horizon zone and adds the record.
     await cap.registerRecord({ host: 'www.celilo.computer', type: 'A', value: '1.1.1.1' });
 
-    expect(calls.find((c) => c.url.includes('zones/create'))?.url).toContain('zone=celilo.computer');
+    expect(calls.find((c) => c.url.includes('zones/create'))?.url).toContain(
+      'zone=celilo.computer',
+    );
     expect(calls.find((c) => c.url.includes('zones/records/add'))?.url).toContain(
       'zone=celilo.computer',
     );
@@ -298,7 +324,10 @@ describe('createTechnitiumDnsInternal zone resolution', () => {
 
     await cap.registerRecord({ host: 'anything', type: 'A', value: '1.1.1.1' });
 
-    const addCall = calls.find((c) => c.url.includes('zones/records/add'))!;
+    const addCall = must(
+      calls.find((c) => c.url.includes('zones/records/add')),
+      'a records/add call',
+    );
     expect(addCall.url).toContain('zone=example.org');
   });
 });
@@ -319,7 +348,10 @@ describe('createTechnitiumDnsInternal.deleteRecord', () => {
 
     await cap.deleteRecord({ host: 'x', type: 'A', value: '1.1.1.1' });
 
-    const delCall = calls.find((c) => c.url.includes('zones/records/delete'))!;
+    const delCall = must(
+      calls.find((c) => c.url.includes('zones/records/delete')),
+      'a records/delete call',
+    );
     expect(delCall.url).toContain('domain=x');
     expect(delCall.url).toContain('ipAddress=1.1.1.1');
     expect(delCall.url).not.toContain('overwrite=');
@@ -355,21 +387,31 @@ describe('zonesFromConfig', () => {
 
   test('unions domain with managed_domains (array), deduped, order-stable', () => {
     const zones = zonesFromConfig(
-      cfg({ domain: 'iamtheinternet.org', managed_domains: ['iamtheinternet.org', 'celilo.computer'] }),
+      cfg({
+        domain: 'iamtheinternet.org',
+        managed_domains: ['iamtheinternet.org', 'celilo.computer'],
+      }),
     );
     expect(zones).toEqual(['iamtheinternet.org', 'celilo.computer']);
   });
 
   test('coerces a JSON-string managed_domains (ISS-0006 storage path)', () => {
     const zones = zonesFromConfig(
-      cfg({ domain: 'iamtheinternet.org', managed_domains: '["celilo.computer"]' as unknown as string[] }),
+      cfg({
+        domain: 'iamtheinternet.org',
+        managed_domains: '["celilo.computer"]' as unknown as string[],
+      }),
     );
     expect(zones).toEqual(['iamtheinternet.org', 'celilo.computer']);
   });
 
   test('ignores absent/garbage managed_domains', () => {
-    expect(zonesFromConfig(cfg({ domain: 'a.org', managed_domains: undefined }))).toEqual(['a.org']);
-    expect(zonesFromConfig(cfg({ domain: 'a.org', managed_domains: 'not-json' as unknown as string[] }))).toEqual(['a.org']);
+    expect(zonesFromConfig(cfg({ domain: 'a.org', managed_domains: undefined }))).toEqual([
+      'a.org',
+    ]);
+    expect(
+      zonesFromConfig(cfg({ domain: 'a.org', managed_domains: 'not-json' as unknown as string[] })),
+    ).toEqual(['a.org']);
   });
 });
 
@@ -552,7 +594,10 @@ describe('createTechnitiumDnsInternal.registerRecord — split-horizon (ISS-0156
   test('fronted host (zoneRoutableValue set) → APP record added + plain A deleted', async () => {
     const { fetch, calls } = createMockFetcher([
       loginResponse(),
-      { match: 'apps/list', body: { status: 'ok', response: { apps: [{ name: 'Split Horizon' }] } } },
+      {
+        match: 'apps/list',
+        body: { status: 'ok', response: { apps: [{ name: 'Split Horizon' }] } },
+      },
       { match: 'zones/records/add', body: { status: 'ok' } },
       { match: 'zones/records/delete', body: { status: 'ok' } },
     ]);

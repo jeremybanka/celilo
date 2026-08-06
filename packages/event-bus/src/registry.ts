@@ -11,10 +11,7 @@ export interface EventDefinition<
 export type AnyEventDef = EventDefinition<z.ZodTypeAny, z.ZodTypeAny>;
 export type AnyEventRegistry = EventRegistry<Record<string, AnyEventDef>>;
 
-export type EventDefinitionsInput = Record<
-  string,
-  z.ZodTypeAny | EventDefinition
->;
+export type EventDefinitionsInput = Record<string, z.ZodTypeAny | EventDefinition>;
 
 type Normalize<T extends EventDefinitionsInput> = {
   [K in keyof T]: T[K] extends z.ZodTypeAny
@@ -74,22 +71,20 @@ function isZodSchema(value: unknown): value is z.ZodTypeAny {
 export type EventTypeOf<R> = R extends EventRegistry<infer D> ? keyof D & string : never;
 
 /** Payload type for a specific event name. */
-export type PayloadOf<R, T extends EventTypeOf<R>> =
-  R extends EventRegistry<infer D>
-    ? D[T] extends EventDefinition<infer P, z.ZodTypeAny>
-      ? z.infer<P>
-      : never
-    : never;
+export type PayloadOf<R, T extends EventTypeOf<R>> = R extends EventRegistry<infer D>
+  ? D[T] extends EventDefinition<infer P, z.ZodTypeAny>
+    ? z.infer<P>
+    : never
+  : never;
 
 /** Reply payload type for a query event (undefined if no replies declared). */
-export type ReplyOf<R, T extends EventTypeOf<R>> =
-  R extends EventRegistry<infer D>
-    ? D[T] extends EventDefinition<z.ZodTypeAny, infer Reply>
-      ? Reply extends z.ZodTypeAny
-        ? z.infer<Reply>
-        : never
+export type ReplyOf<R, T extends EventTypeOf<R>> = R extends EventRegistry<infer D>
+  ? D[T] extends EventDefinition<z.ZodTypeAny, infer Reply>
+    ? Reply extends z.ZodTypeAny
+      ? z.infer<Reply>
       : never
-    : never;
+    : never
+  : never;
 
 /**
  * Glob pattern over registered event types. v1 typing keeps it simple:

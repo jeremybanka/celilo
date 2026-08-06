@@ -332,8 +332,7 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
         const ext = detectExternalInterface(run, fwIp);
         if (!ext) {
           throw new Error(
-            `Firewall at ${fwIp} has no external interface and no upstream firewall was found. ` +
-              'Deploy a firewall module that covers a connected zone.',
+            `Firewall at ${fwIp} has no external interface and no upstream firewall was found. Deploy a firewall module that covers a connected zone.`,
           );
         }
         externalIp = ext.ip;

@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
+import type { CommandDef, RemoteTransport } from '@celilo/core';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
-import type { CommandDef, RemoteTransport } from '@celilo/core';
 import type { Config } from '../src/config';
 import type { FleetState } from '../src/registry-fetch';
 import { createServer } from '../src/server';
@@ -65,7 +65,13 @@ const REGISTRY: CommandDef[] = [
   {
     name: 'proxmox',
     description: 'Proxmox introspection',
-    subcommands: [{ name: 'node', description: 'Nodes', subcommands: [{ name: 'list', description: 'List nodes' }] }],
+    subcommands: [
+      {
+        name: 'node',
+        description: 'Nodes',
+        subcommands: [{ name: 'list', description: 'List nodes' }],
+      },
+    ],
   },
 ];
 
@@ -129,15 +135,24 @@ test('celilo_run runs a validated argv', async () => {
 });
 
 test('a write tool errors when no RW key is configured', async () => {
-  const { client } = await connect({ server: 's', defaultUser: 'u', roKeyPath: '/ro' }, { providers: [] });
-  const res = await client.callTool({ name: 'celilo_module_deploy', arguments: { 'module-id': 'x' } });
+  const { client } = await connect(
+    { server: 's', defaultUser: 'u', roKeyPath: '/ro' },
+    { providers: [] },
+  );
+  const res = await client.callTool({
+    name: 'celilo_module_deploy',
+    arguments: { 'module-id': 'x' },
+  });
   expect(res.isError).toBe(true);
   expect((res.content as Array<{ text: string }>)[0].text).toContain('auth setup');
   await client.close();
 });
 
 test('a read tool errors when no RO key is configured', async () => {
-  const { client } = await connect({ server: 's', defaultUser: 'u', rwKeyPath: '/rw' }, { providers: [] });
+  const { client } = await connect(
+    { server: 's', defaultUser: 'u', rwKeyPath: '/rw' },
+    { providers: [] },
+  );
   const res = await client.callTool({ name: 'celilo_status', arguments: {} });
   expect(res.isError).toBe(true);
   expect((res.content as Array<{ text: string }>)[0].text).toContain('auth setup');
@@ -146,7 +161,9 @@ test('a read tool errors when no RO key is configured', async () => {
 
 test('auto-detect hides proxmox tools until a proxmox service is configured', async () => {
   const { client, refresh } = await connect(CONFIG, { providers: [] });
-  expect((await client.listTools()).tools.map((t) => t.name)).not.toContain('celilo_proxmox_node_list');
+  expect((await client.listTools()).tools.map((t) => t.name)).not.toContain(
+    'celilo_proxmox_node_list',
+  );
 
   // A client notified of list_changed re-lists; surface should now include proxmox.
   refresh({ providers: ['proxmox'] });
@@ -154,7 +171,9 @@ test('auto-detect hides proxmox tools until a proxmox service is configured', as
 
   // …and hide again when the service goes away.
   refresh({ providers: [] });
-  expect((await client.listTools()).tools.map((t) => t.name)).not.toContain('celilo_proxmox_node_list');
+  expect((await client.listTools()).tools.map((t) => t.name)).not.toContain(
+    'celilo_proxmox_node_list',
+  );
   await client.close();
 });
 

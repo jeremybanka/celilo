@@ -8,8 +8,8 @@
  * Returns XML matching the real Namecheap response format.
  */
 
-import { updateZone } from './zone-updater';
 import type { DdnsRecord } from './types';
+import { updateZone } from './zone-updater';
 
 /**
  * Minimal structural type for the bits of Bun's server we use — avoids
@@ -56,9 +56,7 @@ function expectedPasswordFor(domain: string): string {
 const records: Map<string, DdnsRecord> = new Map();
 
 function xmlResponse(errCount: number, ip: string, errors: string[]): Response {
-  const errorElements = errors
-    .map((e, i) => `<Err${i + 1}>${e}</Err${i + 1}>`)
-    .join('\n    ');
+  const errorElements = errors.map((e, i) => `<Err${i + 1}>${e}</Err${i + 1}>`).join('\n    ');
 
   const xml = `<?xml version="1.0" encoding="utf-16"?>
 <interface-response>

@@ -1,9 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import {
-  expectedIntegrity,
-  originalTarballUrl,
-  rewritePackumentTarballUrls,
-} from './upstream';
+import { expectedIntegrity, originalTarballUrl, rewritePackumentTarballUrls } from './upstream';
 
 const SAMPLE_PACKUMENT = {
   name: '@celilo/cli',
@@ -46,9 +42,7 @@ describe('rewritePackumentTarballUrls', () => {
     );
     // Other dist fields untouched.
     expect(result.versions['0.5.0'].dist.integrity).toBe('sha512-deadbeef==');
-    expect(result.versions['0.5.0'].dist.shasum).toBe(
-      'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
-    );
+    expect(result.versions['0.5.0'].dist.shasum).toBe('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa');
   });
 
   test('handles trailing slashes on both URLs', () => {

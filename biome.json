@@ -6,8 +6,36 @@
       "**/node_modules/**",
       "**/dist/**",
       "**/.tmp-module-extract/**",
-      "**/test-fixtures/golden/**"
+      "**/test-fixtures/golden/**",
+      "**/*.astro",
+      "**/package.json"
     ]
   },
+  "linter": {
+    "rules": {
+      "performance": {
+        "noDelete": "off"
+      },
+      "suspicious": {
+        "noControlCharactersInRegex": "off"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "include": ["**/tsconfig*.json"],
+      "json": { "parser": { "allowComments": true } }
+    },
+    {
+      "include": ["packages/capabilities/src/contracts.ts"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noConfusingVoidType": "off"
+          }
+        }
+      }
+    }
+  ],
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true }
 }

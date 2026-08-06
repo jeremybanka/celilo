@@ -1,9 +1,9 @@
-import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { z } from 'zod';
-import { defineEvents } from '../src/registry';
-import { openBus, type Bus } from '../src/bus';
+import { type Bus, openBus } from '../src/bus';
 import { drainOnce } from '../src/dispatcher';
-import { makeTempDb } from './helpers';
+import { defineEvents } from '../src/registry';
+import { makeTempDb, must } from './helpers';
 
 const events = defineEvents({
   'job.run': z.object({ id: z.number() }),
@@ -67,7 +67,7 @@ describe('dispatcher / drainOnce with in-process onEvent', () => {
     expect(all).toHaveLength(1);
     expect(all[0].status).toBe('pending');
     expect(all[0].attempts).toBe(1);
-    expect(all[0].next_attempt_at!).toBeGreaterThan(Date.now());
+    expect(must(all[0].next_attempt_at, 'a scheduled retry')).toBeGreaterThan(Date.now());
   });
 
   it('abandons a delivery after maxAttempts failures', async () => {
@@ -88,12 +88,11 @@ describe('dispatcher / drainOnce with in-process onEvent', () => {
     bus.db.run("UPDATE deliveries SET next_attempt_at = 0 WHERE status = 'pending'");
     await drainOnce(bus);
     const row = bus.db
-      .query<{ status: string; attempts: number }, []>(
-        'SELECT status, attempts FROM deliveries',
-      )
+      .query<{ status: string; attempts: number }, []>('SELECT status, attempts FROM deliveries')
       .get();
-    expect(row!.status).toBe('abandoned');
-    expect(row!.attempts).toBe(2);
+    const delivery = must(row, 'the delivery row');
+    expect(delivery.status).toBe('abandoned');
+    expect(delivery.attempts).toBe(2);
   });
 
   it('processes multiple deliveries concurrently', async () => {

@@ -13,9 +13,9 @@
  * directory prefixes without pretending to evaluate `*`/`?`/`{}` fully.
  */
 
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, test } from 'bun:test';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 
 const REPO_ROOT = join(import.meta.dir, '..', '..', '..');
 const WORKFLOW_DIR = join(REPO_ROOT, '.forgejo', 'workflows');
@@ -61,8 +61,12 @@ function extractTriggerPaths(yaml: string): string[] {
       if (indent <= pathsIndent) {
         inPaths = false;
       } else if (trimmed.startsWith('- ')) {
-        out.push(trimmed.slice(2).trim().replace(/^["']|["']$/g, ''));
-        continue;
+        out.push(
+          trimmed
+            .slice(2)
+            .trim()
+            .replace(/^["']|["']$/g, ''),
+        );
       }
     }
   }

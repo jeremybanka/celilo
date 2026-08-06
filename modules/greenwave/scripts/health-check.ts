@@ -9,13 +9,9 @@
  */
 
 import { defineHook } from '@celilo/capabilities';
-import type {
-  Fetcher,
-  HealthCheckItem,
-  HealthCheckOutput,
-  HookLogger,
-} from '@celilo/capabilities';
+import type { Fetcher, HealthCheckItem, HealthCheckOutput, HookLogger } from '@celilo/capabilities';
 import type { GreenwaveConfig } from '../celilo/types';
+import { type PortForwardRecord, getRegisteredForwards } from './port-forward-registry';
 import {
   type RouterPortForward,
   getPublicIp,
@@ -23,10 +19,6 @@ import {
   routerLogin,
   routerLogout,
 } from './router-api';
-import {
-  type PortForwardRecord,
-  getRegisteredForwards,
-} from './port-forward-registry';
 
 interface GreenwaveSecrets {
   router_username: string;
@@ -59,15 +51,13 @@ export function diffPortForwards(
   );
 }
 
-export async function greenwaveHealthCheck(
-  deps: GreenwaveHealthDeps,
-): Promise<HealthCheckOutput> {
+export async function greenwaveHealthCheck(deps: GreenwaveHealthDeps): Promise<HealthCheckOutput> {
   const { fetchImpl, config, secrets, logger } = deps;
   const getExpected = deps.getExpectedForwards ?? getRegisteredForwards;
   const checks: HealthCheckItem[] = [];
 
   logger.info(`Checking router at ${config.router_ip}...`);
-  let session;
+  let session: Awaited<ReturnType<typeof routerLogin>>;
   try {
     session = await routerLogin(
       config.router_ip,

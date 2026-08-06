@@ -9,9 +9,9 @@
  *     seam the tools use), so tests exercise them without real SSH.
  */
 
+import type { RemoteTransport } from '@celilo/core';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ReadResourceResult } from '@modelcontextprotocol/sdk/types.js';
-import type { RemoteTransport } from '@celilo/core';
 import { type Config, remoteDest } from './config';
 import { docResources, readDoc } from './docs';
 import { runRemoteCapture } from './transport';

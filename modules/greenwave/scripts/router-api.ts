@@ -211,9 +211,7 @@ export function parsePortMappings(data: Record<string, unknown>): RouterPortForw
     rules.push({
       objName: obj.ObjName,
       externalPort: Number.parseInt(v.ExternalPort || '0'),
-      externalPortEnd: v.ExternalPortEndRange
-        ? Number.parseInt(v.ExternalPortEndRange)
-        : undefined,
+      externalPortEnd: v.ExternalPortEndRange ? Number.parseInt(v.ExternalPortEndRange) : undefined,
       internalPort: Number.parseInt(v.InternalPort || '0'),
       internalIp: v.InternalClient || '',
       protocol: (v.Protocol || 'TCP') as 'TCP' | 'UDP' | 'TCP/UDP',

@@ -3,10 +3,7 @@
   "type": "object",
   "title": "Gmail Email Reader Configuration",
   "description": "Configuration for Gmail API integration",
-  "required": [
-    "email_address",
-    "client_id"
-  ],
+  "required": ["email_address", "client_id"],
   "properties": {
     "email_address": {
       "type": "string",

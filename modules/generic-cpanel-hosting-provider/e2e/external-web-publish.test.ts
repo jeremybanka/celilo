@@ -154,8 +154,7 @@ describe('external_web publish to an off-fleet cPanel host', () => {
     progress('verifying key-based SSH', 'key auth works');
     const keyAuth = await net.exec(
       'management',
-      'ssh -o StrictHostKeyChecking=no -o PasswordAuthentication=no -o BatchMode=yes ' +
-        `-p 7822 theglo18@${HOST_DOMAIN} 'echo KEY_AUTH_OK'`,
+      `ssh -o StrictHostKeyChecking=no -o PasswordAuthentication=no -o BatchMode=yes -p 7822 theglo18@${HOST_DOMAIN} 'echo KEY_AUTH_OK'`,
     );
     expect(keyAuth.stdout).toContain('KEY_AUTH_OK');
 

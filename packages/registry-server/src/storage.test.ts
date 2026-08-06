@@ -37,9 +37,7 @@ describe('RegistryStorage.indexPath', () => {
   });
 
   test('long name uses first 4 chars for directories', () => {
-    expect(storage.indexPath('homebridge')).toBe(
-      join(dataDir, 'index', 'ho', 'me', 'homebridge'),
-    );
+    expect(storage.indexPath('homebridge')).toBe(join(dataDir, 'index', 'ho', 'me', 'homebridge'));
   });
 
   test('real module names produce expected paths', () => {
@@ -128,7 +126,13 @@ describe('RegistryStorage listModules / getModule', () => {
 
   test('listModules returns stored modules with their index entries', () => {
     storage.storePackage('homebridge', '1.0.0+1', Buffer.from('a'));
-    storage.appendIndex({ name: 'homebridge', vers: '1.0.0+1', deps: [], cksum: 'x', yanked: false });
+    storage.appendIndex({
+      name: 'homebridge',
+      vers: '1.0.0+1',
+      deps: [],
+      cksum: 'x',
+      yanked: false,
+    });
     const list = storage.listModules();
     expect(list).toHaveLength(1);
     expect(list[0].name).toBe('homebridge');

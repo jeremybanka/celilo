@@ -30,6 +30,5 @@ export default defineHook<AuthentikConfig, [], ['public_web'], 'on_uninstall'>({
   hook: 'on_uninstall',
   requires: [],
   optional: ['public_web'],
-  handler: async ({ logger, capabilities }) =>
-    authentikTeardown({ logger, capabilities }),
+  handler: async ({ logger, capabilities }) => authentikTeardown({ logger, capabilities }),
 });

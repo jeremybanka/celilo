@@ -227,7 +227,9 @@ export async function authentikSetupAdmin(
       // external IP was unknown — a missing record rather than a loud failure.
       const result = await capabilities.dns_registrar.registerHost({ fqdn: authFqdn });
       if (result.success) {
-        logger.success(`DNS registered: ${authFqdn} → ${result.outputs.registered_ip || '(source IP)'}`);
+        logger.success(
+          `DNS registered: ${authFqdn} → ${result.outputs.registered_ip || '(source IP)'}`,
+        );
       } else {
         logger.error(`DNS registration failed: ${result.error}`);
       }

@@ -11,9 +11,13 @@
  */
 
 import { execSync } from 'node:child_process';
-import { join } from 'node:path';
 import { copyFileSync, existsSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { generateSharedInfraYaml, SHARED_PROJECT_NAME, SHARED_NETWORKS } from './docker-compose-generator';
+import { join } from 'node:path';
+import {
+  SHARED_NETWORKS,
+  SHARED_PROJECT_NAME,
+  generateSharedInfraYaml,
+} from './docker-compose-generator';
 import { ensureRegistryServerBundle } from './registry-bundle';
 
 const SHARED_COMPOSE_FILE = 'docker-compose.shared.yml';
@@ -37,8 +41,10 @@ function run(cmd: string, opts?: { cwd?: string; timeout?: number }): string {
  */
 function nukeE2eResources(e2eDir: string): void {
   try {
-    run(`docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} down --volumes --remove-orphans`,
-      { cwd: e2eDir, timeout: 30_000 });
+    run(
+      `docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} down --volumes --remove-orphans`,
+      { cwd: e2eDir, timeout: 30_000 },
+    );
   } catch {}
   try {
     const ids = run('docker ps -aq --filter name=celilo-e2e', { timeout: 10_000 });
@@ -49,11 +55,17 @@ function nukeE2eResources(e2eDir: string): void {
       .split('\n')
       .filter((n) => n.startsWith('celilo-e2e'));
     for (const net of nets) {
-      try { run(`docker network rm ${net}`, { timeout: 5_000 }); } catch {}
+      try {
+        run(`docker network rm ${net}`, { timeout: 5_000 });
+      } catch {}
     }
   } catch {}
-  try { run('docker network prune -f', { timeout: 10_000 }); } catch {}
-  try { run('docker volume prune -f', { timeout: 10_000 }); } catch {}
+  try {
+    run('docker network prune -f', { timeout: 10_000 });
+  } catch {}
+  try {
+    run('docker volume prune -f', { timeout: 10_000 });
+  } catch {}
 }
 
 /**
@@ -117,7 +129,9 @@ export async function ensureSharedInfra(): Promise<void> {
       }
     } catch {
       // DNS check failed — restart shared infra
-      console.log('[progress:start] shared infra DNS check failed, restarting | shared infra restarted');
+      console.log(
+        '[progress:start] shared infra DNS check failed, restarting | shared infra restarted',
+      );
       await stopSharedInfra();
     }
   }
@@ -130,7 +144,9 @@ export async function ensureSharedInfra(): Promise<void> {
   // This self-heals orphans left by a crashed / cross-path / cross-checkout
   // prior run (e.g. a botched-mount container that wedges the next `up`),
   // which the old compose-project-scoped `down` couldn't see (#212).
-  console.log('[progress:start] cleaning up stale shared infrastructure | shared infra cleanup complete');
+  console.log(
+    '[progress:start] cleaning up stale shared infrastructure | shared infra cleanup complete',
+  );
   nukeE2eResources(e2eDir);
 
   // Refresh the bundled registry-server source so Dockerfile.registry's
@@ -161,12 +177,16 @@ export async function ensureSharedInfra(): Promise<void> {
 
   // Build and start
   console.log('[progress:start] building shared infrastructure images | shared images built');
-  run(`docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} build`,
-    { cwd: e2eDir, timeout: 300_000 });
+  run(`docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} build`, {
+    cwd: e2eDir,
+    timeout: 300_000,
+  });
 
   console.log('[progress:start] starting shared infrastructure | shared infra started');
-  run(`docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} up -d`,
-    { cwd: e2eDir, timeout: 120_000 });
+  run(`docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} up -d`, {
+    cwd: e2eDir,
+    timeout: 120_000,
+  });
 
   // Wait for DNS convergence — robustly. The old single 60s window with no
   // recovery was an intermittent build-infra failure on the builder (#319:
@@ -196,23 +216,29 @@ export async function ensureSharedInfra(): Promise<void> {
     if (Date.now() - lastRestart > 45_000) {
       console.log('[progress:sub] DNS not converged yet — restarting namecheap-dns');
       try {
-        run(`docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} restart namecheap-dns`,
-          { cwd: e2eDir, timeout: 30_000 });
+        run(
+          `docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} restart namecheap-dns`,
+          { cwd: e2eDir, timeout: 30_000 },
+        );
       } catch {}
       lastRestart = Date.now();
     }
-    await new Promise(r => setTimeout(r, 2000));
+    await new Promise((r) => setTimeout(r, 2000));
   }
   // Diagnostics before failing, so the log shows WHY it didn't converge.
   let psOut = '';
   try {
-    psOut = run(`docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} ps`,
-      { cwd: e2eDir, timeout: 10_000 });
+    psOut = run(`docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} ps`, {
+      cwd: e2eDir,
+      timeout: 10_000,
+    });
   } catch {}
   let dnsLog = '';
   try {
-    dnsLog = run(`docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} logs --tail 40 namecheap-dns`,
-      { cwd: e2eDir, timeout: 10_000 });
+    dnsLog = run(
+      `docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} logs --tail 40 namecheap-dns`,
+      { cwd: e2eDir, timeout: 10_000 },
+    );
   } catch {}
   throw new Error(
     `Timeout waiting for shared infrastructure DNS convergence (${dnsTimeout / 1000}s)\n` +
@@ -227,8 +253,10 @@ export async function stopSharedInfra(): Promise<void> {
   console.log('[progress:start] stopping shared infrastructure | shared infra stopped');
   const e2eDir = getE2eDir();
   try {
-    run(`docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} down --volumes --remove-orphans`,
-      { cwd: e2eDir, timeout: 60_000 });
+    run(
+      `docker compose -f ${SHARED_COMPOSE_FILE} -p ${SHARED_PROJECT_NAME} down --volumes --remove-orphans`,
+      { cwd: e2eDir, timeout: 60_000 },
+    );
   } catch {
     // Best effort
   }

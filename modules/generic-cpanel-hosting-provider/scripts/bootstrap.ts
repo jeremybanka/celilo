@@ -60,18 +60,13 @@ export function bootstrapAccounts(deps: BootstrapDeps): { bootstrap_passwords: s
     const installed = installAuthorizedKey(target, password, runner, { timeoutMs: 60_000 });
     if (!installed.ok) {
       throw new Error(
-        `Could not install celilo's SSH key on ${target.user}@${target.ipv4_address} for ` +
-          `"${hostname}": ${installed.stderr || 'password authentication failed'}\n` +
-          `Check the coordinates and password (celilo module secret set ` +
-          `generic-cpanel-hosting-provider), or install the key yourself via your host's ` +
-          'control panel and re-deploy.',
+        `Could not install celilo's SSH key on ${target.user}@${target.ipv4_address} for "${hostname}": ${installed.stderr || 'password authentication failed'}\nCheck the coordinates and password (celilo module secret set generic-cpanel-hosting-provider), or install the key yourself via your host's control panel and re-deploy.`,
       );
     }
 
     if (!keyAuthWorks(target, runner)) {
       throw new Error(
-        `Installed celilo's SSH key on ${target.user}@${target.ipv4_address} for "${hostname}", ` +
-          'but key-based SSH still does not work. The account may disallow public-key auth.',
+        `Installed celilo's SSH key on ${target.user}@${target.ipv4_address} for "${hostname}", but key-based SSH still does not work. The account may disallow public-key auth.`,
       );
     }
     logger.success(`${hostname}: key-based SSH verified — password discarded.`);

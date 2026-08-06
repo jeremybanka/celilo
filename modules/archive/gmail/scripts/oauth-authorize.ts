@@ -30,7 +30,11 @@ interface OAuthTokens {
 /**
  * Start a temporary HTTP server to capture the OAuth2 callback
  */
-function startCallbackServer(): Promise<{ port: number; getCode: () => Promise<string>; close: () => void }> {
+function startCallbackServer(): Promise<{
+  port: number;
+  getCode: () => Promise<string>;
+  close: () => void;
+}> {
   return new Promise((resolve) => {
     let resolveCode: (code: string) => void;
     let rejectCode: (error: Error) => void;
@@ -40,7 +44,7 @@ function startCallbackServer(): Promise<{ port: number; getCode: () => Promise<s
     });
 
     const server = createServer((req, res) => {
-      const url = new URL(req.url || '/', `http://localhost`);
+      const url = new URL(req.url || '/', 'http://localhost');
 
       if (url.pathname === '/callback') {
         const code = url.searchParams.get('code');
@@ -122,12 +126,9 @@ async function exchangeCodeForTokens(
  * Verify the token works by listing 1 message
  */
 async function verifyGmailAccess(accessToken: string, emailAddress: string): Promise<void> {
-  const response = await fetch(
-    `${GMAIL_API_BASE}/users/me/messages?maxResults=1`,
-    {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    },
-  );
+  const response = await fetch(`${GMAIL_API_BASE}/users/me/messages?maxResults=1`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
 
   if (!response.ok) {
     const error = await response.text();
@@ -135,15 +136,12 @@ async function verifyGmailAccess(accessToken: string, emailAddress: string): Pro
   }
 
   // Verify we're accessing the right account
-  const profileResponse = await fetch(
-    `${GMAIL_API_BASE}/users/me/profile`,
-    {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    },
-  );
+  const profileResponse = await fetch(`${GMAIL_API_BASE}/users/me/profile`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
 
   if (profileResponse.ok) {
-    const profile = await profileResponse.json() as { emailAddress: string };
+    const profile = (await profileResponse.json()) as { emailAddress: string };
     if (profile.emailAddress !== emailAddress) {
       throw new Error(
         `Authorized account (${profile.emailAddress}) does not match configured email (${emailAddress}).`,
@@ -170,8 +168,8 @@ export default async function oauthAuthorize(
     redirect_uri: redirectUri,
     response_type: 'code',
     scope: GMAIL_READONLY_SCOPE,
-    access_type: 'offline',        // Request refresh token
-    prompt: 'consent',             // Force consent to ensure refresh token
+    access_type: 'offline', // Request refresh token
+    prompt: 'consent', // Force consent to ensure refresh token
     login_hint: config.email_address,
   });
 
@@ -184,8 +182,7 @@ export default async function oauthAuthorize(
   try {
     const { exec } = await import('node:child_process');
     const platform = process.platform;
-    const openCmd = platform === 'darwin' ? 'open' :
-                    platform === 'win32' ? 'start' : 'xdg-open';
+    const openCmd = platform === 'darwin' ? 'open' : platform === 'win32' ? 'start' : 'xdg-open';
     exec(`${openCmd} "${authUrl}"`);
   } catch {
     logger.warn('Could not open browser automatically.');
@@ -219,7 +216,7 @@ export default async function oauthAuthorize(
   if (!tokens.refresh_token) {
     throw new Error(
       'No refresh token received. This can happen if the app was previously authorized.\n' +
-      'Revoke access at https://myaccount.google.com/permissions and try again.',
+        'Revoke access at https://myaccount.google.com/permissions and try again.',
     );
   }
 

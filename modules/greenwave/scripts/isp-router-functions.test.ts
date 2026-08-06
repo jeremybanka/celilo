@@ -3,6 +3,13 @@ import { createMockFetcher } from '@celilo/capabilities';
 import type { MockFetchResponse } from '@celilo/capabilities';
 import { createIspRouter, withRequestTimeout } from './isp-router-functions';
 
+// `find` is typed as possibly-undefined; in these assertions an absent call IS
+// the failure, so surface it as one instead of a non-null assertion.
+function must<T>(value: T | undefined, what: string): T {
+  if (value === undefined) throw new Error(`expected ${what}, but it was never made`);
+  return value;
+}
+
 const creds = {
   routerIp: '192.168.0.1',
   routerUsername: 'admin',
@@ -149,9 +156,7 @@ describe('createIspRouter DHCP methods', () => {
       {
         match: 'Device.DHCPv4.Server.Pool.1.',
         body: {
-          Objects: [
-            { Param: [{ ParamName: 'DNSServers', ParamValue: '1.1.1.1, 8.8.8.8 ,  ' }] },
-          ],
+          Objects: [{ Param: [{ ParamName: 'DNSServers', ParamValue: '1.1.1.1, 8.8.8.8 ,  ' }] }],
         },
       },
       loginOk, // logout
@@ -171,7 +176,10 @@ describe('createIspRouter DHCP methods', () => {
 
     await router.setDhcpDns(['1.1.1.1', '8.8.8.8']);
 
-    const setCall = calls.find((c) => c.url.includes('cgi_set'))!;
+    const setCall = must(
+      calls.find((c) => c.url.includes('cgi_set')),
+      'a cgi_set call',
+    );
     expect((setCall.init?.body as URLSearchParams).get('DNSServers')).toBe('1.1.1.1,8.8.8.8');
   });
 
@@ -185,7 +193,10 @@ describe('createIspRouter DHCP methods', () => {
 
     await router.setDhcpDomainName('internal.example.org');
 
-    const setCall = calls.find((c) => c.url.includes('cgi_set'))!;
+    const setCall = must(
+      calls.find((c) => c.url.includes('cgi_set')),
+      'a cgi_set call',
+    );
     expect((setCall.init?.body as URLSearchParams).get('DomainName')).toBe('internal.example.org');
   });
 });

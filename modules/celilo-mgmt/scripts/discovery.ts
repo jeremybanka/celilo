@@ -74,10 +74,7 @@ export function networkOverrides(
 
   if (!internalAlreadySet) {
     // Nothing configured yet: the box's own network is the internal LAN.
-    return [
-      `network.internal.subnet=${host.subnet}`,
-      `network.internal.gateway=${host.gateway}`,
-    ];
+    return [`network.internal.subnet=${host.subnet}`, `network.internal.gateway=${host.gateway}`];
   }
 
   // `internal` is already configured. If this box is NOT on it, it lives on a

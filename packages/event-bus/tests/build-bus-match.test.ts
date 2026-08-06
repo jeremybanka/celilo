@@ -97,9 +97,9 @@ describe('matchesRule', () => {
 
   test('fields AND together', () => {
     // Right registry, wrong tag.
-    expect(
-      matchesRule(buildEvent({ tag: 'alpha' }), { registry: 'npm', tag: 'latest' }),
-    ).toBe(false);
+    expect(matchesRule(buildEvent({ tag: 'alpha' }), { registry: 'npm', tag: 'latest' })).toBe(
+      false,
+    );
   });
 });
 

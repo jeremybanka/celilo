@@ -24,16 +24,16 @@
 import { PublishAuth } from './auth';
 import { buildLocalPackument, mergeLocalOverUpstream } from './local-packument';
 import { parsePath, tarballStoragePath, versionFromFilename } from './parse-path';
-import { parsePublishBody, PublishBodyError } from './publish-body';
+import { PublishBodyError, parsePublishBody } from './publish-body';
 import { TarballStore } from './storage';
 import {
-  expectedIntegrity,
-  originalTarballUrl,
-  rewritePackumentTarballUrls,
   RealUpstream,
   type UpstreamClient,
   UpstreamNotFoundError,
   UpstreamUnavailableError,
+  expectedIntegrity,
+  originalTarballUrl,
+  rewritePackumentTarballUrls,
 } from './upstream';
 
 export interface ServerDeps {
@@ -230,11 +230,13 @@ async function handlePublish(opts: {
     return jsonError(400, 'integrity_mismatch', msg);
   }
 
-  log(`[npm-cache] publish ${name}@${parsed.version} → stored LOCAL (${parsed.tarball.byteLength} bytes)`);
-  return new Response(
-    JSON.stringify({ ok: true, id: `${name}@${parsed.version}` }),
-    { status: 201, headers: { 'content-type': 'application/json' } },
+  log(
+    `[npm-cache] publish ${name}@${parsed.version} → stored LOCAL (${parsed.tarball.byteLength} bytes)`,
   );
+  return new Response(JSON.stringify({ ok: true, id: `${name}@${parsed.version}` }), {
+    status: 201,
+    headers: { 'content-type': 'application/json' },
+  });
 }
 
 function jsonError(status: number, error: string, detail: string): Response {
@@ -316,10 +318,10 @@ async function handleTarballRequest(opts: {
     // Integrity mismatch is loud — refuse to serve corrupted bytes.
     const msg = err instanceof Error ? err.message : String(err);
     log(`[npm-cache] tarball ${name}@${version} integrity FAIL: ${msg}`);
-    return new Response(
-      JSON.stringify({ error: 'integrity_mismatch', detail: msg }),
-      { status: 502, headers: { 'content-type': 'application/json' } },
-    );
+    return new Response(JSON.stringify({ error: 'integrity_mismatch', detail: msg }), {
+      status: 502,
+      headers: { 'content-type': 'application/json' },
+    });
   }
 
   log(`[npm-cache] tarball ${name}@${version} → MISS, cached (${bytes.byteLength} bytes)`);

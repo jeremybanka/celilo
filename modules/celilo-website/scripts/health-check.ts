@@ -1,10 +1,5 @@
 import { defineHook } from '@celilo/capabilities';
-import type {
-  Fetcher,
-  HealthCheckItem,
-  HealthCheckOutput,
-  HookLogger,
-} from '@celilo/capabilities';
+import type { Fetcher, HealthCheckItem, HealthCheckOutput, HookLogger } from '@celilo/capabilities';
 import type { CeliloWebsiteConfig } from '../celilo/types';
 
 interface IsitupResponse {
@@ -63,8 +58,7 @@ export async function retryFetch(
 }
 
 export function evaluateIsitup(body: IsitupResponse, domain: string): HealthCheckItem {
-  const isUp =
-    body.status_code === 1 && body.response_code >= 200 && body.response_code < 400;
+  const isUp = body.status_code === 1 && body.response_code >= 200 && body.response_code < 400;
   return {
     name: 'external_reachability',
     status: isUp ? 'pass' : 'fail',
@@ -84,9 +78,7 @@ export interface WebsiteHealthDeps {
   internalRetryTimeoutMs?: number;
 }
 
-export async function websiteHealthCheck(
-  deps: WebsiteHealthDeps,
-): Promise<HealthCheckOutput> {
+export async function websiteHealthCheck(deps: WebsiteHealthDeps): Promise<HealthCheckOutput> {
   const { fetchImpl, config, logger, sleep, now } = deps;
   const checks: HealthCheckItem[] = [];
   const domain = config.domain || 'celilo.computer';
@@ -167,6 +159,5 @@ export async function websiteHealthCheck(
 export default defineHook<CeliloWebsiteConfig, [], [], 'health_check'>({
   hook: 'health_check',
   requires: [],
-  handler: async ({ config, logger }) =>
-    websiteHealthCheck({ fetchImpl: fetch, config, logger }),
+  handler: async ({ config, logger }) => websiteHealthCheck({ fetchImpl: fetch, config, logger }),
 });

@@ -163,7 +163,6 @@ export class CommandTreeParser {
    * Strip ANSI color codes from text
    */
   private stripAnsiCodes(text: string): string {
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI escape codes require control characters
     return text.replace(/\x1B\[[0-9;]*[a-zA-Z]/g, '');
   }
 

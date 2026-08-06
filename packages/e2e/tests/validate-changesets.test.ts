@@ -17,7 +17,7 @@ describe('parseChangesetPackages', () => {
   });
 
   test('tolerates single quotes and stops at the closing fence', () => {
-    const md = ["---", "'@celilo/e2e': major", '---', "'@celilo/not-a-pkg': patch"].join('\n');
+    const md = ['---', "'@celilo/e2e': major", '---', "'@celilo/not-a-pkg': patch"].join('\n');
     // The line after the closing fence is body text, not a bump.
     expect(parseChangesetPackages(md)).toEqual(['@celilo/e2e']);
   });
@@ -37,7 +37,10 @@ describe('invalidChangesetPackages', () => {
 
   test('flags a private/nonexistent/misspelled package', () => {
     expect(
-      invalidChangesetPackages(['@celilo/cli', '@celilo/registry-server', '@celilo/cor'], publishable),
+      invalidChangesetPackages(
+        ['@celilo/cli', '@celilo/registry-server', '@celilo/cor'],
+        publishable,
+      ),
     ).toEqual(['@celilo/registry-server', '@celilo/cor']);
   });
 

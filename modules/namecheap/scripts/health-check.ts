@@ -6,11 +6,7 @@
  */
 
 import { defineHook } from '@celilo/capabilities';
-import type {
-  Fetcher,
-  HealthCheckOutput,
-  HookLogger,
-} from '@celilo/capabilities';
+import type { Fetcher, HealthCheckOutput, HookLogger } from '@celilo/capabilities';
 import type { NamecheapConfig } from '../celilo/types';
 import {
   DDNS_ENDPOINT,
@@ -54,9 +50,7 @@ export async function checkDomain(
   return { pass: true, message: `Dynamic DNS credentials valid for ${domain}` };
 }
 
-export async function namecheapHealthCheck(
-  deps: NamecheapHealthDeps,
-): Promise<HealthCheckOutput> {
+export async function namecheapHealthCheck(deps: NamecheapHealthDeps): Promise<HealthCheckOutput> {
   const { fetchImpl, endpoint, secrets, logger } = deps;
 
   // Derive the managed-domain list from the secret-map keys (same as

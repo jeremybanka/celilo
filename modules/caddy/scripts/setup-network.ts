@@ -229,7 +229,9 @@ export async function caddySetupNetwork(
         if (result.success) {
           // The registrar reports the address it actually published — under
           // source-IP detection that is the only place the value exists.
-          logger.success(`DNS registered: ${fqdn} → ${result.outputs.registered_ip || '(source IP)'}`);
+          logger.success(
+            `DNS registered: ${fqdn} → ${result.outputs.registered_ip || '(source IP)'}`,
+          );
         } else {
           throw new Error(
             `DNS registration failed for ${fqdn}: ${result.error}\n\nRecovery: fix the issue above, then run:\n  celilo module run-hook caddy on_install`,
@@ -374,11 +376,7 @@ export async function caddySetupNetwork(
       if (wiringFailures.length > 0) {
         const names = wiringFailures.map((p) => p.hostname).join(', ');
         throw new Error(
-          `ACME timed out after ${Math.floor(acmeTimeoutMs / 1000)}s and the public path is NOT wired for: ${names}. ` +
-            `The hostname doesn't resolve on the caddy host, or caddy isn't listening on :80/:443 to answer the ` +
-            `ACME HTTP-01 challenge — the cert can never validate. Fix the wiring (dns_registrar record, firewall ` +
-            `DNAT, caddy service) and redeploy.` +
-            (diagnostics ? `\n=== ACME diagnostics ===\n${diagnostics}` : ''),
+          `ACME timed out after ${Math.floor(acmeTimeoutMs / 1000)}s and the public path is NOT wired for: ${names}. The hostname doesn't resolve on the caddy host, or caddy isn't listening on :80/:443 to answer the ACME HTTP-01 challenge — the cert can never validate. Fix the wiring (dns_registrar record, firewall DNAT, caddy service) and redeploy.${diagnostics ? `\n=== ACME diagnostics ===\n${diagnostics}` : ''}`,
         );
       }
 
@@ -390,10 +388,7 @@ export async function caddySetupNetwork(
       // cert lands — distinct from 'unhealthy'. D2's loud-failure contract is
       // preserved above; this only separates convergence from genuine failure.
       logger.warn(
-        `Cert still converging after ${Math.floor(acmeTimeoutMs / 1000)}s for: ${[...stillPending].join(', ')}. ` +
-          `The public path is wired (name resolves, caddy is serving :80/:443); Caddy will finish ACME in the ` +
-          `background. Health will report 'degraded' until the cert lands — re-check with ` +
-          `'celilo module health caddy'.`,
+        `Cert still converging after ${Math.floor(acmeTimeoutMs / 1000)}s for: ${[...stillPending].join(', ')}. The public path is wired (name resolves, caddy is serving :80/:443); Caddy will finish ACME in the background. Health will report 'degraded' until the cert lands — re-check with 'celilo module health caddy'.`,
       );
     }
   }

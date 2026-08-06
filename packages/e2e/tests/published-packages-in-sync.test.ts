@@ -12,10 +12,10 @@
  * PR's npm-consumer-smoke run. It runs in ci.yml on every PR, in milliseconds.
  */
 
-import { join } from 'node:path';
 import { describe, expect, test } from 'bun:test';
-import { PUBLISHED_CELILO_PACKAGES } from '../src/cli/build';
+import { join } from 'node:path';
 import { installClosure, readWorkspace } from '../../../scripts/workspace-graph';
+import { PUBLISHED_CELILO_PACKAGES } from '../src/cli/build';
 
 const REPO_ROOT = join(import.meta.dir, '..', '..', '..');
 

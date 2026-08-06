@@ -6,13 +6,13 @@
 // filling it (its pool seeds only reach the 45/90 path).
 
 import { type ImageLike, makeImage } from '../src/core/image';
-import { type Palette, type RGB } from '../src/core/types';
+import type { Palette, RGB } from '../src/core/types';
 import { type FlowDir, generateFlow } from '../src/gen/flow';
 import { drawObstacleMask } from '../src/render/raster';
 import { Animator } from '../src/widget/animator';
 import { CELILO_MARK_PRESET, type CeliloMarkOptions } from '../src/widget/preset';
 import { buildTextMask, ensureFontLoaded } from '../src/widget/text-mask';
-import { colorInput, select, slider, textInput } from './controls';
+import { colorInput, ctx2d, select, slider, textInput } from './controls';
 
 const W = 1024;
 const H = 360;
@@ -96,8 +96,8 @@ headCanvas.id = 'overlay';
 wrap.append(traceCanvas, headCanvas);
 stage.append(wrap);
 
-const traceCtx = traceCanvas.getContext('2d', { willReadFrequently: true })!;
-const headCtx = headCanvas.getContext('2d')!;
+const traceCtx = ctx2d(traceCanvas, { willReadFrequently: true });
+const headCtx = ctx2d(headCanvas);
 const animator = new Animator(traceCtx, headCtx);
 
 const title = document.createElement('h1');
@@ -157,7 +157,7 @@ const theme = (): Palette => ({
 function syncChrome(): void {
   document.body.classList.toggle('light', luminance(hexToRgb(cBoard.get())) >= 0.5);
 }
-cPalette.el.querySelector('select')!.addEventListener('change', () => {
+cPalette.onChange(() => {
   const [board, trace] = PALETTES[cPalette.get()];
   cBoard.set(board);
   cTrace.set(trace);
@@ -168,7 +168,7 @@ cPalette.el.querySelector('select')!.addEventListener('change', () => {
   cTextOutline.set(rgbToHex(d.stoneRim));
   syncChrome();
 });
-cBoard.el.querySelector('input')!.addEventListener('input', syncChrome);
+cBoard.onChange(syncChrome);
 
 const row = document.createElement('div');
 row.className = 'row';
@@ -296,7 +296,6 @@ exportCfgBtn.addEventListener('click', () => {
   };
   const json = JSON.stringify(config, null, 2);
   navigator.clipboard?.writeText(json).catch(() => {});
-  // biome-ignore lint/suspicious/noConsole: demo dev tool — dumping the config is the point
   console.log(json);
   stats.textContent = `config copied to clipboard (${Object.keys(config).length} keys)\nalso logged to console`;
 });

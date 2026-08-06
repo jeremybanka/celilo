@@ -76,7 +76,7 @@ function findCeliloDeb(): { path: string; filename: string; version: string } {
     }).trim();
     if (out) {
       const path = out.split('\n')[0];
-      const filename = path.split('/').pop()!;
+      const filename = path.slice(path.lastIndexOf('/') + 1);
       const version = filename.replace(/^celilo_/, '').replace(/_[a-z0-9]+\.deb$/, '');
       return { path, filename, version };
     }
@@ -238,7 +238,9 @@ describe('celilo-apt-repo deploy', () => {
           'fw-ext',
           `curl -sf --max-time 10 --cacert ${PEBBLE_CERT} https://${APT_HOSTNAME}/gpg`,
         );
-        return probe.exitCode === 0 && probe.stdout.includes('-----BEGIN PGP PUBLIC KEY BLOCK-----');
+        return (
+          probe.exitCode === 0 && probe.stdout.includes('-----BEGIN PGP PUBLIC KEY BLOCK-----')
+        );
       },
       45_000,
       `${APT_HOSTNAME}/gpg serving the PGP block (post route reconcile)`,
@@ -328,7 +330,7 @@ describe('celilo-apt-repo deploy', () => {
     // fw-ext needs it before HTTPS to apt.<domain> works.
     await net.exec(
       'fw-ext',
-      `apt-get update -qq && apt-get install -y -qq curl ca-certificates gnupg >/dev/null`,
+      'apt-get update -qq && apt-get install -y -qq curl ca-certificates gnupg >/dev/null',
     );
     const pebbleCertB64 = await net.exec('caddy', `base64 -w 0 < ${PEBBLE_CERT}`);
     expect(pebbleCertB64.exitCode).toBe(0);
@@ -349,10 +351,7 @@ describe('celilo-apt-repo deploy', () => {
     // sources.list entry.
     await net.exec(
       'fw-ext',
-      `install -dm 755 /etc/apt/keyrings && ` +
-        `curl -fsSL https://${APT_HOSTNAME}/gpg | gpg --dearmor -o /etc/apt/keyrings/celilo.gpg && ` +
-        `echo "deb [signed-by=/etc/apt/keyrings/celilo.gpg arch=${arch}] https://${APT_HOSTNAME} stable main" ` +
-        `> /etc/apt/sources.list.d/celilo.list`,
+      `install -dm 755 /etc/apt/keyrings && curl -fsSL https://${APT_HOSTNAME}/gpg | gpg --dearmor -o /etc/apt/keyrings/celilo.gpg && echo "deb [signed-by=/etc/apt/keyrings/celilo.gpg arch=${arch}] https://${APT_HOSTNAME} stable main" > /etc/apt/sources.list.d/celilo.list`,
     );
 
     progress('running apt update', 'apt update succeeded');
@@ -380,11 +379,7 @@ describe('celilo-apt-repo deploy', () => {
     const arch = archResult.stdout.trim();
     await net.exec(
       'fw-ext',
-      `install -dm 755 /etc/apt/keyrings && ` +
-        `curl -fsSL https://mise.jdx.dev/gpg-key.pub | gpg --dearmor -o /etc/apt/keyrings/mise.gpg && ` +
-        `echo "deb [signed-by=/etc/apt/keyrings/mise.gpg arch=${arch}] https://mise.jdx.dev/deb stable main" ` +
-        `> /etc/apt/sources.list.d/mise.list && ` +
-        `apt-get update -qq`,
+      `install -dm 755 /etc/apt/keyrings && curl -fsSL https://mise.jdx.dev/gpg-key.pub | gpg --dearmor -o /etc/apt/keyrings/mise.gpg && echo "deb [signed-by=/etc/apt/keyrings/mise.gpg arch=${arch}] https://mise.jdx.dev/deb stable main" > /etc/apt/sources.list.d/mise.list && apt-get update -qq`,
     );
 
     progress('apt install celilo (slow — pulls @celilo/cli during postinst)', 'celilo installed');
