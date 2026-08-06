@@ -1,5 +1,41 @@
 # @celilo/capabilities
 
+## 0.10.0
+
+### Minor Changes
+
+- f526a98: `applyRenderedConfig` retains the file it replaced as `<path>.celilo-prev` instead of deleting the backup on success.
+
+  A caller that renders a COMPLETE config — the firewall's whole iptables table — cannot otherwise tell a removal that follows from a registry change from one it never authored. Keeping the replaced file makes that exact set algebra rather than a heuristic, and costs one `mv` on a path that already wrote the backup.
+
+  Consumers see no API change. Modules must be republished to pick it up: a module runs the capability code it bundles (ISS-0104), so shipping only the `iptables` module leaves its pre-apply diff with no baseline.
+
+### Patch Changes
+
+- 5cf6821: Lint and typecheck every directory that ships code, not just the two apps
+  (celilo#582).
+
+  CI's biome and tsc gates named `apps/celilo` and `apps/wellspring` by hand, so
+  `packages/*` — the code that runs on the fleet — was never inspected by either.
+  This clears the ~290 lint violations and 17 type errors that accumulated there
+  and adds a whole-repo gate so the next one fails its own PR.
+
+  Behaviour changes worth naming:
+
+  - `@celilo/capabilities` test files were never typechecked at all (`tsconfig`
+    lacked `bun-types`, so every `bun:test` import was an unresolved module). They
+    are now.
+  - `@celilo/capabilities` `caddyfile.test.ts` matched on `[^]*?` — a negated
+    _empty_ character class, which matches anything — now `[\s\S]*?`.
+  - `@celilo/event-bus` `subscribe()` throws if the row it just wrote cannot be
+    read back, instead of returning a non-null-asserted value.
+  - `@celilo/cli`'s module-types generator emits `Record<string, never>` for a
+    module with no config surface (`= {}` means "any non-nullish value", the
+    opposite), and no longer emits trailing whitespace that made a formatter run
+    turn `celilo module types check` red.
+
+  Everything else is formatting and lint-rule compliance.
+
 ## 0.9.1
 
 ### Patch Changes
