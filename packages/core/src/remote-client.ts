@@ -16,8 +16,41 @@ import { type InterviewMessage, type ServerMessage, ServerMessageSchema } from '
 
 const REMOTE_FLAG = '--remote';
 
-/** Render a forwarded interview via clack, returning the operator's answer. */
+/** Stable `<scope>.<key>` identity for a forwarded question, when the server sent one. */
+export function interviewKey(iv: InterviewMessage): string | null {
+  return iv.scope && iv.key ? `${iv.scope}.${iv.key}` : null;
+}
+
+/**
+ * Thrown by a renderer that has no way to reach a decider. `runRemoteClient`
+ * turns it into an `answer` carrying `error`, so the server fails the waiting
+ * command loudly rather than the question resolving to its default.
+ */
+export class InterviewUnanswerableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'InterviewUnanswerableError';
+  }
+}
+
+/**
+ * Render a forwarded interview via clack, returning the operator's answer.
+ *
+ * Refuses to prompt when stdin isn't a TTY. clack reads keypresses off stdin
+ * whether or not it is a terminal, so on a piped stdin (an MCP server's
+ * JSON-RPC stream, a CI harness) the very next newline submits the prompt at
+ * its `initialValue` — i.e. the question's `defaultValue` — and the answer
+ * looks exactly like a considered human decision. That is how a live rollout
+ * came to report "operator declined" for a breaking update nobody was asked
+ * about. A client with no terminal must say so instead of guessing.
+ */
 async function defaultRenderInterview(iv: InterviewMessage): Promise<unknown> {
+  if (!process.stdin.isTTY) {
+    const key = interviewKey(iv);
+    throw new InterviewUnanswerableError(
+      `Cannot answer "${iv.message}"${key ? ` (${key})` : ''}: stdin isn't a terminal and no answer was pre-staged.`,
+    );
+  }
   const options = (iv.options ?? []).map((o) => ({ value: o.value, label: o.label, hint: o.hint }));
   let result: unknown;
   switch (iv.kind) {
@@ -193,8 +226,20 @@ export async function runRemoteClient(
       }
 
       if (msg.type === 'interview') {
-        const value = await renderInterview(msg);
-        transport.stdin.write(`${JSON.stringify({ type: 'answer', id: msg.id, value })}\n`);
+        let answer: { type: 'answer'; id: string; value: unknown; error?: string };
+        try {
+          answer = { type: 'answer', id: msg.id, value: await renderInterview(msg) };
+        } catch (err) {
+          // Never fabricate an answer: tell the server we can't decide, and let
+          // it fail the waiting command with this message.
+          answer = {
+            type: 'answer',
+            id: msg.id,
+            value: null,
+            error: err instanceof Error ? err.message : String(err),
+          };
+        }
+        transport.stdin.write(`${JSON.stringify(answer)}\n`);
         await transport.stdin.flush?.();
         continue;
       }

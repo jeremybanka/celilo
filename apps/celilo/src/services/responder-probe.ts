@@ -14,6 +14,7 @@
 
 import { defineEvents, openBus } from '@celilo/event-bus';
 import { getEventBusPath } from '../config/paths';
+import { InterviewUnansweredError } from './interview-errors';
 
 const NO_SCHEMAS = defineEvents({});
 
@@ -63,7 +64,8 @@ export async function ensureResponderForInterview(queryType: string): Promise<vo
   if (process.stdin.isTTY) return;
   const available = await probeForResponder(getEventBusPath());
   if (available) return;
-  throw new Error(
+  throw new InterviewUnansweredError(
+    queryType,
     `No responder is listening and stdin isn't a TTY, so this interview prompt can't be answered (${queryType}).
 
 Either:

@@ -108,14 +108,19 @@ export async function apiServeMode(principal: string): Promise<void> {
   send({ type: 'ready', protocolVersion: API_PROTOCOL_VERSION });
 
   const busDbPath = getEventBusPath();
-  const pendingAnswers = new Map<string, (value: unknown) => void>();
+  const pendingAnswers = new Map<
+    string,
+    { resolve: (value: unknown) => void; reject: (error: Error) => void }
+  >();
 
   const ask = (interview: WireInterview): Promise<unknown> =>
-    new Promise((resolve) => {
-      pendingAnswers.set(interview.id, resolve);
+    new Promise((resolve, reject) => {
+      pendingAnswers.set(interview.id, { resolve, reject });
       send({
         type: 'interview',
         id: interview.id,
+        scope: interview.scope,
+        key: interview.key,
         kind: interview.kind,
         message: interview.message,
         description: interview.description,
@@ -140,10 +145,13 @@ export async function apiServeMode(principal: string): Promise<void> {
     }
 
     if (msg.type === 'answer') {
-      const resolve = pendingAnswers.get(msg.id);
-      if (resolve) {
+      const pending = pendingAnswers.get(msg.id);
+      if (pending) {
         pendingAnswers.delete(msg.id);
-        resolve(msg.value);
+        // `error` = the client couldn't reach a decider. Fail the waiting
+        // command rather than letting the question fall back to its default.
+        if (msg.error) pending.reject(new Error(msg.error));
+        else pending.resolve(msg.value);
       }
       continue;
     }

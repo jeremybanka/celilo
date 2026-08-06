@@ -16,7 +16,12 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { Readable } from 'node:stream';
 import type { DisplayWriter } from '@celilo/cli-display';
-import { type RemoteTransport, runRemoteClient } from '@celilo/core';
+import {
+  InterviewUnanswerableError,
+  type RemoteTransport,
+  interviewKey,
+  runRemoteClient,
+} from '@celilo/core';
 
 /**
  * Adapt a Node child process to the core `RemoteTransport` (web-stream) shape —
@@ -81,6 +86,33 @@ export interface RemoteResult {
 }
 
 /**
+ * Answers the MCP driver pre-staged for this call, keyed `<scope>.<key>` — the
+ * same lookup `celilo events respond --values` uses for its `interview` map.
+ */
+export type PreStagedAnswers = Record<string, unknown>;
+
+/**
+ * Render a mid-run interview from pre-staged answers.
+ *
+ * There is no side channel for an in-flight MCP tool call, so the driver
+ * supplies its decisions up front. An unmatched question aborts the command
+ * with the key to supply — the driver reads it, re-runs the tool with that
+ * answer, and no human is involved. What it must never do is invent an answer:
+ * there is no TTY here, and a fabricated default is what made a live rollout
+ * report "operator declined" for a question nobody saw.
+ */
+export function answersRenderer(answers: PreStagedAnswers) {
+  return async (iv: Parameters<typeof interviewKey>[0]): Promise<unknown> => {
+    const key = interviewKey(iv);
+    if (key && key in answers) return answers[key];
+    throw new InterviewUnanswerableError(
+      `Unanswered question: "${iv.message}"${key ? ` (${key})` : ''}. ` +
+        `Re-run this tool with answers${key ? `={"${key}": <answer>}` : ' set for it'}.`,
+    );
+  };
+}
+
+/**
  * Run a command over the remote API with the given key and capture its output.
  * `openTransport` is injectable so tests exercise the round trip without SSH.
  */
@@ -88,7 +120,10 @@ export async function runRemoteCapture(
   dest: string,
   argv: string[],
   identityFile: string,
-  opts: { openTransport?: (dest: string) => RemoteTransport } = {},
+  opts: {
+    openTransport?: (dest: string) => RemoteTransport;
+    answers?: PreStagedAnswers;
+  } = {},
 ): Promise<RemoteResult> {
   const lines: string[] = [];
   const out: DisplayWriter = {
@@ -103,6 +138,7 @@ export async function runRemoteCapture(
   const exitCode = await runRemoteClient(dest, argv, {
     openTransport: opts.openTransport ?? sshTransportWith(identityFile),
     out,
+    renderInterview: answersRenderer(opts.answers ?? {}),
   });
 
   return { success: exitCode === 0, exitCode, output: lines.join('').trim() };

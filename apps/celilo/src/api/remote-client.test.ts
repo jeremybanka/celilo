@@ -89,3 +89,65 @@ test('renders a forwarded interview and sends the answer back', async () => {
   expect(answer).toBeDefined();
   expect(JSON.parse(answer as string)).toEqual({ type: 'answer', id: 'q1', value: 'myhost' });
 });
+
+/**
+ * Regression for the fabricated "operator declined".
+ *
+ * The default renderer prompts with clack, which reads keypresses off stdin
+ * whether or not stdin is a terminal. Driven over the MCP (stdin = the JSON-RPC
+ * stream) the next newline submitted the prompt at its `initialValue` — the
+ * question's `defaultValue` — so a breaking update nobody saw came back as a
+ * considered "no". With no terminal the client must say it cannot answer.
+ */
+test('no TTY and no renderer → answers with an error, never the default', async () => {
+  const writes: string[] = [];
+  const encoder = new TextEncoder();
+  let controller!: ReadableStreamDefaultController<Uint8Array>;
+  const stdout = new ReadableStream<Uint8Array>({
+    start(c) {
+      controller = c;
+    },
+  });
+  const push = (obj: unknown) => controller.enqueue(encoder.encode(`${JSON.stringify(obj)}\n`));
+
+  const transport: RemoteTransport = {
+    stdin: {
+      write(chunk: string) {
+        writes.push(chunk);
+        if (chunk.includes('"answer"')) {
+          push({ type: 'result', success: false, exitCode: 1 });
+          controller.close();
+        }
+      },
+    },
+    stdout,
+    kill() {},
+    exited: Promise.resolve(1),
+  };
+
+  push({ type: 'ready', protocolVersion: 1 });
+  push({
+    type: 'interview',
+    id: 'q1',
+    scope: 'module-upgrade:iptables',
+    key: 'apply_breaking',
+    kind: 'confirm',
+    message: 'Apply breaking update for iptables (1.0.2+9 → 2.0.0+1)?',
+    defaultValue: 'false',
+  });
+
+  // No `renderInterview` — exactly what runRemoteCapture used to do. bun test
+  // runs with a piped stdin, i.e. the MCP server's situation.
+  expect(process.stdin.isTTY).toBeFalsy();
+  const code = await runRemoteClient('ignored', ['module', 'update'], {
+    openTransport: () => transport,
+    out: { write() {} },
+  });
+
+  expect(code).toBe(1);
+  const answer = writes.find((w) => w.includes('"answer"'));
+  expect(answer).toBeDefined();
+  const parsed = JSON.parse(answer as string) as { value: unknown; error?: string };
+  expect(parsed.value).not.toBe(false);
+  expect(parsed.error).toContain('module-upgrade:iptables.apply_breaking');
+});

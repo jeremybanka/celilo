@@ -23,11 +23,19 @@ export const CommandMessageSchema = z.object({
 });
 export type CommandMessage = z.infer<typeof CommandMessageSchema>;
 
-/** Client's answer to a server `interview` message, correlated by `id`. */
+/**
+ * Client's answer to a server `interview` message, correlated by `id`.
+ *
+ * `error` is the "I cannot answer this" reply: the client had no way to reach a
+ * decider (no TTY, no pre-staged answer). The server fails the waiting command
+ * with that message instead of it resolving to the question's `defaultValue` —
+ * an unanswered question must never become a silent "no".
+ */
 export const AnswerMessageSchema = z.object({
   type: z.literal('answer'),
   id: z.string(),
   value: z.unknown(),
+  error: z.string().optional(),
 });
 export type AnswerMessage = z.infer<typeof AnswerMessageSchema>;
 
@@ -91,6 +99,14 @@ export type ErrorMessage = z.infer<typeof ErrorMessageSchema>;
 export const InterviewMessageSchema = z.object({
   type: z.literal('interview'),
   id: z.string(),
+  /**
+   * The question's stable identity (`interview.required.<scope>.<key>`). A
+   * client can pre-stage an answer under `<scope>.<key>` — the same lookup key
+   * `celilo events respond --values` uses. Optional so a client still parses
+   * messages from an older server that didn't send them.
+   */
+  scope: z.string().optional(),
+  key: z.string().optional(),
   kind: z.enum(['text', 'confirm', 'select', 'multiselect']),
   message: z.string(),
   description: z.string().optional(),
