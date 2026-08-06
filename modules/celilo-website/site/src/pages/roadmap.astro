@@ -1,22 +1,25 @@
 ---
 import { getCollection } from 'astro:content';
+import Base from '../layouts/Base.astro';
+import Card from '../components/Card.astro';
+import CardGrid from '../components/CardGrid.astro';
+import HeroMark from '../components/HeroMark.astro';
+import { roadmapGroups, slugify } from '../data/roadmap';
 
 // A card links to its detail page only when a matching detail file exists.
 const detailSlugs = new Set((await getCollection('roadmap')).map((e) => e.slug));
 
 // Status chip styles mapping
 const statusStyles = {
-  shipped: 'status-chip status-shipped',
+  'shipped': 'status-chip status-shipped',
   'in-progress': 'status-chip status-in-progress',
-  upcoming: 'status-chip status-upcoming',
+  'upcoming': 'status-chip status-upcoming',
 };
 
 // ponytail: format YYYY-MM to "Month YYYY"
 function formatMonth(date: string): string {
   const [year, month] = date.split('-');
-  const monthName = new Date(Number(year), Number(month) - 1).toLocaleDateString('en-US', {
-    month: 'long',
-  });
+  const monthName = new Date(Number(year), Number(month) - 1).toLocaleDateString('en-US', { month: 'long' });
   return `${monthName} ${year}`;
 }
 

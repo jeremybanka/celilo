@@ -105,6 +105,16 @@ jobs:
       - name: Typecheck (every project with a tsconfig)
         run: mise exec -- bash scripts/check-typecheck.sh
 
+      # `astro build` was named as celilo-website's gate in three comments and
+      # run nowhere. So the whole-repo biome sweep that added those comments also
+      # deleted every layout/component import from all 12 .astro pages, and main
+      # shipped a site that could not build — which in turn broke every
+      # `cele2e build-infra`, because it stages the site into the simulator.
+      - name: Website (astro build)
+        run: |
+          cd modules/celilo-website/site
+          mise exec -- bun run build
+
       # apps/wellspring's typecheck is covered by the sweep above; what is NOT
       # is its compiled binary, which is the actual deliverable.
       - name: wellspring (compiled binary)

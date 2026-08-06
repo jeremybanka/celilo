@@ -1,9 +1,10 @@
 ---
+import Base from '../layouts/Base.astro';
 import { fetchOpenIssues } from '../data/forgejo';
 
 const { issues, error } = await fetchOpenIssues();
 const allLabels = Array.from(
-  new Set(issues.flatMap((issue) => issue.labels.map((l) => l.name))),
+  new Set(issues.flatMap(issue => issue.labels.map(l => l.name)))
 ).sort();
 ---
 
