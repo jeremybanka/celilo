@@ -49,8 +49,9 @@
 ## 7. Ship it and prove it on the fleet
 
 - [ ] 7.1 Publish `@celilo/cli` → `.deb` → apt → `apt upgrade` on celilo-mgr (no module republish; nothing here touches `@celilo/capabilities`)
-- [ ] 7.2 Confirm the first post-upgrade sweep reclaimed any staging accumulated since the manual 2026-08-05 clear, with no operator action
-- [ ] 7.3 `celilo monitor add disk_space --interval 15m` and assign an escalation policy
-- [ ] 7.4 `celilo monitor add backups --interval 1h` — needs no code from this change, and closes the gap that hid four days of zero forgejo backups
-- [ ] 7.5 Verify by the real signal, not by "it ran": `df -h /` stable across several hourly ticks; `celilo backup list` shows a **completed** forgejo backup — the first in over four days; `celilo monitor list` shows both new monitors
-- [ ] 7.6 Reply on the originating brief with before/after `df` and the completed-backup evidence
+- [ ] 7.2 **Retire the stopgap — the sweep is currently PAUSED on celilo-mgr.** Subscriber row id 21 has `pattern = paused.backup.sweep`; restore it to `timer.tick.1h`. Do this only AFTER the reaper (group 2) is deployed, or the leak resumes at ~4.8 GB/hour with nothing reclaiming it
+- [ ] 7.3 Confirm the first post-restore sweep reclaims staging with no operator action, and that a tick produces **one** attempt rather than three
+- [ ] 7.4 `celilo monitor add disk_space --interval 15m` and assign an escalation policy
+- [ ] 7.5 `celilo monitor add backups --interval 1h` — needs no code from this change, and closes the gap that hid four days of zero forgejo backups
+- [ ] 7.6 Verify by the real signal, not by "it ran": `df -h /` stable across several hourly ticks; `celilo backup list` shows a **completed** forgejo backup — the first in over four days; `celilo monitor list` shows both new monitors
+- [ ] 7.7 Reply on the originating brief with before/after `df` and the completed-backup evidence

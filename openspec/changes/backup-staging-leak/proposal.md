@@ -8,11 +8,31 @@ t=60 s `dispatcher.ts` calls `proc.kill()`, so the `finally { rmSync(tempDir) }`
 in `backup-create.ts` never runs. `max_attempts: 3` repeats it three times an
 hour, forever.
 
-Measured on celilo-mgr 2026-08-05: 15 GB of orphaned staging across 10
-directories, all under 26 hours old — a ~14 GB/day accumulation against 88 GB
-free, roughly six days from a full root filesystem on the production control
-server. forgejo has not produced a successful backup in at least four days, so
-the fleet's forge has been silently unprotected the whole time.
+Measured on celilo-mgr under controlled conditions: staging was cleared to a
+known floor at 19:05 UTC, and 5.7 hours later held 27 GB across 18 directories
+— **~4.8 GB/hour**, roughly 15 hours from a full root filesystem on the
+production control server.
+
+The directory timestamps are the diagnosis printed literally:
+
+```
+19:20 19:22 19:23 | 20:20 20:21 20:23 | 21:20 21:21 21:23
+22:20 22:22 22:23 | 23:21 23:22 23:23 | 00:21 00:22 00:23
+```
+
+Exactly three per hourly tick, six ticks, eighteen directories — `max_attempts:
+3` against `timer.tick.1h`, rendered on disk. This is why the retry count is
+part of the fix and not a detail: the multiplier is measurable, not inferred.
+
+An earlier reading of this rate (~14 GB/day, ~6 days of runway) was wrong by
+roughly 8×. That sample was taken after the operator had already hand-cleared
+older directories, so it measured a trough and reported it as steady state. The
+correction matters: it is the difference between a planning problem and a
+same-day outage.
+
+forgejo has not produced a successful backup in at least four days, so the
+fleet's forge — which hosts this repository — has been silently unprotected the
+whole time.
 
 Nothing noticed. There is no disk-usage monitor anywhere in the fleet; all 18
 configured monitors watch module health or machine reachability. The operator
@@ -75,9 +95,16 @@ this change exists to protect. The `disk_space` check must read local `statfs`
 for celilo-mgr and remote `df` for everything else.
 
 **Operational.** Once shipped, `celilo monitor add disk_space --interval 15m`
-on celilo-mgr; assign an escalation policy. The 15 GB already stranded was
-cleared by hand on 2026-08-05 (25 G → 11 G, 23% → 10%) — the reaper is what
-keeps it clear.
+on celilo-mgr; assign an escalation policy.
+
+**celilo-mgr is currently on a manual stopgap that this change must retire.**
+The leak was stopped by neutralising the `celilo-backup-sweep` subscriber's
+pattern on the live bus (`timer.tick.1h` → `paused.backup.sweep`, row id 21),
+and staging was cleared by hand twice (25 G → 11 G, then 38 G → 11 G). The
+pause is deliberately fragile: `ensureBackupSweepSubscriber` upserts the
+pattern on every module import/update, so the next `celilo module update`
+restores `timer.tick.1h` and restarts the leak. Restoring the pattern is part
+of shipping this change, and must not happen before the reaper exists.
 
 **Related defects found while diagnosing, filed separately.** Two concurrent
 `events run` dispatchers against one `celilo-events.service`, doubling every
