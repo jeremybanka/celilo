@@ -6,10 +6,18 @@
       "**/node_modules/**",
       "**/dist/**",
       "**/.tmp-module-extract/**",
-      "**/.celilo-website-cache/**",
       "**/test-fixtures/golden/**",
       "**/*.astro",
-      "**/package.json"
+      "**/package.json",
+      ".claude/**",
+      "apps/celilo/drizzle/**",
+      "apps/celilo/data/conductor-test-data/**",
+      "apps/celilo/test-fixtures/tmp/**",
+      "apps/celilo/test-fixtures/golden-data/**",
+      "apps/celilo/test-fixtures/plugins/*/build/**",
+      "packages/e2e/registry-server/**",
+      "**/docker-image-cache/**",
+      "**/.*-cache/**"
     ]
   },
   "linter": {
