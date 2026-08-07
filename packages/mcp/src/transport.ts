@@ -17,8 +17,12 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { Readable } from 'node:stream';
 import type { DisplayWriter } from '@celilo/cli-display';
 import {
+  EXIT_BLOCKED,
   InterviewUnanswerableError,
+  type RemoteOutcome,
   type RemoteTransport,
+  attachRemoteClient,
+  cancelRemoteClient,
   interviewKey,
   runRemoteClient,
 } from '@celilo/core';
@@ -83,6 +87,19 @@ export interface RemoteResult {
   exitCode: number;
   /** Captured progress + log output from the command. */
   output: string;
+  /**
+   * Set when the command parked on a question this call could not answer. The
+   * command is NOT failed and NOT declined — it is alive server-side under
+   * `sessionId`. Answer `eventId` with `celilo events reply`, then collect the
+   * outcome by attaching to `sessionId` (celilo#609).
+   */
+  blocked?: {
+    sessionId: string;
+    eventId: string;
+    question: string;
+    /** The question's `<scope>.<key>` — also the `answers` key to pre-stage. */
+    key?: string;
+  };
 }
 
 /**
@@ -135,11 +152,82 @@ export async function runRemoteCapture(
     isTTY: false,
   };
 
-  const exitCode = await runRemoteClient(dest, argv, {
+  const outcome = await runRemoteClient(dest, argv, {
     openTransport: opts.openTransport ?? sshTransportWith(identityFile),
     out,
     renderInterview: answersRenderer(opts.answers ?? {}),
+    onBlocked: 'return',
   });
 
-  return { success: exitCode === 0, exitCode, output: lines.join('').trim() };
+  return toResult(outcome, lines);
+}
+
+function toResult(outcome: RemoteOutcome, lines: string[]): RemoteResult {
+  const output = lines.join('').trim();
+  if (outcome.status === 'blocked') {
+    return {
+      success: false,
+      exitCode: EXIT_BLOCKED,
+      output,
+      blocked: {
+        sessionId: outcome.sessionId,
+        eventId: outcome.eventId,
+        question: outcome.question,
+        key: outcome.key,
+      },
+    };
+  }
+  return { success: outcome.exitCode === 0, exitCode: outcome.exitCode, output };
+}
+
+/**
+ * Re-join a parked session and collect what it produced while nobody was
+ * attached, plus its terminal result. The other half of a `blocked` return.
+ */
+export function attachRemoteCapture(
+  dest: string,
+  sessionId: string,
+  identityFile: string,
+  opts: { openTransport?: (dest: string) => RemoteTransport } = {},
+): Promise<RemoteResult> {
+  return captureSession(attachRemoteClient, dest, sessionId, identityFile, opts);
+}
+
+/** Abandon a parked session deliberately rather than waiting for its TTL. */
+export function cancelRemoteCapture(
+  dest: string,
+  sessionId: string,
+  identityFile: string,
+  opts: { openTransport?: (dest: string) => RemoteTransport } = {},
+): Promise<RemoteResult> {
+  return captureSession(cancelRemoteClient, dest, sessionId, identityFile, opts);
+}
+
+async function captureSession(
+  drive: (
+    dest: string,
+    sessionId: string,
+    opts: Parameters<typeof attachRemoteClient>[2],
+  ) => Promise<RemoteOutcome>,
+  dest: string,
+  sessionId: string,
+  identityFile: string,
+  opts: { openTransport?: (dest: string) => RemoteTransport },
+): Promise<RemoteResult> {
+  const lines: string[] = [];
+  const out: DisplayWriter = {
+    write: (s: string) => {
+      lines.push(s);
+    },
+    isTTY: false,
+  };
+
+  const outcome = await drive(dest, sessionId, {
+    openTransport: opts.openTransport ?? sshTransportWith(identityFile),
+    out,
+    renderInterview: answersRenderer({}),
+    onBlocked: 'return',
+  });
+
+  return toResult(outcome, lines);
 }

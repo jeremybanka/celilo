@@ -7,14 +7,16 @@
  *
  * No timeouts: the deploy waits indefinitely for a responder. If
  * nothing answers, the operator sees the unanswered query via
- * `celilo events list-pending` and fixes the responder setup.
+ * `celilo events list-unanswered` and answers it with `celilo events
+ * reply <id> <value>`. (NOT `events list-pending` — that reads the
+ * subscriber `deliveries` table and cannot see an unanswered query.)
  *
  * See `infra/openspec/changes/interactive-deploys-via-event-bus/proposal.md`.
  */
 
 import { type Bus, defineEvents, openBus } from '@celilo/event-bus';
 import { getEventBusPath } from '../config/paths';
-import { InterviewUnansweredError } from './interview-errors';
+import { InterviewAbandonedError } from './interview-errors';
 import { ensureResponderForInterview } from './responder-probe';
 
 const NO_SCHEMAS = defineEvents({});
@@ -241,12 +243,15 @@ export interface InterviewRequiredPayload {
 export interface InterviewReply {
   value: unknown;
   /**
-   * Set instead of `value` when the responder could not reach a decider (e.g.
-   * the remote client has no TTY and no pre-staged answer). `askInterview`
-   * turns it into an `InterviewUnansweredError` so the question fails loudly
-   * rather than silently resolving to `defaultValue`.
+   * Set instead of `value` when the question was reaped rather than decided —
+   * a parked session passed its TTL with nobody answering. `askInterview` turns
+   * it into an `InterviewAbandonedError`, which is distinct from both a decline
+   * (someone said no) and an unanswered question (still standing).
+   *
+   * A responder that merely *cannot* decide emits nothing at all: the query
+   * stays unanswered and the asking command stays parked (celilo#609).
    */
-  error?: string;
+  abandoned?: { reason: string };
 }
 
 /**
@@ -324,7 +329,7 @@ export async function askInterview(
 ): Promise<unknown> {
   const type = EVENT_TYPES.interviewRequired(payload.scope, payload.key);
   const reply = await busInterviewGuarded<InterviewReply>(type, payload, ownerBus);
-  if (reply.error) throw new InterviewUnansweredError(type, reply.error);
+  if (reply.abandoned) throw new InterviewAbandonedError(type, reply.abandoned.reason);
   return reply.value;
 }
 

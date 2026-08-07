@@ -72,12 +72,16 @@ export function startRemoteResponder(opts: RemoteResponderOptions): RemoteRespon
         required: payload.required,
       });
     } catch (err) {
-      // The client had no way to answer. Reply with the reason so the waiting
-      // command fails loudly — never let the question decay to its default.
-      bus.emitRaw(
-        `${event.type}.reply`,
-        { error: err instanceof Error ? err.message : String(err) },
-        { replyFor: event.id, emittedBy: me },
+      // The client had no way to answer — so we emit NOTHING. A reply of any
+      // shape consumes the query (it carries `replyFor: event.id`), destroying
+      // a question nobody has answered yet; the asking command then dies with
+      // it and no other responder can ever act. Leaving it unanswered parks the
+      // command instead, which is what `busInterview`'s `timeoutMs: 0` is for.
+      // The client learns it is parked from the `blocked` wire message.
+      process.stderr.write(
+        `[remote-responder] parked ${event.type} (#${event.id}): ${
+          err instanceof Error ? err.message : String(err)
+        }\n`,
       );
       return;
     }

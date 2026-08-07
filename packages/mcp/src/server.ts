@@ -29,7 +29,12 @@ import {
   opOf,
   toolName,
 } from './tools-from-registry';
-import { type RemoteResult, runRemoteCapture } from './transport';
+import {
+  type RemoteResult,
+  attachRemoteCapture,
+  cancelRemoteCapture,
+  runRemoteCapture,
+} from './transport';
 import { registerTroubleshootTools } from './troubleshoot-tools';
 
 const SERVER_INFO = { name: 'celilo-mcp', version: '0.1.0' };
@@ -43,7 +48,9 @@ type OpenTransport = (dest: string) => RemoteTransport;
 function toolResult(result: RemoteResult): CallToolResult {
   return {
     content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
-    isError: !result.success,
+    // A parked command is not an error: nothing failed and nobody declined. The
+    // driver answers `blocked.eventId` and attaches for the outcome.
+    isError: !result.success && !result.blocked,
   };
 }
 
@@ -74,7 +81,7 @@ const ANSWERS_INPUT = z
   .record(z.string(), z.unknown())
   .optional()
   .describe(
-    'Answers to interview questions this command may ask, keyed "<scope>.<key>" — e.g. {"module-upgrade:iptables.apply_breaking": true}. A question with no answer here aborts the command and reports the key to supply.',
+    'Answers to interview questions this command may ask, keyed "<scope>.<key>" — e.g. {"module-upgrade:iptables.apply_breaking": true}. A question with no answer here does NOT fail the command: it parks, and the call returns {blocked: {sessionId, eventId, question, key}}. Answer it with celilo_events_reply, then celilo_session_attach.',
   );
 
 /** Run an argv over the principal chosen by `readOnly`, returning a tool result. */
@@ -123,6 +130,7 @@ export function createServer(
   }
 
   registerRunEscapeHatch(server, config, deps.openTransport);
+  registerSessionTools(server, config, deps.openTransport);
 
   // Composite RO troubleshooting tools (D6): correlate audit --json + roster.
   registerTroubleshootTools(
@@ -219,6 +227,61 @@ function registerRunEscapeHatch(
       const positional = args.filter((a) => !a.startsWith('-'));
       return runTool(config, args, isReadOnlyPath(positional), openTransport, answers);
     },
+  );
+}
+
+/**
+ * The other half of a `blocked` return (celilo#609): a parked command is alive
+ * server-side under a session id, and these are how a driver finishes with it.
+ *
+ * The loop is: tool call returns `blocked` → `celilo_events_reply <eventId>
+ * <value>` (whoever can actually decide) → `celilo_session_attach <sessionId>`
+ * for the buffered output and the terminal result. `celilo_session_cancel`
+ * abandons it instead, without waiting for the TTL.
+ *
+ * Both route through the RW principal: they resume or end a mutating command,
+ * and the server additionally requires the session's owning principal.
+ */
+function registerSessionTools(
+  server: McpServer,
+  config: Config,
+  openTransport?: OpenTransport,
+): void {
+  const drive = async (
+    capture: typeof attachRemoteCapture,
+    sessionId: string,
+  ): Promise<CallToolResult> => {
+    const key = keyFor(config, false);
+    if (!key) return missingKeyError(false);
+    return toolResult(
+      await capture(remoteDest(config), sessionId, key, openTransport ? { openTransport } : {}),
+    );
+  };
+
+  server.registerTool(
+    'celilo_session_attach',
+    {
+      title: 'celilo session attach',
+      description:
+        'Re-join a command that parked on an unanswered question: replays the output produced while nobody was attached and returns its terminal result. Use with the sessionId from a tool call that returned `blocked`, after answering its eventId with celilo_events_reply.',
+      inputSchema: {
+        sessionId: z.string().describe('Session id from a `blocked` result'),
+      },
+    },
+    ({ sessionId }: { sessionId: string }) => drive(attachRemoteCapture, sessionId),
+  );
+
+  server.registerTool(
+    'celilo_session_cancel',
+    {
+      title: 'celilo session cancel',
+      description:
+        'Abandon a parked session: its outstanding question is answered `abandoned` and the command fails naming what was never decided. Distinct from declining — nobody decided anything.',
+      inputSchema: {
+        sessionId: z.string().describe('Session id from a `blocked` result'),
+      },
+    },
+    ({ sessionId }: { sessionId: string }) => drive(cancelRemoteCapture, sessionId),
   );
 }
 

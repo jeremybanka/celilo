@@ -3,8 +3,8 @@
  *
  * A versioned, Zod-validated tagged union carried as NDJSON. This is the
  * transport-neutral message layer for driving the CLI over the wire — see
- * `openspec/changes/replace-ssh-cli-api/proposal.md`. Slice 1 covers non-interactive command execution
- * + streamed output; `interview` / `answer` / `cancel` arrive in Slice 3.
+ * `openspec/changes/replace-ssh-cli-api/proposal.md` and
+ * `openspec/changes/park-unanswerable-interviews/proposal.md`.
  *
  * The command crosses the wire as a *structured, validated* `argv` array —
  * never a shell string handed to `exec`.
@@ -23,26 +23,53 @@ export const CommandMessageSchema = z.object({
 });
 export type CommandMessage = z.infer<typeof CommandMessageSchema>;
 
-/**
- * Client's answer to a server `interview` message, correlated by `id`.
- *
- * `error` is the "I cannot answer this" reply: the client had no way to reach a
- * decider (no TTY, no pre-staged answer). The server fails the waiting command
- * with that message instead of it resolving to the question's `defaultValue` —
- * an unanswered question must never become a silent "no".
- */
+/** Client's answer to a server `interview` message, correlated by `id`. */
 export const AnswerMessageSchema = z.object({
   type: z.literal('answer'),
   id: z.string(),
   value: z.unknown(),
-  error: z.string().optional(),
 });
 export type AnswerMessage = z.infer<typeof AnswerMessageSchema>;
+
+/**
+ * "I cannot decide this" — the client had no way to reach a decider (no TTY, no
+ * pre-staged answer) for the `interview` with this `id`.
+ *
+ * It is deliberately NOT an `answer`: the server must not resolve the question,
+ * because a resolution of any shape consumes it and nobody else can then answer.
+ * The server parks the command and replies `blocked` (celilo#609).
+ */
+export const UnanswerableMessageSchema = z.object({
+  type: z.literal('unanswerable'),
+  id: z.string(),
+  reason: z.string(),
+});
+export type UnanswerableMessage = z.infer<typeof UnanswerableMessageSchema>;
+
+/** Re-join a parked session's output stream. Authorized against its owner. */
+export const AttachMessageSchema = z.object({
+  type: z.literal('attach'),
+  sessionId: z.string(),
+});
+export type AttachMessage = z.infer<typeof AttachMessageSchema>;
+
+/**
+ * Deliberately abandon a parked session before its TTL expires: the outstanding
+ * query is answered `abandoned`, the command fails naming what was never
+ * decided, and the record is retained.
+ */
+export const CancelMessageSchema = z.object({
+  type: z.literal('cancel'),
+  sessionId: z.string(),
+});
+export type CancelMessage = z.infer<typeof CancelMessageSchema>;
 
 export const ClientMessageSchema = z.discriminatedUnion('type', [
   CommandMessageSchema,
   AnswerMessageSchema,
-  // Slice 3+: CancelMessageSchema
+  UnanswerableMessageSchema,
+  AttachMessageSchema,
+  CancelMessageSchema,
 ]);
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 
@@ -119,6 +146,23 @@ export const InterviewMessageSchema = z.object({
 });
 export type InterviewMessage = z.infer<typeof InterviewMessageSchema>;
 
+/**
+ * Terminal-for-now: the command is parked on a question this client cannot
+ * decide. The command is still alive server-side under `sessionId`; answer
+ * `eventId` (`celilo events reply <eventId> <value>`) and `attach` to collect
+ * the outcome. Not a failure and not a decline — nothing was decided yet.
+ */
+export const BlockedMessageSchema = z.object({
+  type: z.literal('blocked'),
+  sessionId: z.string(),
+  /** Bus event id of the unanswered query, as a string. */
+  eventId: z.string(),
+  question: z.string(),
+  /** The question's `<scope>.<key>`, when the server sent one. */
+  key: z.string().optional(),
+});
+export type BlockedMessage = z.infer<typeof BlockedMessageSchema>;
+
 export const ServerMessageSchema = z.discriminatedUnion('type', [
   ReadyMessageSchema,
   ProgressMessageSchema,
@@ -126,6 +170,7 @@ export const ServerMessageSchema = z.discriminatedUnion('type', [
   ResultMessageSchema,
   ErrorMessageSchema,
   InterviewMessageSchema,
+  BlockedMessageSchema,
 ]);
 export type ServerMessage = z.infer<typeof ServerMessageSchema>;
 
