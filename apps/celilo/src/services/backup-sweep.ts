@@ -18,7 +18,7 @@
 
 import type { ModuleManifest } from '../manifest/schema';
 import { type BackupSchedule, effectiveBackupSchedule } from './backup-schedule';
-import type { ReapStagingReport } from './backup-staging';
+import type { ReapStagingReport, ResolveAbandonedReport } from './backup-staging';
 import { InFlightError } from './module-operations';
 
 export const BACKUP_SWEEP_SUBSCRIBER = 'celilo-backup-sweep';
@@ -110,11 +110,21 @@ export interface BackupSweepDeps {
   prune(module: BackupSweepModule): Promise<void>;
   /** Reclaim staging left by backups whose process died. See backup-staging.ts. */
   reapStaging(): ReapStagingReport;
+  /**
+   * Correct records that still claim to be running after their process died.
+   *
+   * Separate from `reapStaging` on purpose. Deriving this from what the reaper
+   * happened to reclaim left records stranded forever once their staging was
+   * gone — #616.
+   */
+  resolveAbandonedRecords(): ResolveAbandonedReport;
 }
 
 export interface BackupSweepReport {
   /** Staging reclaimed before this pass created any of its own. */
   staging: ReapStagingReport;
+  /** Records corrected from a stale `in_progress`. */
+  records: ResolveAbandonedReport;
   backedUp: string[];
   /** Explicit `schedule: manual` — the author opted out. */
   skippedManual: string[];
@@ -131,8 +141,14 @@ export async function runBackupSweep(deps: BackupSweepDeps): Promise<BackupSweep
   // another ~4 GB of it, not once we are finished with it.
   const staging = deps.reapStaging();
 
+  // Independent of the reap above, and that independence is the fix for #616:
+  // a record whose staging is already gone is invisible to the reaper, so
+  // resolving records off the reaper's results left 107 of them stranded.
+  const records = deps.resolveAbandonedRecords();
+
   const report: BackupSweepReport = {
     staging,
+    records,
     backedUp: [],
     skippedManual: [],
     skippedNotDue: [],

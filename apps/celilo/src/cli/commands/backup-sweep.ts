@@ -17,13 +17,12 @@ import {
   findBackupEligibleModules,
   isBackupDue,
 } from '../../services/backup-create';
-import { failBackup, getBackup } from '../../services/backup-metadata';
+import { failBackup, getBackup, listInProgressBackups } from '../../services/backup-metadata';
 import { pruneBackupsForModule } from '../../services/backup-retention';
 import {
-  ABANDONED_BACKUP_MESSAGE,
   STAGING_PREFIX,
-  impliesAbandonedRecord,
   reapOrphanedStaging,
+  resolveAbandonedBackups,
 } from '../../services/backup-staging';
 import { type BackupSweepReport, runBackupSweep } from '../../services/backup-sweep';
 import { isPidRunnable } from '../../services/module-operations';
@@ -59,18 +58,30 @@ function reapStaging() {
     now: () => Date.now(),
   });
 
-  for (const reclaimed of report.reclaimed) {
-    if (impliesAbandonedRecord(reclaimed.reason)) {
-      failBackup(reclaimed.recordId, ABANDONED_BACKUP_MESSAGE);
-    }
-  }
-
   return report;
+}
+
+/**
+ * Correct every record that still claims to be running, staging or no staging.
+ *
+ * This replaces deriving the fix-up from what the reaper reclaimed. That
+ * version only ever saw records whose directory still existed, so anything
+ * cleared by a reboot or by hand stayed `in_progress` forever (#616).
+ */
+function resolveAbandonedRecords() {
+  return resolveAbandonedBackups({
+    listInProgress: () =>
+      listInProgressBackups().map((b) => ({ id: b.id, pid: b.pid, startedAt: b.startedAt })),
+    isPidRunnable,
+    fail: (id, message) => failBackup(id, message),
+    now: () => Date.now(),
+  });
 }
 
 export async function handleBackupSweep(): Promise<CommandResult> {
   const report = await runBackupSweep({
     reapStaging,
+    resolveAbandonedRecords,
     listEligible: () =>
       findBackupEligibleModules().map(({ module, manifest }) => ({ id: module.id, manifest })),
     isDue: (moduleId, schedule) => isBackupDue(moduleId, schedule),
@@ -116,6 +127,11 @@ function formatReport(report: BackupSweepReport): string {
     for (const reclaimed of report.staging.reclaimed) {
       lines.push(`    ${reclaimed.recordId} (${reclaimed.reason})`);
     }
+  }
+  if (report.records.resolved.length > 0) {
+    lines.push(
+      `  corrected ${report.records.resolved.length} record(s) that still claimed to be running`,
+    );
   }
   for (const moduleId of report.skippedLocked) {
     lines.push(`  skipped ${moduleId}: another operation is in flight — retrying next tick`);
