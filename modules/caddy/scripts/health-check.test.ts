@@ -149,7 +149,10 @@ describe('caddyHealthCheck', () => {
     });
 
     expect(result.status).toBe('degraded');
-    const dns = result.checks.find((c) => c.name === 'dns_resolution');
+    // `internal_dns_resolution`, not `dns_resolution`: this dig runs on the
+    // management host behind the split-horizon resolver, so it is evidence
+    // about the in-fleet view and never about public reachability (#626).
+    const dns = result.checks.find((c) => c.name === 'internal_dns_resolution');
     expect(dns?.status).toBe('warn');
     expect(dns?.message).toContain('propagation pending');
   });

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createMockRunner, createSilentLogger } from '@celilo/capabilities';
 import type { WebRoute } from '@celilo/capabilities';
-import { reconcileCaddyfile, servedHostnames } from './reconcile';
+import { companionRedirects, reconcileCaddyfile, servedHostnames } from './reconcile';
 
 const logger = createSilentLogger();
 
@@ -115,5 +115,32 @@ describe('reconcileCaddyfile (ISS-0032)', () => {
     expect(caddyfile).toContain('email admin@example.com');
     expect(caddyfile).not.toContain('reverse_proxy');
     expect(caddyfile).not.toContain('/srv/www/');
+  });
+});
+
+describe('companionRedirects', () => {
+  test('an apex gets a www redirect and vice versa', () => {
+    expect(companionRedirects(['example.org'])).toEqual([
+      { companion: 'www.example.org', target: 'example.org' },
+    ]);
+    expect(companionRedirects(['www.example.org'])).toEqual([
+      { companion: 'example.org', target: 'www.example.org' },
+    ]);
+  });
+
+  test('a companion that is itself served gets no redirect block', () => {
+    // A module declared it outright, so it has real routes. Emitting a second
+    // site block for the same hostname would fail `caddy validate`.
+    expect(companionRedirects(['example.org', 'www.example.org'])).toEqual([]);
+  });
+
+  test('an ordinary service subdomain has no companion', () => {
+    expect(companionRedirects(['git.example.org'])).toEqual([]);
+  });
+
+  test('multi-label TLDs pair correctly rather than by label count', () => {
+    expect(companionRedirects(['example.co.uk'])).toEqual([
+      { companion: 'www.example.co.uk', target: 'example.co.uk' },
+    ]);
   });
 });

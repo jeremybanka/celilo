@@ -57,6 +57,11 @@ $(printf "${SPLIT_HORIZON_BLOCK}")
     # MinIO S3 simulator — backup/restore target for the migration e2e.
     # See SIMULATOR_IPS.MINIO.
     local-data: "minio.lab. IN A 100.64.0.61"
+    # IP echo simulator — the rig's api.ipify.org. celilo's public_dns check
+    # asks it the one thing the fleet cannot ask itself: what address it is
+    # currently reachable at. See SIMULATOR_IPS.IP_ECHO.
+    # (Backtick-free on purpose — see the note above; this heredoc is unquoted.)
+    local-data: "ip-echo.lab. IN A 100.64.0.65"
     # signal-cli daemon (real, unlinked) and its simulator counterpart. Both
     # sit on the `internal` network — celilo-mgr reaches a notification
     # transport locally; a transport needing public ingress could not tell

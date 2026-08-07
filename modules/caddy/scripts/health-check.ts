@@ -4,7 +4,11 @@
  * Verifies:
  * 1. Caddy service running (SSH)
  * 2. HTTPS certificate valid
- * 3. DNS resolving correctly
+ * 3. The served name resolves for in-fleet clients
+ *
+ * Deliberately NOT public reachability: every probe here runs on the
+ * management host, behind the split-horizon resolver. celilo's `public_dns`
+ * check is the one with a vantage point outside the fleet.
  *
  * Migrated to HOOK_API_V2 Phase 8: defineHook with hook: 'health_check'
  * + the typed HealthCheckOutput return shape.
@@ -81,16 +85,27 @@ export async function caddyHealthCheck(deps: CaddyHealthDeps): Promise<HealthChe
     });
   }
 
+  // Renamed from `dns_resolution`, which it never was. This runs `dig` on the
+  // management host, where the split-horizon resolver answers with an address
+  // that is reachable in-zone — by design, and unrelated to what the public
+  // internet resolves. It reported "pass" for all nine days that five public
+  // names were dark (celilo#626), and it only ever looked at hostnames[0].
+  //
+  // What it genuinely proves is that the name resolves for clients INSIDE the
+  // fleet, which is worth checking and is not nothing. So it keeps doing that
+  // under a name that says so. Public reachability is celilo's `public_dns`
+  // check, which resolves every registered name through an off-fleet resolver
+  // — the one vantage point that can fail.
   if (fqdn) {
-    logger.info(`Checking DNS for ${fqdn}...`);
+    logger.info(`Checking internal DNS for ${fqdn}...`);
     const dnsResult = run(`dig ${fqdn} A +short`);
     const resolved = dnsResult.ok && dnsResult.stdout.length > 0;
     checks.push({
-      name: 'dns_resolution',
+      name: 'internal_dns_resolution',
       status: resolved ? 'pass' : 'warn',
       message: resolved
-        ? `${fqdn} → ${dnsResult.stdout}`
-        : `${fqdn} not resolving (propagation pending)`,
+        ? `${fqdn} → ${dnsResult.stdout} (in-fleet view; public reachability is the public_dns check)`
+        : `${fqdn} not resolving in-fleet (propagation pending)`,
     });
   }
 

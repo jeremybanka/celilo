@@ -315,6 +315,39 @@ export function generateSharedInfraYaml(): string {
     volumes: getRegistryVolumes(),
   });
 
+  // OFF-FLEET recursive resolver — the rig's 1.1.1.1, and the vantage point
+  // celilo's `public_dns` check resolves from.
+  //
+  // A peer of comcast-resolver, not a replacement: the fleet is configured to
+  // use THAT one (`system init` writes dns.primary=100.100.0.1), and celilo
+  // refuses to accept a resolver it already asks as evidence about the public
+  // internet — a check that used the fleet's own resolver would pass whatever
+  // the internet sees, which is the celilo#626 blindness one layer up. So the
+  // simulation needs two independent public resolvers, exactly as the real
+  // world has your ISP's and Cloudflare's.
+  //
+  // Same image as comcast-resolver (identical unbound.conf → identical
+  // authoritative answers) with a different startup: this one sits ON
+  // internet-external with the authoritative servers, so it needs no route
+  // through fw-ext to reach them.
+  services['public-resolver'] = baseService({
+    build: { context: '.', dockerfile: 'docker/Dockerfile.resolver' },
+    networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.PUBLIC_RESOLVER } },
+    cap_add: ['NET_ADMIN'],
+    command: '/public-resolver-startup.sh',
+  });
+
+  // IP echo service — mimics api.ipify.org. Reports the source address a
+  // request appears to come from, which for the customer fleet is the
+  // firewall's external address after SNAT. This is where the `public_dns`
+  // check's EXPECTATION comes from; comparing public DNS against the
+  // registrar's own response would be self-agreement.
+  services['ip-echo'] = baseService({
+    build: { context: '.', dockerfile: 'docker/Dockerfile.ip-echo' },
+    networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.IP_ECHO } },
+    cap_add: ['NET_ADMIN'],
+  });
+
   // External website prober simulator — mimics isitup.org's /api.json endpoint.
   // Sits on internet-external so probe requests exercise the real public-facing
   // path (target domain → DNS → ISP → firewall → Caddy). Uses comcast-resolver

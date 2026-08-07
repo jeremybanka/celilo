@@ -13,7 +13,7 @@
  * list to drift (ISS-0032).
  */
 
-import { applyRenderedConfig, generateCaddyfile } from '@celilo/capabilities';
+import { applyRenderedConfig, companionHostname, generateCaddyfile } from '@celilo/capabilities';
 import type { HookLogger, Runner, WebRoute } from '@celilo/capabilities';
 
 /** Where caddy reads its config; the reconcile writes the full rendered file here. */
@@ -38,6 +38,32 @@ export function servedHostnames(routes: WebRoute[], extraHostnames: string[]): s
       seen.add(hostname);
       out.push(hostname);
     }
+  }
+  return out;
+}
+
+/**
+ * Site blocks that redirect each served name's companion to the served name.
+ *
+ * A 301 rather than serving the same content: it keeps ONE canonical name for
+ * certificates, logs and analytics, and it is what every operator expects
+ * `www.` to do. A companion that is itself a served hostname in its own right
+ * is skipped — a module declared it, so it has real routes.
+ *
+ * Companions deliberately do NOT join the served-hostname set: that set drives
+ * the ACME wait, and a companion whose public record the registrar could not
+ * claim would then block a deploy over a name nobody asked for. Caddy still
+ * obtains a certificate for the redirect block on demand.
+ */
+export function companionRedirects(hostnames: string[]): { companion: string; target: string }[] {
+  const served = new Set(hostnames);
+  const out: { companion: string; target: string }[] = [];
+  const claimed = new Set<string>();
+  for (const hostname of hostnames) {
+    const companion = companionHostname(hostname);
+    if (!companion || served.has(companion) || claimed.has(companion)) continue;
+    claimed.add(companion);
+    out.push({ companion, target: hostname });
   }
   return out;
 }
@@ -78,11 +104,21 @@ export function reconcileCaddyfile(deps: ReconcileDeps): string[] {
     logger.warn('Caddy has no served hostnames — converging a route-less config');
   }
 
-  const caddyfile = generateCaddyfile(routes, {
-    hostnames,
-    email,
-    acmeCa: acmeCa || undefined,
-  });
+  const redirects = companionRedirects(hostnames);
+  const caddyfile = [
+    generateCaddyfile(routes, {
+      hostnames,
+      email,
+      acmeCa: acmeCa || undefined,
+    }),
+    ...redirects.flatMap(({ companion, target }) => [
+      `# companion of ${target} — celilo claims both names as one pair`,
+      `${companion} {`,
+      `    redir https://${target}{uri} permanent`,
+      '}',
+      '',
+    ]),
+  ].join('\n');
   // Converge the rendered Caddyfile: write it, validate, hot-reload via the admin
   // API, roll back on failure — one atomic on-box step owned by the primitive.
   const result = applyRenderedConfig({
@@ -98,7 +134,7 @@ export function reconcileCaddyfile(deps: ReconcileDeps): string[] {
     throw new Error(`Caddyfile converge failed: ${result.stderr || result.stdout || 'unknown'}`);
   }
   logger.success(
-    `Caddyfile reconciled: ${hostnames.length} hostname(s), ${routes.length} route(s)`,
+    `Caddyfile reconciled: ${hostnames.length} hostname(s), ${routes.length} route(s)${redirects.length > 0 ? `, ${redirects.length} companion redirect(s)` : ''}`,
   );
 
   return hostnames;
