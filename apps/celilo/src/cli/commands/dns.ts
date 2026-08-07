@@ -3,7 +3,7 @@
  *
  * `registrations` lists the dns_registrations ledger: every (provider,
  * fqdn) the framework has registered via dns_registrar.registerHost,
- * with the consumer that asked for it and when it was last re-asserted
+ * with every module that depends on it and when it was last re-asserted
  * by the provider's refresh_registrations hook. Read-only; names only
  * (module ids), never UUIDs. See
  * designs/DISPATCHER_DAEMON_AND_TIMER_EVENTS.md (B2b).
@@ -40,12 +40,16 @@ export async function handleDnsRegistrations(
   }
 
   const now = new Date();
-  const header = ['FQDN', 'IP', 'PROVIDER', 'CONSUMER', 'REGISTERED', 'REFRESHED'];
+  // No address column: the ledger stores none. What a name actually resolves
+  // to publicly is what `celilo system audit`'s public_dns check reports, from
+  // off-fleet — reading it back out of celilo's own table is what made a
+  // nine-day outage invisible (design.md D1).
+  const header = ['FQDN', 'KIND', 'PROVIDER', 'CONSUMERS', 'REGISTERED', 'REFRESHED'];
   const table = rows.map((r) => [
     r.fqdn,
-    r.ip ?? 'auto',
+    r.companion ? 'companion' : 'declared',
     r.providerModuleId,
-    r.consumerModuleId,
+    r.consumerModuleIds.join(', ') || '—',
     formatAge(r.registeredAt, now),
     formatAge(r.refreshedAt, now),
   ]);

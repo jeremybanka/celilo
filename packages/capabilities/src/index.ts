@@ -21,6 +21,7 @@ export type {
 
 // Utilities
 export {
+  companionHostname,
   isHostnameInAnyDomain,
   resolveDomain,
   shellEscape,

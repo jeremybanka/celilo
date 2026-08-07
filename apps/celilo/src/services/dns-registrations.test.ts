@@ -2,7 +2,8 @@
  * Unit tests for the DNS registration ledger
  * (designs/DISPATCHER_DAEMON_AND_TIMER_EVENTS.md B2): upsert semantics,
  * the registerHost recording wrapper (success-only), refresh stamping,
- * and FK-cascade cleanup when a module is removed.
+ * companion rows, and the consumer-set lifecycle (design.md D5) — a row
+ * survives every consumer but the last.
  */
 
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
@@ -28,7 +29,7 @@ describe('dns_registrations ledger', () => {
     tempDir = mkdtempSync(join(tmpdir(), 'celilo-dnsreg-'));
     process.env.CELILO_DB_PATH = join(tempDir, 'test.db');
     db = getDb();
-    for (const id of ['namecheap', 'caddy']) {
+    for (const id of ['namecheap', 'caddy', 'authentik']) {
       db.insert(modules)
         .values({
           id,
@@ -46,25 +47,23 @@ describe('dns_registrations ledger', () => {
     process.env.CELILO_DB_PATH = undefined;
   });
 
-  test('record + list roundtrip; upsert replaces ip and consumer', () => {
+  test('record + list roundtrip; a re-assert is an upsert, not a second row', () => {
     recordDnsRegistration(db, {
       providerModuleId: 'namecheap',
       consumerModuleId: 'caddy',
       fqdn: 'www.example.net',
-      ip: '198.51.100.7',
     });
     recordDnsRegistration(db, {
       providerModuleId: 'namecheap',
       consumerModuleId: 'caddy',
       fqdn: 'www.example.net',
-      ip: '198.51.100.8',
     });
 
     const rows = listDnsRegistrations(db, { providerModuleId: 'namecheap' });
     expect(rows.length).toBe(1);
     expect(rows[0].fqdn).toBe('www.example.net');
-    expect(rows[0].ip).toBe('198.51.100.8');
     expect(rows[0].consumerModuleId).toBe('caddy');
+    expect(rows[0].companion).toBe(false);
     expect(rows[0].refreshedAt).toBeNull();
   });
 
@@ -73,21 +72,62 @@ describe('dns_registrations ledger', () => {
       providerModuleId: 'namecheap',
       consumerModuleId: 'caddy',
       fqdn: 'git.example.net',
-      ip: null,
     });
     stampDnsRegistrationsRefreshed(db, 'namecheap');
     const [row] = listDnsRegistrations(db, { providerModuleId: 'namecheap' });
     expect(row.refreshedAt).not.toBeNull();
   });
 
-  test('rows die with the consumer module (FK cascade)', () => {
+  // ── design.md D5: attribution is a set, and it is load-bearing ─────────────
+  test('a blanket re-assert ADDS a consumer instead of overwriting the introducer', () => {
+    recordDnsRegistration(db, {
+      providerModuleId: 'namecheap',
+      consumerModuleId: 'authentik',
+      fqdn: 'auth.example.net',
+    });
+    // What `run-hook caddy on_install` does to every served name.
+    recordDnsRegistration(db, {
+      providerModuleId: 'namecheap',
+      consumerModuleId: 'caddy',
+      fqdn: 'auth.example.net',
+    });
+
+    const [row] = listDnsRegistrations(db);
+    expect(row.consumerModuleIds).toEqual(['authentik', 'caddy']);
+    // The module that introduced the name is still identifiable.
+    expect(row.consumerModuleId).toBe('authentik');
+  });
+
+  test('the row survives a consumer removal and dies with the last one', () => {
+    recordDnsRegistration(db, {
+      providerModuleId: 'namecheap',
+      consumerModuleId: 'authentik',
+      fqdn: 'auth.example.net',
+    });
+    recordDnsRegistration(db, {
+      providerModuleId: 'namecheap',
+      consumerModuleId: 'caddy',
+      fqdn: 'auth.example.net',
+    });
+
+    // Removing caddy on the live fleet would, under the single-value column,
+    // have cascade-deleted a name authentik still serves.
+    db.delete(modules).where(eq(modules.id, 'caddy')).run();
+    const [row] = listDnsRegistrations(db);
+    expect(row.fqdn).toBe('auth.example.net');
+    expect(row.consumerModuleIds).toEqual(['authentik']);
+
+    db.delete(modules).where(eq(modules.id, 'authentik')).run();
+    expect(listDnsRegistrations(db).length).toBe(0);
+  });
+
+  test('rows die with the provider module (FK cascade)', () => {
     recordDnsRegistration(db, {
       providerModuleId: 'namecheap',
       consumerModuleId: 'caddy',
       fqdn: 'www.example.net',
-      ip: '198.51.100.7',
     });
-    db.delete(modules).where(eq(modules.id, 'caddy')).run();
+    db.delete(modules).where(eq(modules.id, 'namecheap')).run();
     expect(listDnsRegistrations(db).length).toBe(0);
   });
 
@@ -106,15 +146,37 @@ describe('dns_registrations ledger', () => {
       consumerModuleId: 'caddy',
     });
 
-    await wrapped.registerHost({ fqdn: 'www.example.net', ip: '198.51.100.7' });
-    await wrapped.registerHost({ fqdn: 'fail.example.net', ip: '198.51.100.7' });
+    await wrapped.registerHost({ fqdn: 'www.example.net' });
+    await wrapped.registerHost({ fqdn: 'fail.example.net' });
     await wrapped.registerHost({ fqdn: 'auto.example.net' });
 
     expect(calls.length).toBe(3);
-    const rows = listDnsRegistrations(db);
-    const fqdns = rows.map((r) => r.fqdn).sort();
+    const fqdns = listDnsRegistrations(db)
+      .map((r) => r.fqdn)
+      .sort();
     expect(fqdns).toEqual(['auto.example.net', 'www.example.net']);
-    const auto = rows.find((r) => r.fqdn === 'auto.example.net');
-    expect(auto?.ip).toBeNull();
+  });
+
+  test('a companion the provider attempted gets its own watched row', async () => {
+    const fake: DnsRegistrarCapability = {
+      async registerHost(request) {
+        return {
+          success: true,
+          outputs: { companion_fqdn: `www.${request.fqdn}` },
+          duration: 1,
+        };
+      },
+    };
+    const wrapped = withDnsRegistrationLedger(fake, {
+      db,
+      providerModuleId: 'namecheap',
+      consumerModuleId: 'caddy',
+    });
+
+    await wrapped.registerHost({ fqdn: 'example.net' });
+
+    const rows = listDnsRegistrations(db).sort((a, b) => a.fqdn.localeCompare(b.fqdn));
+    expect(rows.map((r) => r.fqdn)).toEqual(['example.net', 'www.example.net']);
+    expect(rows.map((r) => r.companion)).toEqual([false, true]);
   });
 });

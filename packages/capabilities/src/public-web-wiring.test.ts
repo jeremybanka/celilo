@@ -119,11 +119,12 @@ describe('register_route public wiring is loud (D2 / #328)', () => {
 
   test('positive control: succeeds (no throw) when the public write succeeds', async () => {
     const dnsRegistrar: DnsRegistrarCapability = {
-      registerHost: async ({ fqdn, ip }) => {
-        expect(fqdn).toBe(NEW_HOST);
-        // No IP is sent: the registrar publishes the update's SOURCE address,
-        // which is by construction the address the internet must dial.
-        expect(ip).toBeUndefined();
+      registerHost: async (request) => {
+        expect(request.fqdn).toBe(NEW_HOST);
+        // A name and nothing else. The registrar publishes the update's SOURCE
+        // address, which is by construction the address the internet must
+        // dial; there is no longer any way to supply one (design.md D1).
+        expect(Object.keys(request)).toEqual(['fqdn']);
         return okResult();
       },
     };

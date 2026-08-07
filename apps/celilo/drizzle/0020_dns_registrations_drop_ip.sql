@@ -1,0 +1,25 @@
+-- Drop `dns_registrations.ip`.
+--
+-- THIS MIGRATION IS THE SWEEP, not the tidying after one.
+--
+-- A row's stored `ip` was replayed by `refresh_registrations` every 15
+-- minutes as the address to publish. Rows written before #464/#466 carry the
+-- external address the caller passed at the time, so once the ISP re-leased,
+-- the refresh re-published a dead address on a timer, indefinitely, reporting
+-- success every tick. celilo#626: five public names dark for nine days,
+-- including apt.celilo.computer and the module registry, while every in-fleet
+-- check stayed green because the split-horizon resolver answers with a
+-- reachable internal address.
+--
+-- Fixing only the write path leaves every armed legacy row armed until
+-- somebody happens to redeploy the module that owns it. Dropping the column
+-- disarms all of them at once, and makes the whole class unrepresentable
+-- rather than merely unlikely — there is no longer a value to go stale.
+--
+-- The address is not migrated anywhere. It is observable on demand from
+-- public DNS (that is what the new `public_dns` check does), and a stored
+-- copy is one careless read away from becoming an instruction again.
+--
+-- Plain DROP COLUMN: `ip` is in no index and no FOREIGN KEY clause.
+
+ALTER TABLE `dns_registrations` DROP COLUMN `ip`;

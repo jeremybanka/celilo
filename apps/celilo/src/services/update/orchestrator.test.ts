@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { DbClient } from '../../db/client';
 import type { ModuleManifest } from '../../manifest/schema';
 import type { AuditDeps } from '../audit';
+import { unusedPublicDnsProbe } from '../audit/public-dns';
 import { buildModuleGraph } from './dep-graph';
 import {
   type ModuleSnapshot,
@@ -85,6 +86,7 @@ const cleanAudit: AuditDeps = {
   machinesReachable: { results: [] },
   transportReads: { statuses: [], now: new Date(), staleAfterMs: 30 * 60_000 },
   trustedSources: { firewalls: [] },
+  publicDns: { records: [], probe: unusedPublicDnsProbe },
 };
 
 describe('consumerSkipReason', () => {

@@ -31,17 +31,21 @@
  * Stages 4–5 close the two seams the rollout of #464/#466 exposed, which this
  * test could previously not tell apart from success:
  *
- *   4. The record was published WITHOUT the caller supplying an IP. Both a
- *      stored-IP registration and a source-IP one land on the same address in
- *      a healthy fleet, so asserting the address alone cannot distinguish them
- *      — and only one of them survives a WAN address change. The ledger is
- *      where the difference is visible (`auto` vs a literal).
- *   5. …and that difference is load-bearing: `refresh_registrations` replays
- *      the ledger every 15 minutes with `ip: ip ?? undefined`, so a null row
- *      SELF-HEALS after the WAN address moves while a stored row re-asserts
- *      the dead value forever. That is how git-ssh.git.celilo.computer stayed
- *      pinned to an address that answered nothing for 33 days, re-published
- *      ~3,100 times, every one reported "successful".
+ *   4. The names reached the ledger at all, and the address the registrar
+ *      detected is the firewall's WAN address — arrived at with nothing
+ *      configured, stored or passed in.
+ *   5. The WAN address moves and `refresh_registrations` repairs the record.
+ *      Under the old contract the ledger could carry an address, and the
+ *      refresh replayed it: a stored row re-asserted a dead value forever
+ *      while a null row self-healed. That is how git-ssh.git.celilo.computer
+ *      stayed pinned to an address that answered nothing for 33 days,
+ *      re-published ~3,100 times, every one reported "successful" — and how
+ *      five more names went dark for nine days in celilo#626. The address can
+ *      no longer be supplied or stored, so stage 5 now proves the repair
+ *      rather than the absence of a pin.
+ *   7. The `public_dns` check SEES a divergence, rather than the fleet only
+ *      self-healing quietly. Every in-fleet check stayed green throughout the
+ *      #626 outage; nothing looked from outside.
  */
 
 import { afterAll, describe, expect, test } from 'bun:test';
@@ -87,21 +91,6 @@ describe('celilo-website deploy on a NEW public hostname', () => {
       `dig +short @${SIMULATOR_IPS.NAMECHEAP_DNS} ${fqdn} A`,
     );
     return result.stdout.trim().split('\n')[0]?.trim() ?? '';
-  }
-
-  /**
-   * The IP column of the `celilo dns registrations` row for `fqdn` — the
-   * literal address that was stored, or 'auto' when none was (a null row).
-   *
-   * Rows arrive wrapped in the CLI's box drawing and ANSI colour, so both are
-   * stripped before matching.
-   */
-  async function ledgerIpFor(fqdn: string): Promise<string> {
-    const table = await net.celilo('dns registrations');
-    const plain = table.stdout.replace(/\x1b\[[0-9;]*m/g, '');
-    const match = plain.match(new RegExp(`^[\\s│◆|]*${fqdn.replace(/\./g, '\\.')}\\s+(\\S+)`, 'm'));
-    if (!match) throw new Error(`No dns_registrations row for ${fqdn}:\n${plain}`);
-    return match[1];
   }
 
   afterAll(async () => {
@@ -209,20 +198,23 @@ describe('celilo-website deploy on a NEW public hostname', () => {
   }, 120_000);
 
   // ── Stage 4: the record was published by SOURCE IP, with none supplied ─────
+  //
+  // This used to also read the ledger's IP column back and assert it said
+  // `auto`. There is no such column any more: a caller cannot supply an
+  // address and the ledger cannot hold one, so "published without a supplied
+  // address" is a structural impossibility rather than a runtime property —
+  // a strict upgrade over asserting it (design.md D1).
   test('stage 4: the public record was registered without any IP being supplied', async () => {
     requireStage();
 
     progress('reading the dns_registrations ledger', 'ledger read');
 
-    // `auto` is how `celilo dns registrations` renders a null `ip` — the
-    // ledger's record that the caller omitted it and the registrar detected
-    // the source address. A literal here means someone stored a copy of the
-    // external IP, which is the defect (#464/#466): it looks identical today
-    // and goes stale the moment the WAN address moves (stage 5).
-    expect(await ledgerIpFor(NEW_HOST)).toBe('auto');
-
-    // caddy's own base hostname goes through the same path at on_install.
-    expect(await ledgerIpFor(`www.${DOMAIN}`)).toBe('auto');
+    // Both names are in the ledger: the one register_route introduced, and
+    // caddy's own base hostname from on_install.
+    const table = await net.celilo('dns registrations');
+    const ledger = table.stdout.replace(/\x1b\[[0-9;]*m/g, '');
+    expect(ledger).toContain(NEW_HOST);
+    expect(ledger).toContain(`www.${DOMAIN}`);
 
     // And the address the registrar actually detected is the customer
     // firewall's WAN address — the address the internet must dial, arrived at
@@ -278,11 +270,6 @@ describe('celilo-website deploy on a NEW public hostname', () => {
     // Still a public address — a repair that leaked an RFC1918 answer into
     // public DNS would be a worse failure than the stale record.
     expect(classifyIp(repaired)).toEqual({ kind: 'public' });
-
-    // The ledger stays null. A refresh that "helpfully" writes the detected
-    // address back would convert a self-healing row into the stale kind, and
-    // the next WAN move would be silent again.
-    expect(await ledgerIpFor(NEW_HOST)).toBe('auto');
 
     progress.done(`${NEW_HOST} self-healed to ${NEW_WAN_IP} on the periodic refresh`);
   }, 180_000);
