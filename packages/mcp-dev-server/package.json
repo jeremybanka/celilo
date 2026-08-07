@@ -1,6 +1,6 @@
 {
   "name": "@celilo/mcp-dev-server",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "MCP server that helps a developer adapt an application into a celilo module: capability + hook contracts, manifest validation, and capability-wired scaffolding. Authoring companion to @celilo/mcp-server (which drives e2e runs).",
   "type": "module",
   "main": "./src/index.ts",

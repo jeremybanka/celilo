@@ -1,5 +1,57 @@
 # @celilo/cli
 
+## 0.20.0
+
+### Minor Changes
+
+- 778528e: Park an unanswerable interview instead of consuming it (#609).
+
+  A command blocked on a question its client cannot decide no longer has that
+  question answered out from under it. The `{error}` bus reply from #607 is gone:
+  the query stays unanswered, the command parks, and anyone who _can_ decide —
+  `celilo events reply <id>` from another shell, an automated policy — can still
+  answer it.
+
+  - `api-serve` keeps a parked child alive past its ssh session in a session
+    registry, buffering output produced while no client is attached.
+  - New protocol messages `blocked` and `attach`, plus `cancel` (deliberate
+    abandon) finished from its deferred stub.
+  - MCP tool calls return `{blocked, sessionId, eventId, question}` rather than
+    hanging; `celilo_session_attach` collects the outcome.
+  - `celilo events list-unanswered` makes a parked question observable — nothing
+    could see one before, since `events list-pending` reads subscriber
+    deliveries, not interview queries.
+  - Parked-forever is bounded: sessions carry a TTL and an owning principal. On
+    expiry the reaper answers `abandoned` — distinct from _declined_ and from
+    _unanswered_ — releases the child and any module-operation lock, and retains
+    the record.
+
+### Patch Changes
+
+- 1b6fe73: Resolve abandoned backup records independently of whether their staging survived.
+
+  The backup sweep marked a killed backup's record `failed` only as a side effect
+  of reclaiming that record's staging directory. A record whose staging was
+  already gone was never visited and stayed `in_progress` forever — 107 of them on
+  celilo-mgr, the oldest from June, none reachable by the reaper because their
+  directories had been cleared by hand during the incident.
+
+  Not an edge case: `/tmp` is declared `D` in tmpfiles.d, so any backup killed
+  before a reboot loses its staging and becomes permanently unresolvable under the
+  coupled design.
+
+  Reclaiming disk and correcting records are now two obligations that share a
+  predicate rather than one obligation with two effects. `resolveAbandonedBackups`
+  walks every `in_progress` record and calls the same `reclaimReason` the reaper
+  uses, so the TTL-versus-pid-reuse reasoning still has exactly one home. Records
+  predating the `pid` column resolve on age alone instead of lingering.
+
+- Updated dependencies [778528e]
+- Updated dependencies [5f6a79d]
+  - @celilo/core@0.5.0
+  - @celilo/event-bus@0.3.0
+  - @celilo/capabilities@0.11.0
+
 ## 0.19.0
 
 ### Minor Changes
