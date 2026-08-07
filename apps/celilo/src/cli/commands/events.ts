@@ -152,7 +152,10 @@ export async function handleEventsRunHook(args: string[]): Promise<CommandResult
   };
 
   const logger = createConsoleLogger(moduleId, sub.hook);
-  const result = await runNamedHook(moduleId, sub.hook as HookName, db, logger, { inputs });
+  const result = await runNamedHook(moduleId, sub.hook as HookName, db, logger, {
+    inputs,
+    timeoutMs: sub.timeout_ms,
+  });
 
   if (result.notDefined) {
     return { success: false, error: `Module '${moduleId}' declares no '${sub.hook}' hook to run` };

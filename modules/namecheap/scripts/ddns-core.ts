@@ -95,9 +95,26 @@ export type DdnsUpdateResult =
   | { ok: false; error: string; isRecordNotFound: boolean };
 
 /**
+ * Per-request bound for one Namecheap DDNS call (celilo#622).
+ *
+ * A bare `fetch` has no timeout of its own, so before this a single
+ * unanswered connection hung the whole `refresh_registrations` run until
+ * something upstream killed it — and the thing that killed it was the wrong
+ * timeout (the executor's 30s idle heuristic, which fired mid-name and
+ * abandoned the delivery). The request needs its own bound regardless of how
+ * the caller is capped. 15s is generous for a DDNS GET and leaves room for
+ * every name under the subscription's declared 120s budget.
+ */
+const DDNS_REQUEST_TIMEOUT_MS = 15_000;
+
+/**
  * Send one DDNS update and interpret Namecheap's XML response. The
  * "A record not found" case is flagged separately so callers can
  * append their own remediation guidance.
+ *
+ * A timed-out or otherwise failed request is returned as a normal
+ * `{ ok: false }` result, not thrown: callers loop over many names and one
+ * unreachable host must not discard the other names' outcomes.
  */
 export async function sendDdnsUpdate(opts: {
   fetchImpl: Fetcher;
@@ -106,10 +123,29 @@ export async function sendDdnsUpdate(opts: {
   domain: string;
   password: string;
   ip?: string;
+  /** Override the per-request bound (tests). */
+  timeoutMs?: number;
 }): Promise<DdnsUpdateResult> {
   const url = buildDdnsUpdateUrl(opts);
-  const response = await opts.fetchImpl(url);
-  const xml = await response.text();
+
+  let xml: string;
+  try {
+    const response = await opts.fetchImpl(url, {
+      signal: AbortSignal.timeout(opts.timeoutMs ?? DDNS_REQUEST_TIMEOUT_MS),
+    });
+    xml = await response.text();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    const timedOut = error instanceof Error && error.name === 'TimeoutError';
+    return {
+      ok: false,
+      error: timedOut
+        ? `request timed out after ${opts.timeoutMs ?? DDNS_REQUEST_TIMEOUT_MS}ms`
+        : message,
+      isRecordNotFound: false,
+    };
+  }
+
   const parsed = parseDdnsResponse(xml);
 
   if (parsed.errCount !== 0) {

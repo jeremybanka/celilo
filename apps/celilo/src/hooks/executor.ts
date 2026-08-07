@@ -37,7 +37,15 @@ import type { HookContext, HookDefinition, HookLogger, HookResult } from './type
 /** Default total timeout: 60 seconds */
 const DEFAULT_TIMEOUT_MS = 60_000;
 
-/** Default idle timeout: 30 seconds since last log message */
+/**
+ * Default idle timeout: 30 seconds since last log message.
+ *
+ * This is a *heuristic* for hooks that declared no bound of their own — it
+ * catches a wedged hook faster than the total timeout would. It is NOT a
+ * contract, and it must not silently override one: when a hook or a
+ * subscription declares an explicit timeout, that declaration replaces this
+ * heuristic entirely (see `invokeHook`).
+ */
 const IDLE_TIMEOUT_MS = 30_000;
 
 /**
@@ -123,12 +131,15 @@ export function resolveHookScript(modulePath: string, scriptPath: string): strin
  * @param scriptPath - Absolute path to the hook script
  * @param context - Hook context with config, secrets, logger, and inputs
  * @param timeoutMs - Total timeout in milliseconds
+ * @param idleTimeoutMs - Kill after this much silence (no `ctx.logger` call).
+ *   Pass `timeoutMs` to disable the idle heuristic — see `IDLE_TIMEOUT_MS`.
  * @returns Hook result with outputs
  */
 export async function executeHookScript(
   scriptPath: string,
   context: HookContext,
   timeoutMs: number = DEFAULT_TIMEOUT_MS,
+  idleTimeoutMs: number = IDLE_TIMEOUT_MS,
 ): Promise<Record<string, unknown>> {
   if (!existsSync(scriptPath)) {
     throw new Error(`Hook script not found: ${scriptPath}`);
@@ -169,7 +180,7 @@ export async function executeHookScript(
     createTimeoutPromise(timeoutMs, 'total'),
   ];
   if (!context.debug) {
-    promises.push(createIdleTimeoutPromise(() => Date.now() - lastActivity, IDLE_TIMEOUT_MS));
+    promises.push(createIdleTimeoutPromise(() => Date.now() - lastActivity, idleTimeoutMs));
   }
   const result = await Promise.race(promises);
 
@@ -278,6 +289,52 @@ export interface InvokeHookOptions {
    * skip the pre-flight check, matching the pre-Phase-3 behavior.
    */
   requiredCapabilities?: string[];
+  /**
+   * Total timeout for THIS invocation, in milliseconds. Set by the caller
+   * that knows the per-invocation bound — for a bus delivery that's the
+   * subscription's `timeout_ms` (celilo#622). Takes precedence over the
+   * manifest hook's own `timeout`, being the more specific declaration.
+   */
+  timeoutMs?: number;
+}
+
+/**
+ * Decide the total and idle bounds for one hook invocation.
+ *
+ * Planning function (Rule 10.4) — pure, so the crux below is testable
+ * without waiting on a real clock.
+ *
+ * **Idle-vs-total (celilo#622): an explicit declaration REPLACES the idle
+ * heuristic rather than being capped by it** — the idle bound becomes the
+ * total, which is the same as switching it off. The idle timer measures
+ * silence since the last `ctx.logger` call, which is a proxy for "this hook
+ * told us nothing about how long it needs". Once a hook or subscription
+ * states a bound, that proxy is not merely redundant but wrong: honoring a
+ * declared 120s total while still killing at 30s of silence honors the
+ * declaration in name only. That is exactly how namecheap's ddns
+ * `refresh_registrations` died — it declares `timeout_ms: 120000`, logs once
+ * per name, and a single slow upstream response is 30s of silence.
+ *
+ * The cost is deliberate: a hook that declares a bound and then truly wedges
+ * is now bounded only by that declared total, not killed early. That is the
+ * declaring subscriber's call to make, and the dispatcher kills the handler
+ * subprocess at the same `timeout_ms` regardless.
+ *
+ * @param declaredTimeoutMs - Explicitly declared total, or undefined
+ * @param debug - Debug mode uses a long total and no idle timer at all
+ */
+export function resolveHookTimeouts(
+  declaredTimeoutMs: number | undefined,
+  debug: boolean,
+): { timeoutMs: number; idleTimeoutMs: number } {
+  const timeoutMs = debug
+    ? 600_000 // 10 minutes for interactive debugging
+    : (declaredTimeoutMs ?? DEFAULT_TIMEOUT_MS);
+
+  return {
+    timeoutMs,
+    idleTimeoutMs: declaredTimeoutMs === undefined ? IDLE_TIMEOUT_MS : timeoutMs,
+  };
 }
 
 /**
@@ -449,15 +506,18 @@ export async function invokeHook(
     }
   }
 
-  // In debug mode, use much longer timeouts for interactive debugging
-  const timeoutMs = debug
-    ? 600_000 // 10 minutes
-    : (definition.timeout ?? DEFAULT_TIMEOUT_MS);
+  // An explicitly declared bound — the subscription's `timeout_ms` for a bus
+  // delivery, else the manifest hook's own `timeout`. The subscription wins:
+  // it is the more specific declaration for this invocation.
+  const { timeoutMs, idleTimeoutMs } = resolveHookTimeouts(
+    options.timeoutMs ?? definition.timeout,
+    debug,
+  );
 
   // Execute
   try {
     logger.info(`Executing hook: ${hookName}`);
-    const outputs = await executeHookScript(scriptPath, context, timeoutMs);
+    const outputs = await executeHookScript(scriptPath, context, timeoutMs, idleTimeoutMs);
 
     // Validate outputs against the contract signature
     const outputError = validateHookOutputs(signature, outputs);

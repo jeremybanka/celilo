@@ -33,6 +33,12 @@ export interface RunNamedHookOptions {
   debug?: boolean;
   /** Hook inputs (key=value pairs from the CLI, etc.). Default: empty. */
   inputs?: Record<string, unknown>;
+  /**
+   * Total timeout for this invocation (ms). A bus delivery passes the
+   * subscription's declared `timeout_ms` (celilo#622); omitted, the manifest
+   * hook's own `timeout` or the executor default applies.
+   */
+  timeoutMs?: number;
 }
 
 export interface RunNamedHookResult extends HookResult {
@@ -157,6 +163,7 @@ export async function runNamedHook(
       capabilities: capabilityFunctions,
       requiredCapabilities,
       systems: getModuleSystems(moduleId, db),
+      timeoutMs: options.timeoutMs,
     },
   );
 
