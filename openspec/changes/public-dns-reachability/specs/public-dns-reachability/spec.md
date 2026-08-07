@@ -50,25 +50,44 @@ evidence SHALL itself become a finding.
 - **THEN** a finding SHALL be raised stating that public reachability cannot currently be verified
 - **AND** it SHALL be distinguishable from a finding that the site is unreachable
 
-### Requirement: An apex-owning module's position on `www` is recorded
+### Requirement: An apex and its `www` name are claimed together
 
-A module that claims an apex domain SHALL have a recorded position on
-`www.<apex>` — either that the fleet claims and serves it, or that it explicitly
-does not. Absence of a position SHALL be reported as a finding rather than left
-implicit.
+`www.<domain>` and `<domain>` SHALL be treated as one name pair. A module MAY
+declare either form; the fleet SHALL claim the other as its **companion**.
+Declaring an apex SHALL remain legal — the invariant is that the two names never
+disagree, not that one spelling is forbidden.
 
-Where the registrar's API cannot create the record (for example a DDNS-only
-provider, which can update an existing record but not add one), the finding SHALL
-state the manual step required rather than failing a deploy.
+The two names SHALL NOT be treated identically on failure:
 
-#### Scenario: An unclaimed www is reported, not silently ignored
+- The name the module **declared** SHALL fail loudly if it cannot be published.
+  A deploy SHALL NOT report success for a declared name that was never published.
+- The **companion** SHALL be best effort. Failure to claim it SHALL NOT fail the
+  deploy.
 
-- **WHEN** the fleet serves an apex domain and `www.<apex>` is not owned by the fleet
-- **THEN** the check SHALL report it, naming what `www` currently resolves to
-- **AND** the report SHALL state the remediation, including any manual registrar step
+Best effort SHALL NOT mean silent. A companion that could not be claimed SHALL
+become a finding naming what it currently resolves to and the remediation
+required, including any manual registrar step where the provider's API can update
+an existing record but not create one.
 
-#### Scenario: A disclaimed www is not reported
+#### Scenario: Declaring an apex claims www
 
-- **WHEN** a module has recorded that it does not claim `www` for its apex
-- **THEN** no finding SHALL be raised for that hostname
+- **WHEN** a module declares `example.org` and the fleet publishes it
+- **THEN** the fleet SHALL also attempt to claim `www.example.org`
+
+#### Scenario: Declaring www claims the apex
+
+- **WHEN** a module declares `www.example.org` and the fleet publishes it
+- **THEN** the fleet SHALL also attempt to claim `example.org`
+
+#### Scenario: The declared name cannot be published
+
+- **WHEN** the name a module declared cannot be published
+- **THEN** the deploy SHALL fail
+
+#### Scenario: The companion cannot be claimed
+
+- **WHEN** the companion name cannot be claimed
+- **THEN** the deploy SHALL proceed
+- **AND** a finding SHALL be raised naming the companion, what it resolves to, and the remediation
+- **AND** the finding SHALL NOT be limited to deploy-time output, since the gap outlives the deploy
 </content>

@@ -3,9 +3,18 @@
 Six decisions. Each lists the options I could defend, what each costs, and where
 I am guessing rather than reporting.
 
-**D1 is decided** (2026-08-06, with the operator): delete the ability to supply an
-address to `registerHost` at all. D2–D6 are still open and are meant to be argued
-with, not adopted.
+**D1, D2 and D3 are decided** (2026-08-06, with the operator):
+
+- **D1** — delete the ability to supply an address to `registerHost` at all.
+- **D2** — a framework `public_dns` audit category checked from an off-fleet
+  resolver, expectation from an echo service, with TTL-aware hysteresis and
+  undetermined-evidence counting. No off-fleet prober yet.
+- **D3** — `www` and the apex are one thing: declare either, celilo claims the
+  other. The declared name fails loudly; the companion is best-effort but
+  reported. **#648** folded in, since this decision widens the path it sits in.
+
+**D4** is filed as #629. **D5** and **D6** are open — D5 is a small independent
+call, D6 is the testing picture and needs no decision so much as reading.
 
 Findings are marked **F** (verified against the code or the live fleet) and
 judgment calls **J** (my opinion, and you may hold the opposite reasonably).
@@ -97,9 +106,13 @@ If a real case ever appears — a fleet publishing an address that is not its ow
 egress, multi-homed or fronted by a third party — add the parameter back then,
 with that case to design against. YAGNI.
 
-## D2 — Where does the evidence of public reachability come from?
+## D2 — Where does the evidence of public reachability come from? — DECIDED
 
-**F.** Nothing in the fleet currently produces any. Enumerated:
+**Decided with the operator, 2026-08-06:** a framework `public_dns` audit category
+(2B), an echo service for the expectation, undetermined-evidence counting (2D),
+and no off-fleet prober for now.
+
+**F.** Nothing in the fleet currently produces any such evidence. Enumerated:
 
 | check | vantage | can it fail? |
 |---|---|---|
@@ -121,147 +134,187 @@ The generalisable rule, and the most portable thing in this document:
 > A probe that could not run is not a pass. Absence must be counted, and after
 > N consecutive absences it is itself the finding.
 
-### Option 2A — verify inside `refresh_registrations`
+### What runs, and where
 
-The refresh already runs every 15 minutes, already holds the FQDN list, and
-already gets ground truth back for free: Namecheap's DDNS response carries
-`<IP>` — the address it actually published — which `sendDdnsUpdate` returns and
-`refreshRegistrations` logs and discards (`refresh-registrations.ts:74`).
+A **framework audit category**, not a provider hook. `public_dns` joins the
+existing shape — `probeMachines` → `auditMachinesReachable` →
+`SCHEDULABLE_BUILTIN_CHECKS` → monitor → alert → escalation — so it is
+provider-agnostic (a second registrar inherits it), it unit-tests as a pure
+function over an injected probe, and it reports where an operator already looks.
 
-- **For**: no new machinery, no new dependency, no stored IP (the value is
-  re-derived every tick, so #464/#466 stand). The fleet's current public address
-  is *already arriving in this function*.
-- **Against, and it is fatal on its own**: comparing what you published against
-  what you asked to publish is self-agreement. For `www.lunacycle.net` the
-  registrar would have answered `71.36.112.98` and the check would have passed.
-  It needs an independent expectation — the source-detected answer from an `auto`
-  row, or a resolver query.
-- **Against**: per-provider module code, duplicated by the next registrar.
-- **Verdict (J)**: valuable as an *input* (the DDNS response is the cheapest
-  source of "what address does the outside world see us as"), not as the check.
+Explicitly **not** in `namecheap`'s `health_check`: that would be per-registrar
+code, duplicated by the next provider, and a registrar checking its own work is
+the self-agreement problem below.
 
-### Option 2B — a `public_dns` audit category + builtin monitor  ← my lean
+Each run resolves every ledger FQDN through an **off-fleet resolver** (1.1.1.1 /
+8.8.8.8, configurable) and compares against the expectation. Forcing the resolver
+is load-bearing and is stated as a requirement rather than left to a code
+comment — a `public_dns` check that quietly used the fleet's resolver would pass
+forever, which is the original bug one layer up.
 
-A framework check in the existing shape (`probeMachines` → `auditMachinesReachable`
-→ `SCHEDULABLE_BUILTIN_CHECKS` → monitor → alert → escalation). It resolves every
-ledger FQDN against an **off-fleet resolver** (1.1.1.1 / 8.8.8.8, configurable)
-and compares to the address the fleet is currently reachable at.
+### Where the expectation comes from: an echo service
 
-- **For**: one implementation for all providers and all modules; inherits alert
-  suppression, escalation policy and `celilo alerts` for free; sits next to the
-  checks an operator already reads; a pure `audit*(findings)` function over an
-  injected probe, so it unit-tests without a network.
-- **For**: it is the recurrence gate #626 asks for, and it catches *every* shape
-  of this defect — frozen pins, a registrar that returns OK and does nothing, a
-  record deleted at the registrar, an unclaimed `www` — rather than the one shape
-  we just found.
-- **Against**: needs an expectation to compare against (see below), and DNS
-  resolution from celilo-mgr must be forced to an external resolver explicitly —
-  the same trap that produced the bug, one layer up. That must be a *stated
-  requirement*, not a code comment.
-- **Against**: does not prove reachability, only correct resolution. A correct A
-  record with broken DNAT still reads green.
+**Rejected — self-agreement (option 2A).** The DDNS response carries `<IP>`, the
+address the registrar actually published, and `sendDdnsUpdate` already returns it
+for free. But comparing what you published against what you asked to publish is
+self-agreement: for `www.lunacycle.net` the registrar would have answered
+`71.36.112.98` and the check would have passed. Free, fresh, and blind to exactly
+the failure we had.
 
-**Where the expectation comes from**, three candidates, no strong opinion (J):
-1. the DDNS response `<IP>` from any `auto` row's last assert — free, always
-   fresh, no external dependency, but registrar-specific;
-2. an echo service (`ifconfig.me` and friends) — trivially portable, adds a
-   third-party dependency whose outage must be *undetermined*, not *pass*;
-3. consensus: all `auto` rows agree with each other, and any row disagreeing with
-   the majority is the finding — needs no external truth at all, and degrades
-   gracefully to "we cannot tell" when there is only one row.
+**Rejected — consensus among ledger rows (operator).** "All rows agree with each
+other; the minority is the finding" needs no external truth, but it makes *one
+external address for the whole fleet* load-bearing in the checker, and cannot
+distinguish "this row is wrong" from "this row is legitimately on a different
+ingress". It would punish the topology we want to keep open.
 
-(3) is the one I would try first. It needs nothing outside the ledger, and the
-failure it detects is exactly "some records disagree with the rest", which is
-what every instance of this bug looks like.
+**Chosen — an echo service.** An independent third party reports the address the
+fleet appears to come from. Adds a dependency, which is precisely what 2D is for:
+its outage is *undetermined*, never *pass*.
 
-### Option 2C — an off-fleet HTTP prober
+**Worth knowing, not blocking (J):** D1's decision already makes a single external
+address structural, not merely assumed — source detection publishes the address
+our DDNS update came from, which is celilo-mgr's egress, for every name. A name
+that should resolve to a different ingress is currently inexpressible. Rejecting
+consensus keeps the *checker* from hard-coding that assumption; if multi-ingress
+ever matters it needs a real mechanism in the registrar contract, not the deleted
+`ip` parameter back.
 
-A probe running outside the fleet (a small module on a VPS in the `external`
-zone, or a hosted checker) that fetches `https://<fqdn>/` for every served
-hostname and reports back.
+### Hysteresis: do not alert inside one TTL
 
-- **For**: the only option that validates the whole chain — DNS *and* DNAT *and*
-  TLS *and* caddy. It is the signal that would have said "the apt repo is dark"
-  in one line.
-- **Against**: real infrastructure to own, and a probe living outside the fleet
-  needs its own reachability story (how does it report back, and what watches the
-  watcher). `celilo-website`'s isitup.org check is the cheap version of this and
-  its failure mode is instructive.
-- **Verdict (J)**: the right eventual answer, and too much to bundle here. 2B
-  first; 2C when there is a reason to own an `external`-zone box anyway.
+**F, measured.** Fleet records carry a **180s** TTL; Namecheap's parked records
+carry **1799s**:
 
-### Option 2D — make undetermined evidence expire (do this regardless)
+```
+celilo.computer      180  IN A 71.36.123.107   ← DDNS-managed
+git.celilo.computer  180  IN A 71.36.123.107
+www.peterbanka.org  1799  IN A 1.2.23.4        ← parked
+```
 
-Independent of the above: an external check that returns *undetermined* records
-that, and N consecutive undetermined results become a finding.
+So a legitimate address change produces a genuinely divergent public record for
+up to ~3 minutes. Alerting on first divergence would page on every ISP re-lease.
 
-- **For**: small, closes the specific hole demonstrated live, and preserves the
-  anti-noise reasoning that created it (one prober blip is still silent).
-- **Verdict (J)**: do it whatever else you pick. It is the difference between
-  "we were not told" and "we could not have been told".
+The check SHALL therefore require divergence to **persist beyond the record's own
+TTL** before it becomes a finding. In steady state a divergence means the service
+really is unreachable and should page; inside one TTL of a change it means
+propagation, and means nothing. Same counting machinery as 2D, pointed at a
+different absence.
+
+### Option 2C — an off-fleet HTTP prober: not now
+
+A probe outside the fleet fetching `https://<fqdn>/` for every served hostname is
+the only option that validates the whole chain — DNS *and* DNAT *and* TLS *and*
+caddy — and would have said "the apt repo is dark" in one line.
+
+**Deferred (operator).** It needs real infrastructure to own and its own
+reachability story (what watches the watcher). If an `external`-zone VPS is stood
+up for other reasons, this should attach to it as an **optional capability
+dependency** — present, the fleet gets whole-chain verification; absent, the
+`public_dns` check stands alone. Not built now. YAGNI.
+
+### Option 2D — make undetermined evidence expire: accepted
+
+An external check returning *undetermined* records that, and N consecutive
+undetermined results become a finding — distinct from "unreachable". Small,
+closes the hole demonstrated live, and preserves the anti-noise reasoning that
+created it (one prober blip is still silent). It is the difference between "we
+were not told" and "we could not have been told".
 
 ---
 
-## D3 — Does owning an apex mean owning `www`?
+## D3 — Does owning an apex mean owning `www`? — DECIDED: yes, both ways
 
-**F.** The constraint that shapes this: Namecheap's DDNS API cannot *create* a
-record. `register-host.ts` handles the case explicitly, and its remediation is
-four manual steps in the Namecheap UI. So `www` cannot be claimed by celilo on a
-parked domain, no matter what the design says, until either a human adds an A
-record or celilo grows registrar-API support.
+**Decided with the operator, 2026-08-06.** `www.<domain>` and `<domain>` are one
+thing. A site module may declare **either**, and celilo claims the other.
 
-That reorders the options: the interesting question is not "should we claim it"
-but "what do we do about the fact that we currently cannot".
+### The reasoning
 
-### Option 3A — apex implies `www`, claimed automatically
+Doctrine of least surprise. Nobody is surprised that `www.foo.com` and `foo.com`
+reach the same place — that is simply what a domain does, and celilo's job is
+rational defaults. Supporting them as *different* sites is conceivable and is
+YAGNI; nobody has asked, and the cost of assuming they go together is a
+redirect.
 
-- **Against**: fails loudly on all four parked domains today. It converts a
-  silent gap into a broken deploy, which is not obviously an improvement for the
-  operator who just wanted their site up.
-- **Viable only** on top of 3D.
+**Either name may be declared.** The alternative considered was to disallow
+declaring an apex and require an actual host label (`www`, `auth`), so "you get
+the apex for free" is the only path. It has the cleaner end state and was
+rejected on cost: `celilo-website` declares `domain: celilo.computer`, as do
+`peterbanka-org`, `dj-incarnadine-org` and `byoi`. Enforcing it means renaming
+every existing site module, which changes caddy's served set and its certificate
+list, on a fleet that was just rolled out. The surprising thing being eliminated
+is *the apex and `www` disagreeing* — and claiming both, whichever is named,
+eliminates it without touching a manifest. The One Right Way lives in the
+behaviour rather than in what an operator is allowed to type.
 
-### Option 3B — detect and report  ← cheapest honest answer
+### The asymmetry that makes it safe
 
-The `public_dns` check of D2 already enumerates served hostnames. For every apex
-the fleet serves, it also resolves `www.<apex>` and reports one of: owned by this
-fleet / points elsewhere / does not exist — with the exact remediation.
+The two names are not equally load-bearing, and treating them identically gets
+one of them wrong:
 
-- **For**: no new deploy failure modes, no manifest surface, and it makes the
-  silence visible, which is what #626's acceptance criterion actually asks for
-  ("a decision, recorded — either is fine; silence is not").
-- **Against**: reports rather than fixes. Four domains stay parked until someone
-  acts.
+- **The name the operator declared** — hard failure if it cannot be published.
+  They asked for it; a deploy reporting success on a name that was never
+  published is the precise lie this whole change exists to remove.
+- **The companion claimed on their behalf** — best effort. Failing a deploy over
+  a name nobody requested is punitive, and the site they asked for works.
 
-### Option 3C — the module answers once, via the interview
+**But best-effort is not silent.** A working `www` beside a dead apex is the
+#626 shape in miniature — publicly broken, locally invisible. So a companion
+that could not be claimed becomes a finding in D2's `public_dns` check, carrying
+the remediation ("add an A record for `@`; celilo claims it on the next
+assert"). The deploy proceeds; the gap is visible.
 
-An apex-owning site module answers a `claim_www` question at deploy time
-(event-bus interview per CLAUDE.md, never a stdin prompt). "Yes" registers and
-serves a redirect; "no" is recorded as a deliberate disclaim and never asked
-again.
+This is deliberately adjacent to the rejected detect-and-report option. What was
+rejected was *reporting as the answer to `www`*; this is a reporting layer
+underneath a claiming behaviour, and it exists because the operator's
+"attempt, don't break" would otherwise reintroduce a quiet partial.
 
-- **For**: literally satisfies "a decision, recorded". The answer lives with the
-  module that owns the domain, which is where the knowledge is.
-- **Against**: a question per site module, and "yes" still fails on a parked
-  domain without 3D — so the interview has to be able to answer "yes, once you
-  add the record", which is an awkward thing for an interview to say.
-- **J**: good in combination with 3B (detect → ask → record), poor alone.
+### On the registrar's ability to create records
 
-### Option 3D — registrar API support, beyond DDNS
+**Corrected.** An earlier draft asserted as a **finding** that `www` cannot be
+claimed on a parked domain, because Namecheap's DDNS API cannot *create* a
+record. The first half is true (`register-host.ts` handles `isRecordNotFound`
+explicitly). The second half was an **inference presented as verified**, and it
+only holds if no `www` A record exists — but the parked placeholders *are* A
+records, so DDNS may well update them.
 
-Namecheap has a full API (API key + IP allowlist). It would let celilo create the
-`www` record rather than instructing a human to.
+`dig` cannot settle it: Namecheap implements URL-redirect records as A records
+pointing at their redirect servers, so both shapes look identical from outside.
+The TTL split (1799 on parked names, 180 on DDNS-managed ones) is a hint they sit
+on different infrastructure, not proof. The definitive test is one DDNS update
+against a `www` with the record's **current** value — a no-op on success,
+`A record not found` on failure.
 
-- **For**: unblocks 3A properly, and separately fixes a known hole — the schema
-  comment on `dns_registrations` notes records are never deleted on teardown
-  because "Namecheap DDNS has no delete API". Same missing capability, two
-  symptoms.
-- **Against**: a new credential class, a new failure surface, and a much larger
-  provider contract. Its own change.
-- **J**: worth filing as its own proposal regardless of what happens here.
+**The design does not depend on the answer**, which is why it is settled ahead of
+the probe. If `www` is updatable, the companion claim succeeds and there is
+nothing to report. If it is not, that is exactly the best-effort path above: a
+loud, actionable finding naming the manual step. A missing A record or a wrong
+DDNS password is an ordinary operator error, not a design constraint.
 
-**My lean (J)**: 3B now, 3C when a site module next changes anyway, 3D as a
-separate proposal. Auto-claiming without 3D is a trap.
+### Rejected — registrar API support beyond DDNS
+
+Using Namecheap's full API to *create* records (rather than only update them)
+would make the companion claim unconditional and would separately fix the
+never-delete-on-teardown hole the `dns_registrations` schema comment notes.
+
+**Dead on a fact from the operator:** Namecheap's API requires allow-listing the
+calling source IP, and this fleet's source address changes constantly. The same
+dynamic address that makes source-IP detection the right mechanism for DDNS makes
+the allowlisted API unusable. Not "a larger change for later" — a non-starter.
+
+### Adjacent and now in scope: the ensure keys the password wrong
+
+Claiming a companion makes *multi-name registration on one domain* routine, and
+subdomain-first registration much more likely. That path contains a live defect
+(**#648**): the `managed_domain` ensure keys the DDNS password by the ensure's
+trigger value, which is the full FQDN, so a first registration under a
+not-yet-managed domain stores the password under `www.example.org` rather than
+`example.org`. `resolveDomain` then matches that key exactly, and the update goes
+out as `host=@&domain=www.example.org`. It fails loudly and does not
+self-correct — re-running re-fires the same ensure and writes the same wrong key.
+
+Apex-first registration has hidden it to date. Every existing name on this fleet
+(`auth.lunacycle.net`, `git.celilo.computer`) got its domain managed by an apex
+registration first. Folded into this change at the operator's call: it is in the
+path this decision widens.
 
 ---
 

@@ -141,9 +141,24 @@ nine days: a check with no vantage point outside the fleet is not a check.
 - **An on-fleet resolver may not be used as evidence of public reachability.**
   Stated as a requirement so `caddy`'s `dig` check and its successors are
   reviewable against it, rather than each author rediscovering split-horizon.
-- **`www` becomes an answered question, not an unasked one.** Options range from
-  "detect and report" to "claim it automatically, which needs registrar API
-  support celilo does not have" — see `design.md` D3.
+- **`www` and the apex become one thing.** **DECIDED** (`design.md` D3): a site
+  module declares either, and celilo claims the other. The name the operator
+  declared fails loudly if it cannot be published; the companion is best-effort
+  but is reported as a finding rather than dropped silently — a working `www`
+  beside a dead apex is this same defect in miniature.
+
+  Declaring an apex stays legal. Requiring a host label (`www`, `auth`) has the
+  cleaner end state and was rejected on cost: every existing site module
+  (`celilo-website`, `peterbanka-org`, `dj-incarnadine-org`, `byoi`) declares an
+  apex, and renaming them changes caddy's served set and certificate list on a
+  just-rolled-out fleet. The invariant worth having is that the two names never
+  disagree, and claiming both delivers it without touching a manifest.
+- **The `managed_domain` ensure stops keying the DDNS password by FQDN**
+  (**#648**). Registering a subdomain under a not-yet-managed domain stores the
+  password under `www.example.org` instead of `example.org`, which then matches
+  itself exactly and sends `host=@&domain=www.example.org`. It fails loudly and
+  does not self-correct. Apex-first registration has hidden it to date; claiming
+  a companion name makes subdomain-first routine, so it is in scope here.
 - **A re-registration stops rewriting the record's attribution.** The upsert in
   `recordDnsRegistration` overwrites `consumerModuleId`, so recovering the fleet
   with `run-hook caddy on_install` re-attributed names that `authentik`, `byoi`,
