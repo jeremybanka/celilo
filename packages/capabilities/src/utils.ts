@@ -4,6 +4,8 @@
  * Shell escaping and other utilities available to module scripts.
  */
 
+import { registrableDomain } from './dns-internal';
+
 /**
  * Escapes a path or argument for safe shell usage.
  * Wraps in single quotes, escapes internal single quotes.
@@ -94,6 +96,34 @@ export function resolveDomain(fqdn: string, domains: string[]): string | null {
     }
   }
   return best;
+}
+
+/**
+ * The other half of the `www.<domain>` ↔ `<domain>` pair, or `null` when the
+ * name is not half of one.
+ *
+ * Nobody is surprised that `www.foo.com` and `foo.com` reach the same place —
+ * that is simply what a domain does. Treating them as unrelated is how four
+ * apex domains this fleet serves ended up with `www` pointing at registrar
+ * parking placeholders: a decision nobody made rather than a bug. A module may
+ * declare either form and celilo claims the other, so the invariant is that
+ * the two names never disagree, not that one spelling is forbidden.
+ *
+ * `registrableDomain` is public-suffix-backed, so `www.example.co.uk` pairs
+ * with `example.co.uk` rather than with a label-count guess.
+ *
+ * Lives here rather than in either consumer because it is ONE behaviour with
+ * two callers: the registrar decides which companion to claim, and the web
+ * provider decides which companion to serve a redirect for. They must agree,
+ * and the only way to guarantee that is a single implementation.
+ *
+ * Pure function. No I/O.
+ */
+export function companionHostname(fqdn: string): string | null {
+  const apex = registrableDomain(fqdn);
+  if (fqdn === apex) return `www.${apex}`;
+  if (fqdn === `www.${apex}`) return apex;
+  return null;
 }
 
 /**

@@ -144,7 +144,6 @@ export async function runNamedHook(
   if (hookName === 'refresh_registrations') {
     const registrations = listDnsRegistrations(db, { providerModuleId: moduleId }).map((r) => ({
       fqdn: r.fqdn,
-      ip: r.ip,
     }));
     inputs = { ...inputs, registrations };
   }

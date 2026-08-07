@@ -364,7 +364,7 @@ describe('defineCapabilityFunction', () => {
         async registerHost(request: RegisterHostRequest): Promise<HookResult> {
           return {
             success: true,
-            outputs: { registered_ip: request.ip ?? 'auto' },
+            outputs: { registered_fqdn: request.fqdn },
             duration: 1,
           };
         },
@@ -378,9 +378,9 @@ describe('defineCapabilityFunction', () => {
       logger: makeLogger(),
     });
 
-    const result = await methods.registerHost({ fqdn: 'www.example.com', ip: '1.2.3.4' });
+    const result = await methods.registerHost({ fqdn: 'www.example.com' });
     expect(result.success).toBe(true);
-    expect(result.outputs.registered_ip).toBe('1.2.3.4');
+    expect(result.outputs.registered_fqdn).toBe('www.example.com');
   });
 
   test('works for the firewall capability', async () => {

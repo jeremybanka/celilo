@@ -592,9 +592,19 @@ export const trustedSources = sqliteTable(
  * has successfully registered via dns_registrar.registerHost. Written
  * framework-side by the capability loader (the only layer that knows
  * both consumer and provider), read back to drive the provider's
- * periodic refresh_registrations hook and the `celilo dns
- * registrations` view. Rows die with either module via FK cascade; the
- * remote DNS record itself stays (Namecheap DDNS has no delete API).
+ * periodic refresh_registrations hook, the `public_dns` reachability
+ * check, and the `celilo dns registrations` view.
+ *
+ * It records WHICH MODULE ASKED FOR WHICH NAME and nothing else. In
+ * particular it does not store the published address: that is observable
+ * on demand from public DNS, and a stored copy is one careless read away
+ * from becoming an instruction again — which is exactly what took five
+ * public names dark for nine days (celilo#626).
+ *
+ * Rows die with their provider by FK cascade. The consumer side is a
+ * SET (`dns_registration_consumers`), not a column: the row must survive
+ * until its LAST consumer is removed. The remote DNS record itself stays
+ * (Namecheap DDNS has no delete API).
  * See designs/DISPATCHER_DAEMON_AND_TIMER_EVENTS.md (B2).
  */
 export const dnsRegistrations = sqliteTable(
@@ -604,12 +614,15 @@ export const dnsRegistrations = sqliteTable(
     providerModuleId: text('provider_module_id')
       .notNull()
       .references(() => modules.id, { onDelete: 'cascade' }),
-    consumerModuleId: text('consumer_module_id')
-      .notNull()
-      .references(() => modules.id, { onDelete: 'cascade' }),
     fqdn: text('fqdn').notNull(),
-    /** null = provider auto-detected the request's source IP (Namecheap-style). */
-    ip: text('ip'),
+    /**
+     * True when celilo claimed this name on a module's behalf as the
+     * companion of a declared name (`www.<domain>` ↔ `<domain>`) rather
+     * than because a module asked for it. Companions are best effort at
+     * claim time, so the `public_dns` check carries the manual-registrar
+     * remediation for them.
+     */
+    companion: integer('companion', { mode: 'boolean' }).notNull().default(false),
     registeredAt: integer('registered_at', { mode: 'timestamp' })
       .notNull()
       .default(sql`(unixepoch())`),
@@ -622,6 +635,62 @@ export const dnsRegistrations = sqliteTable(
     ),
   }),
 );
+
+/**
+ * Which modules currently depend on a DNS registration.
+ *
+ * Was a single `dns_registrations.consumer_module_id`, overwritten by
+ * every re-assert. That is not a label — the FK cascade on it decided
+ * when a LIVE record was forgotten, so recovering the fleet with
+ * `run-hook caddy on_install` re-attributed most names to caddy and
+ * removing caddy would then have cascade-deleted registrations that
+ * authentik and the site modules still served. Keep-first has the mirror
+ * failure. A set is the only model where the row dies exactly when the
+ * last module that wants the name goes away (design.md D5).
+ *
+ * The introducing module is the earliest row by `id`.
+ */
+export const dnsRegistrationConsumers = sqliteTable(
+  'dns_registration_consumers',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    registrationId: integer('registration_id')
+      .notNull()
+      .references(() => dnsRegistrations.id, { onDelete: 'cascade' }),
+    moduleId: text('module_id')
+      .notNull()
+      .references(() => modules.id, { onDelete: 'cascade' }),
+    firstSeenAt: integer('first_seen_at', { mode: 'timestamp' })
+      .notNull()
+      .default(sql`(unixepoch())`),
+  },
+  (table) => ({
+    registrationModuleUnique: uniqueIndex('dns_registration_consumers_unique_idx').on(
+      table.registrationId,
+      table.moduleId,
+    ),
+  }),
+);
+
+/**
+ * Consecutive runs the `public_dns` check could obtain NO evidence about a
+ * subject (a served FQDN, or `system` for the echo service itself).
+ *
+ * A probe that could not run is not a pass. The one genuine external probe the
+ * fleet had was itself unreachable during celilo#626 and recorded that as
+ * *undetermined* with no check item at all, so a real outage produced complete
+ * silence. One blip must still stay quiet — a prober outage once paged three
+ * modules at once — so absences are counted rather than reported, and become
+ * their own finding only once they persist. A subject that answers has its row
+ * dropped, which is what makes the count consecutive.
+ */
+export const publicDnsEvidence = sqliteTable('public_dns_evidence', {
+  subject: text('subject').primaryKey(),
+  undeterminedRuns: integer('undetermined_runs').notNull().default(0),
+  lastCheckedAt: integer('last_checked_at', { mode: 'timestamp' })
+    .notNull()
+    .default(sql`(unixepoch())`),
+});
 
 /**
  * Internal split-horizon DNS A-record ledger. Mirrors `dns_registrations`

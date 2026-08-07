@@ -210,6 +210,20 @@ export async function buildModule(options: ModuleBuildOptions): Promise<ModuleBu
       console.log('Staging source for build (no package.json, using file copy)...');
       cpSync(sourceDir, buildDir, {
         recursive: true,
+        // MATERIALISE symlinks. `modules/*/scripts` depends on
+        // `@celilo/capabilities` by `file:` path so an in-repo module builds
+        // against the LIVE workspace rather than the last published tarball —
+        // without which a module cannot consume a capability added in the same
+        // PR, and `check:modules` typechecks every module against a version
+        // that no longer matches the source it ships beside.
+        //
+        // bun installs a `file:` dep as a tree of symlinks into the monorepo.
+        // Copied as symlinks they would point at a path that does not exist on
+        // the target, and because `scripts/node_modules` would still LOOK
+        // present, `installScriptDependencies` skips its `bun install` and the
+        // hooks fail at runtime with unresolvable imports. Dereferencing here
+        // is what keeps the shipped closure a real, self-contained tree.
+        dereference: true,
         filter: (src) => !shouldExclude(relative(sourceDir, src)),
       });
     }

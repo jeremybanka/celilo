@@ -25,6 +25,9 @@ import { type FailingKey, builtinAlertKey } from './keys';
 const TARGET_KIND_BY_CATEGORY: Partial<Record<DriftCategory, string>> = {
   machines_reachable: 'machine',
   disk_space: 'machine',
+  // Subject is an FQDN, which is neither a machine nor a module: a served
+  // name can outlive any single module that asked for it.
+  public_dns: 'hostname',
   transport_reads: 'module',
   services_reachable: 'service',
   services_credentials: 'service',

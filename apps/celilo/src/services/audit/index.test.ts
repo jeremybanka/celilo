@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { DbClient } from '../../db/client';
 import { runAudit } from './index';
+import { unusedPublicDnsProbe } from './public-dns';
 
 const fakeDb = {} as DbClient;
 
@@ -35,6 +36,7 @@ const emptyDeps = {
   machinesReachable: { results: [] },
   transportReads: { statuses: [], now: new Date(), staleAfterMs: 30 * 60_000 },
   trustedSources: { firewalls: [] },
+  publicDns: { records: [], probe: unusedPublicDnsProbe },
 };
 
 describe('runAudit', () => {

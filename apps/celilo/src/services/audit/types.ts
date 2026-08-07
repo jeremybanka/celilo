@@ -37,6 +37,7 @@ export type DriftCategory =
   | 'secrets_decryptable'
   | 'services_reachable'
   | 'machines_reachable'
+  | 'public_dns'
   | 'disk_space'
   | 'transport_reads'
   | 'trusted_sources';

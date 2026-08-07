@@ -1,10 +1,27 @@
 import { Database } from 'bun:sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { closeDb } from '../../db/client';
+import { closeDb, findMigrationsFolder } from '../../db/client';
 import { handleSystemMigrate } from './system-migrate';
+
+/**
+ * The newest migration, read from the journal rather than written down here.
+ *
+ * These assertions used to name `0019_backup_pid` literally, so every
+ * subsequent migration broke a test that has nothing to do with it. What is
+ * under test is that `--status` REPORTS the head and any gap below it, not
+ * which migration happens to be head today.
+ */
+function latestMigrationTag(): string {
+  const journal = JSON.parse(
+    readFileSync(join(findMigrationsFolder(), 'meta', '_journal.json'), 'utf8'),
+  ) as { entries: { tag: string }[] };
+  const tag = journal.entries.at(-1)?.tag;
+  if (!tag) throw new Error('Migration journal is empty');
+  return tag;
+}
 
 describe('handleSystemMigrate', () => {
   let dir: string;
@@ -51,7 +68,7 @@ describe('handleSystemMigrate', () => {
       expect(result.success).toBe(true);
       if (result.success) {
         expect(result.message).toMatch(/Applied migrations: \d+/);
-        expect(result.message).toContain('0019_backup_pid');
+        expect(result.message).toContain(latestMigrationTag());
         expect(result.message).toContain('Pending:            none');
         expect(result.message).toContain('columns');
       }
@@ -61,6 +78,7 @@ describe('handleSystemMigrate', () => {
       await handleSystemMigrate();
       closeDb();
       // Rewind one migration, the way an upgrade that never ran would look.
+      const head = latestMigrationTag();
       const raw = new Database(process.env.CELILO_DB_PATH as string);
       raw.run(
         'DELETE FROM `__drizzle_migrations` WHERE created_at = (SELECT MAX(created_at) FROM `__drizzle_migrations`)',
@@ -75,7 +93,10 @@ describe('handleSystemMigrate', () => {
 
       expect(result.success).toBe(false);
       if (!result.success) {
-        expect(result.error).toContain('0019_backup_pid');
+        // The rewound migration is named as pending…
+        expect(result.error).toContain(head);
+        // …and the dropped COLUMN is reported independently, which is the
+        // thing a table count cannot see (celilo#604).
         expect(result.error).toContain('backups.pid');
       }
 

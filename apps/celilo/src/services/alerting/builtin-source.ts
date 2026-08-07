@@ -18,9 +18,16 @@ import { loadBackupAuditInfo } from '../audit/backup-source';
 import { auditBackups } from '../audit/backups';
 import { auditDiskSpace } from '../audit/disk-space';
 import { auditMachinesReachable } from '../audit/machines-reachable';
+import { auditPublicDns } from '../audit/public-dns';
+import {
+  loadPublicDnsEvidence,
+  loadPublicDnsRecords,
+  savePublicDnsEvidence,
+} from '../audit/public-dns-source';
 import type { DriftCategory, DriftFinding } from '../audit/types';
 import { probeDiskUsage } from '../disk-probe';
 import { probeMachines } from '../machine-probe';
+import { createPublicDnsProbe, loadPublicDnsProbeSettings } from '../public-dns-probe';
 
 /** Categories a monitor can currently schedule. */
 export const SCHEDULABLE_BUILTIN_CHECKS: readonly DriftCategory[] = [
@@ -28,6 +35,7 @@ export const SCHEDULABLE_BUILTIN_CHECKS: readonly DriftCategory[] = [
   'backups',
   'disk_space',
   'abandoned_operations',
+  'public_dns',
 ];
 
 export function isSchedulableBuiltin(category: string): category is DriftCategory {
@@ -56,6 +64,21 @@ export async function runBuiltinCheckForMonitor(
 
   if (category === 'abandoned_operations') {
     return auditAbandonedOperations({ records: loadAbandonedOperations(db) });
+  }
+
+  // One DNS query per ledger name plus one HTTP echo, all bounded — cheap
+  // enough for a scheduled check, and the only one of these that looks at the
+  // fleet from OUTSIDE. It is the only place `undetermined` counters advance,
+  // which is why the check has to be scheduled and not merely available to
+  // `celilo system audit`: consecutive absence of evidence is a finding, and
+  // nothing is consecutive if it only runs when an operator asks.
+  if (category === 'public_dns') {
+    return auditPublicDns({
+      records: loadPublicDnsRecords(db),
+      probe: createPublicDnsProbe(loadPublicDnsProbeSettings(db)),
+      evidence: loadPublicDnsEvidence(db),
+      saveEvidence: (evidence) => savePublicDnsEvidence(db, evidence),
+    });
   }
 
   throw new Error(

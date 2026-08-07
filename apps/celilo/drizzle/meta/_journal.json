@@ -141,6 +141,34 @@
       "when": 1783500000000,
       "tag": "0019_backup_pid",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1783600000000,
+      "tag": "0020_dns_registrations_drop_ip",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1783700000000,
+      "tag": "0021_dns_registration_consumers",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1783800000000,
+      "tag": "0022_dns_registrations_companion",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1783900000000,
+      "tag": "0023_public_dns_evidence",
+      "breakpoints": true
     }
   ]
 }

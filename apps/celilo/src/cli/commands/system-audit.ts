@@ -46,6 +46,10 @@ import {
 } from '../../services/audit/cli-version';
 import type { MachineReachableResult } from '../../services/audit/machines-reachable';
 import type { ModuleVersionFetcher } from '../../services/audit/module-versions';
+import {
+  loadPublicDnsEvidence,
+  loadPublicDnsRecords,
+} from '../../services/audit/public-dns-source';
 import { makeJournalReader, readAppliedMigrations } from '../../services/audit/schema';
 import type { SecretCheckResult } from '../../services/audit/secrets-decryptable';
 import type { ServiceCredentialsResult } from '../../services/audit/services-credentials';
@@ -56,6 +60,7 @@ import { collectFirewallReach } from '../../services/firewall-reach';
 import { runAllHealthChecks } from '../../services/health-runner';
 import { probeMachines } from '../../services/machine-probe';
 import { parseStoredConfigValue } from '../../services/module-config';
+import { createPublicDnsProbe, loadPublicDnsProbeSettings } from '../../services/public-dns-probe';
 import { buildTerraformEnvForModule } from '../../services/terraform-env';
 import { hasFlag } from '../parser';
 import type { CommandResult } from '../types';
@@ -381,6 +386,16 @@ async function buildAuditDeps(onProgress?: (msg: string) => void) {
     secretsDecryptable: { results: secretResults },
     servicesReachable: { results: serviceReachableResults },
     machinesReachable: { results: machineReachableResults },
+    // The only check here whose vantage point is OUTSIDE the fleet. Its
+    // undetermined counters are read but not written from this path: an
+    // operator-run audit is not a run of a schedule, so counting it towards
+    // "N consecutive runs found no evidence" would misreport how long the
+    // fleet has been unverifiable. The monitor sweep owns that (D2).
+    publicDns: {
+      records: loadPublicDnsRecords(db),
+      probe: createPublicDnsProbe(loadPublicDnsProbeSettings(db)),
+      evidence: loadPublicDnsEvidence(db),
+    },
     // Reads the record the poller already writes — this check never performs a
     // read of its own. One that did would drain the queue and eat the
     // acknowledgement it exists to protect (#541).
