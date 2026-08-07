@@ -92,7 +92,10 @@ function makeDnsRegistrar(
     async registerHost(req) {
       calls.push(req);
       return success
-        ? { success: true, outputs: { registered_ip: req.ip }, duration: 0 }
+        ? // The registrar reports the address it DETECTED; a caller cannot
+          // supply one, so the fake echoes a fixed value rather than the
+          // request (celilo#626).
+          { success: true, outputs: { registered_ip: '203.0.113.10' }, duration: 0 }
         : { success: false, outputs: {}, error: 'quota', duration: 0 };
     },
   };

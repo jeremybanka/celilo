@@ -4,7 +4,7 @@
  * Periodic re-assertion of every DDNS name this provider has
  * registered (designs/DISPATCHER_DAEMON_AND_TIMER_EVENTS.md B3). The
  * framework injects the dns_registrations ledger rows for this module
- * as the `registrations` input — one {fqdn, ip} per name — and the
+ * as the `registrations` input — one {fqdn} per name — and the
  * manifest subscribes this hook to `timer.tick.15m`, so records the
  * registrar lost or that drifted get re-pointed within 15 minutes.
  *
@@ -13,8 +13,11 @@
  * delivery in `celilo events`. The next tick is the retry
  * (max_attempts: 1 — backoff-retries would overlap the next tick).
  *
- * Rows with `ip: null` re-send without the ip param, preserving
- * Namecheap's source-IP auto-detection from the original registration.
+ * Every re-assert source-detects. The ledger carries no address to
+ * replay, which is the whole point: a refresh that replays a recorded
+ * address overwrites a correct record with a stale one, on a timer,
+ * reporting success each time (celilo#626 — five public names dark for
+ * nine days; #464 / #466 before it).
  */
 
 import { defineHook } from '@celilo/capabilities';
@@ -48,7 +51,7 @@ export async function refreshRegistrations(
   logger.info(`Re-asserting ${registrations.length} DNS registration(s)`);
   const failures: string[] = [];
 
-  for (const { fqdn, ip } of registrations) {
+  for (const { fqdn } of registrations) {
     const split = splitFqdn(fqdn, domains);
     if (!split) {
       // Unlike registerHost we do NOT throw the ensure interview from a
@@ -68,7 +71,6 @@ export async function refreshRegistrations(
       host: split.host,
       domain: split.domain,
       password,
-      ip: ip ?? undefined,
     });
     if (result.ok) {
       logger.info(`Re-asserted ${fqdn} -> ${result.ip}`);

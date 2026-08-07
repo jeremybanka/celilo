@@ -119,7 +119,9 @@ function makeDnsRegistrar(
     async registerHost(req: RegisterHostRequest) {
       calls.push(req);
       return success
-        ? { success: true, outputs: { registered_ip: req.ip ?? '' }, duration: 0 }
+        ? // The registrar reports the address it DETECTED; a caller cannot
+          // supply one (celilo#626), so the fake echoes a fixed value.
+          { success: true, outputs: { registered_ip: '203.0.113.10' }, duration: 0 }
         : { success: false, error: 'dns registrar failed', outputs: {}, duration: 0 };
     },
   } as unknown as DnsRegistrarCapability & { calls: RegisterHostRequest[] };
@@ -543,9 +545,12 @@ describe('forgejo setup hook (Phase 1.5 — SSH + DNS wiring)', () => {
     //
     // Passing a captured externalIp is what stranded git-ssh.git.celilo.computer
     // on a dead address for 33 days after the WAN address moved — the 15-minute
-    // refresh re-asserted the STORED value every tick (#464/#466).
+    // refresh re-asserted the STORED value every tick (#464/#466), and five more
+    // names for nine days in celilo#626. The request now carries a NAME and
+    // nothing else, so the old `expect(req.ip).toBeUndefined()` is no longer
+    // expressible — this asserts the shape that replaced it.
     for (const req of caps.dns_registrar.calls) {
-      expect(req.ip).toBeUndefined();
+      expect(Object.keys(req)).toEqual(['fqdn']);
     }
   });
 
