@@ -1,5 +1,10 @@
 /**
- * Reclaiming backup staging directories whose owner is gone.
+ * Cleaning up after backups whose process died — the staging they left on disk,
+ * and the records that still claim they are running.
+ *
+ * The two are separate obligations that share a predicate, NOT one obligation
+ * with two effects. Coupling them is exactly the bug in #616; see
+ * `resolveAbandonedBackups`.
  *
  * `backup-create.ts` assembles every envelope in a temp directory and removes
  * it in a `finally`. That is correct and it is not enough: a `finally` does not
@@ -112,6 +117,73 @@ export interface ReapStagingReport {
   kept: string[];
   /** Names that did not look like staging at all. Never touched. */
   ignored: string[];
+}
+
+/** An `in_progress` backup record, as seen by the record-resolution pass. */
+export interface InProgressBackup {
+  id: string;
+  /** Null for records written before backups recorded their pid. */
+  pid: number | null;
+  startedAt: Date;
+}
+
+export interface ResolveAbandonedDeps {
+  listInProgress(): InProgressBackup[];
+  isPidRunnable(pid: number): boolean;
+  fail(recordId: string, message: string): void;
+  now(): number;
+}
+
+export interface ResolveAbandonedReport {
+  /** Records corrected from `in_progress` to failed. */
+  resolved: string[];
+  /** Left alone — a live backup owns them. */
+  kept: string[];
+}
+
+/**
+ * Correct records that still claim to be running after their process died.
+ *
+ * Deliberately INDEPENDENT of staging. The first version of this resolved
+ * records only as a side effect of reclaiming their staging directory, which
+ * was efficient — one liveness lookup serving two places — and strictly
+ * narrower than the requirement. A record whose staging is already gone was
+ * never visited, so it stayed `in_progress` forever: 107 such rows on
+ * celilo-mgr, the oldest from June, none of them reachable by the reaper
+ * because their directories had been cleared by hand (#616).
+ *
+ * That is not an edge case. `/tmp` is declared `D` in tmpfiles.d — cleared on
+ * boot — so ANY backup killed before a reboot loses its staging and becomes
+ * permanently unresolvable under the coupled design. Reclaiming disk and
+ * correcting records are two obligations that happen to share a predicate, not
+ * one obligation with two effects.
+ *
+ * The predicate itself is shared rather than reimplemented: this calls the same
+ * `reclaimReason` the reaper uses, so the TTL-versus-pid-reuse reasoning has
+ * exactly one home. A record is only ever resolved when its owner is provably
+ * gone; a live backup is left alone.
+ */
+export function resolveAbandonedBackups(deps: ResolveAbandonedDeps): ResolveAbandonedReport {
+  const report: ResolveAbandonedReport = { resolved: [], kept: [] };
+
+  for (const record of deps.listInProgress()) {
+    const reason = reclaimReason(
+      { status: 'in_progress', pid: record.pid, startedAt: record.startedAt },
+      deps,
+    );
+
+    // `record-absent` and `record-terminal` are unreachable here — every row
+    // came from a query for in-progress records — so any reason at all means
+    // the owner is gone.
+    if (reason) {
+      deps.fail(record.id, ABANDONED_BACKUP_MESSAGE);
+      report.resolved.push(record.id);
+    } else {
+      report.kept.push(record.id);
+    }
+  }
+
+  return report;
 }
 
 /**

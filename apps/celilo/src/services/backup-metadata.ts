@@ -157,6 +157,23 @@ export function listBackups(options?: {
 }
 
 /**
+ * Every backup record still claiming to be in progress, oldest first.
+ *
+ * Feeds the record-resolution pass (`resolveAbandonedBackups`), which corrects
+ * the ones whose process is gone. Unbounded on purpose — there is no sensible
+ * limit on "how many lies to fix", and celilo-mgr had 107 of them.
+ */
+export function listInProgressBackups(): Backup[] {
+  const db = getDb();
+  return db
+    .select()
+    .from(backups)
+    .where(eq(backups.status, 'in_progress'))
+    .orderBy(backups.startedAt)
+    .all();
+}
+
+/**
  * List completed backups for a specific module, ordered newest first
  */
 export function listCompletedBackupsForModule(moduleId: string): Backup[] {

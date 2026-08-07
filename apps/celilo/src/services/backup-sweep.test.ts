@@ -36,6 +36,7 @@ function deps(
       pruned.push(id);
     },
     reapStaging: () => ({ reclaimed: [], kept: [], ignored: [] }),
+    resolveAbandonedRecords: () => ({ resolved: [], kept: [] }),
     ...overrides,
   };
 }
@@ -65,6 +66,20 @@ describe('runBackupSweep', () => {
 
     expect(order).toEqual(['reap', 'backup']);
     expect(report.staging.reclaimed).toHaveLength(1);
+  });
+
+  // The sweep must resolve records whether or not the reaper found anything —
+  // that independence IS the fix for #616.
+  test('corrects abandoned records even when no staging was reclaimed', async () => {
+    const report = await runBackupSweep(
+      deps([moduleWith('forgejo', 'daily')], {
+        reapStaging: () => ({ reclaimed: [], kept: [], ignored: [] }),
+        resolveAbandonedRecords: () => ({ resolved: ['rec-a', 'rec-b'], kept: [] }),
+      }),
+    );
+
+    expect(report.staging.reclaimed).toEqual([]);
+    expect(report.records.resolved).toEqual(['rec-a', 'rec-b']);
   });
 
   test('reclaims staging even when no module is due to back up', async () => {
