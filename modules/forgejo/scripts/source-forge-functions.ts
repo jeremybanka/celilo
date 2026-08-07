@@ -32,10 +32,23 @@ export interface CreateForgejoSourceForgeDeps {
   apiToken: string;
 }
 
-/** Just the fields needed to address a scope's runner endpoints. */
+/**
+ * Just the fields needed to address a scope's runner endpoints.
+ *
+ * `owner` is OPTIONAL because `SourceForgeScope` gained an `instance` scope,
+ * which covers the whole forge and therefore has no owner (celilo#627). Every
+ * other scope still requires one — enforced below at runtime, where the
+ * distinction actually lives.
+ *
+ * Declaring it required here is what broke: `IssueRunnerTokenRequest.owner`
+ * became `string | undefined` in @celilo/capabilities 0.11.0, so assigning a
+ * request to a `ScopeRef` with a required `owner` no longer compiles. Widening
+ * it costs nothing against 0.10.0 (callers always pass an owner) and unbreaks
+ * 0.11.0, so this file compiles against both.
+ */
 interface ScopeRef {
   scope?: SourceForgeScope;
-  owner: string;
+  owner?: string;
   repo?: string;
 }
 
