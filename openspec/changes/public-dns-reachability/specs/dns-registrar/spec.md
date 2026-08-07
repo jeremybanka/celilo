@@ -62,6 +62,27 @@ an RFC-1918 value if one reaches the point of publication by any route.
 - **WHEN** a value destined for a public A record is an RFC-1918 address
 - **THEN** the provider SHALL fail rather than publish it
 
+### Requirement: A provider's success response is not evidence of publication
+
+A `HookResult` reporting success from a `dns_registrar` provider SHALL be treated
+as a claim about an API call, not as evidence that the public record was changed.
+No component SHALL report a hostname as publicly reachable on the strength of the
+provider's response alone.
+
+This is not defensive pessimism. Namecheap's DDNS endpoint returns
+`<ErrCount>0</ErrCount>` with the requested address echoed back for a `www` host
+whose record it does not apply the update to; the authoritative servers continue
+serving the previous value indefinitely. A design that trusts the response
+records a registration, logs a success, and leaves the name pointing wherever it
+already pointed.
+
+#### Scenario: The registrar reports success without publishing
+
+- **WHEN** a provider returns a successful `HookResult` for a hostname
+- **AND** the public A record for that hostname does not change
+- **THEN** the hostname SHALL NOT be reported as published
+- **AND** the divergence SHALL be detectable by resolution from outside the fleet
+
 ### Requirement: Successful registrations are recorded in a ledger
 
 The framework SHALL record every successful `registerHost` call in the

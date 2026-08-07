@@ -13,8 +13,18 @@ I am guessing rather than reporting.
   other. The declared name fails loudly; the companion is best-effort but
   reported. **#648** folded in, since this decision widens the path it sits in.
 
-**D4** is filed as #629. **D5** and **D6** are open — D5 is a small independent
-call, D6 is the testing picture and needs no decision so much as reading.
+- **D5** — the ledger keeps every consumer of a name, not the last one to assert
+  it. Rows die by FK cascade on that column, so a single value decides when a
+  live record is forgotten.
+
+**D4** is filed as #629. **D6** needs no decision — it is the testing picture,
+and the reason §1's migration outranks everything else.
+
+**One finding changed a decision after it was made:** probing production Namecheap
+(D3) showed the DDNS API returns `ErrCount 0` for a `www` update and does not
+apply it. A provider's success response is therefore not evidence of publication,
+which makes D2's check a hard prerequisite of D3 rather than a parallel
+workstream.
 
 Findings are marked **F** (verified against the code or the live fleet) and
 judgment calls **J** (my opinion, and you may hold the opposite reasonably).
@@ -267,27 +277,70 @@ rejected was *reporting as the answer to `www`*; this is a reporting layer
 underneath a claiming behaviour, and it exists because the operator's
 "attempt, don't break" would otherwise reintroduce a quiet partial.
 
-### On the registrar's ability to create records
+### On the registrar's ability to claim `www` — probed, and worse than either guess
 
-**Corrected.** An earlier draft asserted as a **finding** that `www` cannot be
-claimed on a parked domain, because Namecheap's DDNS API cannot *create* a
-record. The first half is true (`register-host.ts` handles `isRecordNotFound`
-explicitly). The second half was an **inference presented as verified**, and it
-only holds if no `www` A record exists — but the parked placeholders *are* A
-records, so DDNS may well update them.
+**F, tested against production Namecheap 2026-08-06.** A DDNS update for
+`host=www&domain=peterbanka.org&ip=1.2.23.5` returns:
 
-`dig` cannot settle it: Namecheap implements URL-redirect records as A records
-pointing at their redirect servers, so both shapes look identical from outside.
-The TTL split (1799 on parked names, 180 on DDNS-managed ones) is a hint they sit
-on different infrastructure, not proof. The definitive test is one DDNS update
-against a `www` with the record's **current** value — a no-op on success,
-`A record not found` on failure.
+```xml
+<IP>1.2.23.5</IP>
+<ErrCount>0</ErrCount>
+```
 
-**The design does not depend on the answer**, which is why it is settled ahead of
-the probe. If `www` is updatable, the companion claim succeeds and there is
-nothing to report. If it is not, that is exactly the best-effort path above: a
-loud, actionable finding naming the manual step. A missing A record or a wrong
-DDNS password is an ordinary operator error, not a design constraint.
+and **does not change the record.** Both authoritative servers, checked a minute
+later, still serve the original value:
+
+```
+dns1.registrar-servers.com   1799  1.2.23.4     ← www, unchanged after a "successful" update
+dns2.registrar-servers.com   1799  1.2.23.4
+dns1.registrar-servers.com    180  71.36.123.107 ← apex, DDNS-managed, tracks correctly
+```
+
+Two earlier readings were both wrong. The design doc claimed `www` cannot be
+claimed because DDNS cannot *create* a record — an inference, and the stated
+failure mode (`A record not found`) is not what happens. The operator's counter
+— that `www` exists as an A record and is therefore updatable — is the natural
+reading and is also wrong. The truth is the third option nobody proposed: **the
+API reports success and silently does nothing.**
+
+The likely mechanism (unconfirmed, and it does not change the design): the parked
+`www` is a URL-redirect record, which Namecheap renders in DNS as an A record
+pointing at their redirect infrastructure — hence the 1799s TTL against the
+apex's 180s — and the DDNS endpoint accepts an update for it that it cannot
+apply.
+
+### What that does to the failure model
+
+This is not a detail about one registrar. It breaks the reporting half of the
+decision above.
+
+D3 says the companion is best-effort **but reported**. That reporting assumed a
+claim that fails says so. Here it does not: celilo would call `registerHost`,
+receive success, write a ledger row, log `DNS registered: www.peterbanka.org`,
+and report nothing — while the public record still points at a parking
+placeholder. A working apex beside a dead `www` that the fleet *believes* it
+owns is #626 exactly, reproduced by the fix for #626.
+
+Three consequences, in order of importance:
+
+1. **A provider's success response is not evidence of publication.** It is a
+   claim about an API call. This belongs in the `dns_registrar` spec as a stated
+   requirement, not as folklore — it is the same rule as CLAUDE.md's "verify the
+   contract, not the verdict", and this is the second time in one investigation
+   that a green signal has been wrong about the artifact.
+2. **D2's `public_dns` check is not a nice-to-have for D3 — it is the only thing
+   that can catch this**, because it is the only proposed component that looks at
+   what the internet actually resolves. The companion claim cannot be trusted to
+   report its own failure, so the check has to. That makes §2 a hard prerequisite
+   of §3 rather than a parallel workstream.
+3. **This retroactively confirms rejecting option 2A.** Verifying inside
+   `refresh_registrations` using the DDNS response would have compared
+   `<IP>1.2.23.5</IP>` against itself and passed, while the record said something
+   else entirely. The response is not merely self-agreeing — here it is false.
+
+The design otherwise stands unchanged. A companion that cannot be claimed is
+reported rather than fatal; the probe only established that "cannot be claimed"
+is detected by resolution, never by the registrar's answer.
 
 ### Rejected — registrar API support beyond DDNS
 
@@ -343,7 +396,9 @@ predictable and waitable.
 
 ---
 
-## D5 — Ledger attribution (small, adjacent, cheap here)
+## D5 — Ledger attribution — DECIDED: keep every consumer, not the last one
+
+**Decided with the operator, 2026-08-06.**
 
 **F.** `recordDnsRegistration`'s upsert overwrites `consumerModuleId`. Recovering
 the fleet with `run-hook caddy on_install` re-attributed `auth.lunacycle.net`,
@@ -351,17 +406,32 @@ the fleet with `run-hook caddy on_install` re-attributed `auth.lunacycle.net`,
 introduced by `authentik`, `byoi`, `dj-incarnadine-org` and `peterbanka-org` — to
 `caddy`.
 
-Harmless for resolution. Not harmless for the ledger's only job, which is to
-record who asked for what: after a recovery, it no longer does. And it is the
-kind of thing that quietly makes a future "which module still needs this record?"
-question unanswerable — including, eventually, "can this record be deleted".
+**Keep a set of consumers per FQDN**, rather than the cheaper "keep the first
+consumer and stop overwriting". Two modules can legitimately want the same name,
+so the set is the truthful model — but the deciding argument is correctness, not
+tidiness:
 
-**Options (J)**: keep the first consumer and don't overwrite; or keep a set of
-consumers per FQDN, which is more truthful (two modules can legitimately want the
-same name) and is a wider change. Either is a few lines while this change is in
-that table anyway; both are strictly better than the current overwrite.
+**F.** Rows are deleted by FK cascade on `consumerModuleId`
+(`schema.ts:607`, `onDelete: 'cascade'`). So the recorded consumer is not a label;
+it decides when the row dies. Two failures follow from a single-valued column:
 
----
+- **Right now, on this fleet**, removing `caddy` would cascade-delete nearly every
+  DNS registration — including the ones `authentik` and the site modules still
+  depend on — because the recovery made `caddy` the recorded consumer for most of
+  them. The ledger would forget names that are still live and still served.
+- **Keep-first has the mirror failure.** If module A introduces a name and module
+  B later also needs it, removing A drops the row while B still depends on it.
+  First-writer is no more correct than last-writer; both encode a single owner
+  where there may be several.
+
+A set fixes both: the row survives until its **last** consumer is removed, which
+is also the only basis on which "can this record be deleted at the registrar?"
+could ever be answered — the question the schema comment already flags as
+unanswerable today.
+
+Cost is a join table and touching the cascade, which is a slightly wider change
+than not-overwriting a column. Worth it: the cheap option is wrong in a way that
+loses data.
 
 ## D6 — What the test suite can and cannot see here
 

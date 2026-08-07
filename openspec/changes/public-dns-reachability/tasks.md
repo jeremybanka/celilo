@@ -1,6 +1,6 @@
 ## Status
 
-**Proposed, D1–D3 decided, not started (0/34).** Archive candidate: **NO**.
+**Proposed, D1–D3 and D5 decided, not started (0/38).** Archive candidate: **NO**.
 
 §0's two items are checked because they are *findings*, not work: the defect is
 already pinned as correct behaviour by a unit test, and an e2e gate for this
@@ -9,10 +9,15 @@ before starting anything — it is why the task list is shaped this way.
 
 Design work only — the branch that produced this touched no production state.
 
-**§1–§4 are settled** — D1, D2 and D3 were all decided with the operator on
-2026-08-06; see design.md, where each records what was rejected and why so it is
-not re-proposed. §5 and §6 follow from them. Nothing here is waiting on a
-decision.
+**Every section is settled** — D1, D2, D3 and D5 were decided with the operator
+on 2026-08-06; design.md records what each rejected and why, so it is not
+re-proposed. Nothing here is waiting on a decision.
+
+**Ordering constraint, from the D3 probe:** §2 must land before §3 can be
+trusted. Namecheap reports `ErrCount 0` for a `www` update it does not apply, so
+a companion claim cannot report its own failure — resolution from outside the
+fleet is the only signal. Building §3 first would ship a feature that believes it
+worked.
 
 **Capabilities touched:** `dns-registrar`, `public-dns-reachability` (new)
 
@@ -115,10 +120,16 @@ the rest self-locating.
 - [ ] 3.4 caddy serves the companion. Decide redirect-vs-same-content when
       implementing; a 301 to the declared name is the conventional choice and
       keeps one canonical name for certificates and logs
-- [ ] 3.5 Settle the open probe: one DDNS update against a parked `www` with the
-      record's **current** value — a no-op on success, `A record not found` on
-      failure. The design holds either way (3.3 is the failure path); this only
-      determines how often 3.3 fires
+- [x] 3.5 **Probe settled against production Namecheap (2026-08-06): the DDNS API
+      returns `ErrCount 0` for a `www` update and does not apply it.** Both
+      authoritative servers still serve the old value a minute later. Not
+      `A record not found` — a silent no-op reporting success. See design.md D3
+- [ ] 3.6 **Therefore the companion claim cannot report its own failure.** §2 is a
+      hard prerequisite of §3, not a parallel workstream: the only signal that a
+      companion was not claimed is resolution from outside the fleet
+- [ ] 3.7 A provider's success response is not evidence of publication — new
+      requirement in the `dns-registrar` delta. Nothing may report a name as
+      publicly reachable on the strength of a `HookResult` alone
 
 ## 4. The ensure keys the password wrong (#648 — folded in)
 
@@ -176,8 +187,17 @@ the existing e2e gate passed throughout the outage.
 
 ## 6. Attribution (D5 — small, independent)
 
-- [ ] 6.1 `recordDnsRegistration`'s upsert stops overwriting `consumerModuleId`
-      (or records the set of consumers). Independent of D1/D2/D3 — can land alone
+- [ ] 6.1 Keep **every** consumer of an FQDN, not the last one to assert it
+      (design.md D5). Not the cheaper stop-overwriting fix: rows die by FK cascade
+      on `consumerModuleId` (`schema.ts:607`), so a single value decides when a
+      live record is forgotten
+- [ ] 6.2 The cascade drops a row when its **last** consumer is removed. Today,
+      removing `caddy` from this fleet would cascade-delete nearly every
+      registration, including names `authentik` and the site modules still serve
+- [ ] 6.3 Migration for existing rows: the recovery re-attributed four names to
+      `caddy`, so the current single values are known-wrong for those. Seed the
+      set from the live table and accept that the pre-recovery attribution is not
+      recoverable — record that in the migration rather than pretending otherwise
 
 ## Not in this change
 
