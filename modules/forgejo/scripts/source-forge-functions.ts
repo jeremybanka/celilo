@@ -37,8 +37,8 @@ export interface CreateForgejoSourceForgeDeps {
  *
  * `owner` is OPTIONAL because `SourceForgeScope` gained an `instance` scope,
  * which covers the whole forge and therefore has no owner (celilo#627). Every
- * other scope still requires one — enforced below at runtime, where the
- * distinction actually lives.
+ * other scope still requires one — enforced at runtime in `runnersPath`, where
+ * the distinction actually lives.
  *
  * Declaring it required here is what broke: `IssueRunnerTokenRequest.owner`
  * became `string | undefined` in @celilo/capabilities 0.11.0, so assigning a
@@ -136,19 +136,79 @@ export function createForgejoSourceForge(
     }
   }
 
-  /** Build the `/api/v1/.../actions/runners` base path for a scope. */
-  function runnersBase(ref: ScopeRef): string {
+  /**
+   * Build the `/api/v1/.../actions/runners` base path for a scope, plus any
+   * query string the scope needs.
+   *
+   * The four paths are NOT interchangeable and getting one wrong fails silently
+   * in the worst way — the token is issued, the runner registers, and then it
+   * simply never claims the jobs you expected (celilo#627). So every scope
+   * validates its own arguments and rejects the ones it does not take, rather
+   * than ignoring them.
+   *
+   * `user` is the odd one: Forgejo's route is `/user/...`, meaning *the
+   * authenticated user*, with no path segment for a target. Registering in
+   * another user's namespace therefore goes through `?sudo=<login>`
+   * impersonation, which Forgejo grants to site administrators — which
+   * celilo-bot is (`admin user create … --admin` in setup.ts).
+   */
+  function runnersPath(ref: ScopeRef): string {
     const scope = ref.scope ?? 'org';
-    if (scope === 'repo') {
-      if (!ref.owner || !ref.repo) {
-        throw new Error('source_forge repo scope requires both owner and repo');
+
+    if (scope !== 'repo' && ref.repo) {
+      throw new Error(`source_forge ${scope} scope does not take a repo (got "${ref.repo}")`);
+    }
+
+    switch (scope) {
+      case 'instance':
+        // The whole forge. No owner: an `instance` request that carries one is
+        // a caller who thinks they are scoping to that owner, and quietly
+        // handing them every repo on the forge is exactly the mistake worth
+        // being loud about.
+        if (ref.owner) {
+          throw new Error(
+            `source_forge instance scope covers the whole forge and takes no owner (got "${ref.owner}") — use scope 'org' or 'user' to scope to "${ref.owner}"`,
+          );
+        }
+        return '/api/v1/admin/actions/runners';
+
+      case 'user':
+        if (!ref.owner) {
+          throw new Error('source_forge user scope requires owner (the user login)');
+        }
+        return `/api/v1/user/actions/runners?sudo=${encodeURIComponent(ref.owner)}`;
+
+      case 'repo':
+        if (!ref.owner || !ref.repo) {
+          throw new Error('source_forge repo scope requires both owner and repo');
+        }
+        return `/api/v1/repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}/actions/runners`;
+
+      case 'org':
+        if (!ref.owner) {
+          throw new Error('source_forge org scope requires owner');
+        }
+        return `/api/v1/orgs/${encodeURIComponent(ref.owner)}/actions/runners`;
+
+      default: {
+        // Exhaustiveness: a new SourceForgeScope must be handled here, not
+        // silently fall through to org and register at the wrong level.
+        const unreachable: never = scope;
+        throw new Error(`source_forge: unhandled scope "${unreachable}"`);
       }
-      return `/api/v1/repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}/actions/runners`;
     }
-    if (!ref.owner) {
-      throw new Error('source_forge org scope requires owner');
-    }
-    return `/api/v1/orgs/${encodeURIComponent(ref.owner)}/actions/runners`;
+  }
+
+  /**
+   * Append a sub-path to a runners path that may already carry a query string
+   * (`user` scope does — see `runnersPath`). Naive concatenation would produce
+   * `/user/actions/runners?sudo=x/registration-token`, which Forgejo answers
+   * for the WRONG thing rather than erroring.
+   */
+  function runnersSubPath(ref: ScopeRef, suffix: string): string {
+    const path = runnersPath(ref);
+    const [base, query] = path.split('?');
+    return query ? `${base}${suffix}?${query}` : `${base}${suffix}`;
   }
 
   return {
@@ -156,7 +216,11 @@ export function createForgejoSourceForge(
       // Forgejo holds one rotating registration token per scope; GET returns
       // the current value (minting one on first request), so this is
       // idempotent without a create/lookup dance.
-      const data = (await forgejoApiJson(`${runnersBase(request)}/registration-token`)) as {
+      //
+      // NOTE: this endpoint is deprecated in Forgejo 15 in favour of
+      // `POST .../actions/runners` (which also returns an id, making the
+      // registration revocable). Migration is tracked in celilo#632.
+      const data = (await forgejoApiJson(runnersSubPath(request, '/registration-token'))) as {
         token: string;
       };
       return { token: data.token };

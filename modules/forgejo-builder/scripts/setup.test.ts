@@ -7,7 +7,9 @@ import { builderSetup } from './setup';
 type RunResult = { stdout: string; stderr: string; ok: boolean };
 
 const config = {
-  runner_org: 'celilo',
+  runner_scope: 'org',
+  runner_owner: 'celilo',
+  runner_repo: '',
   runner_name: 'celilo-builder',
   labels: 'docker,native',
   forge_fqdn: 'git.example.org',

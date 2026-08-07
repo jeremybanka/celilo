@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: forgejo-runner
 name: Forgejo Runner
-version: 0.1.0
+version: 0.2.0
 description: >-
   Self-hosted Forgejo Actions runner (host-mode) for celilo CI. Phase B of
   openspec/specs/forgejo-runner/spec.md. Consumes the forgejo server's source_forge capability to
@@ -11,9 +11,10 @@ description: >-
   lives in the dmz so egress can be allow-listed (Decision 6). v1 ships the
   `light` profile (unit tests / lint / publish dry-run / .deb build); the
   Docker-capable `builder` profile (full cele2e) is a deliberate fast-follow.
-  Runner DEREGISTRATION on uninstall is deferred — Forgejo exposes no API/CLI
-  for it (see ISS-0110); for now removing the module destroys the host, which
-  stops the runner (it then shows "offline" in the forge until UI cleanup).
+  Runner DEREGISTRATION on uninstall is still unimplemented, but NOT because
+  Forgejo lacks an API — 15 exposes DELETE at all four scopes, so the ISS-0110
+  premise was wrong; see celilo#631. For now removing the module destroys the
+  host, which stops the runner (it then shows "offline" in the forge).
 
 requires:
   capabilities:
@@ -62,15 +63,41 @@ variables:
       source: capability
       derive_from: $capability:source_forge.forge_fqdn
 
-    - name: runner_org
+    - name: runner_scope
       type: string
       required: false
       description: >-
-        Forgejo org the runner registers under. Org-scoped registration
-        (Decision 2) so one runner pool serves every repo in the org.
+        Forgejo registration scope — which repos this runner can claim jobs
+        from. `org` (default, Decision 2: least-privilege beyond global) serves
+        every repo in the org named by runner_owner; `user` serves every repo
+        owned by that user; `repo` serves one repository; `instance` serves
+        EVERY repo on the forge, at every owner. Note `org` and `user` are
+        siblings, not a hierarchy — an org-scoped runner is invisible to a
+        user-namespace repo, which is celilo#627. Only `instance` spans both.
       source: user
-      pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+      pattern: "^(instance|org|user|repo)$"
+      default: org
+
+    - name: runner_owner
+      type: string
+      required: false
+      description: >-
+        The org (scope `org`), user login (scope `user`), or repo owner (scope
+        `repo`) the runner registers under. Ignored — and must be empty — for
+        scope `instance`, which has no owner.
+      source: user
+      pattern: "^[a-z0-9]*(-[a-z0-9]+)*$"
       default: celilo
+
+    - name: runner_repo
+      type: string
+      required: false
+      description: >-
+        Repository name, for scope `repo` only (combined with runner_owner as
+        `<runner_owner>/<runner_repo>`). Must be empty for every other scope.
+      source: user
+      pattern: "^[a-z0-9]*(-[a-z0-9]+)*$"
+      default: ""
 
     - name: runner_name
       type: string
@@ -125,8 +152,9 @@ hooks:
   on_install:
     script: ./scripts/setup.ts
     timeout: 120000
-  # No on_uninstall: runner deregistration is deferred (ISS-0110). Module
-  # removal destroys the host, which stops the runner.
+  # No on_uninstall yet: runner deregistration is tracked in celilo#631 (the
+  # API exists; the capability function does not). Module removal destroys the
+  # host, which stops the runner.
   health_check:
     script: ./scripts/health-check.ts
     timeout: 15000

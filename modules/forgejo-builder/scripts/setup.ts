@@ -27,7 +27,9 @@
  * Ansible role, not here.
  */
 import {
+  buildRunnerTokenRequest,
   defineHook,
+  describeRunnerScope,
   execRunner,
   probe,
   runAppCommand,
@@ -109,12 +111,19 @@ export async function builderSetup(deps: BuilderSetupDeps): Promise<void> {
   }
   const instanceUrl = `https://${forgeFqdn}/`;
 
-  // 1. Obtain an org-scoped registration token (runs in this hook process).
-  logger.info(`Requesting a runner registration token for org '${config.runner_org}'`);
-  const { token } = await capabilities.source_forge.issue_runner_token({
-    scope: 'org',
-    owner: config.runner_org,
+  // 1. Obtain a scoped registration token (runs in this hook process). The
+  //    scope decides which repos this builder can ever claim jobs from — get it
+  //    wrong and it comes up healthy and simply never claims them (celilo#627),
+  //    so the request is validated before it is sent and logged in full after.
+  const tokenRequest = buildRunnerTokenRequest({
+    scope: config.runner_scope,
+    owner: config.runner_owner,
+    repo: config.runner_repo,
   });
+  logger.info(
+    `Requesting a runner registration token covering ${describeRunnerScope(tokenRequest)}`,
+  );
+  const { token } = await capabilities.source_forge.issue_runner_token(tokenRequest);
   if (!token) {
     throw new Error('source_forge.issue_runner_token returned an empty token');
   }

@@ -26,7 +26,7 @@ import type {
   UnexposeServiceRequest,
 } from '@celilo/capabilities';
 import type { ForgejoConfig } from '../celilo/types';
-import { forgejoSetup } from './setup';
+import { CURRENT_TOKEN_GRANT, forgejoSetup } from './setup';
 
 const baseConfig: ForgejoConfig = {
   hostname: 'forgejo',
@@ -737,7 +737,7 @@ describe('forgejo setup hook — celilo-bot bootstrap (ISS-0123)', () => {
     expect(stored.forge_api_token).toBe('glpat-tok2');
   });
 
-  test('skips token mint when forge_api_token is already set', async () => {
+  test('skips token mint when forge_api_token is set AND its recorded grant is current', async () => {
     const stored: Record<string, string> = {};
     const setSecret = async (name: string, value: string) => {
       stored[name] = value;
@@ -750,12 +750,67 @@ describe('forgejo setup hook — celilo-bot bootstrap (ISS-0123)', () => {
       logger: createSilentLogger(),
       capabilities: makeAllCaps(),
       run,
-      secrets: { forge_api_token: 'existing-token' },
+      secrets: {
+        forge_api_token: 'existing-token',
+        forge_api_token_grant: CURRENT_TOKEN_GRANT,
+      },
       setSecret,
     });
 
     expect(commands.some((c) => c.includes('generate-access-token'))).toBe(false);
     expect(stored.forge_api_token).toBeUndefined();
+  });
+
+  // The token's PRESENCE is not sufficient — its granted scopes have to match
+  // what the code now needs. Widening TOKEN_SCOPES in source is otherwise a
+  // no-op on every already-deployed forge: on_install short-circuits on "token
+  // already set", the old narrow token survives, and the failure surfaces much
+  // later as a 403 from whatever needed the new scope.
+  test('re-mints when the token predates the current scope grant', async () => {
+    const stored: Record<string, string> = {};
+    const setSecret = async (name: string, value: string) => {
+      stored[name] = value;
+    };
+    const { run, commands } = makeBootstrapRun({ botExists: true });
+
+    await forgejoSetup({
+      config: baseConfig,
+      systems: baseSystems,
+      logger: createSilentLogger(),
+      capabilities: makeAllCaps(),
+      run,
+      // A token minted before forge_api_token_grant existed at all — the state
+      // every currently-deployed forge is in.
+      secrets: { forge_api_token: 'existing-token' },
+      setSecret,
+    });
+
+    const mint = commands.find((c) => c.includes('generate-access-token'));
+    expect(mint).toBeDefined();
+    expect(mint).toContain('write:admin');
+    expect(mint).toContain('write:user');
+    expect(stored.forge_api_token).toBe('glpat-fresh-bot-token');
+    expect(stored.forge_api_token_grant).toBe(CURRENT_TOKEN_GRANT);
+  });
+
+  test('records the grant alongside a freshly minted token', async () => {
+    const stored: Record<string, string> = {};
+    const setSecret = async (name: string, value: string) => {
+      stored[name] = value;
+    };
+    const { run } = makeBootstrapRun({ botExists: true });
+
+    await forgejoSetup({
+      config: baseConfig,
+      systems: baseSystems,
+      logger: createSilentLogger(),
+      capabilities: makeAllCaps(),
+      run,
+      secrets: {},
+      setSecret,
+    });
+
+    expect(stored.forge_api_token_grant).toBe(CURRENT_TOKEN_GRANT);
   });
 
   test('throws when user creation returns a non-Warning stderr', async () => {

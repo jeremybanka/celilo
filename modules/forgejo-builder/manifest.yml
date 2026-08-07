@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: forgejo-builder
 name: Forgejo Builder
-version: 0.1.0
+version: 0.2.0
 description: >-
   VM-based, Docker-capable Forgejo Actions runner for celilo's build + publish
   pipeline (FORGEJO_CI_PUBLISH.md Phase 2). The heavier sibling of forgejo-runner:
@@ -13,7 +13,8 @@ description: >-
   registers a multi-label runner: `docker` for hermetic per-build jobs, `native`
   for cele2e (which drives the host's Docker directly — no docker-in-docker). Lives
   in the dmz, outbound-only, so egress can be allow-listed. Deregistration on
-  uninstall is deferred (ISS-0110), same as forgejo-runner.
+  uninstall is unimplemented (celilo#631 — the API exists, the capability
+  function does not), same as forgejo-runner.
 
 requires:
   capabilities:
@@ -66,15 +67,41 @@ variables:
       source: capability
       derive_from: $capability:source_forge.forge_fqdn
 
-    - name: runner_org
+    - name: runner_scope
       type: string
       required: false
       description: >-
-        Forgejo org the runner registers under. Org-scoped so one builder pool
-        serves every repo in the org (celilo + lunacycle).
+        Forgejo registration scope — which repos this builder can claim jobs
+        from. `org` (default) serves every repo in the org named by
+        runner_owner; `user` serves every repo owned by that user; `repo`
+        serves one repository; `instance` serves EVERY repo on the forge. Note
+        `org` and `user` are siblings, not a hierarchy — an org-scoped runner
+        is invisible to a user-namespace repo (celilo#627). Only `instance`
+        spans both.
       source: user
-      pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+      pattern: "^(instance|org|user|repo)$"
+      default: org
+
+    - name: runner_owner
+      type: string
+      required: false
+      description: >-
+        The org (scope `org`), user login (scope `user`), or repo owner (scope
+        `repo`) the builder registers under. Ignored — and must be empty — for
+        scope `instance`, which has no owner.
+      source: user
+      pattern: "^[a-z0-9]*(-[a-z0-9]+)*$"
       default: celilo
+
+    - name: runner_repo
+      type: string
+      required: false
+      description: >-
+        Repository name, for scope `repo` only (combined with runner_owner as
+        `<runner_owner>/<runner_repo>`). Must be empty for every other scope.
+      source: user
+      pattern: "^[a-z0-9]*(-[a-z0-9]+)*$"
+      default: ""
 
     - name: runner_name
       type: string
@@ -124,7 +151,7 @@ hooks:
   on_install:
     script: ./scripts/setup.ts
     timeout: 120000
-  # No on_uninstall: runner deregistration is deferred (ISS-0110).
+  # No on_uninstall yet: runner deregistration is tracked in celilo#631.
   health_check:
     script: ./scripts/health-check.ts
     timeout: 15000
