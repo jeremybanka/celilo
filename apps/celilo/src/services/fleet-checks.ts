@@ -421,10 +421,18 @@ export function checkSubscribers(bus: Bus, db: DbClient): FleetFinding {
   // Only module-owned rows can be stale. celilo core registers subscribers on
   // the same bus (the alerting/backup/operations sweeps) that no manifest
   // declares, so judging every row against the manifest-derived map reported
-  // them as drift on every install, forever (#624). Provenance already tells
-  // them apart: `resolveSubscription` names a module row `<module-id>.<sub>`
-  // AND stamps that same id in registered_by, while a core registrar's id
-  // doesn't scope its row's name. No allowlist to keep in sync.
+  // them as drift on every install, forever (#624).
+  //
+  // INVARIANT this relies on: a module row is named `<registered_by>.<sub>` —
+  // `resolveSubscription` (services/module-subscriptions.ts) derives both the
+  // scoped name and registered_by from the same module id. A core row is NOT
+  // scoped under its registrar's id (`celilo-alerting` registers
+  // `celilo-alerting-sweep`, not `celilo-alerting.sweep`). That's what lets
+  // provenance separate them with no allowlist to keep in sync.
+  //
+  // To break it: have a core registrar name a row under its own id — a future
+  // `celilo-alerting.digest` would read as module-owned, find no deployed
+  // module named `celilo-alerting`, and be reported stale. Which is #624 again.
   const stale = actualRows
     .filter((r) => r.registered_by !== null && r.name.startsWith(`${r.registered_by}.`))
     .map((r) => r.name)
