@@ -14,6 +14,8 @@ import {
 } from '../db/schema';
 import type { ModuleManifest } from '../manifest/schema';
 import { setupTestDatabase } from '../test-utils/setup-test-db';
+import { ensureInboundSubscriber, ensureSweepSubscriber } from './alerting/monitors';
+import { ensureBackupSweepSubscriber } from './backup-sweep';
 import { getDaemonUnitPath } from './events-daemon';
 import {
   checkCapabilityProviders,
@@ -25,6 +27,7 @@ import {
   describeCapabilityProblem,
   findBrokenCapabilityDerivations,
 } from './fleet-checks';
+import { ensureOperationsSweepSubscriber } from './module-operations';
 
 const MINUTE = 60_000;
 
@@ -274,10 +277,23 @@ describe('checkSubscribers + checkCapabilityProviders', () => {
 
     it('warns about a stale subscriber with no deployed module', () => {
       // No modules deployed, but a leftover subscriber lingers.
-      bus.subscribe({ name: 'ghost.sub', pattern: 'x', handler: 'echo' });
+      bus.subscribe({ name: 'ghost.sub', pattern: 'x', handler: 'echo', registeredBy: 'ghost' });
       const f = checkSubscribers(bus, db);
       expect(f.status).toBe('warn');
       expect(f.detail.join(' ')).toContain('ghost.sub');
+      // `resync-subscriptions` never deletes, so it cannot clear this (#624).
+      expect(f.autoFixable).toBe(false);
+      expect(f.remediation).toContain('subscribers remove');
+    });
+
+    it('ignores core-registered subscribers that no manifest declares (#624)', () => {
+      ensureSweepSubscriber(bus);
+      ensureInboundSubscriber(bus);
+      ensureBackupSweepSubscriber(bus);
+      ensureOperationsSweepSubscriber(bus);
+      const f = checkSubscribers(bus, db);
+      expect(f.status).toBe('ok');
+      expect(f.detail.join(' ')).not.toContain('celilo-');
     });
   });
 
