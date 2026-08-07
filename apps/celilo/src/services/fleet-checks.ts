@@ -386,6 +386,9 @@ function loadDeployedModules(db: DbClient): DeployedModule[] {
  * manifests declare. A restore/migration starts it EMPTY (ISS-0088), so
  * every reactive subscription silently vanishes until a resync or a
  * redeploy. Missing rows fail; stale rows (a since-removed module) warn.
+ *
+ * Scoped to MODULE-owned rows — core's own subscribers share this bus and are
+ * declared by no manifest.
  */
 export function checkSubscribers(bus: Bus, db: DbClient): FleetFinding {
   const deployed = loadDeployedModules(db);
@@ -402,7 +405,9 @@ export function checkSubscribers(bus: Bus, db: DbClient): FleetFinding {
   }
 
   const actualRows = bus.db
-    .query<{ name: string; pattern: string }, []>('SELECT name, pattern FROM subscribers')
+    .query<{ name: string; pattern: string; registered_by: string | null }, []>(
+      'SELECT name, pattern, registered_by FROM subscribers',
+    )
     .all();
   const actual = new Map(actualRows.map((r) => [r.name, r.pattern]));
 
@@ -413,7 +418,17 @@ export function checkSubscribers(bus: Bus, db: DbClient): FleetFinding {
     if (have === undefined) missing.push(name);
     else if (have !== pattern) mismatched.push(`${name} (manifest: ${pattern}, bus: ${have})`);
   }
-  const stale = actualRows.map((r) => r.name).filter((name) => !expected.has(name));
+  // Only module-owned rows can be stale. celilo core registers subscribers on
+  // the same bus (the alerting/backup/operations sweeps) that no manifest
+  // declares, so judging every row against the manifest-derived map reported
+  // them as drift on every install, forever (#624). Provenance already tells
+  // them apart: `resolveSubscription` names a module row `<module-id>.<sub>`
+  // AND stamps that same id in registered_by, while a core registrar's id
+  // doesn't scope its row's name. No allowlist to keep in sync.
+  const stale = actualRows
+    .filter((r) => r.registered_by !== null && r.name.startsWith(`${r.registered_by}.`))
+    .map((r) => r.name)
+    .filter((name) => !expected.has(name));
 
   const detail: string[] = [];
   const statuses: FleetFindingStatus[] = [];
@@ -436,6 +451,15 @@ export function checkSubscribers(bus: Bus, db: DbClient): FleetFinding {
     );
   }
 
+  // `resync-subscriptions` only upserts from manifests — it never deletes, so
+  // it cannot clear a stale row. Advertising that as the remedy (and as
+  // auto-fixable) made `--fix` run a guaranteed no-op and call it a fix.
+  const resyncable = missing.length > 0 || mismatched.length > 0;
+  const remediations: string[] = [];
+  if (resyncable) remediations.push('`celilo events resync-subscriptions` (safe, idempotent)');
+  if (stale.length > 0)
+    remediations.push(`\`celilo subscribers remove <name>\` for: ${stale.join(', ')}`);
+
   const status = worst(statuses);
   return {
     id: 'subscribers',
@@ -446,8 +470,8 @@ export function checkSubscribers(bus: Bus, db: DbClient): FleetFinding {
         ? `${expected.size} subscription(s) match the deployed fleet`
         : 'bus subscribers drifted from the deployed fleet',
     detail,
-    remediation: status === 'ok' ? null : '`celilo events resync-subscriptions` (safe, idempotent)',
-    autoFixable: status !== 'ok',
+    remediation: remediations.length > 0 ? remediations.join('; ') : null,
+    autoFixable: resyncable,
   };
 }
 
