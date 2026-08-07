@@ -112,16 +112,24 @@ nine days: a check with no vantage point outside the fleet is not a check.
 
 ## What Changes
 
-- **The ledger's `ip` stops being an instruction to the refresh.** A stored
-  address is provenance, not a directive. Which of the three candidate models
-  applies is the change's central decision — see `design.md` D1; they differ in
-  what happens to a legitimately pinned record (`npm-cache-node` pins a VPS's own
-  public IP, so "always auto" is not safe). D1 has to answer what "this record
-  legitimately needs a pin" *means*, not just which rows currently have one.
-- **Migrate the frozen rows.** Every surviving pre-#464 row with a non-null `ip`
-  is a landmine that fires on the next ISP change. `run-hook caddy on_install`
-  cleared the five caddy-owned rows on this fleet; a fleet whose pinned rows
-  belong to a module nobody redeploys stays armed.
+- **A caller can no longer supply an address at all.** **DECIDED** (`design.md`
+  D1): remove `ip` from `RegisterHostRequest`, drop the `ip` column from
+  `dns_registrations`, and let `refresh_registrations` always source-detect —
+  which is what #464/#466 established as correct. **BREAKING** for the
+  `dns_registrar` contract.
+
+  The option space this replaced was built around `npm-cache-node` being a
+  legitimate pinning caller. It is not: its `publicIp` comes from
+  `public_web.getServerIp()`, which returns caddy's **zone-side** address
+  (`target_ip = 10.0.10.10/24` on the live fleet), so it publishes an RFC1918
+  address as a public A record and freezes it. Filed as **#643**. With no
+  legitimate caller, and no way for a stored address to stay correct after the
+  address moves, the parameter is a feature whose contract cannot be honoured.
+- **Dropping the column *is* the migration.** Every surviving pre-#464 row with a
+  non-null `ip` is a landmine that fires on the next ISP change. `run-hook caddy
+  on_install` cleared the five caddy-owned rows on this fleet; a fleet whose
+  armed rows belong to a module nobody redeploys stays armed until the schema
+  change disarms them.
 - **A public-vantage check becomes a first-class thing celilo has.** A new
   `public_dns` audit category, schedulable as a `builtin_check` monitor beside
   `machines_reachable` / `disk_space`, comparing every ledger FQDN as resolved by

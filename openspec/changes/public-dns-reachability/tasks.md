@@ -1,6 +1,6 @@
 ## Status
 
-**Proposed, NOT approved, not started (0/22).** Archive candidate: **NO**.
+**Proposed, D1 decided, not started (0/26).** Archive candidate: **NO**.
 
 §0's two items are checked because they are *findings*, not work: the defect is
 already pinned as correct behaviour by a unit test, and an e2e gate for this
@@ -8,9 +8,10 @@ exact failure already exists and passed throughout the outage. Read design.md D6
 before starting anything — it is why the task list is shaped this way.
 
 Design work only — the branch that produced this touched no production state.
-Task sizing below assumes D1=1B, D2=2B+2D, D3=3B. **If the operator picks
-differently, §2 and §3 change shape** and this list should be re-cut before
-anyone starts. §1 and §5 hold under every option.
+
+**§1 is settled** — D1 was decided with the operator (delete the ability to
+supply an address; see design.md D1). §2 and §3 are sized against D2=2B+2D and
+D3=3B and **should be re-cut if those land differently**. §5 holds regardless.
 
 **Capabilities touched:** `dns-registrar`, `public-dns-reachability` (new)
 
@@ -33,28 +34,47 @@ not part of this work.
       a second WAN-move e2e; extend this file (§4). Read design.md D6 before
       touching it — the reason it passed throughout a nine-day outage is the
       load-bearing insight of this change.
-- [ ] 0.3 Confirm no other consumer relies on the stored value being re-sent.
-      Known callers passing `ip`: `npm-cache-node/scripts/setup.ts:167`. Grep
-      `registerHost(` across `modules/` and record the full list in the PR — D1's
-      cost depends entirely on that count.
+- [x] 0.3 **Only one caller passes `ip`** — `npm-cache-node/scripts/setup.ts:167`,
+      and it is a defect (#643), not a legitimate pin. That is what decided D1.
 
-## 1. The write path (D1 — the core of the change)
+## 1. The write path (D1 — DECIDED, and the core of the change)
 
-- [ ] 1.1 Record *why* a ledger row holds an address (`ip_source: auto | pinned`),
-      set from whether the caller passed `ip`
-- [ ] 1.2 `refresh_registrations` re-derives an `auto` row and only re-asserts a
-      `pinned` one — `refresh-registrations.ts:71`
-- [ ] 1.3 Schema migration: null every existing `ip` / set every row to `auto`.
-      Intent was never recorded, so no row can be proven a deliberate pin, and a
-      wrongly-cleared pin self-corrects in one deploy while a preserved wrong pin
-      is permanent (design.md D1)
-- [ ] 1.4 **Migration test against a fixture DB containing a pre-#464-shaped row.**
-      This is the gate for the class that actually bit us — e2e starts from an
-      empty database and therefore cannot express "a row written by an older
-      celilo" (design.md D6). Highest-value test in the change
-- [ ] 1.5 Invert `refresh-registrations.test.ts:28` and its siblings at :53/:63 —
-      they are the sharpest signal that §1.2 landed
-- [ ] 1.6 Update `openspec/specs/dns-registrar/spec.md` from the delta
+Delete the ability to supply an address. Do these in order — 1.1 is what makes
+the rest self-locating.
+
+- [ ] 1.1 Remove `ip` from `RegisterHostRequest`
+      (`packages/capabilities/src/dns-registrar.ts`). **Delete the field, don't
+      deprecate it** — leaving `ip?` in the type keeps the failure representable
+      and blinds `tsc` to the remaining callers (Rule 3.9). The compile errors
+      that follow are the task list for 1.2–1.3
+- [ ] 1.2 `namecheap`: `registerHost` stops forwarding `ip`; `sendDdnsUpdate`'s
+      `ip` param goes with it (`register-host.ts`, `ddns-core.ts`)
+- [ ] 1.3 `npm-cache-node/scripts/setup.ts:167` → `registerHost({ fqdn })`. This
+      is #643's fix falling out for free; drop the `getServerIp()` call and its
+      wrong comment at :116–119
+- [ ] 1.4 `refresh_registrations` always source-detects — delete
+      `ip: ip ?? undefined` (`refresh-registrations.ts:71`) and the `ip` field of
+      `DnsRegistration`
+- [ ] 1.5 Framework: `recordDnsRegistration` stops writing `ip`
+      (`dns-registrations.ts:102`), `DnsRegistrationRow.ip` goes, and
+      `celilo dns registrations` drops the column (`cli/commands/dns.ts`)
+- [ ] 1.6 **Schema migration: drop `dns_registrations.ip`.** This is the sweep —
+      every armed legacy row disarms with the schema change rather than waiting
+      for someone to redeploy the module that owns it
+- [ ] 1.7 **Migration test against a fixture DB containing a pre-#464-shaped row.**
+      The gate for the class that actually bit us — e2e starts from an empty
+      database and cannot express "a row written by an older celilo"
+      (design.md D6). Highest-value test in the change
+- [ ] 1.8 `refresh-registrations.test.ts` — :28 (*"re-sends every registration
+      with its stored ip"*), :53 and :63 assert the deleted behaviour. Rewrite;
+      they are the sharpest signal 1.4 landed
+- [ ] 1.9 Update `openspec/specs/dns-registrar/spec.md` from the delta
+- [ ] 1.10 `website-deploy-new-hostname.test.ts` — delete the three
+      `ledgerIpFor(...) === 'auto'` assertions (:222, :225, :285) and the helper
+      (:99), which scrapes the dropped column. Their invariant becomes a
+      structural impossibility rather than a runtime check, which is a strict
+      upgrade. **Keep stages 4–5 otherwise** — the WAN-move + refresh assertions
+      are still exactly right and still the gate
 
 ## 2. The public-vantage check (D2)
 
@@ -102,12 +122,11 @@ the existing e2e gate passed throughout the outage.
       it can assert the `public_dns` check *reports* a divergence rather than
       only that the record self-heals. Reuses the topology and the fault
       injection already there
-- [ ] 4.4 e2e for the legacy case — **only if** the carve-out in design.md D6 is
-      accepted. It requires seeding a ledger row in the shape an older celilo
-      wrote, which is adjacent to CLAUDE.md's prohibition on pre-seeding the
-      celilo DB. The argument for it: the seeded row *is* the system under test,
-      not a shortcut past deploying a provider. Skip this and rely on §1.4 if the
-      operator would rather not blur that line — say which, in the PR
+- [x] 4.4 ~~e2e for the legacy case, needing a seeded ledger row~~ — **moot under
+      D1's decision.** With the column dropped there is nothing to seed, so the
+      carve-out from CLAUDE.md's pre-seeding prohibition is not needed and §1.7's
+      migration test covers the class alone. One of the nicer consequences of
+      deleting rather than flagging
 - [ ] 4.5 Do not weaken any simulator rule to make any of the above pass. The
       DDNS simulator already honours `ip=` when given and does real source-IP
       detection when omitted (`packages/e2e/simulators/namecheap-ddns/server.ts`),

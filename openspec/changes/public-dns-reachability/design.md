@@ -1,113 +1,101 @@
 # Design — public DNS reachability
 
-Five decisions. Each lists the options I could defend, what each costs, and where
-I am guessing rather than reporting. The operator is designing this in parallel;
-this is meant to be argued with, not adopted.
+Six decisions. Each lists the options I could defend, what each costs, and where
+I am guessing rather than reporting.
+
+**D1 is decided** (2026-08-06, with the operator): delete the ability to supply an
+address to `registerHost` at all. D2–D6 are still open and are meant to be argued
+with, not adopted.
 
 Findings are marked **F** (verified against the code or the live fleet) and
 judgment calls **J** (my opinion, and you may hold the opposite reasonably).
 
 ---
 
-## D1 — What value does the refresh re-assert?
+## D1 — What value does the refresh re-assert? — DECIDED: none, because there is none
 
-**F.** Today: the ledger's stored `ip` when non-null, source-IP detection when
-null. The stored value is written once at register time and never re-derived, so
-a row is only as correct as the moment it was created.
+**Decided by the operator, 2026-08-06: delete the ability to supply an address at
+all.** No `ip` parameter, no stored column, no pin. What follows is the reasoning
+and the consequences; the option space that used to be here is recorded at the
+bottom so nobody re-proposes it.
 
-**F.** A pin is sometimes right. `npm-cache-node/scripts/setup.ts:167` calls
-`registerHost({ fqdn, ip: publicIp })` for a node that lives in the `external`
-zone and is *not* behind the fleet's firewall. Source-IP detection would publish
-the fleet's egress address for that name, which is wrong. So "always omit `ip`"
-is not a safe blanket rule — it trades this outage for a different one.
+### The reasoning
 
-**F.** The asymmetry that decides this: a wrongly-`auto` row self-corrects on the
-next tick (the source IP is re-observed every time). A wrongly-pinned row is
-wrong forever, and gets re-asserted with increasing confidence. The failure modes
-are not the same size.
+**F.** A "pin" was never a celilo concept. The term is this document's; the state
+is just `dns_registrations.ip IS NOT NULL`, which is set from whatever a caller
+passed (`dns-registrations.ts:102`, `ip: request.ip ?? null`). There is no flag,
+no intent record, and therefore no way to tell a deliberate pin from an accident.
 
-### Option 1A — refresh always omits `ip`
+**F.** Nothing legitimately pins. The single caller passing `ip` today is
+`npm-cache-node/scripts/setup.ts:167`, and it is itself a defect: its `publicIp`
+comes from `public_web.getServerIp()`, which returns `config.target_ip` — caddy's
+**zone-side container address** (`10.0.10.10/24` on the live fleet). It publishes
+an RFC1918 address as a public A record and then freezes it. Filed as #643.
 
-Delete the field's use in the refresh; ledger `ip` becomes display-only.
+An earlier draft of this section treated that call as the legitimate case that
+made "always source-detect" unsafe, and built five options around it. That was
+wrong — inferred from the variable's name without tracing it. There is no such
+case.
 
-- **For**: one-line diff, no schema change, no migration, the outage cannot recur
-  in this shape.
-- **Against**: breaks `npm-cache-node` and anything like it, silently, the first
-  time the refresh runs. That is the same class of defect pointed the other way.
-- **Verdict**: only viable if you also decide that a `dns_registrar` record is
-  *always* about the fleet's own ingress. That is a real position — see 1E — but
-  it needs saying out loud, not slipping in via a one-line diff.
+**J, and the load-bearing argument.** Even a correct pin cannot stay correct. A
+stored address has no expiry, no re-derivation and no validation, so it is right
+until the address moves and silently wrong forever after. This is not a feature
+with no users yet; it is a feature whose contract cannot be honoured. The
+operator's framing: *useful 0% of the time, destructive 100% of the time.*
 
-### Option 1B — pinning becomes explicit in the contract
+### What gets deleted
 
-`registerHost({ fqdn, ip })` keeps working, but the ledger records *why* the
-value is there: `ip_source: 'auto' | 'pinned'`. The refresh re-asserts a `pinned`
-row's value and source-detects an `auto` row. Migration sets every existing row
-to `auto` (below).
+- **`ip` from `RegisterHostRequest`.** Not merely from the refresh's use of it.
+  Leaving `ip?` in the type keeps the failure representable — a record correct on
+  day one and then frozen — and blinds `tsc` to the callers that still pass it
+  (Rule 3.9). Deleting the field makes `npm-cache-node` fail to compile, which is
+  the intended mechanism: it is the only caller, it is already a defect, and the
+  compile error routes it to #643's fix.
+- **The `ip` column from `dns_registrations`.** Dropped, not repurposed. Storing
+  the registrar's *observed* published address instead was considered and
+  rejected by the operator: it is a footgun (a stored address is one careless
+  read away from becoming an instruction again) and it caches something
+  observable on demand. The ledger's job narrows to *which module asked for which
+  name*.
+- **`refresh_registrations`' `ip: ip ?? undefined`.** With nothing to send, the
+  refresh always source-detects, which is what #464/#466 established as correct.
 
-- **For**: preserves both legitimate cases; the distinction is already latent in
-  the data (null vs non-null), this just names it and makes it survive.
-- **Against**: does not actually fix anything by itself. A pinned row is still a
-  stored copy that can go stale — `npm-cache-node`'s VPS address included. It
-  makes the current bug impossible while leaving the bug's *shape* available.
-- **Verdict (J)**: honest minimum. Pairs well with D2, which catches the residue.
+### Consequences worth stating
 
-### Option 1C — the ledger stores a derivation, not a value
+**The whole class becomes unrepresentable rather than merely unlikely.** There is
+no value to store, so nothing to go stale, nothing to migrate again, and no
+`ip_source` flag to get wrong. This is a smaller change than any option
+previously listed here and a stronger one.
 
-A row records *how to obtain* the address at assert time:
-`{ source: 'request-source-ip' }` or `{ source: 'system', systemId }`. The refresh
-re-derives every tick.
+**The migration is unchanged and is still the highest-value task.** Dropping the
+column *is* the sweep — every armed legacy row disarms with the schema change
+rather than waiting for someone to redeploy the module that owns it. See D6 for
+why that matters more than it looks.
 
-- **For**: this is the actual principle — #464/#466's insight was "don't store
-  what you can observe", and this generalises it to the pinned case instead of
-  carving an exception for it. Nothing can go stale because nothing is stored.
-- **Against**: the most work by a distance. Needs a derivation vocabulary, a
-  resolver for it, a schema change, and every pinning caller updated. For one
-  known pinning caller.
-- **Verdict (J)**: right answer, wrong size for the fleet as it stands today.
-  I would write it down as the direction and land 1B, unless a second pinning
-  consumer shows up — at two, 1C is cheaper than the exceptions.
+**We lose the evidence that diagnosed this outage, and that is fine.** The
+correlation between the ledger's stored addresses and public DNS is what cracked
+it. After the change that divergence cannot exist, and the comparison actually
+worth having — public DNS versus current ingress — never had either side in this
+table. D2 is what goes and finds it out.
 
-### Option 1D — leave the write path, fix only the detection (D2)
+**Three e2e assertions become unnecessary.**
+`website-deploy-new-hostname.test.ts:222`, `:225` and `:285` assert
+`ledgerIpFor(...) === 'auto'` — that a registration was published without a
+caller-supplied address. That invariant moves from a runtime assertion to a
+structural impossibility, which is a strict upgrade. The `ledgerIpFor` helper
+(`:99`) scrapes the second column and must go with them.
 
-- **Against**: detection without cure means every ISP change pages a human who
-  then runs `run-hook caddy on_install` by hand. The fleet just demonstrated it
-  can self-heal automatically; this option declines that.
-- **Verdict**: rejected. Listed because it is the tempting cheap one.
+### Recorded so it is not re-proposed
 
-### Option 1E — a `dns_registrar` record is, by definition, about fleet ingress
+Rejected: `ip_source: auto | pinned` (names the distinction but still permits the
+stale copy); storing a derivation rather than a value (the right generalisation
+of #464/#466, but machinery for zero callers); keeping `ip` while ignoring it in
+the refresh (split-brain — correct at registration, never refreshed correctly);
+and repurposing the column to hold the observed address (above).
 
-Declare the narrow contract: this capability publishes *the fleet's* public
-address. A node that owns its own address publishes it by another route (its own
-provider, or a distinct capability).
-
-- **For**: makes 1A correct rather than merely convenient, and it is arguably the
-  honest reading of the existing spec requirement "the IP registered SHALL be the
-  externally-reachable ingress address … never an internal target IP".
-- **Against**: `npm-cache-node` becomes non-conforming and needs somewhere else
-  to go. Also forecloses multi-ingress fleets (two firewalls, two egress paths)
-  which is not today's fleet but is not exotic.
-- **Verdict (J)**: the cleanest story if you are willing to move
-  `npm-cache-node`. I lean 1B over this only because 1E's cost lands on a working
-  module for a benefit that D2 also provides.
-
-### The migration (in every option)
-
-**F.** Any surviving pre-#464 row with a non-null `ip` fires on the next ISP
-change. There is no way to tell retroactively whether a stored value was a
-deliberate pin or an artifact of the old caller, because the intent was never
-recorded — which is D1's whole point.
-
-Given the asymmetry above, the only defensible migration is **null every existing
-`ip`** and let the next assert re-establish a pin if the consumer still asks for
-one. A wrongly-cleared pin is wrong for at most one deploy cycle and is visible;
-a preserved wrong pin is invisible and permanent.
-
-**J**: this should run as a schema migration, not as advice in a release note.
-The fleet that most needs it is the one whose pinned rows belong to a module
-nobody is redeploying — precisely the fleet where "just redeploy" never happens.
-
----
+If a real case ever appears — a fleet publishing an address that is not its own
+egress, multi-homed or fronted by a third party — add the parameter back then,
+with that case to design against. YAGNI.
 
 ## D2 — Where does the evidence of public reachability come from?
 
