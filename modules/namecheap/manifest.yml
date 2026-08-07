@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: namecheap
 name: Namecheap Dynamic DNS
-version: 3.2.0
+version: 3.2.1
 description: Manages DNS A records via Namecheap Dynamic DNS API. Simple HTTP-based updates — no browser automation or IP whitelisting required.
 
 provides:

@@ -6,6 +6,7 @@ import {
   executeHookScript,
   invokeHook,
   resolveHookScript,
+  resolveHookTimeouts,
   validateHookInputs,
   validateHookOutputs,
 } from './executor';
@@ -211,6 +212,63 @@ describe('Hook Executor', () => {
           capabilities: {},
         }),
       ).rejects.toThrow('Hook execution failed: simulated error');
+    });
+
+    // celilo#622: the idle bound must be the caller's to set. The idle timer
+    // polls every 5s, so this costs ~6s of wall clock — it is the only
+    // assertion here that touches a real clock, which is why the *decision*
+    // lives in the pure resolveHookTimeouts below.
+    test('honors a caller-supplied idle timeout instead of the 30s default', async () => {
+      const { logger } = createCapturingLogger();
+      const scriptPath = join(FIXTURES_DIR, 'silent-hook.ts');
+      const context = {
+        config: { silent_ms: 8000 },
+        secrets: {},
+        systems: [],
+        logger,
+        debug: false,
+        screenshotDir: '/tmp',
+        capabilities: {},
+      };
+
+      // 8s of silence against a 1ms idle bound: killed at the first poll.
+      // Under the old hardcoded 30s idle this resolved instead.
+      await expect(executeHookScript(scriptPath, context, 60_000, 1)).rejects.toThrow(
+        'idle timeout exceeded',
+      );
+    }, 20_000);
+  });
+
+  describe('resolveHookTimeouts', () => {
+    test('no declaration: 60s total, 30s idle heuristic', () => {
+      expect(resolveHookTimeouts(undefined, false)).toEqual({
+        timeoutMs: 60_000,
+        idleTimeoutMs: 30_000,
+      });
+    });
+
+    // The bug in one assertion: namecheap declares 120000 and must get 120s,
+    // not 60s — and must NOT still be killed at 30s of silence, which would
+    // honor the declaration in name only and leave it exactly as broken.
+    test('a declared timeout sets the total AND replaces the idle heuristic', () => {
+      expect(resolveHookTimeouts(120_000, false)).toEqual({
+        timeoutMs: 120_000,
+        idleTimeoutMs: 120_000,
+      });
+    });
+
+    test('a declared timeout shorter than the idle default still wins', () => {
+      expect(resolveHookTimeouts(5_000, false)).toEqual({
+        timeoutMs: 5_000,
+        idleTimeoutMs: 5_000,
+      });
+    });
+
+    test('debug mode overrides any declaration', () => {
+      expect(resolveHookTimeouts(120_000, true)).toEqual({
+        timeoutMs: 600_000,
+        idleTimeoutMs: 600_000,
+      });
     });
   });
 
