@@ -295,6 +295,36 @@ describe('checkSubscribers + checkCapabilityProviders', () => {
       expect(f.status).toBe('ok');
       expect(f.detail.join(' ')).not.toContain('celilo-');
     });
+
+    // The guard for the invariant `checkSubscribers` classifies by, asserted
+    // at the sites that ESTABLISH it rather than the one that consumes it —
+    // so it keeps holding if the predicate is ever rewritten. Goes red the
+    // moment a core registrar names its row under its own registrar id
+    // (`celilo-alerting` registering `celilo-alerting.digest`), which would
+    // read as a module row, find no module of that name, and be reported
+    // stale — #624 again, and baffling to whoever hit it.
+    //
+    // ponytail: enumerates the registrars by hand because celilo has no
+    // registry of them. A fifth one is not covered until it is added here;
+    // if that ever bites, the upgrade is a shared `registerCoreSubscriber`
+    // helper that every core site goes through, tested once.
+    it('no core registrar produces a module-shaped subscriber name', () => {
+      ensureSweepSubscriber(bus);
+      ensureInboundSubscriber(bus);
+      ensureBackupSweepSubscriber(bus);
+      ensureOperationsSweepSubscriber(bus);
+
+      const rows = bus.db
+        .query<{ name: string; registered_by: string | null }, []>(
+          'SELECT name, registered_by FROM subscribers',
+        )
+        .all();
+      expect(rows.length).toBeGreaterThan(0);
+      for (const row of rows) {
+        expect(row.registered_by).not.toBeNull();
+        expect(row.name.startsWith(`${row.registered_by}.`)).toBe(false);
+      }
+    });
   });
 
   describe('checkCapabilityProviders', () => {
