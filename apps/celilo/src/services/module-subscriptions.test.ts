@@ -46,6 +46,15 @@ describe('resolveSubscription', () => {
     expect(resolved.registeredBy).toBe('lunacycle');
   });
 
+  // The other half of the invariant `checkSubscribers` classifies by (#624):
+  // core rows are not scoped under their registrar id, module rows always are.
+  // Stop scoping the name here and every module row reads as core-owned — the
+  // stale check would go silently blind rather than noisily wrong.
+  it('always scopes the name under the id it stamps in registeredBy', () => {
+    const resolved = resolveSubscription({ name: 'a', pattern: 'x', handler: 'echo' }, 'foo', '/p');
+    expect(resolved.name.startsWith(`${resolved.registeredBy}.`)).toBe(true);
+  });
+
   it('only substitutes $self when followed by . or end-of-string', () => {
     // `$selfish` would not be a real pattern but we want to ensure the
     // substitution doesn't accidentally rewrite identifier-like names.
