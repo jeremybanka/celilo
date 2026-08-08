@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createMockFetcher, createSilentLogger } from '@celilo/capabilities';
-import type { DnsRegistration, MockFetcher } from '@celilo/capabilities';
-import { refreshRegistrations } from './refresh-registrations';
+import type { MockFetcher } from '@celilo/capabilities';
+import { type RegistrationRow, refreshRegistrations } from './refresh-registrations';
 
 const OK_XML =
   '<interface-response><ErrCount>0</ErrCount><IP>203.0.113.5</IP></interface-response>';
@@ -38,7 +38,7 @@ describe('refreshRegistrations', () => {
    */
   test('never sends an address — every re-assert is source-detected', async () => {
     const fetcher = createMockFetcher([{ match: 'ddns.example', body: OK_XML }]);
-    const registrations: DnsRegistration[] = [{ fqdn: 'www.example.net' }, { fqdn: 'example.net' }];
+    const registrations: RegistrationRow[] = [{ fqdn: 'www.example.net' }, { fqdn: 'example.net' }];
     await refreshRegistrations(registrations, deps(fetcher));
 
     expect(fetcher.calls.length).toBe(2);
@@ -57,7 +57,7 @@ describe('refreshRegistrations', () => {
       { match: 'host=www', body: OK_XML },
       { match: 'host=git', body: FAIL_XML },
     ]);
-    const registrations: DnsRegistration[] = [
+    const registrations: RegistrationRow[] = [
       { fqdn: 'www.example.net' },
       { fqdn: 'git.example.net' },
     ];
@@ -68,7 +68,7 @@ describe('refreshRegistrations', () => {
 
   test('an unmanaged fqdn fails loudly instead of triggering an interview', async () => {
     const fetcher = createMockFetcher([]);
-    const registrations: DnsRegistration[] = [{ fqdn: 'www.other-domain.org' }];
+    const registrations: RegistrationRow[] = [{ fqdn: 'www.other-domain.org' }];
     await expect(refreshRegistrations(registrations, deps(fetcher))).rejects.toThrow(
       /no managed domain matches/,
     );

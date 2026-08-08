@@ -21,9 +21,30 @@
  */
 
 import { defineHook } from '@celilo/capabilities';
-import type { DnsRegistration, Fetcher, HookLogger } from '@celilo/capabilities';
+import type { Fetcher, HookLogger } from '@celilo/capabilities';
 import type { NamecheapConfig } from '../celilo/types';
 import { DDNS_ENDPOINT, parseDdnsPasswords, sendDdnsUpdate, splitFqdn } from './ddns-core';
+
+/**
+ * One ledger row, as far as this hook is concerned: a name, and nothing else.
+ *
+ * Declared here rather than imported as the capability package's
+ * `DnsRegistration` because this hook has to be correct on BOTH sides of a
+ * breaking change to that type. A module resolves `@celilo/capabilities` from
+ * npm (ISS-0104: it must be checked against the copy it actually bundles and
+ * runs), so between the contract change landing and the release publishing,
+ * the shared type still declares `ip` as REQUIRED while the framework has
+ * already stopped sending it. No source that names the shared type compiles in
+ * both worlds.
+ *
+ * Naming the minimum this hook actually consumes sidesteps that entirely, and
+ * is the honest signature regardless: the refresh needs a name and re-derives
+ * everything else. Widening it later costs nothing; narrowing it would not
+ * have been possible.
+ */
+export interface RegistrationRow {
+  fqdn: string;
+}
 
 export interface RefreshDeps {
   fetchImpl: Fetcher;
@@ -38,7 +59,7 @@ export interface RefreshDeps {
  * deps so tests can drive it with a mock fetch.
  */
 export async function refreshRegistrations(
-  registrations: DnsRegistration[],
+  registrations: RegistrationRow[],
   deps: RefreshDeps,
 ): Promise<void> {
   const { fetchImpl, endpoint, domains, passwords, logger } = deps;
@@ -96,7 +117,7 @@ export default defineHook<NamecheapConfig, [], [], 'refresh_registrations'>({
   // the executor — there is no `ctx.inputs`. (A typed ctx.inputs is
   // ISS-0001.)
   handler: async (ctx) => {
-    const registrations = (ctx.registrations ?? []) as DnsRegistration[];
+    const registrations = (ctx.registrations ?? []) as RegistrationRow[];
     const secrets = ctx.secrets as { ddns_passwords?: string };
     const passwords = parseDdnsPasswords(secrets.ddns_passwords);
     await refreshRegistrations(registrations, {
