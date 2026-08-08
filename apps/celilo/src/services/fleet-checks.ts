@@ -17,7 +17,7 @@
  * rendering + `--fix` orchestration lives in the doctor command.
  */
 
-import type { Bus } from '@celilo/event-bus';
+import { type Bus, describeError } from '@celilo/event-bus';
 import { inArray } from 'drizzle-orm';
 import { getModuleStoragePath } from '../config/paths';
 import { type DbClient, findMigrationsFolder } from '../db/client';
@@ -343,12 +343,21 @@ export function checkDispatcher(bus: Bus, opts: DispatcherCheckOptions = {}): Fl
     }
   }
 
-  const failed = bus.failedDeliveries({ limit: 50 });
-  if (failed.length > 0) {
+  // A TRUE total, not `failedDeliveries().length` — that saturates at its LIMIT
+  // and printed a literal `50` on celilo-mgr that read as a count (celilo#623).
+  // The newest row dates the backlog: a big total whose newest entry is days old
+  // is drained history, not active bleeding.
+  const { total: failedTotal } = bus.failedDeliveryTotals();
+  if (failedTotal > 0) {
     statuses.push('warn');
-    const sample = failed[0]?.lastError ? ` (e.g. ${failed[0].lastError.split('\n')[0]})` : '';
-    detail.push(`${failed.length} failed/abandoned delivery(ies)${sample}`);
-    remediations.push('inspect failed deliveries and re-emit/repair as needed');
+    const newest = bus.failedDeliveries({ limit: 1 })[0];
+    const age = newest?.finishedAt
+      ? `, most recent ${Math.round((now - newest.finishedAt) / 60000)}min ago`
+      : '';
+    detail.push(`${failedTotal} failed/abandoned delivery(ies) total${age}`);
+    const sample = describeError(newest?.lastError ?? null)?.split('\n')[0];
+    if (sample) detail.push(`  example (newest, not the only one): ${sample}`);
+    remediations.push('`celilo events list-failed` to see them; re-emit/repair as needed');
   }
 
   const status = worst(statuses);

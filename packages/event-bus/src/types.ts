@@ -35,6 +35,13 @@ export interface Delivery {
   lastError: string | null;
 }
 
+/** One subscriber's share of the failed/abandoned backlog. */
+export interface FailedBySubscriber {
+  subscriber: string;
+  count: number;
+  latestFinishedAt: number | null;
+}
+
 export interface DispatcherHeartbeat {
   dispatcherId: string;
   lastHeartbeat: number;

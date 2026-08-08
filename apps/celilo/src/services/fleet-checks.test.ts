@@ -42,6 +42,19 @@ function seedHeartbeat(
   );
 }
 
+/** Abandon `count` deliveries to one subscriber, oldest first. */
+function seedFailed(bus: Bus, count: number): void {
+  const sub = bus.subscribe({ name: 'namecheap.ddns', pattern: 'ddns.refresh', handler: 'echo' });
+  for (let i = 0; i < count; i++) {
+    const event = bus.emitRaw('ddns.refresh', { n: i });
+    bus.markFailed(
+      { eventId: event.id, subscriberId: sub.id },
+      new Error('handler timed out after 30000ms'),
+      { abandoned: true },
+    );
+  }
+}
+
 /** Write a supervisor unit file so readInstalledUnit(scope) sees it. */
 function installFakeUnit(home: string, scope: 'user' | 'system' = 'user', systemRoot = '/'): void {
   const path = getDaemonUnitPath('linux', home, scope, systemRoot);
@@ -198,6 +211,39 @@ describe('checkDispatcher', () => {
     const f = checkDispatcher(bus, { now: now, home, platform: 'linux' });
     expect(f.status).toBe('warn');
     expect(f.detail.join(' ')).toContain('not emitting on schedule');
+  });
+
+  // celilo#623 — the old check read `failedDeliveries({ limit: 50 }).length`,
+  // so on celilo-mgr it printed a literal `50` that meant "at least 50" and
+  // read as an exact count. 137 > any limit anyone would pick.
+  it('reports the TRUE total of failed deliveries, not the read limit', () => {
+    seedHeartbeat(bus, { startedAt: now - MINUTE, lastHeartbeat: now - 1000 });
+    installFakeUnit(home);
+    seedFailed(bus, 137);
+
+    const f = checkDispatcher(bus, { now: now, home, platform: 'linux' });
+    expect(f.status).toBe('warn');
+    expect(f.detail.join(' ')).toContain('137 failed/abandoned delivery(ies) total');
+    expect(f.detail.join(' ')).not.toContain('50 failed');
+  });
+
+  // The stored error is double-wrapped for every row written before the
+  // serializeError fix; those live 90 days, so doctor must unwrap them.
+  it('renders the sample error text, not {"message":"[object Object]"}', () => {
+    seedHeartbeat(bus, { startedAt: now - MINUTE, lastHeartbeat: now - 1000 });
+    installFakeUnit(home);
+    seedFailed(bus, 1);
+    bus.db.run('UPDATE deliveries SET last_error = ?', [
+      JSON.stringify({
+        message: '[object Object]',
+        value: { message: 'handler exited with code 1' },
+      }),
+    ]);
+
+    const f = checkDispatcher(bus, { now: now, home, platform: 'linux' });
+    const detail = f.detail.join(' ');
+    expect(detail).toContain('handler exited with code 1');
+    expect(detail).not.toContain('[object Object]');
   });
 });
 

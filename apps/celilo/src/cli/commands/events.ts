@@ -10,6 +10,7 @@
  *   tail                 recent events
  *   list-subscribers     persistent subscribers
  *   list-pending         pending deliveries (subscriber fan-out — NOT questions)
+ *   list-failed          failed/abandoned deliveries + a TRUE total
  *   list-unanswered      interview questions nobody has answered yet
  *   drain                process pending deliveries once
  *   run                  long-running dispatcher (foreground; SIGINT to stop)
@@ -24,7 +25,9 @@
 import { spawnSync } from 'node:child_process';
 import {
   BUS_VERSION,
+  type FailedBySubscriber,
   defineEvents,
+  describeError,
   drainOnce,
   openBus,
   recoverFromCrash,
@@ -241,6 +244,75 @@ export async function handleEventsListPending(
     const subscriber = typeof flags.subscriber === 'string' ? flags.subscriber : undefined;
     const limit = flags.limit ? Number(flags.limit) : 100;
     return jsonResult(bus.pendingDeliveries({ subscriber, limit }));
+  } finally {
+    bus.close();
+  }
+}
+
+/** One failed/abandoned delivery, as `events list-failed` reports it. */
+export interface FailedDelivery {
+  eventId: number;
+  eventType: string | null;
+  subscriber: string | null;
+  status: string;
+  attempts: number;
+  finishedAt: number | null;
+  error: string | null;
+}
+
+/** What `events list-failed` returns: the true total, the shape, and a sample. */
+export interface FailedDeliveryReport {
+  total: number;
+  bySubscriber: FailedBySubscriber[];
+  shown: number;
+  deliveries: FailedDelivery[];
+}
+
+/**
+ * `celilo events list-failed` — what has failed or been abandoned, who it was
+ * for, and why.
+ *
+ * The instrument celilo#623 lacked: `failedDeliveries` had exactly one caller
+ * (the doctor) and no operator surface at all, so the only signal was a count
+ * that was really a LIMIT. `total` here is a real COUNT — `deliveries` is the
+ * sample, capped by `--limit`, and `shown` says so.
+ *
+ * This is NOT `list-pending`, which reads deliveries still queued.
+ */
+export async function handleEventsListFailed(
+  _args: string[],
+  flags: Record<string, string | boolean>,
+): Promise<CommandResult> {
+  const bus = openCliBus();
+  try {
+    const subscriber = typeof flags.subscriber === 'string' ? flags.subscriber : undefined;
+    const limit = flags.limit ? Number(flags.limit) : 50;
+    const { total, bySubscriber } = bus.failedDeliveryTotals();
+    // Subscriber/event names live in other tables; the delivery row has ids.
+    const named = new Map(
+      bus.db
+        .query<{ id: number; name: string }, []>('SELECT id, name FROM subscribers')
+        .all()
+        .map((r) => [r.id, r.name]),
+    );
+    const deliveries: FailedDelivery[] = bus.failedDeliveries({ limit, subscriber }).map((d) => ({
+      eventId: d.eventId,
+      eventType: bus.getEvent(d.eventId)?.type ?? null,
+      subscriber: named.get(d.subscriberId) ?? null,
+      status: d.status,
+      attempts: d.attempts,
+      finishedAt: d.finishedAt,
+      error: describeError(d.lastError),
+    }));
+    const report: FailedDeliveryReport = {
+      total: subscriber
+        ? (bySubscriber.find((s) => s.subscriber === subscriber)?.count ?? 0)
+        : total,
+      bySubscriber,
+      shown: deliveries.length,
+      deliveries,
+    };
+    return jsonResult(report);
   } finally {
     bus.close();
   }

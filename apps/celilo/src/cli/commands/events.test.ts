@@ -4,10 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { defineEvents, openBus } from '@celilo/event-bus';
 import {
+  type FailedDeliveryReport,
   handleEventsAck,
   handleEventsDrain,
   handleEventsEmit,
   handleEventsFail,
+  handleEventsListFailed,
   handleEventsListPending,
   handleEventsListSubscribers,
   handleEventsRepair,
@@ -260,5 +262,69 @@ describe('celilo events command handlers', () => {
     checkBus.close();
     expect(replies).toHaveLength(1);
     expect(replies[0].payload).toEqual({ value: 'a.net' });
+  });
+});
+
+describe('celilo events list-failed', () => {
+  let dir: string;
+  let dbPath: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'events-failed-test-'));
+    dbPath = join(dir, 'events.db');
+    process.env.EVENT_BUS_DB = dbPath;
+    const bus = openBus({ dbPath, events: defineEvents({}) });
+    const sub = bus.subscribe({ name: 'namecheap.ddns', pattern: 'ddns.*', handler: 'echo' });
+    for (let i = 0; i < 60; i++) {
+      const event = bus.emitRaw('ddns.refresh', { n: i });
+      bus.markFailed({ eventId: event.id, subscriberId: sub.id }, new Error('boom'), {
+        abandoned: true,
+      });
+    }
+    bus.close();
+  });
+  afterEach(() => {
+    process.env.EVENT_BUS_DB = undefined;
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
+  });
+
+  // The whole point of the command: `total` is a COUNT, `shown` is the limit.
+  it('separates the true total from the capped sample', async () => {
+    const result = await handleEventsListFailed([], { limit: '5' });
+    expect(result.success).toBe(true);
+    if (!result.success) throw new Error('expected success');
+    const report = result.data as FailedDeliveryReport;
+    expect(report.total).toBe(60);
+    expect(report.shown).toBe(5);
+    expect(report.deliveries).toHaveLength(5);
+    expect(report.bySubscriber).toEqual([
+      { subscriber: 'namecheap.ddns', count: 60, latestFinishedAt: expect.any(Number) },
+    ]);
+  });
+
+  it('names the subscriber and event type on every row', async () => {
+    const result = await handleEventsListFailed([], { limit: '1' });
+    if (!result.success) throw new Error('expected success');
+    const row = (result.data as FailedDeliveryReport).deliveries[0];
+    expect(row.subscriber).toBe('namecheap.ddns');
+    expect(row.eventType).toBe('ddns.refresh');
+    expect(row.status).toBe('abandoned');
+    expect(row.error).toBe('boom');
+    expect(row.finishedAt).toBeGreaterThan(0);
+  });
+
+  it('--subscriber scopes both the rows and the total', async () => {
+    const mine = await handleEventsListFailed([], { subscriber: 'namecheap.ddns', limit: '3' });
+    if (!mine.success) throw new Error('expected success');
+    expect((mine.data as FailedDeliveryReport).total).toBe(60);
+
+    const other = await handleEventsListFailed([], { subscriber: 'nobody' });
+    if (!other.success) throw new Error('expected success');
+    expect((other.data as FailedDeliveryReport).total).toBe(0);
+    expect((other.data as FailedDeliveryReport).deliveries).toHaveLength(0);
   });
 });
