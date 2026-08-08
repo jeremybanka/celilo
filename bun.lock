@@ -15,7 +15,7 @@
     },
     "apps/celilo": {
       "name": "@celilo/cli",
-      "version": "0.20.0",
+      "version": "0.21.0",
       "bin": {
         "celilo": "./bin/celilo",
       },
@@ -170,7 +170,7 @@
     },
     "packages/capabilities": {
       "name": "@celilo/capabilities",
-      "version": "0.11.0",
+      "version": "1.0.0",
       "dependencies": {
         "drizzle-orm": "^0.40.1",
         "tldts": "^7.4.2",
@@ -241,7 +241,7 @@
     },
     "packages/mcp-dev-server": {
       "name": "@celilo/mcp-dev-server",
-      "version": "0.2.5",
+      "version": "0.2.6",
       "bin": {
         "celilo-dev-mcp": "./bin/celilo-dev-mcp",
       },
