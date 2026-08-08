@@ -375,19 +375,27 @@ describe('celilo-website deploy on a NEW public hostname', () => {
     // So this polls for the finding to APPEAR, which is the honest shape: it
     // waits on the condition the check actually requires, and a check that
     // never fires still fails the test.
+    //
+    // It polls for THIS hostname's finding, not for any finding at all. Every
+    // ledger name diverges after a WAN move, and each becomes reportable when
+    // its OWN TTL elapses — including the apex, which celilo now watches as the
+    // companion of caddy's `www`. Waiting for the first finding of any kind and
+    // then asserting the subject is a race: the run that exposed this stopped
+    // on `iamtheinternet.org` while `nexus` was still inside its window, and an
+    // earlier green run had simply won the same race.
     progress('waiting for the divergence to outlive the record TTL', 'divergence reported');
-    let findings = 0;
-    for (let attempt = 0; attempt < 12 && findings === 0; attempt++) {
-      findings = await runPublicDnsCheck();
-      if (findings === 0) await new Promise((resolve) => setTimeout(resolve, 10_000));
+    let reportedNewHost = false;
+    for (let attempt = 0; attempt < 12 && !reportedNewHost; attempt++) {
+      if ((await runPublicDnsCheck()) > 0) {
+        // The alert key carries the category and the subject, so an operator
+        // reading `celilo alerts list` learns WHICH name the internet cannot
+        // reach — a count alone would not tell them.
+        const keys = await liveAlertKeys();
+        reportedNewHost = keys.some((k) => k.includes('public_dns') && k.includes(NEW_HOST));
+      }
+      if (!reportedNewHost) await new Promise((resolve) => setTimeout(resolve, 10_000));
     }
-    expect(findings).toBeGreaterThan(0);
-
-    // And it names the hostname, not just a count. The alert key carries the
-    // category and the subject, so an operator reading `celilo alerts list`
-    // learns WHICH name the internet cannot reach.
-    const keys = await liveAlertKeys();
-    expect(keys.some((k) => k.includes('public_dns') && k.includes(NEW_HOST))).toBe(true);
+    expect(reportedNewHost).toBe(true);
 
     progress('running the registrar refresh', 'refresh complete');
     // The same hook the dispatcher fires on `timer.tick.15m`. The framework
