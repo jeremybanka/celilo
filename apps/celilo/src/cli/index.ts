@@ -32,6 +32,7 @@ import {
   handleEventsEmit,
   handleEventsFail,
   handleEventsInstallDaemon,
+  handleEventsListFailed,
   handleEventsListPending,
   handleEventsListSubscribers,
   handleEventsListUnanswered,
@@ -300,6 +301,7 @@ Subcommands:
   list-subscribers             List persistent bus subscribers
   resync-subscriptions         Rebuild subscribers from deployed modules' manifests (after a restore/migration)
   list-pending [--subscriber]  List pending deliveries
+  list-failed [--subscriber]   List failed/abandoned deliveries with a true total
   drain [--concurrency N]      Process pending deliveries once and return
   run [--poll-ms N]            Run the long-running dispatcher (foreground)
   emit <type> [<payload>]      Emit an event (operator/test path)
@@ -1425,6 +1427,8 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return handleEventsResyncSubscriptions();
       case 'list-pending':
         return handleEventsListPending(parsed.args, parsed.flags);
+      case 'list-failed':
+        return handleEventsListFailed(parsed.args, parsed.flags);
       case 'list-unanswered':
         return handleEventsListUnanswered(parsed.args, parsed.flags);
       case 'drain':

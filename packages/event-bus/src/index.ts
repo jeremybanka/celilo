@@ -23,6 +23,7 @@ export {
   type TimerTickPayload,
 } from './timer';
 export { retentionSweep, type SweepResult } from './sweeper';
+export { describeError, serializeError } from './serialize';
 export type {
   BusEvent,
   BusHealth,
@@ -31,6 +32,7 @@ export type {
   DispatcherHeartbeat,
   DispatcherOptions,
   EmitOptions,
+  FailedBySubscriber,
   QueryOptions,
   RetentionOptions,
   SubscribeOptions,

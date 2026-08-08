@@ -169,6 +169,18 @@ export const COMMANDS: CommandDef[] = [
         ],
       },
       {
+        name: 'list-failed',
+        description: 'List failed/abandoned deliveries with a true total',
+        flags: [
+          {
+            name: 'subscriber',
+            description: 'Restrict to a subscriber by name',
+            takesValue: true,
+          },
+          { name: 'limit', description: 'Max rows to return', takesValue: true },
+        ],
+      },
+      {
         name: 'list-unanswered',
         description: 'List interview questions nobody has answered yet',
         flags: [{ name: 'limit', description: 'Max rows to return', takesValue: true }],

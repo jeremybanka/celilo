@@ -187,22 +187,29 @@ describe('the lint gate covers every directory that ships code', () => {
   const subtrees = ['packages/capabilities/src', 'modules/caddy/scripts', 'apps/celilo/src'];
 
   for (const subtree of subtrees) {
-    test(`a broken file under ${subtree} fails the repo-wide lint`, () => {
-      const planted = join(REPO_ROOT, subtree, 'zz-gate-canary.ts');
-      expect(existsSync(planted)).toBe(false);
-      writeFileSync(planted, DEFINITELY_BROKEN);
-      try {
-        const proc = Bun.spawnSync(['bunx', 'biome', 'check', '.'], {
-          cwd: REPO_ROOT,
-          stdout: 'pipe',
-          stderr: 'pipe',
-        });
-        expect(proc.exitCode).not.toBe(0);
-        expect(proc.stdout.toString() + proc.stderr.toString()).toContain('zz-gate-canary.ts');
-      } finally {
-        rmSync(planted, { force: true });
-      }
-    });
+    // Same whole-repo subprocess as the typecheck sweep above, so same budget.
+    // These three ran on bun's 5s default and went red on a loaded runner
+    // (celilo#660 CI) — a timing flake in the gate that guards the gates.
+    test(
+      `a broken file under ${subtree} fails the repo-wide lint`,
+      () => {
+        const planted = join(REPO_ROOT, subtree, 'zz-gate-canary.ts');
+        expect(existsSync(planted)).toBe(false);
+        writeFileSync(planted, DEFINITELY_BROKEN);
+        try {
+          const proc = Bun.spawnSync(['bunx', 'biome', 'check', '.'], {
+            cwd: REPO_ROOT,
+            stdout: 'pipe',
+            stderr: 'pipe',
+          });
+          expect(proc.exitCode).not.toBe(0);
+          expect(proc.stdout.toString() + proc.stderr.toString()).toContain('zz-gate-canary.ts');
+        } finally {
+          rmSync(planted, { force: true });
+        }
+      },
+      SWEEP_TIMEOUT_MS,
+    );
   }
 });
 

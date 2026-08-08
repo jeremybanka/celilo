@@ -12,6 +12,7 @@ import type {
   DeliveryStatus,
   DispatcherOptions,
   EmitOptions,
+  FailedBySubscriber,
   LiveDispatcher,
   QueryOptions,
   RetentionOptions,
@@ -666,14 +667,54 @@ export class Bus<R extends AnyRegistry = AnyRegistry> {
     return rows.map(rowToDelivery);
   }
 
-  failedDeliveries(opts?: { limit?: number }): Delivery[] {
+  failedDeliveries(opts?: { limit?: number; subscriber?: string }): Delivery[] {
     const limit = opts?.limit ?? 100;
+    if (opts?.subscriber) {
+      const rows = this.db
+        .query<DeliveryRow, [string, number]>(
+          `SELECT d.* FROM deliveries d
+             JOIN subscribers s ON s.id = d.subscriber_id
+            WHERE d.status IN ('failed','abandoned') AND s.name = ?
+            ORDER BY d.finished_at DESC LIMIT ?`,
+        )
+        .all(opts.subscriber, limit);
+      return rows.map(rowToDelivery);
+    }
     const rows = this.db
       .query<DeliveryRow, [number]>(
         `SELECT * FROM deliveries WHERE status IN ('failed','abandoned') ORDER BY finished_at DESC LIMIT ?`,
       )
       .all(limit);
     return rows.map(rowToDelivery);
+  }
+
+  /**
+   * How many failed/abandoned deliveries there actually are, per subscriber,
+   * newest-first overall.
+   *
+   * `failedDeliveries().length` is NOT this: it saturates at its LIMIT, so
+   * doctor reported a literal `50` on celilo-mgr and it read as a count
+   * (celilo#623). Raising the limit is the same bug with a bigger number — ask
+   * for a total when you want a total.
+   */
+  failedDeliveryTotals(): { total: number; bySubscriber: FailedBySubscriber[] } {
+    const bySubscriber = this.db
+      .query<FailedBySubscriber, []>(
+        `SELECT s.name AS subscriber, COUNT(*) AS count, MAX(d.finished_at) AS latestFinishedAt
+           FROM deliveries d JOIN subscribers s ON s.id = d.subscriber_id
+          WHERE d.status IN ('failed','abandoned')
+          GROUP BY s.name ORDER BY count DESC, s.name ASC`,
+      )
+      .all();
+    // Deliveries can outlive their subscriber row, so the join can drop rows a
+    // bare COUNT(*) sees. Count the table itself for the total.
+    const total =
+      this.db
+        .query<{ count: number }, []>(
+          `SELECT COUNT(*) AS count FROM deliveries WHERE status IN ('failed','abandoned')`,
+        )
+        .get()?.count ?? 0;
+    return { total, bySubscriber };
   }
 
   /**
