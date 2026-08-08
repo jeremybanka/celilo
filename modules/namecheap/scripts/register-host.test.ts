@@ -209,7 +209,14 @@ describe('createNamecheapRegistrar.registerHost', () => {
     expect(calls[0].url).toContain('domain=celilo.computer');
   });
 
-  test('FQDN matching no domain throws MissingProviderInputError with the FQDN', async () => {
+  // #648. The DDNS password belongs to the ZONE, and this value becomes the
+  // key it is stored under. Keying it by the FQDN stored the password for
+  // `sub.example.org` under `sub.example.org`, which then matched itself
+  // exactly and sent `host=@&domain=sub.example.org` on every subsequent call
+  // — failing loudly and never self-correcting, because re-running re-fired
+  // the same ensure and wrote the same wrong key. Apex-first registration hid
+  // it until claiming companion names made subdomain-first routine.
+  test('an unmanaged FQDN asks the ensure for its REGISTRABLE DOMAIN, not the FQDN', async () => {
     const { fetch } = createMockFetcher([]);
     const cap = createNamecheapRegistrar({
       fetchImpl: fetch,
@@ -227,7 +234,28 @@ describe('createNamecheapRegistrar.registerHost', () => {
       const e = err as { providerModuleId: string; ensureId: string; value: string };
       expect(e.providerModuleId).toBe('namecheap');
       expect(e.ensureId).toBe('managed_domain');
-      expect(e.value).toBe('rogue.example.net');
+      expect(e.value).toBe('example.net');
+    }
+  });
+
+  test('a multi-label TLD keys on the real registrable domain, not the last two labels', async () => {
+    const { fetch } = createMockFetcher([]);
+    const cap = createNamecheapRegistrar({
+      fetchImpl: fetch,
+      endpoint: 'https://ddns.test/update',
+      domains: TWO_DOMAINS,
+      passwords: PASSWORDS,
+      logger: createSilentLogger(),
+    });
+
+    try {
+      await cap.registerHost({ fqdn: 'shop.example.co.uk' });
+      throw new Error('expected throw');
+    } catch (err) {
+      const e = err as { value: string };
+      // Not `co.uk` — the derivation is public-suffix-backed, which is the
+      // whole reason celilo already ships `registrableDomain`.
+      expect(e.value).toBe('example.co.uk');
     }
   });
 

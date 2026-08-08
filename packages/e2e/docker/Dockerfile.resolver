@@ -14,7 +14,11 @@ RUN chown -R root:unbound /etc/unbound
 COPY config/resolver/unbound.conf /etc/unbound/unbound.conf
 COPY config/resolver/root.hints /etc/unbound/root.hints
 COPY config/routing/resolver-routes.sh /startup.sh
-RUN chmod +x /startup.sh
+# The off-fleet public resolver runs from the SAME image with a different
+# startup (it sits on internet-external, so it needs no route through fw-ext).
+# One image, two `command:` values — see docker-compose-generator.ts.
+COPY config/routing/public-resolver-routes.sh /public-resolver-startup.sh
+RUN chmod +x /startup.sh /public-resolver-startup.sh
 
 EXPOSE 53/tcp 53/udp
 CMD ["/startup.sh"]

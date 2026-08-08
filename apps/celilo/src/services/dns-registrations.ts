@@ -40,8 +40,20 @@ export interface DnsRegistrationRow {
  * triggers for FK-cascaded deletes only when `recursive_triggers` is on,
  * and reads are the only thing that consumes the ledger. Move it into a
  * trigger if something ever reads these rows without going through here.
+ *
+ * It CHECKS before deleting, so the overwhelmingly common case (nothing
+ * orphaned) stays a pure read. The first version ran the DELETE
+ * unconditionally, which took a write lock on every list — including the
+ * refresh hook's, and `celilo dns registrations`. A read that quietly writes
+ * is a surprise on its own, and on SQLite it is a surprise that serialises
+ * against every other writer for no benefit.
  */
 function pruneOrphanedRegistrations(db: DbClient): void {
+  const orphaned = sql`SELECT 1 FROM dns_registrations WHERE NOT EXISTS (
+      SELECT 1 FROM dns_registration_consumers c WHERE c.registration_id = dns_registrations.id
+    ) LIMIT 1`;
+  if (!db.get(orphaned)) return;
+
   db.run(
     sql`DELETE FROM dns_registrations WHERE NOT EXISTS (
       SELECT 1 FROM dns_registration_consumers c WHERE c.registration_id = dns_registrations.id

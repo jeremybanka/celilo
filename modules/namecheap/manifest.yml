@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: namecheap
 name: Namecheap Dynamic DNS
-version: 3.2.1
+version: 3.3.0
 description: Manages DNS A records via Namecheap Dynamic DNS API. Simple HTTP-based updates — no browser automation or IP whitelisting required.
 
 provides:
@@ -34,11 +34,20 @@ provides:
             # (`Object.keys(ddns_passwords)`), so we only need to
             # collect the password — the framework writes it under
             # the trigger value as the key.
+            #
+            # The prompt NAMES that key. A DDNS password belongs to the
+            # zone, and the provider used to trigger this ensure with the
+            # full FQDN, so registering a subdomain under a not-yet-managed
+            # domain silently stored the password under `www.example.org`
+            # and every later call went out as `host=@&domain=www.example.org`
+            # (#648). The provider now derives the registrable domain, and
+            # saying which domain is about to be keyed on makes a wrong
+            # answer visible BEFORE it is stored rather than after.
             - kind: set_in_object
               target: secret.ddns_passwords
               key: "{{value}}"
-              prompt: "Namecheap DDNS password for {{value}}"
-              hint: "From Namecheap → Domain → Advanced DNS → Dynamic DNS panel"
+              prompt: "Namecheap DDNS password for the domain {{value}}"
+              hint: "Per-DOMAIN password (not per-hostname): Namecheap → Domain {{value}} → Advanced DNS → Dynamic DNS panel"
           post: redeploy_self
 
 requires:

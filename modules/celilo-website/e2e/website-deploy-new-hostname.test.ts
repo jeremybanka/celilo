@@ -28,24 +28,31 @@
  *   - from the public-internet vantage the name resolves public and serves
  *     valid HTTPS with a real (Pebble) cert.
  *
- * Stages 4–5 close the two seams the rollout of #464/#466 exposed, which this
- * test could previously not tell apart from success:
+ * Stages 4–6 are the celilo#626 gate. #626 was a public record left pointing
+ * at an address the fleet no longer held, for nine days, while every check
+ * celilo had reported healthy — because they all looked from INSIDE, where the
+ * split-horizon resolver answers with an address that genuinely works.
  *
- *   4. The names reached the ledger at all, and the address the registrar
- *      detected is the firewall's WAN address — arrived at with nothing
- *      configured, stored or passed in.
- *   5. The WAN address moves and `refresh_registrations` repairs the record.
- *      Under the old contract the ledger could carry an address, and the
- *      refresh replayed it: a stored row re-asserted a dead value forever
- *      while a null row self-healed. That is how git-ssh.git.celilo.computer
- *      stayed pinned to an address that answered nothing for 33 days,
- *      re-published ~3,100 times, every one reported "successful" — and how
- *      five more names went dark for nine days in celilo#626. The address can
- *      no longer be supplied or stored, so stage 5 now proves the repair
- *      rather than the absence of a pin.
- *   7. The `public_dns` check SEES a divergence, rather than the fleet only
- *      self-healing quietly. Every in-fleet check stayed green throughout the
- *      #626 outage; nothing looked from outside.
+ *   4. The names reached the ledger, and the address the registrar detected is
+ *      the firewall's WAN address — arrived at with nothing configured,
+ *      stored or passed in.
+ *   5. With public DNS correct, the `public_dns` check finds nothing. The
+ *      POSITIVE CONTROL, and not a formality: a check that cries wolf on a
+ *      healthy fleet is worse than no check, because it teaches an operator to
+ *      ignore the one signal #626 needed.
+ *   6. The WAN address moves. BEFORE anything repairs it, the same check runs
+ *      again and must report the divergence and NAME the hostname — that
+ *      window is #626 exactly. Then `refresh_registrations` repairs the record
+ *      (the ledger can no longer carry an address to replay, which is what
+ *      pinned git-ssh.git.celilo.computer to a dead address for 33 days across
+ *      ~3,100 "successful" republishes), and the check goes quiet again.
+ *
+ * Stages 5–6 need a vantage point the fleet does not control, so the topology
+ * carries a SECOND public resolver and an echo service. celilo refuses to
+ * accept a resolver it is itself configured to use as evidence about the
+ * public internet, and `system init` points it at comcast-resolver — so
+ * verifying public reachability needs an independent one, exactly as the real
+ * world has your ISP's resolver and 1.1.1.1.
  */
 
 import { afterAll, describe, expect, test } from 'bun:test';
@@ -67,8 +74,22 @@ const DOMAIN = 'iamtheinternet.org';
 const NEW_HOST = `nexus.${DOMAIN}`;
 const PEBBLE_CERT = '/usr/local/share/ca-certificates/pebble-acme-root.crt';
 
-/** The address the ISP hands the customer when the WAN lease moves (stage 5). */
+/** The address the ISP hands the customer when the WAN lease moves (stage 6). */
 const NEW_WAN_IP = '100.100.0.150';
+
+/**
+ * Where celilo checks public DNS FROM, and what it compares against.
+ *
+ * The resolver is deliberately NOT the one the fleet uses. `system init` points
+ * celilo at comcast-resolver, and celilo refuses to accept a resolver it is
+ * itself configured to use as evidence about the public internet — so the
+ * topology carries a second, independent public resolver (the rig's 1.1.1.1).
+ * The echo service is where the EXPECTATION comes from: an off-fleet observer
+ * of the address the fleet appears to come from, rather than the registrar's
+ * own report of what it published.
+ */
+const OFF_FLEET_RESOLVER = SIMULATOR_IPS.PUBLIC_RESOLVER;
+const ECHO_URL = 'http://ip-echo.lab/';
 
 describe('celilo-website deploy on a NEW public hostname', () => {
   let net: NetworkHandle;
@@ -91,6 +112,27 @@ describe('celilo-website deploy on a NEW public hostname', () => {
       `dig +short @${SIMULATOR_IPS.NAMECHEAP_DNS} ${fqdn} A`,
     );
     return result.stdout.trim().split('\n')[0]?.trim() ?? '';
+  }
+
+  /**
+   * Run the `public_dns` check once and return how many findings it produced.
+   *
+   * `celilo monitor run <target>` reports `<target>: N failing, M resolved`,
+   * computed straight from the findings — so this is the check's own verdict,
+   * not a reading of downstream alert state.
+   */
+  async function runPublicDnsCheck(): Promise<number> {
+    const result = await net.celilo('monitor run public_dns', 90_000);
+    const match = result.stdout.replace(/\x1b\[[0-9;]*m/g, '').match(/(\d+) failing/);
+    if (!match) throw new Error(`Could not read the check verdict from:\n${result.stdout}`);
+    return Number(match[1]);
+  }
+
+  /** Live alert keys, which name the category and the subject hostname. */
+  async function liveAlertKeys(): Promise<string[]> {
+    const result = await net.celilo('alerts list --json');
+    const parsed = JSON.parse(result.stdout) as { key: string }[];
+    return parsed.map((a) => a.key);
   }
 
   afterAll(async () => {
@@ -225,14 +267,45 @@ describe('celilo-website deploy on a NEW public hostname', () => {
     progress.done(`${NEW_HOST} published by source-IP detection → ${externalWanIp()}`);
   }, 60_000);
 
-  // ── Stage 5: the WAN address moves, and the record follows ────────────────
+  // ── Stage 5: the public-DNS check, from OUTSIDE, agrees with reality ──────
+  //
+  // The positive control, and it is not a formality. A check that reports a
+  // divergence on a healthy fleet is worse than no check: it trains an
+  // operator to ignore it, which is how the #626 outage would have gone
+  // unnoticed even with this check running. Stage 6 makes the same call after
+  // breaking something, and the pair is what gives either result meaning.
+  test('stage 5: the public_dns check runs from off-fleet and finds nothing wrong', async () => {
+    requireStage();
+
+    progress('pointing the check at an off-fleet vantage', 'vantage configured');
+    // The resolver is NOT the fleet's own (dns.primary is comcast-resolver);
+    // celilo would refuse it if it were, which is the point of having two
+    // public resolvers in the topology at all.
+    await net.celilo(`system config set public_dns.resolver ${OFF_FLEET_RESOLVER}`);
+    await net.celilo(`system config set public_dns.echo_url ${ECHO_URL}`);
+
+    progress('scheduling the check', 'monitor added');
+    await net.celilo('monitor add public_dns --interval 15m');
+
+    progress('running the check against a healthy fleet', 'no findings');
+    expect(await runPublicDnsCheck()).toBe(0);
+
+    progress.done('public_dns check is quiet when public DNS is correct');
+  }, 120_000);
+
+  // ── Stage 6: the WAN address moves, and the record follows ────────────────
   //
   // Fault injection, not a cheat: an ISP re-leasing a different WAN address is
   // an ordinary event, and the whole promise of source-IP registration is that
   // it survives one. The live failure was silent — the refresh ran every 15
   // minutes and reported success while publishing an address that answered
   // nothing — so nothing short of moving the address actually tests it.
-  test('stage 5: after the WAN address moves, the periodic refresh repairs the record', async () => {
+  //
+  // The check is run BEFORE the refresh on purpose. That window — public DNS
+  // still serving the old address while the fleet is already somewhere else —
+  // is the whole of celilo#626, which lasted nine days. Every in-fleet check
+  // was green throughout it; this stage asserts that this one is not.
+  test('stage 6: the check SEES the divergence, and the refresh repairs it', async () => {
     requireStage();
 
     progress('moving the firewall WAN address', `WAN now ${NEW_WAN_IP}`);
@@ -257,6 +330,73 @@ describe('celilo-website deploy on a NEW public hostname', () => {
     const applied = await net.exec('fw-main', 'bash /tmp/wan-change.sh');
     expect(applied.stdout).toContain(NEW_WAN_IP);
 
+    // ── The check must SEE it, before anything repairs it ───────────────────
+    //
+    // Public DNS still serves the old address; the fleet is now somewhere
+    // else. This is celilo#626 exactly, in the state it sat in for nine days
+    // with every in-fleet check reporting healthy.
+    //
+    // The two halves of that divergence are asserted separately first, and not
+    // for tidiness: if the check says nothing, this is what tells you WHY.
+    // A `public_dns` check reports nothing in three different situations — the
+    // records agree, the evidence could not be obtained (deliberately silent
+    // until it persists), or the divergence is inside one TTL of the last
+    // assert. Only one of those is a bug, and a bare "expected > 0" cannot
+    // tell them apart.
+
+    // Moving an interface address breaks every connection through it, so the
+    // fleet's egress becomes observable as the new address on its own
+    // schedule. Waiting on the observable condition — what an off-fleet
+    // service actually sees us as — rather than sleeping a guessed interval.
+    progress('waiting for the fleet egress to move', `egress now ${NEW_WAN_IP}`);
+    let observedEgress = '';
+    for (let attempt = 0; attempt < 12 && observedEgress !== NEW_WAN_IP; attempt++) {
+      const echo = await net.exec('management', `curl -s --max-time 5 ${ECHO_URL}`);
+      observedEgress = echo.stdout.trim();
+      if (observedEgress !== NEW_WAN_IP) await new Promise((resolve) => setTimeout(resolve, 5_000));
+    }
+    // The echo service is an independent third party reporting the address the
+    // fleet appears to come from. If this is wrong, nothing downstream means
+    // anything — the check's whole expectation comes from here.
+    expect(observedEgress).toBe(NEW_WAN_IP);
+
+    // …and public DNS has NOT followed, because nothing has re-asserted it yet.
+    // Asked through the same off-fleet resolver the check uses, so this is
+    // literally the value the check is about to compare.
+    const stale = await net.exec('management', `dig +short @${OFF_FLEET_RESOLVER} ${NEW_HOST} A`);
+    expect(stale.stdout.trim()).toBe(externalWanIp());
+
+    // The check is deliberately NOT instant here. A divergence only becomes a
+    // finding once it has outlived the record's own TTL, measured from the last
+    // assert — without that, every ISP re-lease would page during the seconds
+    // public DNS legitimately lags. The site was deployed moments ago, so the
+    // first checks after the WAN move fall inside that window and stay quiet.
+    //
+    // So this polls for the finding to APPEAR, which is the honest shape: it
+    // waits on the condition the check actually requires, and a check that
+    // never fires still fails the test.
+    //
+    // It polls for THIS hostname's finding, not for any finding at all. Every
+    // ledger name diverges after a WAN move, and each becomes reportable when
+    // its OWN TTL elapses — including the apex, which celilo now watches as the
+    // companion of caddy's `www`. Waiting for the first finding of any kind and
+    // then asserting the subject is a race: the run that exposed this stopped
+    // on `iamtheinternet.org` while `nexus` was still inside its window, and an
+    // earlier green run had simply won the same race.
+    progress('waiting for the divergence to outlive the record TTL', 'divergence reported');
+    let reportedNewHost = false;
+    for (let attempt = 0; attempt < 12 && !reportedNewHost; attempt++) {
+      if ((await runPublicDnsCheck()) > 0) {
+        // The alert key carries the category and the subject, so an operator
+        // reading `celilo alerts list` learns WHICH name the internet cannot
+        // reach — a count alone would not tell them.
+        const keys = await liveAlertKeys();
+        reportedNewHost = keys.some((k) => k.includes('public_dns') && k.includes(NEW_HOST));
+      }
+      if (!reportedNewHost) await new Promise((resolve) => setTimeout(resolve, 10_000));
+    }
+    expect(reportedNewHost).toBe(true);
+
     progress('running the registrar refresh', 'refresh complete');
     // The same hook the dispatcher fires on `timer.tick.15m`. The framework
     // injects the ledger rows, so this exercises the real replay path rather
@@ -271,10 +411,24 @@ describe('celilo-website deploy on a NEW public hostname', () => {
     // public DNS would be a worse failure than the stale record.
     expect(classifyIp(repaired)).toEqual({ kind: 'public' });
 
-    progress.done(`${NEW_HOST} self-healed to ${NEW_WAN_IP} on the periodic refresh`);
-  }, 180_000);
+    // ── …and the check goes quiet again ─────────────────────────────────────
+    //
+    // Polled rather than asserted once: the off-fleet resolver caches for up
+    // to its configured 60s, so the repaired answer becomes visible to it on
+    // its own schedule. This waits on the observable condition — the check's
+    // own verdict — rather than sleeping a guessed interval.
+    progress('waiting for the check to clear', 'check clear');
+    let cleared = false;
+    for (let attempt = 0; attempt < 8 && !cleared; attempt++) {
+      cleared = (await runPublicDnsCheck()) === 0;
+      if (!cleared) await new Promise((resolve) => setTimeout(resolve, 10_000));
+    }
+    expect(cleared).toBe(true);
 
-  // ── Stage 6: the module is where its manifest says it is ──────────────────
+    progress.done(`${NEW_HOST} self-healed to ${NEW_WAN_IP}, and the check followed`);
+  }, 420_000);
+
+  // ── Stage 7: the module is where its manifest says it is ──────────────────
   //
   // #435: a module deployed somewhere its manifest never intended, and the
   // suite could not tell. Placement is reported from live infrastructure
@@ -282,7 +436,7 @@ describe('celilo-website deploy on a NEW public hostname', () => {
   // what caddy DECLARES and where celilo actually PUT it — and the address it
   // landed on must be inside that zone's subnet, which is where a
   // mis-allocation (the rollout's IPAM collision with a live address) shows up.
-  test('stage 6: the deployed module sits in the zone it declares', async () => {
+  test('stage 7: the deployed module sits in the zone it declares', async () => {
     requireStage();
 
     progress('comparing declared zone against live placement', 'placement verified');

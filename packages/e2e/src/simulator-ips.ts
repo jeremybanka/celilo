@@ -44,6 +44,27 @@ export const SIMULATOR_IPS = {
   CPANEL_HOST: '100.64.0.63',
   /** signal-cli release host — serves the tarball the signal module downloads at deploy time. */
   SIGNAL_RELEASE: '100.64.0.62',
+  /**
+   * OFF-FLEET recursive resolver — the rig's stand-in for 1.1.1.1, and a peer
+   * of comcast-resolver rather than a replacement for it.
+   *
+   * The distinction is the whole point of celilo's `public_dns` check: the
+   * fleet's own resolver (its ISP's, or its internal split-horizon one)
+   * answers with whatever is correct for a client INSIDE, which is not
+   * evidence about what the internet sees. celilo REFUSES to use a resolver it
+   * is itself configured to use, so verifying public reachability requires a
+   * second, independent public resolver — and until this existed the topology
+   * had exactly one.
+   */
+  PUBLIC_RESOLVER: '100.64.0.64',
+  /**
+   * IP echo service — the rig's stand-in for api.ipify.org. Reports the source
+   * address a request appears to come from, which for the customer fleet is
+   * the firewall's external address after SNAT. The `public_dns` check's
+   * expectation comes from here rather than from the registrar's own response,
+   * which is self-agreement (and, for a Namecheap `www` update, false).
+   */
+  IP_ECHO: '100.64.0.65',
   /** Pebble ACME server (replaces production Let's Encrypt). */
   PEBBLE: '100.64.0.100',
 } as const;

@@ -6,7 +6,7 @@
  * imports, HTTP seam injectable for tests.
  */
 
-import { resolveDomain } from '@celilo/capabilities';
+import { registrableDomain, resolveDomain } from '@celilo/capabilities';
 import type { Fetcher } from '@celilo/capabilities';
 
 export const DDNS_ENDPOINT =
@@ -68,6 +68,43 @@ export function splitFqdn(
   // fqdn ends with `.${domain}` because resolveDomain matched.
   const host = fqdn.slice(0, fqdn.length - domain.length - 1);
   return { host, domain };
+}
+
+/** Whether a `ddns_passwords` key is the apex zone the manifest requires. */
+export function isApexDomain(key: string): boolean {
+  return registrableDomain(key) === key;
+}
+
+/**
+ * Split the password map into the zones this registrar manages and the keys
+ * it must ignore.
+ *
+ * A DDNS password belongs to the ZONE, not to a hostname. The `managed_domain`
+ * ensure used to key it by the ensure's trigger value — the full FQDN — so a
+ * first registration under a not-yet-managed domain stored the password under
+ * `www.example.org`, which then matched itself exactly and sent
+ * `host=@&domain=www.example.org` on every call. It failed loudly and did not
+ * self-correct: re-running re-fired the same ensure and wrote the same wrong
+ * key (#648). Apex-first registration hid it until claiming companion names
+ * made subdomain-first routine.
+ *
+ * A leftover non-apex key is not merely useless, it is harmful: `resolveDomain`
+ * prefers the LONGEST suffix match, so `www.example.org` shadows the correct
+ * `example.org` and breaks every registration in the zone. Ignoring it is also
+ * the recovery path — the ensure re-fires with the right key and nothing has to
+ * be hand-edited out of the secret.
+ */
+export function splitManagedDomains(passwords: Record<string, string>): {
+  domains: string[];
+  ignored: string[];
+} {
+  const domains: string[] = [];
+  const ignored: string[] = [];
+  for (const key of Object.keys(passwords)) {
+    if (isApexDomain(key)) domains.push(key);
+    else ignored.push(key);
+  }
+  return { domains, ignored };
 }
 
 /**
