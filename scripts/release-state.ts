@@ -15,13 +15,27 @@
  * That is how @celilo/cli 0.16.0, @celilo/e2e 0.10.3 and
  * @celilo/mcp-dev-server 0.2.3 all sat merged-but-unpublished with nothing red.
  *
- * The contract is "does npm match main?", so that is what we ask. Publishing is
- * no longer a race you have to win by dispatching inside a gap between merges.
+ * Publishing is no longer a race you have to win by dispatching inside a gap
+ * between merges.
+ *
+ * "Does npm match main?" was the fix for that, and was ITSELF still a proxy.
+ * celilo publishes to TWO surfaces — npm and the celilo module registry — and
+ * `should_publish` gates a single step that ships both. Asking only about npm
+ * made a module-only change unpublishable in principle: `modules/*` are not npm
+ * workspace members, so no module at any version could make `stranded`
+ * non-empty. The step was skipped and the run reported success (celilo#649) —
+ * the same merged-but-unpublished outcome as before, and permanent rather than
+ * a race, since no dispatch timing could make it fire.
+ *
+ * So the question asked here is the actual contract: does EVERY published
+ * surface match main?
  */
 
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { parse as parseYaml } from 'yaml';
+import { DEFAULT_REGISTRY } from '../apps/celilo/src/registry/client';
 import { type WorkspacePackage, publishableSet, readWorkspace } from './workspace-graph';
 
 const REPO_ROOT = resolve(import.meta.dir, '..');
@@ -29,22 +43,39 @@ const REPO_ROOT = resolve(import.meta.dir, '..');
 export interface ReleaseState {
   shouldPublish: boolean;
   shouldVersion: boolean;
-  /** Packages whose workspace version is absent from the registry. */
+  /** npm packages whose workspace version is absent from the registry. */
   stranded: string[];
+  /** Modules whose manifest version is absent from the celilo registry. */
+  strandedModules: string[];
   pendingChangesets: number;
 }
 
 /**
- * The whole fix, and deliberately trivial: two independent questions, two
- * independent answers. Pure so it can be tested without a network or a
- * checkout — the old logic was untestable inline YAML, which is a large part
- * of why it was never watched to fail.
+ * Two independent questions, two independent answers — now across BOTH
+ * published surfaces.
+ *
+ * `shouldPublish` gates one workflow step that ships npm packages AND modules,
+ * so asking only about npm made a module-only change unpublishable in
+ * principle: `modules/*` are not npm workspace members, so no module at any
+ * version could make `stranded` non-empty, `should_publish` stayed false, and
+ * the step was skipped while the run reported success (celilo#649).
+ *
+ * That is #543/#544 one surface over. The contract was never "does npm match
+ * main" — that was itself a proxy. It is "does every published surface match
+ * main", and there are two.
+ *
+ * Pure so it can be tested without a network or a checkout.
  */
-export function decideReleaseState(stranded: string[], pendingChangesets: number): ReleaseState {
+export function decideReleaseState(
+  stranded: string[],
+  strandedModules: string[],
+  pendingChangesets: number,
+): ReleaseState {
   return {
-    shouldPublish: stranded.length > 0,
+    shouldPublish: stranded.length > 0 || strandedModules.length > 0,
     shouldVersion: pendingChangesets > 0,
     stranded,
+    strandedModules,
     pendingChangesets,
   };
 }
@@ -84,6 +115,92 @@ export function findStranded(
   return pkgs.filter((p) => !isPublished(p.name, p.version)).map((p) => `${p.name}@${p.version}`);
 }
 
+/** A module as `main` declares it: registry name + the version to ship. */
+export interface ModuleRelease {
+  name: string;
+  version: string;
+}
+
+/**
+ * Every module `main` would publish, read from `modules/<id>/manifest.yml`.
+ * Mirrors `publishableSet` for the npm half: a directory without a manifest is
+ * not a module, and `archive/` is explicitly not publishable.
+ */
+export function listPublishableModules(modulesRoot: string): ModuleRelease[] {
+  if (!existsSync(modulesRoot)) return [];
+  const out: ModuleRelease[] = [];
+  for (const dir of readdirSync(modulesRoot)) {
+    if (dir === 'archive') continue;
+    const manifestPath = join(modulesRoot, dir, 'manifest.yml');
+    if (!existsSync(manifestPath)) continue;
+    const manifest = parseYaml(readFileSync(manifestPath, 'utf-8')) as {
+      id?: string;
+      version?: string;
+    };
+    if (!manifest?.id || !manifest?.version) continue;
+    out.push({ name: manifest.id, version: manifest.version });
+  }
+  return out;
+}
+
+/**
+ * Strip the registry's auto-assigned build revision.
+ *
+ * A manifest declares `0.2.0`; the registry stores `0.2.0+1`, `0.2.0+2`, … as
+ * the packager re-cuts the same content version. Comparing the raw strings
+ * would report every published module as stranded forever, which would make
+ * every release run publish everything — the opposite failure to celilo#649 and
+ * just as wrong.
+ */
+export function baseVersion(vers: string): string {
+  return vers.split('+')[0] ?? vers;
+}
+
+/** Ask the celilo registry's sparse index which versions of a module exist. */
+async function fetchModuleIndex(name: string): Promise<string[]> {
+  const base = (process.env.CELILO_REGISTRY_URL ?? DEFAULT_REGISTRY).replace(/\/+$/, '');
+  // Sparse-index layout mirrors registry/client.ts's sparseIndexPath().
+  const path =
+    name.length === 1
+      ? `${base}/index/1/${name}`
+      : name.length === 2
+        ? `${base}/index/2/${name}`
+        : name.length === 3
+          ? `${base}/index/3/${name.slice(0, 2)}/${name}`
+          : `${base}/index/${name.slice(0, 2)}/${name.slice(2, 4)}/${name}`;
+
+  const resp = await fetch(path, { signal: AbortSignal.timeout(15_000) });
+  if (resp.status === 404) return [];
+  if (!resp.ok) throw new Error(`Registry index error for ${name}: HTTP ${resp.status}`);
+  return (await resp.text())
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as { vers: string; yanked?: boolean })
+    .filter((e) => !e.yanked)
+    .map((e) => e.vers);
+}
+
+/**
+ * Modules whose manifest version is absent from the celilo registry.
+ *
+ * A registry lookup that ERRORS must not be read as "published" — that would
+ * silently skip the publish on any transient network fault, which is the exact
+ * class of quiet non-delivery celilo#649 is about. So failures propagate and
+ * fail the release run loudly instead.
+ */
+export async function findStrandedModules(
+  modules: ModuleRelease[],
+  fetchIndex: (name: string) => Promise<string[]> = fetchModuleIndex,
+): Promise<string[]> {
+  const out: string[] = [];
+  for (const m of modules) {
+    const published = await fetchIndex(m.name);
+    const has = published.some((v) => baseVersion(v) === baseVersion(m.version));
+    if (!has) out.push(`${m.name}@${m.version}`);
+  }
+  return out;
+}
+
 /**
  * The version the fleet should be DELIVERED, read here and nowhere else.
  *
@@ -111,17 +228,33 @@ function deliveryVersion(): string {
   return pkg.version;
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const pkgs = publishableSet(readWorkspace(REPO_ROOT));
   const stranded = findStranded(pkgs);
-  const state = decideReleaseState(stranded, countPendingChangesets(join(REPO_ROOT, '.changeset')));
+  const strandedModules = await findStrandedModules(
+    listPublishableModules(join(REPO_ROOT, 'modules')),
+  );
+  const state = decideReleaseState(
+    stranded,
+    strandedModules,
+    countPendingChangesets(join(REPO_ROOT, '.changeset')),
+  );
   const deliverVersion = deliveryVersion();
 
   if (state.stranded.length > 0) {
-    process.stdout.write(`unpublished in main (${state.stranded.length}): will PUBLISH\n`);
+    process.stdout.write(`unpublished on npm (${state.stranded.length}): will PUBLISH\n`);
     for (const s of state.stranded) process.stdout.write(`  ${s}\n`);
   } else {
-    process.stdout.write('npm matches main — nothing to publish\n');
+    process.stdout.write('npm matches main — nothing to publish there\n');
+  }
+
+  if (state.strandedModules.length > 0) {
+    process.stdout.write(
+      `unpublished in the celilo registry (${state.strandedModules.length}): will PUBLISH\n`,
+    );
+    for (const s of state.strandedModules) process.stdout.write(`  ${s}\n`);
+  } else {
+    process.stdout.write('celilo registry matches main — no modules to publish\n');
   }
   process.stdout.write(
     state.pendingChangesets > 0
@@ -134,9 +267,10 @@ function main(): void {
   const out = process.env.GITHUB_OUTPUT;
   if (out) {
     appendFileSync(out, `should_publish=${state.shouldPublish}\n`);
+    appendFileSync(out, `stranded_modules=${state.strandedModules.length}\n`);
     appendFileSync(out, `should_version=${state.shouldVersion}\n`);
     appendFileSync(out, `deliver_version=${deliverVersion}\n`);
   }
 }
 
-if (import.meta.main) main();
+if (import.meta.main) await main();
