@@ -47,15 +47,16 @@ describe('buildDdnsUpdateUrl', () => {
     expect(u.searchParams.has('ip')).toBe(false);
   });
 
-  test('includes ip param only when provided', () => {
+  test('never carries an address, whatever the caller wanted', () => {
+    // The URL builder is the last place an address could enter the wire.
+    // celilo#626 is what one does once it is in the ledger and replayed.
     const url = buildDdnsUpdateUrl({
       endpoint: 'https://ddns.example.com/update',
       host: 'www',
       domain: 'x.com',
       password: 'p',
-      ip: '1.2.3.4',
     });
-    expect(new URL(url).searchParams.get('ip')).toBe('1.2.3.4');
+    expect(new URL(url).searchParams.has('ip')).toBe(false);
   });
 });
 
@@ -154,13 +155,15 @@ describe('createNamecheapRegistrar.registerHost', () => {
       logger: createSilentLogger(),
     });
 
-    const result = await cap.registerHost({ fqdn: 'www.iamtheinternet.org', ip: '203.0.113.7' });
+    const result = await cap.registerHost({ fqdn: 'www.iamtheinternet.org' });
     expect(result.success).toBe(true);
+    // The address in the result is the one the REGISTRAR detected and reports
+    // back; nothing stores it, and nothing asked for it.
     expect(result.outputs.registered_ip).toBe('203.0.113.7');
     expect(calls[0].url).toContain('host=www');
     expect(calls[0].url).toContain('domain=iamtheinternet.org');
     expect(calls[0].url).toContain('password=pw1');
-    expect(calls[0].url).toContain('ip=203.0.113.7');
+    expect(calls[0].url).not.toContain('ip=');
   });
 
   test('FQDN under domains[1] uses the per-domain password', async () => {
@@ -272,7 +275,7 @@ describe('createNamecheapRegistrar.registerHost', () => {
     expect(result.error).toContain('127.0.0.1');
   });
 
-  test('falls back to auto-detected IP when ip param not provided', async () => {
+  test('the published address is always the registrar-detected source IP', async () => {
     const { fetch, calls } = createMockFetcher([
       {
         match: 'ddns.test/update',

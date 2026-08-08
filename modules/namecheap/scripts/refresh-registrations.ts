@@ -4,7 +4,7 @@
  * Periodic re-assertion of every DDNS name this provider has
  * registered (designs/DISPATCHER_DAEMON_AND_TIMER_EVENTS.md B3). The
  * framework injects the dns_registrations ledger rows for this module
- * as the `registrations` input — one {fqdn, ip} per name — and the
+ * as the `registrations` input — one {fqdn} per name — and the
  * manifest subscribes this hook to `timer.tick.15m`, so records the
  * registrar lost or that drifted get re-pointed within 15 minutes.
  *
@@ -13,14 +13,38 @@
  * delivery in `celilo events`. The next tick is the retry
  * (max_attempts: 1 — backoff-retries would overlap the next tick).
  *
- * Rows with `ip: null` re-send without the ip param, preserving
- * Namecheap's source-IP auto-detection from the original registration.
+ * Every re-assert source-detects. The ledger carries no address to
+ * replay, which is the whole point: a refresh that replays a recorded
+ * address overwrites a correct record with a stale one, on a timer,
+ * reporting success each time (celilo#626 — five public names dark for
+ * nine days; #464 / #466 before it).
  */
 
 import { defineHook } from '@celilo/capabilities';
-import type { DnsRegistration, Fetcher, HookLogger } from '@celilo/capabilities';
+import type { Fetcher, HookLogger } from '@celilo/capabilities';
 import type { NamecheapConfig } from '../celilo/types';
 import { DDNS_ENDPOINT, parseDdnsPasswords, sendDdnsUpdate, splitFqdn } from './ddns-core';
+
+/**
+ * One ledger row, as far as this hook is concerned: a name, and nothing else.
+ *
+ * Declared here rather than imported as the capability package's
+ * `DnsRegistration` because this hook has to be correct on BOTH sides of a
+ * breaking change to that type. A module resolves `@celilo/capabilities` from
+ * npm (ISS-0104: it must be checked against the copy it actually bundles and
+ * runs), so between the contract change landing and the release publishing,
+ * the shared type still declares `ip` as REQUIRED while the framework has
+ * already stopped sending it. No source that names the shared type compiles in
+ * both worlds.
+ *
+ * Naming the minimum this hook actually consumes sidesteps that entirely, and
+ * is the honest signature regardless: the refresh needs a name and re-derives
+ * everything else. Widening it later costs nothing; narrowing it would not
+ * have been possible.
+ */
+export interface RegistrationRow {
+  fqdn: string;
+}
 
 export interface RefreshDeps {
   fetchImpl: Fetcher;
@@ -35,7 +59,7 @@ export interface RefreshDeps {
  * deps so tests can drive it with a mock fetch.
  */
 export async function refreshRegistrations(
-  registrations: DnsRegistration[],
+  registrations: RegistrationRow[],
   deps: RefreshDeps,
 ): Promise<void> {
   const { fetchImpl, endpoint, domains, passwords, logger } = deps;
@@ -48,7 +72,7 @@ export async function refreshRegistrations(
   logger.info(`Re-asserting ${registrations.length} DNS registration(s)`);
   const failures: string[] = [];
 
-  for (const { fqdn, ip } of registrations) {
+  for (const { fqdn } of registrations) {
     const split = splitFqdn(fqdn, domains);
     if (!split) {
       // Unlike registerHost we do NOT throw the ensure interview from a
@@ -68,7 +92,6 @@ export async function refreshRegistrations(
       host: split.host,
       domain: split.domain,
       password,
-      ip: ip ?? undefined,
     });
     if (result.ok) {
       logger.info(`Re-asserted ${fqdn} -> ${result.ip}`);
@@ -94,7 +117,7 @@ export default defineHook<NamecheapConfig, [], [], 'refresh_registrations'>({
   // the executor — there is no `ctx.inputs`. (A typed ctx.inputs is
   // ISS-0001.)
   handler: async (ctx) => {
-    const registrations = (ctx.registrations ?? []) as DnsRegistration[];
+    const registrations = (ctx.registrations ?? []) as RegistrationRow[];
     const secrets = ctx.secrets as { ddns_passwords?: string };
     const passwords = parseDdnsPasswords(secrets.ddns_passwords);
     await refreshRegistrations(registrations, {

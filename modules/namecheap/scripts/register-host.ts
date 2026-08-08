@@ -31,7 +31,7 @@ export function createNamecheapRegistrar(deps: CreateNamecheapDeps): DnsRegistra
   return {
     async registerHost(request): Promise<HookResult> {
       const startTime = Date.now();
-      const { fqdn, ip } = request;
+      const { fqdn } = request;
 
       if (!fqdn) {
         return {
@@ -68,10 +68,9 @@ export function createNamecheapRegistrar(deps: CreateNamecheapDeps): DnsRegistra
         });
       }
 
-      const target = ip ? ip : 'auto-detected';
-      logger.info(`Registering ${fqdn} -> ${target}`);
+      logger.info(`Registering ${fqdn} -> (source-detected)`);
 
-      const result = await sendDdnsUpdate({ fetchImpl, endpoint, host, domain, password, ip });
+      const result = await sendDdnsUpdate({ fetchImpl, endpoint, host, domain, password });
 
       if (!result.ok) {
         let errorMsg = `Dynamic DNS update failed: ${result.error}`;

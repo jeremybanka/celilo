@@ -30,18 +30,22 @@ export function parseDdnsResponse(xml: string): DdnsXmlResponse {
   };
 }
 
+/**
+ * Build the DDNS update URL. No `ip` parameter is ever sent: Namecheap
+ * publishes the source address of the update itself, which is the address
+ * the internet must dial and is re-derived on every assert. Supplying one
+ * is what froze five public names in celilo#626.
+ */
 export function buildDdnsUpdateUrl(opts: {
   endpoint: string;
   host: string;
   domain: string;
   password: string;
-  ip?: string;
 }): string {
   const url = new URL(opts.endpoint);
   url.searchParams.set('host', opts.host);
   url.searchParams.set('domain', opts.domain);
   url.searchParams.set('password', opts.password);
-  if (opts.ip) url.searchParams.set('ip', opts.ip);
   return url.toString();
 }
 
@@ -122,7 +126,6 @@ export async function sendDdnsUpdate(opts: {
   host: string;
   domain: string;
   password: string;
-  ip?: string;
   /** Override the per-request bound (tests). */
   timeoutMs?: number;
 }): Promise<DdnsUpdateResult> {
