@@ -1,0 +1,7 @@
+{
+  "name": "axon-celilo-hooks",
+  "private": true,
+  "dependencies": {
+    "@celilo/capabilities": "^1.0.0"
+  }
+}
