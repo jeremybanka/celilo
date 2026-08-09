@@ -60,6 +60,17 @@ export class NetworkBuilder {
   }
 
   /**
+   * Make the `fw-isp` simulator stand in for an Axon Networks Q1000K rather
+   * than the default GreenWave C4000XG. The two speak an identical CGI
+   * protocol; only the TR-181 vendor extension prefix differs, so this swaps
+   * `X_GWS_Via`/`X_LANTIQ_COM_INTERFACE` for `X_AXON_Via`/`X_AXON_INTERFACE`.
+   */
+  axonRouter(): this {
+    this.config.routerVendorPrefix = 'X_AXON_';
+    return this;
+  }
+
+  /**
    * Place the celilo management container in a given zone. Defaults to
    * `internal`; `secure-mgmt` gives celilo-mgr its own control-plane network
    * (the production topology), so a test can exercise celilo reaching and

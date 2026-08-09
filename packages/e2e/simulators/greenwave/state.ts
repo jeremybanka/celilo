@@ -9,6 +9,25 @@ const PUBLIC_IP = process.env.ROUTER_PUBLIC_IP || '100.100.0.100';
 // The network interface facing the ISP (isp-external network)
 const EXTERNAL_INTERFACE = process.env.EXTERNAL_INTERFACE || 'eth1';
 
+/**
+ * Vendor extension prefix for TR-181 parameters.
+ *
+ * This simulator stands in for two real devices that speak an identical CGI
+ * protocol and differ only here: the GreenWave C4000XG (`X_GWS_Via`, plus the
+ * Lantiq-chipset `X_LANTIQ_COM_INTERFACE`) and the Axon Networks Q1000K, which
+ * folds both into `X_AXON_`. Defaults to the GreenWave spelling so the existing
+ * greenwave suite is byte-for-byte unaffected.
+ */
+const VENDOR_PREFIX = process.env.ROUTER_VENDOR_PREFIX || 'X_GWS_';
+const PARAM_VIA = `${VENDOR_PREFIX}Via`;
+
+/**
+ * The C4000XG named the interface selector after the chipset vendor rather than
+ * the device vendor, so it does NOT follow the prefix. Axon firmware does.
+ */
+const PARAM_INTERFACE =
+  VENDOR_PREFIX === 'X_GWS_' ? 'X_LANTIQ_COM_INTERFACE' : `${VENDOR_PREFIX}INTERFACE`;
+
 const sessions = new Map<string, Session>();
 const portMappings: PortMapping[] = [];
 let nextIndex = 1;
@@ -72,7 +91,7 @@ export function addPortMapping(params: Record<string, string>): CgiObject[] {
     enable: params.Enable || '1',
     description: params.Description || '',
     protocol: params.Protocol || 'TCP',
-    via: params.X_GWS_Via || 'UI',
+    via: params[PARAM_VIA] || 'UI',
     remoteHost: params.RemoteHost || '',
   };
 
@@ -200,9 +219,9 @@ function mappingToParams(pm: PortMapping): CgiParam[] {
     { ParamName: 'Enable', ParamValue: pm.enable },
     { ParamName: 'Description', ParamValue: pm.description },
     { ParamName: 'Protocol', ParamValue: pm.protocol },
-    { ParamName: 'X_GWS_Via', ParamValue: pm.via },
+    { ParamName: PARAM_VIA, ParamValue: pm.via },
     { ParamName: 'RemoteHost', ParamValue: pm.remoteHost },
-    { ParamName: 'X_LANTIQ_COM_INTERFACE', ParamValue: 'wan' },
+    { ParamName: PARAM_INTERFACE, ParamValue: 'wan' },
     { ParamName: 'AllInterfaces', ParamValue: '0' },
   ];
 }
