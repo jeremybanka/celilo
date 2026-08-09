@@ -203,10 +203,17 @@ describe('applyRenderedConfig', () => {
     expect(cmd).toContain('CELILO_VALIDATE_FAILED');
   });
 
-  test('retains the replaced file as .celilo-prev instead of deleting the backup', () => {
+  test('.celilo-prev is a copy of the render just applied, NOT the file it replaced', () => {
     // The durable "what celilo last rendered" record a whole-file converge needs
-    // to tell a removal it authored from one it cannot explain (D6). Deleting it
-    // — the old `rm -f <bak>` — leaves that diff with no baseline.
+    // to tell a removal it authored from one it cannot explain (D6).
+    //
+    // Retaining the REPLACED file (the old `mv <bak> <prev>`) left this record a
+    // generation stale: a rule authored by render N is absent from it at render
+    // N+1, so withdrawing that rule reads as foreign state and the converge
+    // refuses. Deploy-then-uninstall hit it every time — `unexposeService`
+    // swallowed the refusal and the DNAT stayed open. caddy-uninstall stage 2
+    // caught it; the previous version of THIS test did not, because it only
+    // asserted `.celilo-prev` was mentioned somewhere, which both shapes satisfy.
     const mock = createMockRunner([
       { match: /^ssh /, result: { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '' } },
     ]);
@@ -219,8 +226,14 @@ describe('applyRenderedConfig', () => {
       runner: mock.run,
     });
     const cmd = mock.calls[0].cmd;
-    expect(cmd).toContain('/etc/iptables/rules.v4.celilo-prev');
-    expect(cmd).not.toMatch(/rm -f [^\n]*celilo-bak'?\n/);
+    // prev is produced FROM the target path — i.e. the content just validated
+    // and applied — so `persisted` and `previous` agree whenever celilo wrote
+    // the file, and diverge exactly when something else did.
+    // Paths are shell-escaped inside the ssh argument, so match the line shape
+    // rather than the quoting: a `cp -a` from the target path to `.celilo-prev`.
+    expect(cmd).toMatch(/cp -a [^\n]*rules\.v4[^\n]*rules\.v4\.celilo-prev/);
+    // and never from the backup, which is the stale-by-one shape.
+    expect(cmd).not.toMatch(/mv[^\n]*celilo-bak[^\n]*celilo-prev/);
   });
 
   test('surfaces a validate failure as ok:false (config not activated)', () => {
