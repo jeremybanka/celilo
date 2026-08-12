@@ -137,12 +137,16 @@ describe('wireguard admin VPN', () => {
     // No `$N` field references: `net.exec` wraps the command in a host shell,
     // which expands `$4` to empty BEFORE the container sees it — an awk field
     // reference silently becomes `{print }`. `grep -oE` needs no positional.
+    // `grep -oF`, not `-oE`: a fixed-string match needs no dot escaping at all.
+    // The escaped-regex version of this line is what the renumber broke, and the
+    // first repair got the escaping wrong a second time (`\\.` reaches the shell
+    // as a literal backslash, matching nothing). There is nothing here that
+    // needs a regex.
     const expectedWanIp = externalWanIp();
-    const wanPattern = expectedWanIp.replace(/\./g, '\\\\.');
     const externalIp = (
       await net.exec(
         'fw-main',
-        `ip -4 -o addr show scope global | grep -oE '${wanPattern}' | head -1`,
+        `ip -4 -o addr show scope global | grep -oF '${expectedWanIp}' | head -1`,
       )
     ).stdout.trim();
     expect(externalIp).toBe(expectedWanIp);
