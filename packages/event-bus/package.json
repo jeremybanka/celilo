@@ -1,6 +1,6 @@
 {
   "name": "@celilo/event-bus",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "SQLite-backed pub/sub for single-host systems. Persistent event log, subprocess or in-process handlers, query/reply, typed event registry. Bun-first.",
   "type": "module",
   "main": "./src/index.ts",
