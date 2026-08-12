@@ -36,7 +36,7 @@ describe('checkRenderedSet — a correct rendered set is silent', () => {
     expect(
       check({
         ...HEALTHY,
-        externalIface: { name: 'eth0', ip: '100.100.0.100' },
+        externalIface: { name: 'eth0', ip: '203.0.113.100' },
         egressIface: 'eth0',
       }),
     ).toEqual([]);

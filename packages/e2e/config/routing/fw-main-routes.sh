@@ -14,17 +14,17 @@ iptables -P FORWARD ACCEPT
 # Routing + egress NAT — depends on topology (detected by the presence of an
 # isp-external interface).
 ip route del default 2>/dev/null || true
-if ip -o addr show | grep -q '100.100.0'; then
+if ip -o addr show | grep -q '203.0.113'; then
   # Direct-internet: fw-main has its own external (WAN) interface.
-  ip route add default via 100.100.0.101
+  ip route add default via 203.0.113.101
   # Egress NAT SCOPED to the external/WAN interface (the one with the public
-  # 100.100.0.x address) — NOT a blanket MASQUERADE (ISS-0156). Scoping to the WAN
+  # 203.0.113.x address) — NOT a blanket MASQUERADE (ISS-0156). Scoping to the WAN
   # means inter-zone traffic (protected↔protected, protected↔internal) keeps its
   # source, so the dmz-resident resolver sees each client's real zone for
   # source-based DNS views. This boot-time rule is what target machines need for
   # egress/DNS BEFORE any module deploys; celilo's iptables module applies the
   # same WAN-scoped MASQUERADE on deploy (idempotent — the production code path).
-  EXT_IFACE=$(ip -o addr show | awk '/100\.100\.0\./{print $2; exit}')
+  EXT_IFACE=$(ip -o addr show | awk '/203\.0\.113\./{print $2; exit}')
   iptables -t nat -A POSTROUTING -o "$EXT_IFACE" -j MASQUERADE
 else
   # Two-layer: no external interface on fw-main; it routes outbound to the
@@ -53,7 +53,7 @@ else
 fi
 
 # DNS
-echo "nameserver 100.100.0.1" > /etc/resolv.conf
+echo "nameserver 203.0.113.1" > /etc/resolv.conf
 
 echo "fw-main ready"
 sleep infinity

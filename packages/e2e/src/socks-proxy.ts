@@ -44,7 +44,7 @@ export interface SocksProxyHandle {
  * Why custom: an off-the-shelf SOCKS5 image (e.g. serjs/go-socks5-proxy)
  * starts fine on the test network but can't actually route to anything.
  * Docker's IPAM-default gateway points at an IP with no listener (e.g.
- * 100.100.0.250 on isp-external), and docker rewrites resolv.conf to
+ * 203.0.113.250 on isp-external), and docker rewrites resolv.conf to
  * its embedded resolver, which can't cleanly forward to the simulated
  * network's DNS. The custom image's entrypoint replaces both.
  */
@@ -61,7 +61,7 @@ interface VantageConfig {
 const VANTAGE_CONFIGS: Record<SocksProxyVantage, VantageConfig> = {
   'isp-external': {
     network: 'isp-external',
-    ip: '100.100.0.150',
+    ip: '203.0.113.150',
   },
   internal: {
     network: 'internal',

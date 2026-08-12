@@ -16,7 +16,7 @@ describe('caddy with direct internet (fw-main on isp-external)', () => {
       .observe('publicInternet')
       .start();
 
-    // In direct-internet topology, fw-main is on isp-external (100.100.0.100)
+    // In direct-internet topology, fw-main is on isp-external (203.0.113.100)
     // No fw-isp exists — fw-main handles external routing directly
     // Honest model: the firewall provides the dmz zone before any dmz
     // service is placed.

@@ -8,12 +8,12 @@
  * e.g. "www.<domain> resolved from internalDevice must NOT be a segmented-zone
  * container IP" — the ISS-0101 / ISS-0111 bug class.
  *
- * Classification uses `ZONE_SUBNETS` (exact) + a reserved-range check — deliberately
- * NOT a blanket RFC-1918/CGNAT ban: the sim's "public" IP is a CGNAT stand-in
- * (100.100.0.100), so in this topology the RFC-1918 zones under
- * `SIM_PRIVATE_SUPERNET` are *zones* and 100.x is *public*. (A real deployment
- * would additionally treat RFC-1918 + RFC-6598 as non-public; that's the
- * caller's policy, layered on top of this primitive.)
+ * Classification uses `ZONE_SUBNETS` (exact) + a reserved-range check. RFC-1918 is
+ * deliberately absent from the reserved list: in this topology those ranges are the
+ * managed zones. RFC-6598 (CGNAT) used to be absent too, because the sim's "public"
+ * edge was a CGNAT stand-in — that exemption is gone with the renumber to TEST-NET-3
+ * (RFC 5737), and a carrier address is now correctly non-public here as it is in
+ * `@celilo/capabilities`.
  */
 
 import { ZONE_SUBNETS, type Zone } from './types';
@@ -33,11 +33,16 @@ export const SEGMENTED_ZONES: readonly Zone[] = ['dmz', 'app', 'secure'];
 
 /**
  * Special-use IPv4 ranges that must never be a real service address (nor appear in
- * any DNS answer). RFC-1918 and RFC-6598 (CGNAT) are intentionally absent — in this
- * topology the former are the managed zones and the latter is the public stand-in.
+ * any DNS answer). RFC-1918 is intentionally absent — in this topology those ranges
+ * are the managed zones.
+ *
+ * The `internet-external` network still numbers its public simulators out of
+ * `100.64.0.0/24`; nothing classifies those addresses, and renumbering that network
+ * is not part of this change.
  */
 const RESERVED: ReadonlyArray<{ cidr: string; label: string }> = [
   { cidr: '0.0.0.0/8', label: 'unspecified/this-host (incl. the 0.0.0.0 sentinel)' },
+  { cidr: '100.64.0.0/10', label: 'carrier-grade NAT (RFC 6598)' },
   { cidr: '127.0.0.0/8', label: 'loopback' },
   { cidr: '169.254.0.0/16', label: 'link-local (RFC 3927)' },
   { cidr: '224.0.0.0/4', label: 'multicast' },

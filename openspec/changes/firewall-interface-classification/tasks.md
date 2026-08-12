@@ -2,10 +2,10 @@
 
 ## 1. The simulator's public edge (D7)
 
-- [ ] 1.1 Renumber `isp-external` from `100.100.0.0/24` → `203.0.113.0/24` (TEST-NET-3): `externalWanIp()`, `externalWanSubnet()`, `docker-compose-generator.ts`, `config/routing/*.sh`, the DNS zone templates, and the observer's public resolver
-- [ ] 1.2 Delete the CGNAT carve-out in `packages/e2e/src/zone-classifier.ts` — it documented the exemption this renumber removes
-- [ ] 1.3 `cele2e build-infra` **is required** — `packages/e2e/config/` changes. Say so in the PR body
-- [ ] 1.4 Grep for stragglers; the literal appears in ~44 files, most of them prose and fixtures
+- [x] 1.1 Renumber `isp-external` from `100.100.0.0/24` → `203.0.113.0/24` (TEST-NET-3): `externalWanIp()`, `externalWanSubnet()`, `docker-compose-generator.ts`, `config/routing/*.sh`, the DNS zone templates, and the observer's public resolver
+- [x] 1.2 Delete the CGNAT carve-out in `packages/e2e/src/zone-classifier.ts` — it documented the exemption this renumber removes
+- [x] 1.3 `cele2e build-infra` **is required** — `packages/e2e/config/` changes. Say so in the PR body
+- [x] 1.4 Grep for stragglers; the literal appears in ~44 files, most of them prose and fixtures
 - [ ] 1.5 `cele2e run --all` — the addresses are load-bearing across the whole suite, so a targeted run is not enough here
 
 ## 2. Make the suite cover the production shape (D9)

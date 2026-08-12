@@ -105,11 +105,11 @@ belt-and-suspenders.
 **What.** Current zone:
 
 ```
-caddy       IN A    100.100.0.100
-www         IN A    100.100.0.100
-deathstar   IN A    100.100.0.100
-auth        IN A    100.100.0.100
-registry    IN A    100.100.0.100
+caddy       IN A    203.0.113.100
+www         IN A    203.0.113.100
+deathstar   IN A    203.0.113.100
+auth        IN A    203.0.113.100
+registry    IN A    203.0.113.100
 test        IN A    0.0.0.0
 @           IN A    0.0.0.0
 ```

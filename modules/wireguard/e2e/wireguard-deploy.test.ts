@@ -17,7 +17,7 @@
 
 import { afterAll, describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
-import { network, progress } from '@celilo/e2e';
+import { externalWanIp, network, progress } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
 const VPN_SUBNET = '10.255.255.0/24';
@@ -125,16 +125,22 @@ describe('wireguard admin VPN', () => {
   // 7.3 — REAL SIGNAL. Dial the tunnel from the public internet and reach a
   // service in a segmented zone. A rule string is not evidence; a packet is.
   test('a public-internet client dials in and reaches a dmz host over the tunnel', async () => {
+    // The WAN address comes from the topology constant, not a literal: this
+    // grep hardcoded the old `100.100.` prefix and the renumber to TEST-NET-3
+    // left it behind, so it matched nothing and the endpoint became empty.
+    //
     // No `$N` field references: `net.exec` wraps the command in a host shell,
     // which expands `$4` to empty BEFORE the container sees it — an awk field
     // reference silently becomes `{print }`. `grep -oE` needs no positional.
+    const expectedWanIp = externalWanIp();
+    const wanPattern = expectedWanIp.replace(/\./g, '\\\\.');
     const externalIp = (
       await net.exec(
         'fw-main',
-        "ip -4 -o addr show scope global | grep -oE '100\\.100\\.[0-9]+\\.[0-9]+' | head -1",
+        `ip -4 -o addr show scope global | grep -oE '${wanPattern}' | head -1`,
       )
     ).stdout.trim();
-    expect(externalIp).toMatch(/^100\.100\.\d+\.\d+$/);
+    expect(externalIp).toBe(expectedWanIp);
 
     const conf = [
       '[Interface]',

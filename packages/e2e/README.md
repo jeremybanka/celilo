@@ -20,7 +20,7 @@ The network consists of 7 Docker bridge networks simulating a realistic home lab
 | **dmz** | 10.226.10.0/24 | Public-facing services |
 | **app** | 10.226.20.0/24 | Internal applications |
 | **secure** | 10.226.30.0/24 | Sensitive services |
-| **isp-external** | 100.100.0.0/24 | ISP network (between home and internet) |
+| **isp-external** | 203.0.113.0/24 | ISP network (between home and internet) |
 | **internet-external** | 100.64.0.0/24 | Simulated internet (DNS, ACME, etc.) |
 | **real-internet** | 172.30.0.0/24 | Bridge to actual internet (for apt, pip, etc.) |
 
@@ -43,9 +43,9 @@ Don't hardcode an octet: use `zoneIp(zone, host)` / `ZONE_SUBNETS` / `ZONE_GATEW
 |---------|------|----------|-----|
 | **management** | Celilo CLI, Ansible, SSH | internal | 10.226.1.100 |
 | **fw-main** | iptables firewall (managed by Celilo) | internal, dmz, app, secure | 10.226.1.254, 10.226.10.1, 10.226.20.1, 10.226.30.1 |
-| **fw-isp** | Greenwave router simulator | internal, isp-external | 10.226.1.1, 100.100.0.100 |
-| **fw-ext** | Edge router + transparent HTTPS proxy (Squid) | isp-external, internet-external, real-internet | 100.100.0.101, 100.64.0.1, 172.30.0.5 |
-| **comcast-resolver** | Unbound recursive DNS resolver | isp-external, real-internet | 100.100.0.1, 172.30.0.4 |
+| **fw-isp** | Greenwave router simulator | internal, isp-external | 10.226.1.1, 203.0.113.100 |
+| **fw-ext** | Edge router + transparent HTTPS proxy (Squid) | isp-external, internet-external, real-internet | 203.0.113.101, 100.64.0.1, 172.30.0.5 |
+| **comcast-resolver** | Unbound recursive DNS resolver | isp-external, real-internet | 203.0.113.1, 172.30.0.4 |
 | **root-dns** | Knot authoritative DNS (root zone) | internet-external | 100.64.0.53 |
 | **tld-dns** | Knot authoritative DNS (.com, .org TLDs) | internet-external | 100.64.0.54 |
 | **namecheap-dns** | Knot DNS + DDNS API simulator | internet-external | 100.64.0.55 |
@@ -181,7 +181,7 @@ c system init --accept-defaults \
     network.internal.subnet=10.226.1.0/24 \
     primary_domain=iamtheinternet.org \
     admin.email=admin@iamtheinternet.org \
-    dns.primary=100.100.0.1 \
+    dns.primary=203.0.113.1 \
     dns.fallback=1.0.0.1,8.8.8.8
 
 # Import all modules

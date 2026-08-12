@@ -12,8 +12,8 @@ case "$VANTAGE" in
     # Residential-user view. Default route via fw-ext (.101) which DNATs
     # public-internet traffic into the dmz (caddy at 10.226.10.10). DNS via
     # comcast-resolver (.1) which walks the root → TLD → namecheap chain.
-    GATEWAY="100.100.0.101"
-    NAMESERVER="100.100.0.1"
+    GATEWAY="203.0.113.101"
+    NAMESERVER="203.0.113.1"
     ;;
   internal)
     # Operator-on-LAN view. Default route via fw-isp (.1); split-horizon

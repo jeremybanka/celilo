@@ -13,7 +13,7 @@ CADDY_IP="${CADDY_IP:-10.226.10.10}"
 # vars in docker-compose.
 DOMAINS="${DOMAINS:-iamtheinternet.org,example.net}"
 
-# Routing — reach comcast-resolver (100.100.0.1) via fw-main or fw-isp.
+# Routing — reach comcast-resolver (203.0.113.1) via fw-main or fw-isp.
 # DEFAULT_GATEWAY is set by docker-compose from the topology config.
 GATEWAY="${DEFAULT_GATEWAY:-10.226.1.254}"
 ip route del default 2>/dev/null || true
@@ -75,7 +75,7 @@ $(printf "${SPLIT_HORIZON_BLOCK}")
 
 forward-zone:
     name: "."
-    forward-addr: 100.100.0.1
+    forward-addr: 203.0.113.1
 EOF
 
 /usr/sbin/unbound -d &

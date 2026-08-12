@@ -42,7 +42,7 @@ ip route add 10.226.120.0/24 via "$FW_MAIN" 2>/dev/null || true
 # Technitium at 10.226.1.10 is authoritative for iamtheinternet.org internally,
 # resolving www/auth to Caddy's DMZ IP (10.226.10.10) rather than the public WAN IP.
 # Fall back to the simulated public resolver if Technitium is not yet up.
-printf 'nameserver %s\nnameserver 100.100.0.1\n' "${INTERNAL_RESOLVER:-10.226.1.10}" > /etc/resolv.conf
+printf 'nameserver %s\nnameserver 203.0.113.1\n' "${INTERNAL_RESOLVER:-10.226.1.10}" > /etc/resolv.conf
 
 # Fetch Pebble's runtime ACME root CA (Pebble generates a fresh root at each
 # startup, unlike the static /config/pebble/pebble-ca.crt baked in at build

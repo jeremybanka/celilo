@@ -889,7 +889,7 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
   // means the test is replacing the infra resolver with a module under test
   // (e.g., knot-unbound-internal). The bare target machine has no DNS server
   // until its module deploys, so this wait would always time out. Management
-  // can still resolve names via the fallback `nameserver 100.100.0.1` in
+  // can still resolve names via the fallback `nameserver 203.0.113.1` in
   // its resolv.conf during deploy.
   //
   // The resolver-under-test may sit in ANY zone, not just `internal`: ISS-0156
@@ -1063,7 +1063,7 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
           config.managementZone === 'secure-mgmt' || (config.secureMgmtMachines ?? []).length > 0
             ? `network.secure-mgmt.subnet=${ZONE_SUBNETS['secure-mgmt']} network.secure-mgmt.gateway=${ZONE_GATEWAYS['secure-mgmt']} `
             : ''
-        }dns.primary=100.100.0.1 \
+        }dns.primary=203.0.113.1 \
         dns.fallback=1.0.0.1,8.8.8.8`,
     );
     if (initResult.exitCode !== 0) {

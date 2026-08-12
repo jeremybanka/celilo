@@ -44,14 +44,14 @@ describe('placement faithfulness (the load-bearing invariants)', () => {
   });
 
   test('publicInternet uses only the public resolver (never the internal split-horizon view)', () => {
-    expect(OBSERVER_PLACEMENTS.publicInternet.resolvers).toEqual(['100.100.0.1']);
+    expect(OBSERVER_PLACEMENTS.publicInternet.resolvers).toEqual(['203.0.113.1']);
   });
 
   test('observerEnv serializes the routing profile for the setup script', () => {
     const env = observerEnv(OBSERVER_PLACEMENTS.internalDevice);
     expect(env.OBSERVER_INTERZONE).toBe('0');
     expect(env.OBSERVER_GATEWAY).toBe(OBSERVER_PLACEMENTS.internalDevice.gateway);
-    expect(env.OBSERVER_RESOLVERS).toContain('100.100.0.1');
+    expect(env.OBSERVER_RESOLVERS).toContain('203.0.113.1');
   });
 });
 

@@ -409,7 +409,7 @@ into a placebo.**
    NEVER serve A records pointing at private addresses
    (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`). All public
    names resolve to the customer firewall's external IP
-   (`100.100.0.100` in the typical topology); the firewall DNATs
+   (`203.0.113.100` in the typical topology); the firewall DNATs
    inbound to the right internal host. If a test's public DNS lookup
    returns an internal IP, that's a simulation bug — fix the
    simulation, not the symptom.
