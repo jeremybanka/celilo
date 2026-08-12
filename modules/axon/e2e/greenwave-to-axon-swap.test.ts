@@ -24,6 +24,7 @@ import {
   listRouterForwards,
   network,
   progress,
+  publicResolverIp,
   swapRouterDevice,
 } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
@@ -61,8 +62,12 @@ describe('greenwave → axon provider swap', () => {
 
     progress('adding machines', 'machines added');
     await net.celilo(`machine add ${greenwaveRouterIp()} --ssh-user root --earmark greenwave`);
-    await net.celilo('machine add 10.226.10.10 --ssh-user root');
-    await net.celilo('machine add 10.226.1.53 --ssh-user root');
+    // Earmark both boxes. Without this, placement is first-fit by zone and
+    // technitium (whose requires.system permits dmz) claimed the caddy machine,
+    // leaving caddy with "No suitable infrastructure in zone 'dmz'". Pinning
+    // mirrors what the greenwave line above already does.
+    await net.celilo('machine add 10.226.10.10 --ssh-user root --earmark caddy');
+    await net.celilo('machine add 10.226.1.53 --ssh-user root --earmark technitium');
 
     progress('importing modules', 'modules imported');
     await net.celilo('module import /celilo/modules/namecheap');
@@ -83,10 +88,17 @@ describe('greenwave → axon provider swap', () => {
     await net.celilo(`module config set caddy hostnames '["www.iamtheinternet.org"]'`);
     await net.celilo('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir');
     await net.celilo('module config set caddy acme_email admin@iamtheinternet.org');
+    // technitium's full required set — config AND secrets. Every one is
+    // `required: true`, and none can be answered without a TTY, so a missing
+    // one fails the deploy rather than defaulting. Values mirror
+    // modules/technitium/e2e/technitium-pipeline.test.ts, the known-good config.
+    //
+    // It has to be genuinely DEPLOYED, not merely imported: 7.9 asserts that an
+    // `optional:` consumer blocks the removal, and the guard counts only
+    // installed modules.
     await net.celilo('module config set technitium hostname dns-int');
-    // technitium's admin_password/api_token are `required: true`, and the
-    // interview cannot be answered without a TTY. Values match
-    // modules/technitium/e2e/technitium-pipeline.test.ts.
+    await net.celilo('module config set technitium domain iamtheinternet.org');
+    await net.celilo(`module config set technitium upstream_dns ${publicResolverIp()}`);
     await net.celilo('module secret set technitium admin_password technitium-admin-pass');
     await net.celilo('module secret set technitium api_token test-api-token');
 
