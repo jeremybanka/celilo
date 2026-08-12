@@ -169,6 +169,13 @@
       "when": 1783900000000,
       "tag": "0023_public_dns_evidence",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1784000000000,
+      "tag": "0024_module_pause",
+      "breakpoints": true
     }
   ]
 }

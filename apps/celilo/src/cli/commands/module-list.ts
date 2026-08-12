@@ -3,6 +3,7 @@ import { type DbClient, getDb } from '../../db/client';
 import { modules, modules as modulesTable, monitors } from '../../db/schema';
 import { moduleHealthCell } from '../../services/alerting/format';
 import { loadAllLiveAlerts, summariseByModule } from '../../services/alerting/store';
+import { formatPausedDuration } from '../../services/module-pause';
 import { hasFlag } from '../parser';
 import type { CommandResult } from '../types';
 
@@ -50,7 +51,17 @@ export async function handleModuleList(
   for (const module of moduleRows) {
     const observed = health.get(module.id);
     const healthNote = observed ? `  [${observed}]` : '';
-    lines.push(`${module.id} (v${module.version}) - ${module.state}${healthNote}`);
+    // A pause suppresses the alerting that would otherwise report this module
+    // as down, so the state alone is not enough — the AGE is what separates a
+    // maintenance window from an outage nobody remembers taking (design D7).
+    const stateCell =
+      module.state === 'PAUSED'
+        ? `PAUSED (${formatPausedDuration(module.pausedAt)})`
+        : module.state;
+    lines.push(`${module.id} (v${module.version}) - ${stateCell}${healthNote}`);
+    if (module.state === 'PAUSED' && module.pauseReason) {
+      lines.push(`  Paused: ${module.pauseReason}`);
+    }
     if (module.description) {
       lines.push(`  ${module.description}`);
     }

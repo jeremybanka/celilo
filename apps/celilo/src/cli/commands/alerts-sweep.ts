@@ -21,6 +21,7 @@ import type { SuppressionTopology } from '../../services/alerting/suppression';
 import { runSweep } from '../../services/alerting/sweep-runner';
 import { getModuleSystems } from '../../services/deployed-systems';
 import { runModuleHealthCheck } from '../../services/health-runner';
+import { listPausedModules } from '../../services/module-pause';
 import type { CommandResult } from '../types';
 
 /** Grace window before a newly-fired alert may notify. */
@@ -65,6 +66,7 @@ export async function handleAlertsSweep(): Promise<CommandResult> {
     },
     loadTopology: () => loadTopology(db),
     loadDeployWindowModules: () => modulesInDeployWindow(db),
+    loadPausedModules: () => new Set(listPausedModules(db).map((m) => m.id)),
     isSuppressible: (alert) => suppressibleByMonitor.get(alert.monitorId) ?? true,
     notifyDepsFor: (alert) => buildNotifyDeps(db, alert, new Date()),
     now: () => new Date(),

@@ -10,6 +10,7 @@ import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
 import { capabilities, moduleConfigs, modules, systemConfig, systemSecrets } from '../../db/schema';
 import { type ModuleManifest, getSingularSystemSpec } from '../../manifest/schema';
+import { formatPausedDuration } from '../../services/module-pause';
 import type { CommandResult } from '../types';
 
 /**
@@ -26,10 +27,21 @@ async function determineModuleStatus(
   generatedPath: string,
   dbState: string,
 ): Promise<{
-  status: 'IMPORTED' | 'CONFIGURED' | 'GENERATED' | 'DEPLOYED' | 'VERIFIED' | 'NEEDS_UPDATE';
+  status:
+    | 'IMPORTED'
+    | 'CONFIGURED'
+    | 'GENERATED'
+    | 'DEPLOYED'
+    | 'VERIFIED'
+    | 'NEEDS_UPDATE'
+    | 'PAUSED';
   missingCount?: number;
 }> {
-  // Deployed states come directly from the DB — don't infer from filesystem
+  // Deployed states come directly from the DB — don't infer from filesystem.
+  // PAUSED is checked FIRST: a paused module still has a generated/ directory
+  // and a full config, so every derivation below it would report it as an
+  // ordinary deployed module and the pause would be invisible here.
+  if (dbState === 'PAUSED') return { status: 'PAUSED' };
   if (dbState === 'VERIFIED') return { status: 'VERIFIED' };
   if (dbState === 'INSTALLED') return { status: 'DEPLOYED' };
 
@@ -120,6 +132,9 @@ export async function handleStatus(): Promise<CommandResult> {
         );
 
         // Status icon
+        // A paused module is deliberately out of service, so it must never
+        // carry the same ✓ as a healthy one — that is exactly how a pause turns
+        // into an outage nobody notices.
         const icon =
           statusInfo.status === 'VERIFIED' ||
           statusInfo.status === 'DEPLOYED' ||
@@ -128,7 +143,14 @@ export async function handleStatus(): Promise<CommandResult> {
             : '⚠';
 
         lines.push(`  ${icon} ${module.id} (v${module.version})`);
-        lines.push(`    Status: ${statusInfo.status}`);
+        if (statusInfo.status === 'PAUSED') {
+          // State plus AGE — a pause with alerting suppressed is only safe if
+          // how long it has run is impossible to miss (design D7).
+          lines.push(`    Status: PAUSED (${formatPausedDuration(module.pausedAt)})`);
+          if (module.pauseReason) lines.push(`    Paused: ${module.pauseReason}`);
+        } else {
+          lines.push(`    Status: ${statusInfo.status}`);
+        }
 
         // Type: VPS or Container
         const zone = getSingularSystemSpec(manifest)?.zone;

@@ -50,6 +50,7 @@ describe('runSweep', () => {
       monitorDeps: monitorDeps(result, now),
       loadTopology: () => TOPOLOGY,
       loadDeployWindowModules: () => new Set(),
+      loadPausedModules: () => new Set(),
       isSuppressible: () => true,
       // No routes configured: the sweep must still run everything else.
       notifyDepsFor: () => null,
