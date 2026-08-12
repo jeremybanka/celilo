@@ -130,3 +130,13 @@ pnpm-lock.yaml
 
 # Generated at prepack from the canonical docs (see packages/mcp-dev-server/package.json#prepack).
 packages/mcp-dev-server/docs/
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key
+.beads/proxieddb/
+
+# Gas City
+.beads/*
+!.beads/identity.toml
