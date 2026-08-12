@@ -72,7 +72,8 @@ the actual result decide.
 > — rather than one call per tool.
 
 > **Migrations come free.** `celilo_apt_upgrade` upgrades the celilo packages AND
-> applies pending DB migrations, so the ISS-0100 "apt won't auto-apply" caveat does
+> applies pending DB migrations, so the celilo#169 "apt won't auto-apply" caveat (apt upgrade does not run DB
+> migrations) does
 > not apply on this path. Still confirm afterwards rather than assuming.
 
 ## Updating the celilo management system itself (celilo-mgr is APT-managed)
@@ -95,7 +96,7 @@ How it fits together (openspec/specs/apt-package-install/spec.md):
 To roll a new celilo version onto celilo-mgr (the full chain — npm alone is NOT
 enough; celilo-mgr won't see it until the .deb ships):
 1. **Publish `@celilo/cli@<v>` to npm** — `bun run publish` (see CLAUDE.md Publishing
-   Protocol; alpha during iteration). Note: `@celilo/e2e` 413s the publish (ISS-0047,
+   Protocol; alpha during iteration). Note: `@celilo/e2e` 413s the publish (keep artifacts out of the e2e npm tarball, celilo#116,
    0.20 GB) — the cli still goes up first, but the run aborts before the *module*
    publishes.
 2. **Build the .deb** for `<v>` — `bun run build:deb` (per modules/celilo-apt-repo
@@ -126,13 +127,14 @@ Refs: openspec/specs/apt-package-install/spec.md, modules/celilo-apt-repo/, apps
   `firewall`, `dns_registrar`), resolved at read time from the provider's own
   config/secrets. **Zone** — `dmz`/`app`/`secure`/`internal`. **System** — a
   container_service LXC (Proxmox, via terraform) or a machine (ansible-only).
-- **Deploy pipeline:** generate → terraform CREATE/UPDATE (the ISS-0055 guard
+- **Deploy pipeline:** generate → terraform CREATE/UPDATE (the celilo#124 guard
+  against a destructive REPLACE
   refuses destructive REPLACE) → SSH wait (fleet key) → ansible install → capability
   wiring (caddy/DNS/OIDC/firewall).
 - **Placement & IPs:** for a NEW module, node = the service's `default_target_node`;
   IP = IPAM first-free in `network.<zone>.subnet` minus exclusions. (See CLI_REFERENCE
   for how to influence both — they're operator-settable, not things to hand-edit.)
-- **Placement is sticky on redeploy (ISS-0090):** `default_target_node` governs only
+- **Placement is sticky on redeploy (redeploy targets the system's actual node, celilo#159):** `default_target_node` governs only
   *new* placement. Re-deploying an existing container reads its node from the module's
   terraform state (celilo's record of where it actually lives) and keeps it there —
   changing the service default does NOT relocate running systems. So a redeploy after
@@ -140,7 +142,7 @@ Refs: openspec/specs/apt-package-install/spec.md, modules/celilo-apt-repo/, apps
   destructive REPLACE. Relocating a module to a different node is a *deliberate*
   operation (a future `module migrate <id> --to <node>`, which does the Proxmox
   migration + reconciles state), never a side-effect of the default drifting. Also
-  (ISS-0089) `ssh_public_keys` is in the LXC `ignore_changes`, so rotating the fleet
+  (celilo#158) `ssh_public_keys` is in the LXC `ignore_changes`, so rotating the fleet
   key no longer forces a REPLACE on older deployments.
 - **Interview:** a deploy needing input emits `*.required.*` on the event bus and
   waits forever — hence the responder.
@@ -198,7 +200,7 @@ on-disk source and **say so**.
 
 **[3/7] Place + configure + preflight (~20s).** Confirm the node and tell the
 operator where it'll land — a NEW module lands on the service `default_target_node`;
-a REDEPLOY stays on the node it's already on (read from terraform state, ISS-0090),
+a REDEPLOY stays on the node it's already on (read from terraform state, redeploy targets the system's actual node, celilo#159),
 so don't be alarmed if a redeploy's node differs from the current default. Set fleet
 config
 (`module config set`; let preflight name what's actually required — don't fight
@@ -235,7 +237,7 @@ actually answering). End with plain user-facing text: succeeded/failed, module,
 node, IP, duration, next step.
 
 (To abort a run: cancelling needs root — the celilo user can't kill its own
-root-escalated deploy and there's no `celilo deploy cancel` yet (ISS-0068). Say so;
+root-escalated deploy and there's no `celilo deploy cancel` yet (deploy must be cancellable by the celilo user, celilo#137). Say so;
 don't pretend otherwise.)
 
 ---

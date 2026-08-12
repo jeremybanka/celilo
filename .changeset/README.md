@@ -14,7 +14,7 @@ ships nothing — docs / infra-only changes are fine without one.
 - **Governs:** the published npm workspace packages — `@celilo/cli`,
   `@celilo/capabilities`, `@celilo/cli-display`, `@celilo/event-bus`. On merge it
   bumps versions, writes changelogs, and publishes them to npm.
-- **Ignored:** `@celilo/e2e` (too large for npm — ISS-0047) and the private
+- **Ignored:** `@celilo/e2e` (too large for npm — keep artifacts out of the e2e npm tarball, celilo#116) and the private
   `@celilo/registry-server`.
 - **NOT its job:** celilo **modules** (caddy, forgejo, …) publish to the celilo
   registry, not npm — a separate step in the release workflow.

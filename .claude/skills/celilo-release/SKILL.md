@@ -40,7 +40,7 @@ artifacts, you land them on the fleet and prove they work.*
 publish runs, and is still the part that saves the most time. Read it first.
 Getting that decision wrong is the #1 time-waster (we once republished +
 redeployed caddy and the fix still didn't land because the change lived in a
-*bundled* dep, ISS-0104).
+*bundled* dep, modules run their bundled copy, celilo#173).
 
 A local publish path still exists as an **escape hatch** — see
 [§3 — Fallback](#3--fallback-local-publish-when-ci-cant-run). It is not the
@@ -67,9 +67,9 @@ exactly that path — no more, no less.
 | Change is in… | Reaches the fleet via… | Path |
 |---|---|---|
 | **A module's OWN script** (`modules/<m>/scripts/*.ts`, e.g. caddy `setup-network.ts`, technitium `on-system-event.ts`) | republish that module → `module update` (sweep) → `module deploy <m>` | publish-module → redeploy. **No cli / .deb.** The hook runs from celilo-mgr's refreshed module def. |
-| **`@celilo/capabilities`** (capability *implementation* — `createPublicWeb`, `generateStaticBlock`, `upload_static_assets`, firewall/idp logic) | bump+publish capabilities → **republish EVERY module that bundles it** → redeploy those modules | publish-cap → **republish-consumers** → redeploy. ⚠️ A module runs the capability code it BUNDLES (`scripts/node_modules/@celilo/capabilities`), not the main install — so republishing the module is mandatory, and the bundle must be refreshed first (ISS-0104, now gated in `module publish`). |
+| **`@celilo/capabilities`** (capability *implementation* — `createPublicWeb`, `generateStaticBlock`, `upload_static_assets`, firewall/idp logic) | bump+publish capabilities → **republish EVERY module that bundles it** → redeploy those modules | publish-cap → **republish-consumers** → redeploy. ⚠️ A module runs the capability code it BUNDLES (`scripts/node_modules/@celilo/capabilities`), not the main install — so republishing the module is mandatory, and the bundle must be refreshed first (modules run their bundled copy, celilo#173, now gated in `module publish`). |
 | **`@celilo/cli`** (`apps/celilo/src/**` — deploy pipeline, capability-loader, the dispatcher/bridge wiring) | bump+publish cli → build `.deb` → apt_publish → apt upgrade on celilo-mgr | publish-cli → **.deb → apt → apt upgrade**. Modules only if they also changed. |
-| **A DB migration** (`apps/celilo/src/db/drizzle/*`) | ships with the cli, but the apt postinst does NOT auto-apply it (ISS-0100) | after apt upgrade, **verify/apply migrations** on celilo-mgr before deploys. |
+| **A DB migration** (`apps/celilo/src/db/drizzle/*`) | ships with the cli, but the apt postinst does NOT auto-apply it (celilo#169) | after apt upgrade, **verify/apply migrations** on celilo-mgr before deploys. |
 
 **The standing dispatcher runs module hooks from celilo-mgr's module
 store**, NOT from the deployed container. So `on_system_event` /
@@ -100,7 +100,7 @@ module-script fix is stages 1–3, 5, 6.
 ### ⚠️ release.yml is TWO-PHASE and needs TWO dispatches
 
 `release.yml` is `workflow_dispatch`-only (the push-to-main trigger is
-deliberately commented out — ISS-0146). Its first step, *Detect release
+deliberately commented out — reconcile changesets with manual alpha publishing, celilo#215). Its first step, *Detect release
 state*, counts changesets with **non-empty** frontmatter and picks ONE of
 two modes:
 
@@ -207,7 +207,7 @@ CHANGELOG entry.
 
 **[4/6] apt upgrade on celilo-mgr (~1–2 min) — ONLY for a cli change.**
 `celilo_apt_upgrade` — one op: it upgrades the celilo packages **and applies
-pending DB migrations**, so the ISS-0100 "the postinst won't auto-apply"
+pending DB migrations**, so the celilo#169 "the postinst won't auto-apply"
 caveat does not bite on this path. No `sudo apt-get` by hand. Confirm the
 result afterwards (`celilo_status` / the version in `celilo_module_list`)
 rather than assuming — "it ran" is not verification.
@@ -240,8 +240,8 @@ regression:
 - **Verify by real signal (§6), never "it ran."** Assert the resolved IP /
   the header / the rendered config — from a vantage that can see a
   regression.
-- **Freshness gates are load-bearing** — stale `bun.lock` (ISS-0103),
-  stale module bundles (ISS-0104), stale apt-repo server, `.deb` version
+- **Freshness gates are load-bearing** — stale `bun.lock` (workspace:^ pins go stale on a minor bump, celilo#172),
+  stale module bundles (modules run their bundled copy, celilo#173), stale apt-repo server, `.deb` version
   ordering. If a fix "shipped" but the signal is wrong, suspect a stale
   artifact in the chain before re-doing work.
 - **Clean the tree without `git stash`** — move strays aside, restore
@@ -293,13 +293,13 @@ locally, the tree is clean, and they've explicitly OK'd publishing off-CI.
     again.
   - **Module stale-manifest** — `bun run publish` offers to release-touch +
     commit inline.
-  - **Bundled-dep staleness (ISS-0104)** — `module publish` `bun install`s
+  - **Bundled-dep staleness (modules run their bundled copy, celilo#173)** — `module publish` `bun install`s
     each module's `scripts/` and asserts bundled `@celilo/*` == workspace
     before pack; a mismatch fails loudly. **Never `--allow-stale` without the
     operator's explicit OK.** For one module only: `bun
     apps/celilo/src/cli/index.ts module publish modules/<m>`.
   - Capabilities publishes before cli (cli retries on npm propagation).
-    `@celilo/e2e` may 413 (ISS-0047) — cli still goes up.
+    `@celilo/e2e` may 413 (keep artifacts out of the e2e npm tarball, celilo#116) — cli still goes up.
 - **Build the `.deb`** (cli change only): `CELILO_VERSION=<x.y.z-alpha.N>
   CELILO_EPOCH=<e> bash packaging/celilo/scripts/build-deb.sh arm64`
   (celilo-mgr is **arm64**). Version ordering matters: a concrete
@@ -330,12 +330,12 @@ Then rejoin at **[4/6]**.
   particular: `changeset publish` is deliberately NOT used (npm doesn't
   understand bun workspaces and shipped `workspace:^` verbatim, publishing an
   uninstallable `@celilo/cli@0.12.0`). Don't "simplify" it.
-- Why the push-to-main trigger is off: ISS-0146 (bring-up published 0.5.0 and
+- Why the push-to-main trigger is off: reconcile changesets with manual alpha publishing (celilo#215) (bring-up published 0.5.0 and
   the alphas by hand, so an auto-run would publish out of sync).
 - Design: `apps/celilo/designs/FORGEJO_CI_PUBLISH.md`.
 - The full chain + every pitfall: memory `project_celilo_release_rollout_chain`.
 - Publishing Protocol + Phase-0 context: `CLAUDE.md`.
 - `.deb` / apt internals: `openspec/specs/apt-package-install/spec.md`, `modules/celilo-apt-repo/`.
 - Sub-skills: `/ship-alpha` (publish), `/celilo-deploy` (on-server redeploy).
-- Delivery-chain issues: ISS-0100 (apt migrations), ISS-0103 (stale lock),
-  ISS-0104 (stale module bundles), ISS-0047 (e2e 413).
+- Delivery-chain issues: apt upgrade does not run DB migrations (celilo#169) (apt migrations), workspace:^ pins go stale on a minor bump (celilo#172) (stale lock),
+  modules run their bundled copy (celilo#173) (stale module bundles), keep artifacts out of the e2e npm tarball (celilo#116) (e2e 413).

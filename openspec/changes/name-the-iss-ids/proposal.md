@@ -2,7 +2,7 @@
 
 `ISS-NNNN` ids came from a local YAML issue tracker retired on 2026-06-27 and
 migrated into Forgejo. The tracker is gone; the serials it minted are not. They
-survive in 643 references across 273 files, most of them in code comments
+survive in 767 references across 285 files, most of them in code comments
 explaining *why* a line exists.
 
 A serial conveys nothing. The operator's words: *these need names other than
@@ -48,27 +48,29 @@ the same issue.
   a record of what was proposed at the time, not live documentation; rewriting
   them falsifies the record. They keep the original ids and are covered by the
   map.
+- Two **opaque identifiers** that only look like references: a sentinel string
+  value in `e2e/tests/migration-restore.test.ts`, and a real worktree directory
+  name. Renaming either would change a value, not a reference.
 
-Both cases are why the map is a permanent document rather than scaffolding
-deleted at the end.
+These are why the map is a permanent document rather than scaffolding deleted at
+the end.
 
 ### Provenance
 
-Forgejo issue numbers are a **different number space** — `ISS-0104` is
-`celilo#173`, not `celilo#104`. Every one of the 93 mappings was recovered from
+Forgejo issue numbers are a **different number space** — `ISS-0104` is `celilo#173`, not `celilo#104`. Every one of the 97 mappings was recovered from
 the `Migrated from **ISS-NNNN**` footer on the Forgejo issue and independently
 cross-checked against the title recorded in the retired YAML file in git history
-(`git show 2f7abf1f^:v2/issues/...`). Both sources agree on all 93; none was
+(`git show 2f7abf1f^:v2/issues/...`). Both sources agree on all 97; none was
 taken from a fuzzy full-text search hit.
 
 ## Impact
 
-- 643 references, 273 files, 93 distinct ids.
+- 767 references, 285 files, 97 distinct ids.
 - No behaviour change. One real code coupling exists and is handled explicitly:
   `packages/e2e/src/vantage.test.ts` asserts `toThrow(/ISS-0101/)` against a
   message built in `packages/e2e/src/vantage.ts`; the message and the assertion
   move together.
-- Shipped as several reviewable PRs rather than one 273-file diff — a diff that
+- Shipped as two reviewable PRs rather than one 285-file diff — a diff that
   large cannot be reviewed, and this change's whole risk is a replacement
   landing somewhere it should not.
 - Docs-and-comments only, so each PR carries an empty changeset.

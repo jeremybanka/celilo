@@ -7,12 +7,16 @@ short name plus the Forgejo issue:
 
     modules run their bundled copy (celilo#173)
 
-This table is the mapping. It exists because two places still carry the raw
-`ISS-NNNN` form and should not be rewritten: **commit messages and CHANGELOGs**
-(immutable history) and **archived openspec changes** under
-`openspec/changes/archive/` (a record of what was proposed at the time, which a
-rewrite would falsify). When you meet a bare `ISS-NNNN` in one of those, look it
-up here.
+This table is the mapping. It is permanent, because three places still carry the
+raw `ISS-NNNN` form and should not be rewritten:
+
+- **commit messages and CHANGELOGs** -- immutable history;
+- **archived openspec changes** under `openspec/changes/archive/` -- a record of
+  what was proposed at the time, which a rewrite would falsify;
+- a **sentinel string** in `e2e/tests/migration-restore.test.ts` and a real
+  worktree **directory name** -- opaque identifiers, not references.
+
+When you meet a bare `ISS-NNNN` in one of those, look it up here.
 
 Forgejo issue numbers are a **different number space** from the old ISS ids --
 `ISS-0104` is `celilo#173`, not `celilo#104`. Every row below was recovered from
@@ -65,22 +69,26 @@ to the issue in code or docs, so the same name always means the same issue.
 | `ISS-0086` | the management plane runs no dispatcher | [celilo#155](https://git.celilo.computer/celilo/celilo/issues/155) | celilo-mgr management plane runs no event dispatcher — capability reconciles (public_web→caddy) never deliver |
 | `ISS-0087` | reconcile must fail when zero providers claim a route | [celilo#156](https://git.celilo.computer/celilo/celilo/issues/156) | Authoritative public_web reconcile (ISS-0081 A1/A2) doesn't fail when a route is registered but ZERO providers reconcile it |
 | `ISS-0088` | backup omits the event bus | [celilo#157](https://git.celilo.computer/celilo/celilo/issues/157) | celilo backup omits the event bus (events.db) → event subscriptions lost on restore/migration; event-driven reconciles dead until every module is redeployed |
+| `ISS-0089` | ignore_changes omits ssh_public_keys | [celilo#158](https://git.celilo.computer/celilo/celilo/issues/158) | ISS-0055 lifecycle ignore_changes omits ssh_public_keys → key drift forces a destructive REPLACE on old-deployed modules |
 | `ISS-0090` | redeploy targets the system's actual node | [celilo#159](https://git.celilo.computer/celilo/celilo/issues/159) | Redeploy must target a system's ACTUAL node, not re-derive it from default_target_node — a changed default spuriously tries to relocate every existing module |
 | `ISS-0091` | module update must register bus subscriptions | [celilo#160](https://git.celilo.computer/celilo/celilo/issues/160) | module update (path-based) doesn't register event-bus subscriptions — only import does, so a refreshed module loses its reconcile subscriptions |
 | `ISS-0094` | caddy registers the natIp, not its dmz IP | [celilo#163](https://git.celilo.computer/celilo/celilo/issues/163) | caddy registers caddy's DMZ host IP (not the firewall natIp) in dns_internal — LAN devices can't reach any celilo site without the VPN |
 | `ISS-0095` | cross-zone host deps resolve via injected /etc/hosts | [celilo#164](https://git.celilo.computer/celilo/celilo/issues/164) | 10-net→10-net hostname dependencies must resolve via celilo-injected /etc/hosts, not the shared internal resolver |
+| `ISS-0096` | rename containerIp to systemIp | [celilo#165](https://git.celilo.computer/celilo/celilo/issues/165) | Rename misleading `containerIp` variable to `systemIp` in caddy setup-network.ts |
 | `ISS-0098` | exposeService must create the natIp ingress | [celilo#167](https://git.celilo.computer/celilo/celilo/issues/167) | firewall.exposeService must create the natIp ingress (internal-interface address + DNAT + hairpin) — currently hard-coded on briq, absent everywhere else |
 | `ISS-0100` | apt upgrade does not run DB migrations | [celilo#169](https://git.celilo.computer/celilo/celilo/issues/169) | apt/.deb upgrade of celilo-mgr does not run DB migrations — schema lags the code, runtime "no such table" errors |
 | `ISS-0101` | system identity must not collide with public FQDNs | [celilo#170](https://git.celilo.computer/celilo/celilo/issues/170) | dns_internal per-system bridge writes system identity into the public namespace (<hostname>.<domain>), colliding with public_web FQDNs — caddy host named "www" clobbers www.<domain> → DMZ IP |
 | `ISS-0102` | additive static deploy + Cache-Control | [celilo#171](https://git.celilo.computer/celilo/celilo/issues/171) | caddy public_web static deploy is destructive (rm -rf) — deletes old content-hashed chunks, so stale/in-flight SPA clients 404 and throw "Importing a module script failed" (+ no Cache-Control) |
 | `ISS-0103` | workspace:^ pins go stale on a minor bump | [celilo#172](https://git.celilo.computer/celilo/celilo/issues/172) | A workspace minor bump leaves bun.lock + dependents' published cross-dep pins stale — `workspace:^` expands to the old version and installs of the dependent fail to resolve |
 | `ISS-0104` | modules run their bundled copy | [celilo#173](https://git.celilo.computer/celilo/celilo/issues/173) | Modules bundle a STALE @celilo/capabilities in their scripts/node_modules — capability-level fixes (e.g. ISS-0102) never reach the deployed module even after republish |
+| `ISS-0106` | assert from a least-privileged vantage | [celilo#175](https://git.celilo.computer/celilo/celilo/issues/175) | e2e routability assertions pass THROUGH DNS-value bugs — assert the resolved IP from a least-privileged (LAN-device) vantage, not reachability from the management container |
 | `ISS-0110` | deregister the runner on teardown | [celilo#179](https://git.celilo.computer/celilo/celilo/issues/179) | Deregister forgejo-runner on teardown via web-UI automation |
 | `ISS-0111` | non-HTTP endpoints register the natIp too | [celilo#180](https://git.celilo.computer/celilo/celilo/issues/180) | Non-HTTP service endpoints register their internal split-horizon DNS at the container IP, not the firewall NAT IP — unroutable from the LAN (forgejo git-ssh:2222) |
 | `ISS-0112` | a canonical tRPC API on celilo-mgr | [celilo#181](https://git.celilo.computer/celilo/celilo/issues/181) | Celilo as a server — a canonical tRPC API on celilo-mgr that the CLI, the MCP, and e2e all speak (supersedes the SSH/CLI MCP), with real auth + audit |
 | `ISS-0113` | fleet drift detection in doctor | [celilo#182](https://git.celilo.computer/celilo/celilo/issues/182) | Add fleet/runtime drift detection to celilo doctor + wire the checks into deploy/migration/generate — detect AND prevent the post-migration drift class |
 | `ISS-0114` | capability-chain inspection tooling | [celilo#183](https://git.celilo.computer/celilo/celilo/issues/183) | Add capability-chain inspection/diagnosis tooling to the celilo CLI/API |
 | `ISS-0115` | derived capability data is stale until the provider redeploys | [celilo#184](https://git.celilo.computer/celilo/celilo/issues/184) | Post-migration derived capability data is not re-populated until each provider is redeployed — consumers fail generation (forgejo idp_dmz_ip chain) |
+| `ISS-0116` | CLI surfaces for event-delivery outcomes | [celilo#185](https://git.celilo.computer/celilo/celilo/issues/185) | celilo lacks first-class CLI surfaces for event-delivery outcomes and dispatcher logs — operators fall back to raw DB queries and journalctl |
 | `ISS-0117` | vantage-point network assertions | [celilo#186](https://git.celilo.computer/celilo/celilo/issues/186) | Build an e2e vantage-point network-assertion framework — resolve/reach/TLS probes from a named vantage with zone classification (catches the e2e-green/prod-broke class) |
 | `ISS-0118` | isolate internal from the segmented zones | [celilo#187](https://git.celilo.computer/celilo/celilo/issues/187) | iptables module must isolate the internal zone from dmz/app/secure — internal systems currently reach segmented-zone IPs directly |
 | `ISS-0119` | multi-arch .deb | [celilo#188](https://git.celilo.computer/celilo/celilo/issues/188) | Build + publish the celilo .deb for multiple architectures (amd64 and arm64) |
@@ -119,6 +127,6 @@ to the issue in code or docs, so the same name always means the same issue.
 | `ISS-0167` | migrate the DB before the forgejo admin CLI | [celilo#236](https://git.celilo.computer/celilo/celilo/issues/236) | forgejo role is not version-upgrade-safe — runs `forgejo admin` CLI before DB migration (web does not auto-migrate) |
 | `ISS-0168` | the backup gate must read the TARGET manifest | [celilo#237](https://git.celilo.computer/celilo/celilo/issues/237) | `module upgrade` backup gate reads the PRE-update manifest — skips on_backup when the new version is the one that adds the hook |
 
-These 93 ids are the ones referenced in this repo. The migration covered
+These 97 ids are the ones referenced in this repo. The migration covered
 169 in total; an id not listed here has no reference left in the tree and is
 reachable by searching Forgejo for its `Migrated from` footer.
