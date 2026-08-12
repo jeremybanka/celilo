@@ -75,6 +75,16 @@ const DOMAIN = 'iamtheinternet.org';
 const NEW_HOST = `nexus.${DOMAIN}`;
 const PEBBLE_CERT = '/usr/local/share/ca-certificates/pebble-acme-root.crt';
 
+/**
+ * The container that actually holds the fleet's WAN address.
+ *
+ * Under the `default` topology that is greenwave (`fw-isp`), the upstream router —
+ * celilo's own firewall is downstream with only RFC1918 legs and delegates
+ * exposure upstream. Naming it once keeps stage 6 from quietly targeting a box
+ * that has no public address to move.
+ */
+const WAN_OWNER = 'fw-isp';
+
 /** The address the ISP hands the customer when the WAN lease moves (stage 6). */
 const NEW_WAN_IP = '203.0.113.150';
 
@@ -336,8 +346,13 @@ describe('celilo-website deploy on a NEW public hostname', () => {
       'ip -4 addr show dev "$EXT"',
     ].join('\n');
     const encoded = Buffer.from(script).toString('base64');
-    await net.exec('fw-main', `echo ${encoded} | base64 -d > /tmp/wan-change.sh`);
-    const applied = await net.exec('fw-main', 'bash /tmp/wan-change.sh');
+    // fw-isp, NOT fw-main. On the `default` topology greenwave owns the WAN and
+    // fw-main is downstream holding only RFC1918 legs, so there is no WAN
+    // address on fw-main to move. Run this against fw-main and `$EXT` is empty,
+    // the address change silently does nothing, and the stage fails looking
+    // like a defect in the check it is trying to exercise.
+    await net.exec(WAN_OWNER, `echo ${encoded} | base64 -d > /tmp/wan-change.sh`);
+    const applied = await net.exec(WAN_OWNER, 'bash /tmp/wan-change.sh');
     expect(applied.stdout).toContain(NEW_WAN_IP);
 
     // ── The check must SEE it, before anything repairs it ───────────────────
