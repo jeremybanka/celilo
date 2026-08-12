@@ -27,7 +27,8 @@
  *     within the on_install ACME wait (otherwise the deploy throws).
  *   - HTTPS works for both hostnames from the public internet.
  *
- * Topology: direct-internet (no greenwave). Two distinct DNS labels
+ * Topology: default — greenwave owns the WAN, fw-main delegates upstream (the
+ * production shape). Two distinct DNS labels
  * under the same registrar zone exercise the multi-host Caddyfile
  * path that motivates the cert-detection wait loop.
  */
@@ -51,7 +52,7 @@ describe('caddy multi-hostname deploy', () => {
   });
 
   test('issues ACME certs for every configured hostname', async () => {
-    net = await CADDY_DEPLOYMENT().topology('direct-internet').observe('publicInternet').start();
+    net = await CADDY_DEPLOYMENT().topology('default').observe('publicInternet').start();
 
     // Publish the local caddy source — without this the test pulls the
     // last-published version from the e2e registry, missing the very
@@ -63,6 +64,11 @@ describe('caddy multi-hostname deploy', () => {
     // service is placed.
     progress('deploying firewall (provides dmz)', 'firewall deployed');
     await net.deployFirewall({ zones: ['dmz'] });
+
+    // The UPSTREAM firewall. On the `default` topology fw-main holds only RFC1918
+    // legs and owns no external edge, so `exposeService` delegates the public half
+    // to greenwave — the box that actually knows the fleet's address.
+    await net.deployGreenwave();
 
     progress('adding machines', 'machines added');
     await net.celilo('machine add 10.226.10.10 --ssh-user root');

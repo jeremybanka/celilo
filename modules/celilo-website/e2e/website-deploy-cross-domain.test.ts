@@ -4,7 +4,8 @@
  * bug fixed by the dns_registrar 4.0.0 cut (see
  * apps/celilo/designs/DNS_REGISTRAR_MULTI_DOMAIN.md).
  *
- * Topology: direct-internet (fw-main only, no greenwave).
+ * Topology: default — greenwave owns the WAN, fw-main is downstream with only
+ * RFC1918 legs and delegates exposure upstream. The production shape.
  *   - namecheap.domains[0] = "iamtheinternet.org"
  *   - namecheap.domains[1] = "example.net"
  *   - caddy.hostnames covers both.
@@ -50,7 +51,7 @@ describe('celilo-website cross-domain deploy', () => {
 
   test('stage 1: deploy with website on non-canonical domain', async () => {
     try {
-      net = await network().topology('direct-internet').dmz({ caddy: '10.226.10.10' }).start();
+      net = await network().topology('default').dmz({ caddy: '10.226.10.10' }).start();
 
       progress('publishing celilo-website to e2e registry', 'module published');
       await net.publishModule(MODULE_DIR);
@@ -59,6 +60,11 @@ describe('celilo-website cross-domain deploy', () => {
       // service is placed.
       progress('deploying firewall (provides dmz)', 'firewall deployed');
       await net.deployFirewall({ zones: ['dmz'] });
+
+      // The UPSTREAM firewall. On the `default` topology fw-main holds only RFC1918
+      // legs and owns no external edge, so `exposeService` delegates the public half
+      // to greenwave — the box that actually knows the fleet's address.
+      await net.deployGreenwave();
 
       progress('adding machines', 'machines added');
       await net.celilo('machine add 10.226.10.10 --ssh-user root');

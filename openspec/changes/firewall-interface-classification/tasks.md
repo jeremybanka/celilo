@@ -14,14 +14,14 @@ This change owns the problem end to end, not just a guard against it. The suite 
 
 `default` is already the builder's default, so each of the 17 is an explicit opt-out that nobody wrote a reason for.
 
-- [ ] 2.1 Enumerate the paths reachable ONLY under `default` — no external edge, upstream delegation, two-hop DNAT chaining, scoped rather than blanket MASQUERADE, ACME validation against the upstream's address — and the paths reachable only under `direct-internet`. This list is the specification for everything below
-- [ ] 2.2 Flip every one of the 17 `direct-internet` opt-outs that has no reason to be one. Start with the tests asserting public reachability (`celilo-website/*`, `celilo-registry`, `forgejo`), where `direct-internet` is actively the less faithful shape
-- [ ] 2.3 A test that stays on `direct-internet` states WHY at the call site — it is modelling a VPS firewall or a bridged modem, a real deployment, and says which
+- [x] 2.1 Enumerate the paths reachable ONLY under `default` — no external edge, upstream delegation, two-hop DNAT chaining, scoped rather than blanket MASQUERADE, ACME validation against the upstream's address — and the paths reachable only under `direct-internet`. This list is the specification for everything below
+- [x] 2.2 Flip every one of the 17 `direct-internet` opt-outs that has no reason to be one. Start with the tests asserting public reachability (`celilo-website/*`, `celilo-registry`, `forgejo`), where `direct-internet` is actively the less faithful shape
+- [x] 2.3 A test that stays on `direct-internet` states WHY at the call site — it is modelling a VPS firewall or a bridged modem, a real deployment, and says which
 - [ ] 2.4 **Fix what the flip surfaces; do not work around it.** A test that fails on the two-hop path is reporting either a wrong assumption in the test or a genuine defect in delegation, DNAT chaining or return routing that nothing has exercised. The second kind is the whole reason this group exists. Neither is resolved by reverting the test to one hop
 - [ ] 2.5 Every path from 2.1 has at least one test under the topology that reaches it
-- [ ] 2.6 Recurrence gate, in the shape of `zone-options-cover-network-zones.test.ts`: a static test over the 2.1 list that fails when a listed behaviour has no test running its topology
-- [ ] 2.7 The gate's own weakness, in its header: it is only as good as the path list, and a new topology-specific path must be added to it. Say so where the next reader will see it, not only in the design doc
-- [ ] 2.8 **Prove the gate**: delete the `default` coverage for one listed behaviour and confirm it fails, naming that behaviour (Rule 7.6)
+- [x] 2.6 Recurrence gate, in the shape of `zone-options-cover-network-zones.test.ts`: a static test over the 2.1 list that fails when a listed behaviour has no test running its topology
+- [x] 2.7 The gate's own weakness, in its header: it is only as good as the path list, and a new topology-specific path must be added to it. Say so where the next reader will see it, not only in the design doc
+- [x] 2.8 **Prove the gate**: delete the `default` coverage for one listed behaviour and confirm it fails, naming that behaviour (Rule 7.6)
 - [ ] 2.9 Closes celilo#673 — the sweep and the gate both
 
 ## 3. e2e declares what it wires (D8)

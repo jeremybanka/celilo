@@ -1,7 +1,8 @@
 /**
  * E2E test: celilo-website deploys an Astro static site via Caddy's public_web capability.
  *
- * Topology: direct-internet (fw-main only, no greenwave)
+ * Topology: default — greenwave owns the WAN, fw-main is downstream with only
+ * RFC1918 legs and delegates exposure upstream. The production shape.
  *   fw-main  10.226.1.254   iptables NAT + external routing
  *   caddy    10.226.10.10      DMZ, serves the static site
  *
@@ -40,7 +41,7 @@ describe('celilo-website deploy', () => {
   test('stage 1: publish module, stand up infra, deploy celilo-website', async () => {
     try {
       net = await network()
-        .topology('direct-internet')
+        .topology('default')
         .dmz({ caddy: '10.226.10.10' })
         .observe('publicInternet')
         .start();
@@ -52,6 +53,11 @@ describe('celilo-website deploy', () => {
       // service is placed.
       progress('deploying firewall (provides dmz)', 'firewall deployed');
       await net.deployFirewall({ zones: ['dmz'] });
+
+      // The UPSTREAM firewall. On the `default` topology fw-main holds only RFC1918
+      // legs and owns no external edge, so `exposeService` delegates the public half
+      // to greenwave — the box that actually knows the fleet's address.
+      await net.deployGreenwave();
 
       progress('adding machines', 'machines added');
       await net.celilo('machine add 10.226.10.10 --ssh-user root');

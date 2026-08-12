@@ -16,7 +16,8 @@
  * hostname caddy never knew about. The only thing that makes it public is the
  * register_route path under test.
  *
- * Topology: direct-internet (fw-main only, no greenwave).
+ * Topology: default — greenwave owns the WAN, fw-main is downstream with only
+ * RFC1918 legs and delegates exposure upstream. The production shape.
  *   caddy 10.226.10.10 (DMZ) — base hostname www.iamtheinternet.org.
  *   site  nexus.iamtheinternet.org — new hostname, not a caddy base hostname.
  *
@@ -142,7 +143,7 @@ describe('celilo-website deploy on a NEW public hostname', () => {
   test('stage 1: one deploy wires the full public path for the new hostname', async () => {
     try {
       net = await network()
-        .topology('direct-internet')
+        .topology('default')
         .dmz({ caddy: '10.226.10.10' })
         .observe('publicInternet')
         .start();
@@ -152,6 +153,11 @@ describe('celilo-website deploy on a NEW public hostname', () => {
 
       progress('deploying firewall (provides dmz)', 'firewall deployed');
       await net.deployFirewall({ zones: ['dmz'] });
+
+      // The UPSTREAM firewall. On the `default` topology fw-main holds only RFC1918
+      // legs and owns no external edge, so `exposeService` delegates the public half
+      // to greenwave — the box that actually knows the fleet's address.
+      await net.deployGreenwave();
 
       progress('adding machines', 'machines added');
       await net.celilo('machine add 10.226.10.10 --ssh-user root');

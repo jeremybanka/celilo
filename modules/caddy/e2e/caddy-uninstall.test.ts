@@ -10,7 +10,7 @@
  *     forever, certs and Caddyfile lingered (T1b fixed)
  *   - we had no e2e proof that uninstall + redeploy is symmetric
  *
- * This test deploys caddy in the simplest direct-internet topology,
+ * This test deploys caddy on the default (two-hop) topology,
  * verifies HTTPS works, removes caddy with --force (skipping the
  * non-TTY confirmation prompt for hook failures), asserts the side
  * effects from setup-network.ts have been reversed, then redeploys
@@ -39,7 +39,7 @@ describe('caddy uninstall round-trip', () => {
   test('stage 1: deploy caddy and verify HTTPS', async () => {
     try {
       net = await network()
-        .topology('direct-internet')
+        .topology('default')
         .dmz({ caddy: '10.226.10.10' })
         .observe('publicInternet')
         .start();
@@ -48,6 +48,11 @@ describe('caddy uninstall round-trip', () => {
       // service is placed.
       progress('deploying firewall (provides dmz)', 'firewall deployed');
       await net.deployFirewall({ zones: ['dmz'] });
+
+      // The UPSTREAM firewall. On the `default` topology fw-main holds only RFC1918
+      // legs and owns no external edge, so `exposeService` delegates the public half
+      // to greenwave — the box that actually knows the fleet's address.
+      await net.deployGreenwave();
 
       progress('adding machines', 'machines added');
       await net.celilo('machine add 10.226.10.10 --ssh-user root');
