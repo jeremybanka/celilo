@@ -124,6 +124,8 @@ The alternative, a configurable CGNAT policy, gives "what counts as public" two 
 
 Scope is bounded: `externalWanIp()` and `externalWanSubnet()` in `packages/e2e/src/types.ts` already centralise the address, with the remaining literals concentrated in `docker-compose-generator.ts` and a handful of `config/routing/*.sh` and DNS zone files. It touches `packages/e2e/config/`, so **`cele2e build-infra` is required**.
 
+**This does not mean every topology needs greenwave.** After the renumber, `direct-internet` is honest: fw-main holds a genuinely public address, which is a real deployment — a VPS firewall, or a home connection with a bridged modem where the Linux box does PPPoE itself. What it does mean is that the two topologies exercise *different* classification paths — `direct-internet` finds an edge, `default` finds none and delegates — and 17 e2e files currently run `direct-internet` while production runs `default`. A fleet-wide outage already reached production through that skew, documented in `downstream-egress-converge.test.ts`. So the classification tests run `default`, and the topology is named on every one (tasks §10). Rebalancing the suite as a whole is broader than this change and is tracked separately.
+
 ## D8. Tests declare every zone their firewall is wired for — structurally
 
 **Problem.** `deployFirewall` defaults to `['dmz','app','secure']` while ~20 call sites pass `['dmz']`, and the compose generator wires fw-main to `internal`/`dmz`/`app`/`secure` **unconditionally**, whatever the test declared. Under this change the undeclared legs classify alien, so those tests break — correctly. A test that under-declares is a bug in the test.

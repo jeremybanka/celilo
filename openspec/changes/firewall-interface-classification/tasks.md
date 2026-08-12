@@ -87,14 +87,17 @@ No new class, no new role, no new store — the existing upstream-delegation pat
 
 Each test must be able to fail for the right reason. A test that passes against pre-change code proves nothing.
 
-- [ ] 10.1 E2E: deploy the firewall, assert the classification names every leg with the right role and zero alien once §8 lands
-- [ ] 10.2 E2E: an interface the topology wires but nothing declares classifies `alien` and is REPORTED, with nothing disabled
-- [ ] 10.3 E2E: enable enforcement, converge, and assert by **real signal** — the alien segment can no longer reach a service on the firewall host, not merely that a rule string is present
-- [ ] 10.4 E2E: the wireguard tunnel survives an enforcing converge driven by an unrelated module. This is the whole point of §6
-- [ ] 10.5 E2E: an enforcing converge never disables the management or default-route interface
-- [ ] 10.6 E2E: the no-op property — a fully declared firewall in `report` mode renders byte-identically to before this change
-- [ ] 10.7 Firewall-adjacent regressions: `iptables-deploy`, `caddy-direct-internet`, `downstream-egress-converge`, `split-horizon-views`, `wireguard-deploy`
-- [ ] 10.8 `cele2e run --all` before any live rollout — the blast radius is the firewall ruleset
+**Every test below names its topology, and the classification tests run `default`.** The two topologies exercise different code: under `direct-internet` fw-main owns a public edge and `externalEdge()` returns it; under `default` fw-main has only RFC1918 legs, returns no edge, and exposure delegates to greenwave — which is the production shape. 17 e2e files currently run `direct-internet`, and a fleet-wide outage reached production through exactly that skew (`downstream-egress-converge.test.ts`: *"the caddy tests all run the direct-internet topology… This test runs the DEFAULT topology… the production shape"*). Covering only `direct-internet` here would repeat it.
+
+- [ ] 10.1 E2E (**default**): deploy the firewall, assert the classification names every leg with the right role, zero alien once §8 lands, and **no external edge** — the production shape
+- [ ] 10.2 E2E (**direct-internet**): the same firewall with a public leg classifies it `external` and owns the edge. Both shapes, or the classifier is only half tested
+- [ ] 10.3 E2E (**default**): an interface the topology wires but nothing declares classifies `alien` and is REPORTED, with nothing disabled
+- [ ] 10.4 E2E (**default**): enable enforcement, converge, and assert by **real signal** — the alien segment can no longer reach a service on the firewall host, not merely that a rule string is present
+- [ ] 10.5 E2E (**default**): the wireguard tunnel survives an enforcing converge driven by an unrelated module. This is the whole point of §6, and the live fleet runs `default`
+- [ ] 10.6 E2E (**default**): an enforcing converge never disables the management or default-route interface
+- [ ] 10.7 E2E: the no-op property — a fully declared firewall in `report` mode renders byte-identically to before this change, under **both** topologies
+- [ ] 10.8 Firewall-adjacent regressions: `iptables-deploy`, `caddy-direct-internet`, `downstream-egress-converge`, `split-horizon-views`, `wireguard-deploy`
+- [ ] 10.9 `cele2e run --all` before any live rollout — the blast radius is the firewall ruleset
 
 ## 11. Ship it
 
