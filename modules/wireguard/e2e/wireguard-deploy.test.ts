@@ -57,13 +57,18 @@ describe('wireguard admin VPN', () => {
   // safe to ship ahead of the module that contributes to it.
   test('renders no VPN reach before the module exists', async () => {
     net = await network()
-      .topology('direct-internet')
+      .topology('default')
       .dmz({ caddy: CADDY_IP })
       .observe('publicInternet')
       .start();
 
     progress('deploying firewall (provides dmz, app, secure)', 'firewall deployed');
     await net.deployFirewall({ zones: ['dmz', 'app', 'secure'] });
+
+    // The UPSTREAM firewall. On the `default` topology fw-main holds only RFC1918
+    // legs and owns no external edge, so `exposeService` delegates the public half
+    // to greenwave — the box that actually knows the fleet's address.
+    await net.deployGreenwave();
 
     expect(await renderedVpnReach()).toEqual([]);
   }, 300_000);

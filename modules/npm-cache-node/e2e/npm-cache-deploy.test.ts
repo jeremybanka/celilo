@@ -29,7 +29,8 @@
  *      package still passes through once upstream is restored.
  *   6. Uninstall cleanly — module remove unwinds the Caddy route.
  *
- * Topology: direct-internet (single firewall, no greenwave). Caddy
+ * Topology: default — greenwave owns the WAN and fw-main is the downstream
+ * firewall, delegating exposure upstream (the production shape). Caddy
  * in DMZ fronts the cache on https://npm.iamtheinternet.org. The
  * cache itself runs in the app zone at 10.226.20.51 and reaches the
  * shared in-simulator npm registry (npm-registry-sim, served at
@@ -115,7 +116,7 @@ describe('npm-cache-node deploy', () => {
   test('stage 1: stand up infra and deploy npm-cache-node', async () => {
     try {
       net = await network()
-        .topology('direct-internet')
+        .topology('default')
         .dmz({ caddy: '10.226.10.10', 'dns-int': DNS_DMZ_IP })
         .app({ 'npm-cache': NPM_CACHE_IP })
         .observe('publicInternet')
@@ -132,6 +133,11 @@ describe('npm-cache-node deploy', () => {
       // service is placed in them. (internal is pre-seeded.)
       progress('deploying firewall (provides dmz, app)', 'firewall deployed');
       await net.deployFirewall({ zones: ['dmz', 'app'] });
+
+      // The UPSTREAM firewall. On the `default` topology fw-main holds only RFC1918
+      // legs and owns no external edge, so `exposeService` delegates the public half
+      // to greenwave — the box that actually knows the fleet's address.
+      await net.deployGreenwave();
 
       progress('adding machines', 'machines added');
       await net.celilo('machine add 10.226.10.10 --ssh-user root --zone dmz');

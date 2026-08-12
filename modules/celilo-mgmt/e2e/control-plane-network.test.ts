@@ -48,7 +48,7 @@ describe('control plane on its own network', () => {
 
   test('celilo-mgr on secure-mgmt deploys a module and is the trusted firewall source', async () => {
     net = await network()
-      .topology('direct-internet')
+      .topology('default')
       .managementZone('secure-mgmt')
       .dmz({ caddy: '10.226.10.10' })
       .start();
@@ -82,6 +82,11 @@ describe('control plane on its own network', () => {
 
     progress('deploying firewall (provides dmz)', 'firewall deployed');
     await net.deployFirewall({ zones: ['dmz'] });
+
+    // The UPSTREAM firewall. On the `default` topology fw-main holds only RFC1918
+    // legs and owns no external edge, so `exposeService` delegates the public half
+    // to greenwave — the box that actually knows the fleet's address.
+    await net.deployGreenwave();
 
     // ── Assertion 1: the control plane can actually deploy from off the LAN ──
     progress('deploying a module to the dmz from the control plane', 'module deployed');

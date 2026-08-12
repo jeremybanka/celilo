@@ -65,7 +65,7 @@ describe('external_web publish to an off-fleet cPanel host', () => {
 
   test('stage 1: onboard the account and publish', async () => {
     try {
-      net = await network().topology('direct-internet').start();
+      net = await network().topology('default').start();
 
       progress('publishing modules to e2e registry', 'modules published');
       await net.publishModule(PROVIDER_DIR);

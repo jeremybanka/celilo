@@ -15,7 +15,8 @@
  * static-site module — one site can't answer "does removing / break /foo?".
  * hello-foo and hello-bar exist for exactly this.
  *
- * Topology: direct-internet (fw-main only, no greenwave)
+ * Topology: default — greenwave owns the WAN, fw-main is downstream with only
+ * RFC1918 legs and delegates exposure upstream. The production shape.
  *   fw-main  10.226.1.254   iptables NAT + external routing
  *   caddy    10.226.10.10      DMZ, serves all three sites
  *
@@ -126,7 +127,7 @@ describe('caddy multi-route lifecycle (one hostname)', () => {
   test('stage 1: deploy celilo-website, hello-foo and hello-bar on one hostname', async () => {
     try {
       net = await network()
-        .topology('direct-internet')
+        .topology('default')
         .dmz({ caddy: '10.226.10.10' })
         .observe('publicInternet')
         .start();
@@ -138,6 +139,11 @@ describe('caddy multi-route lifecycle (one hostname)', () => {
 
       progress('deploying firewall (provides dmz)', 'firewall deployed');
       await net.deployFirewall({ zones: ['dmz'] });
+
+      // The UPSTREAM firewall. On the `default` topology fw-main holds only RFC1918
+      // legs and owns no external edge, so `exposeService` delegates the public half
+      // to greenwave — the box that actually knows the fleet's address.
+      await net.deployGreenwave();
 
       progress('adding machines', 'machines added');
       await net.celilo('machine add 10.226.10.10 --ssh-user root');

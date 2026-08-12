@@ -21,7 +21,13 @@ import type {
   ProxyOptions,
   SocksProxyHandle,
 } from './types';
-import { CeliloCommandError, ZONE_GATEWAYS, ZONE_SUBNETS, internalNatIp } from './types';
+import {
+  CeliloCommandError,
+  ZONE_GATEWAYS,
+  ZONE_SUBNETS,
+  greenwaveRouterIp,
+  internalNatIp,
+} from './types';
 
 /** Package root — where docker/, config/, simulators/ live */
 const PACKAGE_ROOT = join(__dirname, '..');
@@ -644,6 +650,16 @@ function buildNetworkHandle(
         `module config set iptables provided_networks '${JSON.stringify(providedNetworks)}'`,
       );
       await handle.celilo('module deploy iptables', 180_000);
+    },
+
+    async deployGreenwave(): Promise<void> {
+      const routerIp = greenwaveRouterIp();
+      await handle.celilo(`machine add ${routerIp} --ssh-user root --earmark greenwave`);
+      await handle.celilo('module import greenwave');
+      await handle.celilo(`module config set greenwave router_ip ${routerIp}`);
+      await handle.celilo('module secret set greenwave router_username admin');
+      await handle.celilo('module secret set greenwave router_password admin');
+      await handle.celilo('module deploy greenwave', 180_000);
     },
 
     async socksProxy(options: ProxyOptions = {}): Promise<SocksProxyHandle> {

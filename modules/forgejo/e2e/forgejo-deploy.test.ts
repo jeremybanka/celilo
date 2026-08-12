@@ -5,7 +5,8 @@
  * E2E test: forgejo deploys behind Caddy with Authentik OIDC + git-over-SSH
  * exposed via the firewall. Phase 1.6 of openspec/specs/forgejo-runner/spec.md.
  *
- * Topology: direct-internet (fw-main only, no greenwave)
+ * Topology: default — greenwave owns the WAN, fw-main is downstream with only
+ * RFC1918 legs and delegates exposure upstream. The production shape.
  *   fw-main    10.226.1.254   iptables NAT + external routing
  *   caddy      10.226.10.10      DMZ, reverse-proxies forgejo.<domain>
  *   authentik  10.226.20.30      app zone, IDP (OIDC issuer)
@@ -136,7 +137,7 @@ describe('forgejo deploy', () => {
   test('stage 1: stand up infra and deploy authentik', async () => {
     try {
       net = await network()
-        .topology('direct-internet')
+        .topology('default')
         // ISS-0156: dns-int joins caddy + forgejo-runner in the dmz (PROTECTED
         // zone) so the resolver sees real client source IPs for split-horizon
         // views; well-known.ts enforces dns_internal's required_zone='dmz'.
@@ -167,6 +168,11 @@ describe('forgejo deploy', () => {
       // on_install uses to front :53 for internal-zone clients.
       progress('deploying firewall (provides dmz, app, secure)', 'firewall deployed');
       await net.deployFirewall({ zones: ['dmz', 'app', 'secure'] });
+
+      // The UPSTREAM firewall. On the `default` topology fw-main holds only RFC1918
+      // legs and owns no external edge, so `exposeService` delegates the public half
+      // to greenwave — the box that actually knows the fleet's address.
+      await net.deployGreenwave();
 
       progress('adding machines', 'machines added');
       await net.celilo('machine add 10.226.10.10 --ssh-user root');

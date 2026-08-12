@@ -1,3 +1,22 @@
+/**
+ * Topology: `direct-internet`, ON PURPOSE, and this is the suite's coverage of
+ * that shape.
+ *
+ * It models a deployment where the Linux box IS the edge: a VPS firewall, or a
+ * home connection with a bridged modem where the box does PPPoE itself. fw-main
+ * holds a genuinely public address, owns the external edge, and `exposeService`
+ * returns it directly with no delegation.
+ *
+ * Every other test that ran this topology did so by copy-paste rather than by
+ * choice, and has moved to `default` — greenwave owns the WAN, fw-main is
+ * downstream with only RFC1918 legs, which is the shape the fleet actually
+ * runs. This one stays because something has to exercise the owns-the-edge
+ * branch.
+ *
+ * See `packages/e2e/tests/topology-path-coverage.test.ts` for the enumerated
+ * paths each topology reaches, and the gate that keeps both covered.
+ */
+
 import { afterAll, describe, expect, test } from 'bun:test';
 import { assertFrontedServicePositives, network, progress } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';

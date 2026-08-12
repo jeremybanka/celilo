@@ -371,6 +371,22 @@ export interface NetworkHandle {
     natIp?: string;
   }): Promise<void>;
 
+  /**
+   * Deploy the `greenwave` module against the ISP router (`fw-isp`) — the box
+   * that actually owns the WAN in the `default` topology.
+   *
+   * This is what makes the production shape work end to end. celilo's own
+   * firewall is DOWNSTREAM: it holds only RFC1918 legs, reports no external
+   * edge, and `exposeService` therefore has to delegate up the chain to a
+   * provider whose firewall capability declares `has_external: true`. greenwave
+   * is that provider. Without it a `default`-topology test that exposes
+   * anything publicly fails at the delegation step, which is correct — there is
+   * genuinely nothing that knows the fleet's public address.
+   *
+   * Not needed under `direct-internet`, where fw-main owns the edge itself.
+   */
+  deployGreenwave(): Promise<void>;
+
   /** Tear down the entire network */
   stop(): Promise<void>;
 

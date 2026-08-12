@@ -63,7 +63,7 @@ describe('split-horizon views: per-zone resolution of a caddy-fronted hostname',
       net = await network()
         .dmz({ caddy: CADDY_DMZ_IP, 'dns-int': DNS_DMZ_IP })
         .app({ 'app-probe': APP_PROBE_IP })
-        .topology('direct-internet')
+        .topology('default')
         .observe('dmzSystem', 'appSystem', 'internalDevice')
         .start();
 
@@ -76,6 +76,11 @@ describe('split-horizon views: per-zone resolution of a caddy-fronted hostname',
       // is what DNATs the resolver's dedicated DNS-ingress IP for `internal`.
       progress('deploying firewall (provides dmz + app + natIp)', 'firewall deployed');
       await net.deployFirewall({ zones: ['dmz', 'app'] });
+
+      // The UPSTREAM firewall. On the `default` topology fw-main holds only RFC1918
+      // legs and owns no external edge, so `exposeService` delegates the public half
+      // to greenwave — the box that actually knows the fleet's address.
+      await net.deployGreenwave();
 
       progress('adding machines', 'machines added');
       await net.celilo(

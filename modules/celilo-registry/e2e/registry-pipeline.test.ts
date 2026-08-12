@@ -5,7 +5,8 @@
 /**
  * E2E test: celilo-registry deploys a Cargo-sparse-protocol registry server.
  *
- * Topology: direct-internet (fw-main only, no greenwave)
+ * Topology: default — greenwave owns the WAN, fw-main is downstream with only
+ * RFC1918 legs and delegates exposure upstream. The production shape.
  *   fw-main   10.226.1.254   iptables NAT + external routing
  *   caddy     10.226.10.10      DMZ, reverse-proxies /registry to the registry container
  *   celilo-registry  10.226.20.50  App zone, runs the registry single-file binary on :3000
@@ -63,7 +64,7 @@ describe('celilo-registry deploy', () => {
   test('stage 1: publish module, stand up infra, deploy celilo-registry', async () => {
     try {
       net = await network()
-        .topology('direct-internet')
+        .topology('default')
         .dmz({ caddy: '10.226.10.10' })
         // Machine name is 'celilo-registry' rather than 'registry' to avoid
         // collision with SHARED_CONTAINERS in container-manager.ts, which
@@ -80,6 +81,11 @@ describe('celilo-registry deploy', () => {
       // service is placed in them.
       progress('deploying firewall (provides dmz, app)', 'firewall deployed');
       await net.deployFirewall({ zones: ['dmz', 'app'] });
+
+      // The UPSTREAM firewall. On the `default` topology fw-main holds only RFC1918
+      // legs and owns no external edge, so `exposeService` delegates the public half
+      // to greenwave — the box that actually knows the fleet's address.
+      await net.deployGreenwave();
 
       progress('adding machines', 'machines added');
       await net.celilo('machine add 10.226.10.10 --ssh-user root');

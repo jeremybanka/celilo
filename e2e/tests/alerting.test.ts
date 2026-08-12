@@ -55,13 +55,18 @@ describe('alerting reflects real module health', () => {
   test('stage 1: a healthy deployed module raises no alerts', async () => {
     try {
       net = await network()
-        .topology('direct-internet')
+        .topology('default')
         .dmz({ caddy: '10.226.10.10' })
         .observe('publicInternet')
         .start();
 
       progress('deploying firewall (provides dmz)', 'firewall deployed');
       await net.deployFirewall({ zones: ['dmz'] });
+
+      // The UPSTREAM firewall. On the `default` topology fw-main holds only RFC1918
+      // legs and owns no external edge, so `exposeService` delegates the public half
+      // to greenwave — the box that actually knows the fleet's address.
+      await net.deployGreenwave();
 
       progress('adding machines', 'machines added');
       await net.celilo('machine add 10.226.10.10 --ssh-user root');
