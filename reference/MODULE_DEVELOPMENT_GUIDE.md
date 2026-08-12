@@ -1829,7 +1829,7 @@ served. On a route for a hostname other than caddy's default, it:
    `dns_internal` when an internal resolver is deployed.
 
 This is symmetric with the serving path (`web_routes` is the source of
-truth, ISS-0035): registering a route makes the hostname *served*, *publicly
+truth; the provider reconciles from web_routes, celilo#104): registering a route makes the hostname *served*, *publicly
 resolvable*, and *internally resolvable* from a single `celilo module
 deploy`. You do **not** hand-wire DNS in your hook — publishing through
 `public_web` is enough.
@@ -2497,7 +2497,7 @@ build:
 ```
 
 No `CELILO_MODULE_SOURCE_DIR` copy dance is needed — the packager resolves the
-`workspace:` dep for you (ISS-0147 / celilo#216). If a `workspace:` dep can't be
+`workspace:` dep for you (packager breaks workspace: deps in isolated staging, celilo#216). If a `workspace:` dep can't be
 matched to a monorepo member, `celilo package` fails loudly naming the offending
 dep rather than emitting a cryptic `bun install` error.
 

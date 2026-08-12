@@ -42,7 +42,7 @@
 # (`celilo events respond --values <empty-map>`) alongside the deploy. It
 # answers `responder.probe` so any code path that probes-and-bails when no
 # responder is listening (the standalone `module generate` command today, and
-# the deploy path once ISS-0025 is fixed) proceeds instead of bailing — while
+# the deploy path once celilo#94 (interview probes and bails with no responder) is fixed) proceeds instead of bailing — while
 # still leaving the real questions pending for `events reply`. Off by default
 # because the current deploy path doesn't probe.
 #

@@ -1,4 +1,4 @@
-# Reference: celilo app PR-validation workflow (build-bus Phase 4, ISS-0141).
+# Reference: celilo app PR-validation workflow (build-bus Phase 4, celilo#210).
 #
 # Copy into your app repo as `.forgejo/workflows/pr-validate.yml`. celilo never
 # commits this for you — your app owns its workflows (openspec/changes/build-bus-poll-cd/proposal.md).

@@ -58,5 +58,5 @@ installed as a cloud-init runcmd in terraform at clone time.
 
 - **Updates:** rebuild the template periodically for base-image security patches;
   bump the name (e.g. `ubuntu-2404-cloudinit-2026q3`) and repoint `vm_template`
-  in the service config so in-flight clones aren't disrupted. See ISS-0125 for
+  in the service config so in-flight clones aren't disrupted. See celilo#194 (periodic cloud-init template refresh) for
   automated template refresh.

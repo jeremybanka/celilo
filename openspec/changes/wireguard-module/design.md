@@ -138,7 +138,7 @@ five separate silent-absence bugs in the control-plane work (#402, #404, #411,
 #418, #405). The module must refuse to claim reach it cannot get.
 
 This is a `@celilo/capabilities` change, so every consuming module needs
-republishing to pick it up (ISS-0104). That cost is real and argues for landing
+republishing to pick it up (modules run their bundled copy, celilo#173). That cost is real and argues for landing
 the capability change and the module together rather than in separate releases.
 
 ### D4a: The reverse direction (`-s <zone> -d <mgmt>`) is NOT rendered
@@ -203,7 +203,7 @@ The point is to avoid a shape that would have to be thrown away.
   before removing the keeper, and keep a console/LAN path available during the
   cutover. This is the single highest-risk step.
 - **Capability change forces a fleet-wide republish.** Every module bundling
-  `@celilo/capabilities` must be republished to see the new method (ISS-0104).
+  `@celilo/capabilities` must be republished to see the new method (modules run their bundled copy, celilo#173).
   Landing it with the module keeps that to one cycle.
 - **Trusted sources are a privilege.** Any module registering one gets reach to
   every tier. Narrow API (D4) plus visibility in `listTrustedSources` is the

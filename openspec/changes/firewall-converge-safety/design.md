@@ -156,7 +156,7 @@ the egress one, and the renderer works out which is which.
 
 Inter-zone traffic stays untranslated for free, because it exits a *zone*
 interface rather than the egress one and `-o <egress>` never matches it. The
-zone-resident resolver still sees each client's real source zone (ISS-0156).
+zone-resident resolver still sees each client's real source zone (source-based split-horizon, celilo#223).
 
 `checkRenderedSet` is deliberately fed the *same* function rather than its own
 copy of the policy, so the renderer and the check cannot drift into disagreeing

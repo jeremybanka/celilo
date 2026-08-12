@@ -10,13 +10,13 @@ Evidence:
 
 **Capabilities touched:** `build-bus-release-loop`
 
-## 1. Builder VM for release e2e (ISS-0129)
+## 1. Builder VM for release e2e (the Proxmox builder runner, celilo#198)
 
 - [x] 1.1 Provision a dedicated builder VM sized for the release e2e/build suite (address the under-RAM gap) — done: implemented as the `forgejo-builder` module, a real-kernel VM (`requires.system.type: vm`) sized cpu 4 / memory 8192 / disk 80 — `modules/forgejo-builder/manifest.yml:18-26`. (Live deployment to prod is the section-3 verify step; the reference `release.yml:16-19` notes the runner still needs deploying to activate the loop.)
 - [x] 1.2 Register the builder VM as a Forgejo runner reachable by app release workflows — done: the module registers a multi-label act_runner (`docker` for hermetic jobs, `celilo-builder:host` for cele2e) via `source_forge`-provided token — `modules/forgejo-builder/manifest.yml:86-97`, `modules/forgejo-builder/scripts/setup.ts`.
 - [x] 1.3 Wire an app's release workflow (lunacycle first) to run its e2e/build job on the builder on merge — done: reference workflow `reference/forgejo-workflows/release.yml` — `e2e` job `runs-on: celilo-builder` (:29), `publish` `needs: [e2e]` (:49). (Actual adoption in the external lunacycle repo is operational — not verifiable in this repo.)
 
-## 2. Unattended publish past the stale-manifest gate (ISS-0149)
+## 2. Unattended publish past the stale-manifest gate (celilo#232)
 
 - [ ] 2.1a <partial: mechanism exists> The app-CD publish path uses `celilo module publish`, which is structurally non-interactive and additionally SKIPS the stale gate for `changeset`/`pin` version sources — `apps/celilo/src/cli/commands/module-publish.ts:174-176` (`staleGateApplies = versionKind !== 'changeset' && versionKind !== 'pin'`). An app on changeset versioning never hits the gate.
 - [ ] 2.1b <remaining: no documented standing answer wired> The reference `release.yml` neither passes `--allow-stale` nor documents a deterministic staleness-resolution decision (`reference/forgejo-workflows/release.yml:77-80`). No single "standing answer" is committed.

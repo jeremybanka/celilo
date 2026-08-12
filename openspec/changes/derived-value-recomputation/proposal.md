@@ -106,7 +106,7 @@ persistence question:
 2. `module-config.ts:82` rejects `celilo module config set` only for
    `source: infrastructure`. Setting a `capability`- or `system`-sourced value
    **reports success**, writes the row, and is then silently reverted on the next
-   deploy (`capability` re-derives unconditionally). ISS-0069 fixed this class for
+   deploy (`capability` re-derives unconditionally). celilo#138 (operator-set infra config is silently overridden at deploy) fixed this class for
    `infrastructure` and stopped one source short. Concretely:
    `celilo module config set authentik auth_url …` looks like it worked and does
    not. This proposal's "reject `set` on derived vars" task covers it; noting the

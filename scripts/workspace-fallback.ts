@@ -24,7 +24,8 @@
  * The narrow escape hatch: when a pin names a version the registry does not
  * have AND that version is exactly what the workspace holds, the workspace IS
  * the artifact about to be published — same bytes, by definition. Checking
- * against it preserves ISS-0104's invariant (a module is checked against the
+ * against it preserves the celilo#173 invariant that modules run their bundled
+ * copy (a module is checked against the
  * capability code it will bundle) rather than weakening it.
  *
  * Deliberately NOT "use the workspace whenever the versions match": on an

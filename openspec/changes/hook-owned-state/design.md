@@ -311,7 +311,8 @@ enumerates or spreads the bag — no `Object.keys`, no destructuring off `secret
 While widening `module-config.ts`'s guard for `source: hook`, also widen it to
 `capability` and `system`: today only `infrastructure` is rejected, so
 `celilo module config set authentik auth_url …` **reports success** and is then
-silently reverted on the next deploy. Same class of bug ISS-0069 fixed for
+silently reverted on the next deploy. Same class of bug celilo#138 (operator-set infra config is silently overridden
+at deploy) fixed for
 `infrastructure`; it stopped one source short.
 
 ### D7 — The `source` column is shared with `derived-value-recomputation`

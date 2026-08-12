@@ -74,14 +74,14 @@
 - [ ] 6.3 e2e: a converge that would strand the control plane refuses and leaves the working ruleset in place
       — NOT DONE, and not deferrable by choice. Both refusal paths are un-inducible in e2e today:
       (a) control-plane stranding — `trustedSubnets` and `controlPlaneSubnet` are derived from the SAME expression in `capability-loader.ts` (`loadControlPlaneSubnet(db) ?? readZoneSubnet(db, 'internal')`), so the control plane is structurally always trusted. There is no honest config that induces it; forcing one would mean corrupting the DB, which tests a scenario the fleet cannot reach.
-      (b) unattributable removal — needs `.celilo-prev` on the box, which comes from `applyRenderedConfig` in `@celilo/capabilities`. A module runs the capability code it BUNDLES (ISS-0104), and the bundle is the npm-published copy, so this cannot exist in e2e until task 7.2 publishes capabilities. 7.2 is the operator's.
+      (b) unattributable removal — needs `.celilo-prev` on the box, which comes from `applyRenderedConfig` in `@celilo/capabilities`. A module runs the capability code it BUNDLES (modules run their bundled copy, celilo#173), and the bundle is the npm-published copy, so this cannot exist in e2e until task 7.2 publishes capabilities. 7.2 is the operator's.
       Both paths are unit-tested through `converge()` (refusal, force, bootstrap, and "leaves the working ruleset in place" via the no-`iptables-restore` assertion). Re-open this once 7.2 has shipped.
 
 ## 7. Ship it
 
 - [x] 7.1 `bunx tsc --noEmit` + `bunx biome check` clean; module unit tests pass
       — tsc clean; biome clean on the CI gate (`apps/celilo/src apps/wellspring/src`) and on every file this change touches. 133/133 iptables module tests, 29/29 `packages/capabilities/src/remote.test.ts`. Note: `bunx biome check modules packages` reports 37 PRE-EXISTING errors in files this change does not touch — CI has never linted those directories. Filed as celilo#582 rather than fixed here.
-- [ ] 7.2 Publish `@celilo/capabilities` (the `applyRenderedConfig` change) and republish **every** consuming module — a module runs the capability code it bundles (ISS-0104); shipping only `iptables` leaves the diff with no baseline
+- [ ] 7.2 Publish `@celilo/capabilities` (the `applyRenderedConfig` change) and republish **every** consuming module — a module runs the capability code it bundles (modules run their bundled copy, celilo#173); shipping only `iptables` leaves the diff with no baseline
 - [ ] 7.2b **A THIRD delivery path, added by task 2.5.** The `frontedSubnets` render
       input is injected by `apps/celilo/src/hooks/capability-loader.ts` — that is `@celilo/cli`,
       which reaches celilo-mgr by **.deb → apt**, not by the module registry and not by

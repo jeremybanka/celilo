@@ -7,7 +7,7 @@ modes ("human at a TTY" or "fail fast") and no clean way to drive a deploy from 
 process (Claude, an admin UI, an autoresponder) without a human typing or pre-staging every
 value. The fix routes each prompt through the event bus as a query event that any subscriber
 can answer — first reply wins, no timeout, with a responder-liveness probe on non-TTY deploys
-so a missing responder fails loudly instead of hanging (ISS-0025).
+so a missing responder fails loudly instead of hanging (interview probes and bails with no responder, celilo#94).
 
 Already shipped: `services/bus-interview.ts` (`busInterview`), `services/terminal-responder.ts`,
 `services/responder-probe.ts`, the `config.required.*` / `secret.required.*` /
