@@ -134,7 +134,23 @@ Scope is bounded: `externalWanIp()` and `externalWanSubnet()` in `packages/e2e/s
 
 That makes under-declaring structurally impossible rather than a discipline every future test author has to remember, and removes one more hand-maintained copy of a list something else already knows. A test that genuinely wants a firewall with fewer legs changes the topology, which is the honest way to say it.
 
-## D9. One containment function
+## D9. The production shape is covered, and picking the other one is a stated choice
+
+**Problem.** The classifier has two branches and they split along the e2e topology line: under `direct-internet` fw-main owns a public edge and `externalEdge()` returns it; under `default` it holds only RFC1918 legs, returns no edge, and exposure delegates upstream. The second is production.
+
+17 e2e files run `direct-internet`. `default` is already the builder's default, so each of those is an explicit opt-out — and none of the ones sampled says why, which means it is inherited by copy-paste rather than chosen. The suite's coverage is therefore concentrated on the shape the fleet does not have, by habit.
+
+This has already cost an outage. `downstream-egress-converge.test.ts` exists because a `module deploy caddy` took the fleet offline, and its header names the cause: *"the caddy tests all run the `direct-internet` topology… This test runs the DEFAULT topology… the production shape."* It is the same failure mode `types.ts` records for `managementZone`, named there as why the control-plane-network bug reached production. Two incidents, one cause: an assumption that is accidentally true in every test because the suite only builds one shape.
+
+**Decision.** Two things here; the rest is celilo#673.
+
+**A recurrence gate**, in the shape the repo already uses for `zone-options-cover-network-zones`: a static test listing the behaviours that are only reachable under `default` — no external edge, upstream delegation, scoped rather than blanket MASQUERADE, and alien classification on a firewall with no edge — and failing when any of them has no test running that topology. That is a statement about what must be true, so it belongs with the design that makes it matter.
+
+**Choosing `direct-internet` is stated, not inherited.** A test that opts out of the production shape says why, at the call site. The cost of the current situation was not that anyone chose wrong; it was that nobody chose at all.
+
+**What is deliberately NOT here: flipping the 17 files.** That is a mechanical sweep, and its risk is not the diff — it is that 17 suites would traverse greenwave's DNAT for the first time and surface unrelated failures. It needs its own PR so a red run is attributable to it, rather than to a design change that ships no code. The gate protects the invariant either way, and its own weakness is stated plainly: it is only as good as the path list, which has to be extended when a new `default`-only path appears.
+
+## D10. One containment function
 
 **Problem.** Three implementations of "is this IP inside this CIDR" exist, and they do not agree:
 

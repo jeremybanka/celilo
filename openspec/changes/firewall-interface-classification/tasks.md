@@ -3,7 +3,7 @@
 Pure, no I/O, no DB — so every rule below is unit-testable without a firewall.
 
 - [ ] 1.1 In `@celilo/capabilities`: `isPubliclyRoutable(ip)` — false for RFC 1918, RFC 6598 (`100.64.0.0/10`), loopback, link-local, multicast and reserved; true for everything else that parses (design D1)
-- [ ] 1.2 One `subnetContains(cidr, ip)` beside it, handling `/0` correctly, and **delete** `zone-detector.ipInSubnet` and `e2e/zone-classifier.inCidr` outright — no alias, no re-export from the old paths (D9, Rule 3.9)
+- [ ] 1.2 One `subnetContains(cidr, ip)` beside it, handling `/0` correctly, and **delete** `zone-detector.ipInSubnet` and `e2e/zone-classifier.inCidr` outright — no alias, no re-export from the old paths (D10, Rule 3.9)
 - [ ] 1.3 `classifyInterfaces(table, declaration) → InterfaceClassification[]` resolving `zone → acknowledged → external → alien`, first match winning (D1)
 - [ ] 1.4 Self-acknowledge the interface carrying the default route and the one holding `firewall_ip`; emit a **warning** when either is otherwise undeclared, never a refusal (D1)
 - [ ] 1.5 `externalEdge(classifications)` returning the single `external` interface, `null` when there is none, and a distinguishable **ambiguous** result when there is more than one and none is designated
@@ -77,42 +77,51 @@ No new class, no new role, no new store — the existing upstream-delegation pat
 - [ ] 8.3 Verify no call site needs editing after 8.1 — if any does, the derivation is incomplete
 - [ ] 8.4 A test asserting the declared zone list matches the compose topology, so under-declaring cannot return
 
-## 9. Report it where an operator looks
+## 9. Cover the production shape, and make the other one a stated choice (D9)
 
-- [ ] 9.1 `celilo audit`: per-firewall interface classification, alien interfaces by name and address, the policy, acknowledgements with reasons, self-acknowledged-but-undeclared warnings, and any carrier-NAT uplink
-- [ ] 9.2 A fully declared firewall produces no interface findings
-- [ ] 9.3 Update `apps/celilo/CELILO_SUBSYSTEMS.md` (the classifier, the `celilo firewall interface` surface) and `CELILO_CORE_MODULES.md` (`wireguard`'s declare-before-create ordering)
+The gate, not the sweep. Flipping the 17 files that opt into `direct-internet` stays in celilo#673: it is mechanical, and its risk is that those suites traverse greenwave's DNAT for the first time and surface unrelated failures — which needs its own PR so a red run is attributable.
 
-## 10. End-to-end
+- [ ] 9.1 A static recurrence gate in `packages/e2e/tests/`, in the shape of `zone-options-cover-network-zones.test.ts`: list the behaviours reachable ONLY under `default` — no external edge, upstream delegation, scoped rather than blanket MASQUERADE, alien classification with no edge — and fail when any has no test running that topology
+- [ ] 9.2 Selecting `direct-internet` states why at the call site. `default` is already the builder's default, so every one of those 17 is an opt-out that nobody wrote a reason for
+- [ ] 9.3 The gate's own weakness, in its header: it is only as good as the path list, and a new `default`-only path must be added to it. Say so where the next reader will see it, not only in the design doc
+- [ ] 9.4 **Prove the gate**: delete the `default` coverage for one listed behaviour and confirm it fails, naming that behaviour (Rule 7.6)
+
+## 10. Report it where an operator looks
+
+- [ ] 10.1 `celilo audit`: per-firewall interface classification, alien interfaces by name and address, the policy, acknowledgements with reasons, self-acknowledged-but-undeclared warnings, and any carrier-NAT uplink
+- [ ] 10.2 A fully declared firewall produces no interface findings
+- [ ] 10.3 Update `apps/celilo/CELILO_SUBSYSTEMS.md` (the classifier, the `celilo firewall interface` surface) and `CELILO_CORE_MODULES.md` (`wireguard`'s declare-before-create ordering)
+
+## 11. End-to-end
 
 Each test must be able to fail for the right reason. A test that passes against pre-change code proves nothing.
 
 **Every test below names its topology, and the classification tests run `default`.** The two topologies exercise different code: under `direct-internet` fw-main owns a public edge and `externalEdge()` returns it; under `default` fw-main has only RFC1918 legs, returns no edge, and exposure delegates to greenwave — which is the production shape. 17 e2e files currently run `direct-internet`, and a fleet-wide outage reached production through exactly that skew (`downstream-egress-converge.test.ts`: *"the caddy tests all run the direct-internet topology… This test runs the DEFAULT topology… the production shape"*). Covering only `direct-internet` here would repeat it.
 
-- [ ] 10.1 E2E (**default**): deploy the firewall, assert the classification names every leg with the right role, zero alien once §8 lands, and **no external edge** — the production shape
-- [ ] 10.2 E2E (**direct-internet**): the same firewall with a public leg classifies it `external` and owns the edge. Both shapes, or the classifier is only half tested
-- [ ] 10.3 E2E (**default**): an interface the topology wires but nothing declares classifies `alien` and is REPORTED, with nothing disabled
-- [ ] 10.4 E2E (**default**): enable enforcement, converge, and assert by **real signal** — the alien segment can no longer reach a service on the firewall host, not merely that a rule string is present
-- [ ] 10.5 E2E (**default**): the wireguard tunnel survives an enforcing converge driven by an unrelated module. This is the whole point of §6, and the live fleet runs `default`
-- [ ] 10.6 E2E (**default**): an enforcing converge never disables the management or default-route interface
-- [ ] 10.7 E2E: the no-op property — a fully declared firewall in `report` mode renders byte-identically to before this change, under **both** topologies
-- [ ] 10.8 Firewall-adjacent regressions: `iptables-deploy`, `caddy-direct-internet`, `downstream-egress-converge`, `split-horizon-views`, `wireguard-deploy`
-- [ ] 10.9 `cele2e run --all` before any live rollout — the blast radius is the firewall ruleset
+- [ ] 11.1 E2E (**default**): deploy the firewall, assert the classification names every leg with the right role, zero alien once §8 lands, and **no external edge** — the production shape
+- [ ] 11.2 E2E (**direct-internet**): the same firewall with a public leg classifies it `external` and owns the edge. Both shapes, or the classifier is only half tested
+- [ ] 11.3 E2E (**default**): an interface the topology wires but nothing declares classifies `alien` and is REPORTED, with nothing disabled
+- [ ] 11.4 E2E (**default**): enable enforcement, converge, and assert by **real signal** — the alien segment can no longer reach a service on the firewall host, not merely that a rule string is present
+- [ ] 11.5 E2E (**default**): the wireguard tunnel survives an enforcing converge driven by an unrelated module. This is the whole point of §6, and the live fleet runs `default`
+- [ ] 11.6 E2E (**default**): an enforcing converge never disables the management or default-route interface
+- [ ] 11.7 E2E: the no-op property — a fully declared firewall in `report` mode renders byte-identically to before this change, under **both** topologies
+- [ ] 11.8 Firewall-adjacent regressions: `iptables-deploy`, `caddy-direct-internet`, `downstream-egress-converge`, `split-horizon-views`, `wireguard-deploy`
+- [ ] 11.9 `cele2e run --all` before any live rollout — the blast radius is the firewall ruleset
 
-## 11. Ship it
+## 12. Ship it
 
-- [ ] 11.1 `bunx biome check .` + `bun run check:typecheck` + `bun run check:modules` clean; affected unit tests pass
-- [ ] 11.2 A changeset for the workspace packages (`@celilo/capabilities`, `@celilo/cli`, `@celilo/e2e`); `.changeset/config.json`'s `ignore` list is empty, so every one takes a normal changeset
-- [ ] 11.3 Bump `modules/iptables/manifest.yml#version` and `modules/wireguard/manifest.yml#version` — module content changes are version bumps, not changesets
-- [ ] 11.4 **Three delivery paths, all required.** `@celilo/capabilities` → npm **and republish every consuming module** (a module runs the capability code it bundles, ISS-0104). The modules → registry → `module update`. `@celilo/cli` → `.deb` → apt on celilo-mgr. Ship two of three and classification disagrees with itself across the fleet — the exact failure this change removes
-- [ ] 11.5 **Dry-run converge against the live fleet and read the output** before deploying anything. `config.dryRun` already runs the checks
+- [ ] 12.1 `bunx biome check .` + `bun run check:typecheck` + `bun run check:modules` clean; affected unit tests pass
+- [ ] 12.2 A changeset for the workspace packages (`@celilo/capabilities`, `@celilo/cli`, `@celilo/e2e`); `.changeset/config.json`'s `ignore` list is empty, so every one takes a normal changeset
+- [ ] 12.3 Bump `modules/iptables/manifest.yml#version` and `modules/wireguard/manifest.yml#version` — module content changes are version bumps, not changesets
+- [ ] 12.4 **Three delivery paths, all required.** `@celilo/capabilities` → npm **and republish every consuming module** (a module runs the capability code it bundles, ISS-0104). The modules → registry → `module update`. `@celilo/cli` → `.deb` → apt on celilo-mgr. Ship two of three and classification disagrees with itself across the fleet — the exact failure this change removes
+- [ ] 12.5 **Dry-run converge against the live fleet and read the output** before deploying anything. `config.dryRun` already runs the checks
 
-## 12. The live fleet — ordered, and the order is the safety
+## 13. The live fleet — ordered, and the order is the safety
 
-Every step below is the operator's to run. Step 12.4 can sever the operator's only path in; do not run it holding the VPN as your only way to the box.
+Every step below is the operator's to run. Step 13.4 can sever the operator's only path in; do not run it holding the VPN as your only way to the box.
 
-- [ ] 12.1 Deploy with `interface_policy: report` (the default) and read the classification. Expect exactly one alien: `wg0` at `10.255.255.1`
-- [ ] 12.2 Deploy `wireguard` (`wireguard-module` §8.1), which declares `network.control-plane-vpn.subnet`
-- [ ] 12.3 Re-answer the firewall's zone interview so the leg is `zone.control-plane-vpn.ip`, not `zone_ip_external` (`firewall-converge-safety` §7.11 owns that rename; this change only depends on it)
-- [ ] 12.4 Confirm the classification reports **zero** alien interfaces. Only then enable enforcement, and only with a console or LAN path available
-- [ ] 12.5 Verify by real signal, not by the converge's verdict: reach a service in a segmented zone over the VPN, and SSH from the control plane into a box in each managed zone
+- [ ] 13.1 Deploy with `interface_policy: report` (the default) and read the classification. Expect exactly one alien: `wg0` at `10.255.255.1`
+- [ ] 13.2 Deploy `wireguard` (`wireguard-module` §8.1), which declares `network.control-plane-vpn.subnet`
+- [ ] 13.3 Re-answer the firewall's zone interview so the leg is `zone.control-plane-vpn.ip`, not `zone_ip_external` (`firewall-converge-safety` §7.11 owns that rename; this change only depends on it)
+- [ ] 13.4 Confirm the classification reports **zero** alien interfaces. Only then enable enforcement, and only with a console or LAN path available
+- [ ] 13.5 Verify by real signal, not by the converge's verdict: reach a service in a segmented zone over the VPN, and SSH from the control plane into a box in each managed zone
