@@ -66,6 +66,12 @@
         "typescript": "^5.9.3",
       },
     },
+    "modules/axon/e2e": {
+      "name": "axon-e2e",
+      "dependencies": {
+        "@celilo/e2e": "workspace:*",
+      },
+    },
     "modules/caddy/e2e": {
       "name": "caddy-e2e",
       "dependencies": {
@@ -777,6 +783,8 @@
     "aws4": ["aws4@1.13.2", "", {}, "sha512-lHe62zvbTB5eEABUVi/AwVh0ZKY9rMMDhmm+eeyuuUQbQ3+J+fONVQOZyj+DdrvD4BY33uYniyRJ4UJIaSKAfw=="],
 
     "axobject-query": ["axobject-query@4.1.0", "", {}, "sha512-qIj0G9wZbMGNLjLmg1PT6v2mE9AH2zlnADJD/2tC6E00hgmhUOfEB6greHPAfLRSufHqROIUTkw6E+M3lH0PTQ=="],
+
+    "axon-e2e": ["axon-e2e@workspace:modules/axon/e2e"],
 
     "b4a": ["b4a@1.8.1", "", { "peerDependencies": { "react-native-b4a": "*" }, "optionalPeers": ["react-native-b4a"] }, "sha512-aiqre1Nr0B/6DgE2N5vwTc+2/oQZ4Wh1t4NznYY4E00y8LCt6NqdRv81so00oo27D8MVKTpUa/MwUUtBLXCoDw=="],
 
