@@ -80,13 +80,42 @@ describe('buildModuleGraph', () => {
     expect(g.edges.get('weird')?.size).toBe(0);
   });
 
-  test('first declared provider wins when multiple modules provide the same capability', () => {
+  // Previously asserted "first declared provider wins". That was the behaviour,
+  // and it was a defect: `capability-loader.ts` resolves a `firewall` consumer
+  // through `buildFirewallChain()`, which wires a chain across EVERY provider —
+  // the edge device that owns egress plus the downstream layers. First-wins made
+  // the others invisible, so `module pause --cascade greenwave` omitted `caddy`
+  // even though caddy requires `firewall` and greenwave provides it, and the
+  // remove guard (which reads all providers) then refused the removal the
+  // cascade was supposed to enable.
+  test('a consumer depends on EVERY provider of a capability, not just the first', () => {
     const g = buildModuleGraph([
-      makeManifest('a', { provides: ['firewall'] }),
-      makeManifest('b', { provides: ['firewall'] }),
+      makeManifest('iptables', { provides: ['firewall'] }),
+      makeManifest('greenwave', { provides: ['firewall'] }),
       makeManifest('caddy', { requires: ['firewall'] }),
     ]);
-    expect([...(g.edges.get('caddy') ?? [])]).toEqual(['a']);
+    expect([...(g.edges.get('caddy') ?? [])].sort()).toEqual(['greenwave', 'iptables']);
+  });
+
+  test('and every provider sees that consumer in its reverse index', () => {
+    // This is the half `transitiveConsumers` walks, so it is what decides
+    // whether a cascade reaches the module at all.
+    const g = buildModuleGraph([
+      makeManifest('iptables', { provides: ['firewall'] }),
+      makeManifest('greenwave', { provides: ['firewall'] }),
+      makeManifest('caddy', { requires: ['firewall'] }),
+    ]);
+    expect([...(g.reverseEdges.get('greenwave') ?? [])]).toEqual(['caddy']);
+    expect([...(g.reverseEdges.get('iptables') ?? [])]).toEqual(['caddy']);
+  });
+
+  test('an optional consumer also edges to every provider', () => {
+    const g = buildModuleGraph([
+      makeManifest('greenwave', { provides: ['dhcp_server'] }),
+      makeManifest('router2', { provides: ['dhcp_server'] }),
+      makeManifest('technitium', { optional: ['dhcp_server'] }),
+    ]);
+    expect([...(g.edges.get('technitium') ?? [])].sort()).toEqual(['greenwave', 'router2']);
   });
 });
 
