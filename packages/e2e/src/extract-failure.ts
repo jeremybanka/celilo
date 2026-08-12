@@ -12,6 +12,47 @@ export function stripAnsi(s: string): string {
   return s.replace(ANSI_RE, '');
 }
 
+export interface StageTally {
+  /** Stages that failed on their own merits. */
+  failed: number;
+  /** Stages that never ran because an earlier stage had already failed. */
+  skipped: number;
+}
+
+/**
+ * Split a staged suite's failures into real ones and cascade-skips.
+ *
+ * Staged e2e suites guard every stage with `requireStage`, which throws
+ * `Skipped: <stage> — <earlier error>` once anything upstream has failed. bun
+ * counts each of those as a failure, so ONE bad fixture line in stage 1 reports
+ * as "9 failed" in a 10-stage suite — nine counts of a defect that does not
+ * exist, and a summary that buries the one that does.
+ *
+ * The `Skipped:` marker is the semantic signal, so that is what we key on; the
+ * sub-millisecond durations those stages show are a symptom, not the contract.
+ */
+export function tallyStages(lines: string[]): StageTally {
+  const plain = lines.map(stripAnsi);
+  const isFailure = (l: string): boolean => /^\(fail\)\s+\S/.test(l);
+  let failed = 0;
+  let skipped = 0;
+  for (let i = 0; i < plain.length; i++) {
+    if (!isFailure(plain[i])) continue;
+    // bun prints the reason on the following lines, indented under the failure.
+    // The window MUST stop at the next failure: cascade-skips come in runs, and
+    // a window that reads past the boundary attributes the next stage's
+    // "Skipped:" to this one — which misreads the single real defect at the top
+    // of a cascade as just another skip, losing the only line worth reading.
+    const reason: string[] = [];
+    for (let j = i + 1; j < plain.length && j <= i + 4 && !isFailure(plain[j]); j++) {
+      reason.push(plain[j]);
+    }
+    if (/(?:^|\W)Skipped:\s/.test(reason.join('\n'))) skipped++;
+    else failed++;
+  }
+  return { failed, skipped };
+}
+
 export function extractFailureMessage(lines: string[], exitCode: number): string {
   const plain = lines.map(stripAnsi);
 

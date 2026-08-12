@@ -18,9 +18,14 @@
  *  - Staleness: on the SAME host, PID-liveness is authoritative (process.kill
  *    (pid, 0)); a dead holder PID → reclaim. Cross-host we can't check the PID,
  *    so fall back to a heartbeat TTL (beatAt older than STALE_TTL_MS).
- *  - A `kept` lock (left by `--keep` / `up`) is NEVER auto-reclaimed — it
- *    guards a stack that outlives the process and is cleared only by
- *    `cele2e release` / `cele2e down`. This enforces the honor-system rule.
+ *  - A `kept` lock (left by `--keep` / `up`) is never reclaimed by ANOTHER
+ *    actor — it guards a stack that outlives the process. Its OWN session
+ *    reclaims it automatically (see isSameSession); everyone else clears it
+ *    deliberately via `cele2e release` / `cele2e down`.
+ *  - SUSPECT holders: a live PID whose heartbeat has gone quiet is the one
+ *    hang the PID check cannot see (a build wedged mid-step keeps its process
+ *    alive and sleeping). isSuspect() names it so `status`/`doctor` can flag it
+ *    instead of leaving 20 silent minutes to be found by hand.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -30,6 +35,23 @@ import { basename, dirname, join } from 'node:path';
 
 const STALE_TTL_MS = 90_000;
 const HEARTBEAT_MS = 30_000;
+
+/**
+ * How quiet a RUNNING holder's heartbeat may go before it is suspect.
+ *
+ * Calibrated against what a HEALTHY holder actually does. The heartbeat is a
+ * setInterval, and build-infra shells out with spawnSync — which blocks the
+ * event loop for the entire duration of each `docker build`. So a perfectly
+ * healthy build stops beating for as long as its slowest image takes: a live
+ * holder was observed 67s stale while making normal progress, and the largest
+ * images here are ~2GB. Anything near the 30s tick interval would flag those.
+ *
+ * Ten minutes sits above any single legitimate image build (the per-image
+ * watchdog caps one at 15) and far below the ~20 and ~32 minute hangs that
+ * went unnoticed. Deliberately NOT a reclaim threshold: the PID is alive, and
+ * killing someone's wedged build out from under them is the operator's call.
+ */
+export const SUSPECT_HEARTBEAT_MS = 600_000;
 
 /**
  * Machine-global lock path — NOT under any repo/worktree, because the Docker
@@ -75,14 +97,22 @@ export function formatBusy(h: LockHolder): string {
     h.state === 'kept'
       ? '(run `cele2e release` to free it)'
       : `${h.test}, started ${age} ago (pid ${h.pid})`;
-  return `e2e busy: ${h.session} ${verb} ${what}`;
+  const suspect = isSuspect(h)
+    ? ` — SUSPECT: no heartbeat for ${formatAge(heartbeatAgeMs(h))} (process alive but not progressing)`
+    : '';
+  return `e2e busy: ${h.session} ${verb} ${what}${suspect}`;
 }
 
 function ageString(since: number): string {
-  const s = Math.max(0, Math.floor((Date.now() - since) / 1000));
+  return formatAge(Date.now() - since);
+}
+
+/** Human duration, e.g. "45s" / "32m" / "2h05m". */
+export function formatAge(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
   if (s < 60) return `${s}s`;
   if (s < 3600) return `${Math.floor(s / 60)}m`;
-  return `${Math.floor(s / 3600)}h${Math.floor((s % 3600) / 60)}m`;
+  return `${Math.floor(s / 3600)}h${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}m`;
 }
 
 /** Branch + worktree path so a holder maps back to a specific session/thread. */
@@ -105,6 +135,28 @@ function deriveSession(): string {
   const base = top ? basename(top) : basename(cwd);
   if (branch && top) return `${branch} (${top})`;
   return branch || base;
+}
+
+/**
+ * Is this holder the caller's own session — same host, same branch+worktree?
+ * This is what separates "my own kept stack is in my way" (friction, auto-clear)
+ * from "someone else is mid-run" (contention, refuse).
+ */
+export function isSameSession(h: LockHolder): boolean {
+  return h.hostname === hostname() && h.session === deriveSession();
+}
+
+/** Milliseconds since the holder last refreshed its heartbeat. */
+export function heartbeatAgeMs(h: LockHolder): number {
+  return Math.max(0, Date.now() - h.beatAt);
+}
+
+/**
+ * A live process whose heartbeat has gone quiet — the hang PID-liveness misses.
+ * `kept` holders are excluded: their beatAt is frozen on purpose at release.
+ */
+export function isSuspect(h: LockHolder): boolean {
+  return h.state === 'running' && heartbeatAgeMs(h) > SUSPECT_HEARTBEAT_MS;
 }
 
 function pidAlive(pid: number): boolean {
@@ -140,15 +192,32 @@ function writeHolder(fd: number, h: LockHolder): void {
   writeFileSync(fd, JSON.stringify(h, null, 2));
 }
 
+/** What the acquire had to clear on the way in, so callers can say so out loud. */
+export interface AcquireOutcome {
+  /** A `kept` lock left by this same session that we auto-released, else null. */
+  autoReleasedOwnKept: LockHolder | null;
+}
+
 /**
  * Acquire the run lock for this process. Throws E2eBusyError if another live
  * (non-stale) holder owns it. Registers an exit handler so the lock is released
  * on any process.exit() path (normal, exception, or a SIGINT handler that
  * exits). A signal-killed process with no exit handler leaks the lock, but the
  * next run reclaims it via PID-liveness — that's exactly what staleness is for.
+ *
+ * A `kept` lock left by THIS session (same host, same branch+worktree) is
+ * auto-released and reported in the outcome. Refusing there protected nobody:
+ * the only stack at risk was the caller's own, and the refusal was routinely
+ * misread as a finished run — the previous run's results dir is still sitting
+ * there looking like a clean pass. Another session's kept lock still refuses.
  */
-export function acquireRunLock(opts: { test: string; runId: string; allowKept?: boolean }): void {
+export function acquireRunLock(opts: {
+  test: string;
+  runId: string;
+  allowKept?: boolean;
+}): AcquireOutcome {
   mkdirSync(dirname(lockPath()), { recursive: true });
+  let autoReleasedOwnKept: LockHolder | null = null;
 
   const holder: LockHolder = {
     pid: process.pid,
@@ -168,9 +237,17 @@ export function acquireRunLock(opts: { test: string; runId: string; allowKept?: 
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
       const existing = readHolder();
-      // Reclaim when: corrupt/unreadable, the holder is stale, OR this is a
-      // `--reuse` run taking over a `kept` stack it's deliberately reusing.
-      if (!existing || isStale(existing) || (opts.allowKept && existing.state === 'kept')) {
+      // Reclaim when: corrupt/unreadable, the holder is stale, this is a
+      // `--reuse` run taking over a `kept` stack it's deliberately reusing, OR
+      // the `kept` stack belongs to this very session (see the doc comment).
+      const ownKept = !!existing && existing.state === 'kept' && isSameSession(existing);
+      if (
+        !existing ||
+        isStale(existing) ||
+        (opts.allowKept && existing.state === 'kept') ||
+        ownKept
+      ) {
+        if (ownKept && existing) autoReleasedOwnKept = existing;
         try {
           unlinkSync(lockPath());
         } catch {}
@@ -195,7 +272,7 @@ export function acquireRunLock(opts: { test: string; runId: string; allowKept?: 
 
     held = { keepOnRelease: false, heartbeat, released: false };
     process.on('exit', releaseRunLock);
-    return;
+    return { autoReleasedOwnKept };
   }
   // Two reclaim attempts both lost the race → someone else won fair and square.
   const existing = readHolder();
@@ -258,9 +335,28 @@ export function clearLock(): boolean {
   }
 }
 
+export interface LockStatus {
+  free: boolean;
+  holder: LockHolder | null;
+  /** Milliseconds since the holder's last heartbeat; null when free. */
+  heartbeatAgeMs: number | null;
+  /** Live PID, quiet heartbeat — the hang the PID check cannot see. */
+  suspect: boolean;
+  /** The holder is this session's own kept stack, which the next run reclaims. */
+  ownKept: boolean;
+}
+
 /** Current lock state for `cele2e status` (and any poller). */
-export function lockStatus(): { free: boolean; holder: LockHolder | null } {
+export function lockStatus(): LockStatus {
   const h = readHolder();
-  if (!h || isStale(h)) return { free: true, holder: null };
-  return { free: false, holder: h };
+  if (!h || isStale(h)) {
+    return { free: true, holder: null, heartbeatAgeMs: null, suspect: false, ownKept: false };
+  }
+  return {
+    free: false,
+    holder: h,
+    heartbeatAgeMs: heartbeatAgeMs(h),
+    suspect: isSuspect(h),
+    ownKept: h.state === 'kept' && isSameSession(h),
+  };
 }
