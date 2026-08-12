@@ -636,6 +636,40 @@ export class ProxmoxClient {
     if (!result.success) return result;
     return { success: true, data: findNodeForVmid(result.data, vmid) };
   }
+
+  /**
+   * Power a guest down or up. Used by `module pause --stop-infra` (design D2),
+   * where stopping the box is opt-in rather than what a pause means.
+   *
+   * `shutdown` rather than `stop` on the way down: it asks the guest to go
+   * quietly instead of pulling its power, and a pause is a planned operation,
+   * not a fault. Proxmox returns a task id; callers that need to know it
+   * finished poll with `pollTaskUntilDone`.
+   */
+  async setGuestPower(
+    vmid: number,
+    kind: 'lxc' | 'qemu',
+    power: 'shutdown' | 'start',
+  ): Promise<ProxmoxResult<string>> {
+    const node = await this.nodeForVmid(vmid);
+    if (!node.success) return node;
+    if (!node.data) {
+      return { success: false, message: `No Proxmox node hosts vmid ${vmid}` };
+    }
+    return makeProxmoxPost<string>(
+      this.credentials,
+      `/nodes/${node.data}/${kind}/${vmid}/status/${power}`,
+      {},
+    );
+  }
+
+  /** Current run state of a guest (`running`, `stopped`, …). */
+  async guestStatus(vmid: number): Promise<ProxmoxResult<string | null>> {
+    const result = await this.clusterResources();
+    if (!result.success) return result;
+    const guest = result.data.find((r) => r.vmid === vmid);
+    return { success: true, data: guest?.status ?? null };
+  }
 }
 
 /**

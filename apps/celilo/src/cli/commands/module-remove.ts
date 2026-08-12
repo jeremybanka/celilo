@@ -24,6 +24,11 @@ import {
 } from '../../services/celilo-events';
 import { getContainerService, getServiceCredentials } from '../../services/container-service';
 import { completeOperation, failOperation, startOperation } from '../../services/module-operations';
+import {
+  type DependentCandidate,
+  describeRemovalRefusal,
+  findRemovalBlockers,
+} from '../../services/remove-guard';
 import { cleanupWebRoutesForModule } from '../../services/web-route-cleanup';
 import { getArg, hasFlag, validateRequiredArgs } from '../parser';
 import { log } from '../prompts';
@@ -81,23 +86,26 @@ export async function handleModuleRemove(
     .all();
 
   if (providedCapabilities.length > 0) {
-    const providedNames = new Set(providedCapabilities.map((c) => c.capabilityName));
+    const providedNames = providedCapabilities.map((c) => c.capabilityName);
     const otherModules = db.select().from(modules).where(ne(modules.id, moduleId)).all();
 
-    const dependents = otherModules
-      .filter((m) => {
-        const parsed = ModuleManifestSchema.safeParse(m.manifestData);
-        if (!parsed.success) return false;
-        return (parsed.data.requires?.capabilities ?? []).some((req) =>
-          providedNames.has(req.name),
-        );
-      })
-      .map((m) => m.id);
+    const candidates: DependentCandidate[] = [];
+    for (const m of otherModules) {
+      const parsed = ModuleManifestSchema.safeParse(m.manifestData);
+      if (!parsed.success) continue;
+      candidates.push({
+        id: m.id,
+        manifest: parsed.data,
+        paused: m.state === 'PAUSED',
+        deployed: !(['IMPORTED', 'VALIDATED', 'CONFIGURED'] as string[]).includes(m.state),
+      });
+    }
 
-    if (dependents.length > 0) {
+    const blockers = findRemovalBlockers(providedNames, candidates);
+    if (blockers.length > 0) {
       return {
         success: false,
-        error: `Cannot remove '${moduleId}': the following installed modules depend on its capabilities: ${dependents.join(', ')}`,
+        error: describeRemovalRefusal(moduleId, blockers),
       };
     }
   }

@@ -23,6 +23,10 @@ test('the guided prompts are registered', async () => {
     // Added with alerting: an agent should be able to walk an operator through
     // setup rather than improvising the CLI shape.
     'set-up-alerting',
+    // The deliberate stand-in for a `module replace` command, which celilo does
+    // not have: the pause → remove → install → unpause runbook has to exist as
+    // instructions an agent can follow unaided (module-pause-lifecycle D8).
+    'swap-a-capability-provider',
     'troubleshoot-failed-deploy',
     'upgrade-apt-packages',
     'upgrade-npm-modules',

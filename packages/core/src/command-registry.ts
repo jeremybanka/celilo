@@ -582,6 +582,62 @@ export const COMMANDS: CommandDef[] = [
         ],
       },
       {
+        name: 'pause',
+        description:
+          "Take a module out of celilo's control plane without uninstalling it (keeps running unless --stop-infra)",
+        args: [{ name: 'id', description: 'Module ID', completion: 'module_ids' }],
+        flags: [
+          {
+            name: 'cascade',
+            description: 'Also pause every module that depends on it, consumers first',
+            takesValue: false,
+          },
+          {
+            name: 'stop-infra',
+            description: "Also stop the module's container or service",
+            takesValue: false,
+          },
+          {
+            name: 'reason',
+            description: 'Why the pause was taken, recorded on the module',
+            takesValue: true,
+          },
+          {
+            name: 'dry-run',
+            description: 'Print the ordered plan and change nothing',
+            takesValue: false,
+          },
+          {
+            name: 'yes',
+            description: 'Skip the cascade confirmation',
+            takesValue: false,
+          },
+        ],
+      },
+      {
+        name: 'unpause',
+        description:
+          'Return a paused module to service by redeploying it, rebinding it to the providers present now',
+        args: [{ name: 'id', description: 'Module ID', completion: 'module_ids' }],
+        flags: [
+          {
+            name: 'cascade',
+            description: 'Also unpause everything that depends on it, providers first',
+            takesValue: false,
+          },
+          {
+            name: 'dry-run',
+            description: 'Print the ordered plan and change nothing',
+            takesValue: false,
+          },
+          {
+            name: 'yes',
+            description: 'Skip the cascade confirmation',
+            takesValue: false,
+          },
+        ],
+      },
+      {
         name: 'update',
         description:
           'Update modules. No args = sweep registry (auto-apply non-breaking, prompt for breaking). With args = update from local path(s).',

@@ -11,7 +11,17 @@ import {
 
 /**
  * Module lifecycle states
- * IMPORTED, VALIDATED, CONFIGURED, GENERATING, ERROR, DEPLOYING, INSTALLED, VERIFIED, UNINSTALLING
+ * IMPORTED, VALIDATED, CONFIGURED, GENERATING, ERROR, DEPLOYING, INSTALLED, VERIFIED, UNINSTALLING, PAUSED
+ *
+ * `PAUSED` is a real member of this union rather than a side flag, and that is
+ * the point (openspec/changes/module-pause-lifecycle/design.md D1): adding it
+ * makes the type-checker enumerate every site that must now consider
+ * paused-ness. A `pausedAt`-only flag would leave every `state === 'VERIFIED'`
+ * comparison silently compiling while quietly reading a paused module as live.
+ *
+ * There is deliberately no `prePauseState`: pause is legal only from a settled
+ * state and unpause redeploys, so the deploy path decides the resulting state
+ * and there is nothing to restore.
  */
 export type ModuleState =
   | 'IMPORTED'
@@ -22,23 +32,65 @@ export type ModuleState =
   | 'INSTALLED'
   | 'VERIFIED'
   | 'ERROR'
-  | 'UNINSTALLING';
+  | 'UNINSTALLING'
+  | 'PAUSED';
+
+/**
+ * States a module may be paused FROM (design D1). `ERROR` is deliberately
+ * included: quiescing a broken module to stop alert noise while working on it
+ * is legitimate, and refusing would push the operator toward silencing those
+ * alerts by some less visible route.
+ */
+export const PAUSABLE_STATES = [
+  'INSTALLED',
+  'VERIFIED',
+  'ERROR',
+] as const satisfies readonly ModuleState[];
+
+/**
+ * States that mean "a lifecycle transition is under way". Pausing one of these
+ * would strand the transition, so pause is refused with a distinct message from
+ * the never-deployed case.
+ */
+export const IN_FLIGHT_STATES = [
+  'GENERATING',
+  'DEPLOYING',
+  'UNINSTALLING',
+] as const satisfies readonly ModuleState[];
 
 /**
  * Modules table - stores module metadata and manifest data
  */
-export const modules = sqliteTable('modules', {
-  id: text('id').primaryKey(),
-  name: text('name').notNull(),
-  version: text('version').notNull(),
-  description: text('description'),
-  state: text('state').$type<ModuleState>().notNull().default('IMPORTED'),
-  manifestData: text('manifest_data', { mode: 'json' }).$type<Record<string, unknown>>().notNull(),
-  sourcePath: text('source_path').notNull(),
-  importedAt: integer('imported_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
-  updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
-  errorMessage: text('error_message'),
-});
+export const modules = sqliteTable(
+  'modules',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    version: text('version').notNull(),
+    description: text('description'),
+    state: text('state').$type<ModuleState>().notNull().default('IMPORTED'),
+    manifestData: text('manifest_data', { mode: 'json' })
+      .$type<Record<string, unknown>>()
+      .notNull(),
+    sourcePath: text('source_path').notNull(),
+    importedAt: integer('imported_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+    updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+    errorMessage: text('error_message'),
+    /**
+     * When the module was paused. Null unless `state = 'PAUSED'`. The state alone
+     * cannot answer "how long", and the DURATION is what makes a forgotten pause
+     * detectable (design D7) — every paused-module report carries the age.
+     */
+    pausedAt: integer('paused_at', { mode: 'timestamp' }),
+    /** Operator-supplied explanation, so the row explains itself. */
+    pauseReason: text('pause_reason'),
+  },
+  (table) => ({
+    // Every management-API response asks "is anything paused?" (design D7), so
+    // that lookup must stay a single indexed hit rather than a table scan.
+    stateIdx: index('modules_state_idx').on(table.state),
+  }),
+);
 
 /**
  * Module configuration - user-provided key-value pairs.
@@ -807,7 +859,13 @@ export const backups = sqliteTable('backups', {
  * pid is no longer alive is treated as abandoned (the process crashed before
  * the completion update landed) and ignored by in-flight checks.
  */
-export type ModuleOperationKind = 'deploy' | 'uninstall' | 'backup' | 'restore';
+export type ModuleOperationKind =
+  | 'deploy'
+  | 'uninstall'
+  | 'backup'
+  | 'restore'
+  | 'pause'
+  | 'unpause';
 export type ModuleOperationStatus = 'in_progress' | 'completed' | 'failed';
 
 export const moduleOperations = sqliteTable('module_operations', {

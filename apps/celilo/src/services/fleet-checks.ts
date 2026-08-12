@@ -38,6 +38,7 @@ import {
   readInstalledUnit,
   unitMainPid,
 } from './events-daemon';
+import { describePausedModule, listPausedModules } from './module-pause';
 import { resolveSubscription } from './module-subscriptions';
 
 /**
@@ -854,6 +855,52 @@ export function checkControlPlaneNetwork(db: DbClient): FleetFinding {
   };
 }
 
+/**
+ * Any paused module is a doctor failure — no threshold, whatever its age
+ * (openspec/changes/module-pause-lifecycle, design D7, closed at review).
+ *
+ * A pause deliberately switches OFF the alerting that would otherwise report
+ * the module as down, so the paused-ness itself has to be the signal. A
+ * duration threshold was considered and dropped: there is no number of hours
+ * after which a deliberate outage becomes acceptable, and a configurable one is
+ * just an invitation to tune the detector until it stops firing.
+ *
+ * The fleet had just run 20 hours of failing forgejo backups whose only symptom
+ * was a column of `0 B` rows that read as healthy hourly cadence. Same failure
+ * shape; this is the check that would have named it.
+ */
+export function checkPausedModules(db: DbClient): FleetFinding {
+  const paused = listPausedModules(db);
+
+  if (paused.length === 0) {
+    return {
+      id: 'paused-modules',
+      title: 'No module is paused (a pause suppresses its own alerting)',
+      status: 'ok',
+      summary: 'nothing paused',
+      detail: [],
+      remediation: null,
+      autoFixable: false,
+    };
+  }
+
+  const names = paused.map((m) => describePausedModule(m));
+  return {
+    id: 'paused-modules',
+    title: 'No module is paused (a pause suppresses its own alerting)',
+    status: 'fail',
+    summary: `${paused.length} module(s) paused: ${paused.map((m) => m.id).join(', ')}`,
+    detail: [
+      ...names.map((n) => `paused: ${n}`),
+      'a paused module receives no dispatched work, runs no health checks, and has its alerts suppressed',
+      'it is still deployed and may still be serving traffic — pause does not stop the data plane',
+    ],
+    remediation:
+      'bring each back with "celilo module unpause <id>" (which redeploys it, rebinding its capabilities), or remove it if the pause was permanent',
+    autoFixable: false,
+  };
+}
+
 export async function runFleetChecks(
   bus: Bus,
   db: DbClient,
@@ -865,6 +912,7 @@ export async function runFleetChecks(
     checkSubscribers(bus, db),
     checkCapabilityProviders(db),
     checkControlPlaneNetwork(db),
+    checkPausedModules(db),
     await checkServiceDns(db),
   ];
 }

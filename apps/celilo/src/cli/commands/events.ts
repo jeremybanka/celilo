@@ -123,6 +123,26 @@ export async function handleEventsRunHook(args: string[]): Promise<CommandResult
   const module = db.select().from(modules).where(eq(modules.id, moduleId)).get();
   if (!module) return { success: false, error: `Module not found: ${moduleId}` };
 
+  // Quiescence (openspec/changes/module-pause-lifecycle, task 2.1/2.2). Pausing
+  // drops the module's bus subscriptions, so ordinarily nothing reaches here at
+  // all; this is the second line, and it is load-bearing rather than belt-and-
+  // braces. The subscribers table lives in a DIFFERENT database (events.db) to
+  // the module state, so the two can disagree — `events resync-subscriptions`
+  // rebuilds subscribers from celilo.db, a restore starts events.db empty, and
+  // a hand-written row is always possible. Every one of those paths ends here,
+  // where the module's actual state is readable.
+  //
+  // Success, not failure: the event was delivered correctly and the module is
+  // deliberately not listening. Reporting a failure would retry it up to
+  // max_attempts and then surface as an alert about the pause the operator
+  // themselves took.
+  if (module.state === 'PAUSED') {
+    return {
+      success: true,
+      message: `Skipped ${moduleId}.${subName}: module is paused`,
+    };
+  }
+
   const manifest = module.manifestData as ModuleManifest;
   const sub = (manifest.subscriptions ?? []).find((s) => s.name === subName);
   if (!sub) {
