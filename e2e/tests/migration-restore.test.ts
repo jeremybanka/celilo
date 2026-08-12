@@ -191,12 +191,13 @@ describe('celilo-mgr migration: backup → bootstrap → restore via S3', () => 
       'celilo-mgmt',
     );
 
-    // ISS-0051 setup: drop a sentinel into the SOURCE's celilo-mgmt SOURCE tree.
+    // celilo#120 setup (restore must repopulate module source, not absolute paths): drop a sentinel into the SOURCE's celilo-mgmt SOURCE tree.
     // The backup must capture module source (on_backup) and the restore must lay
     // it down on the target (restore-from-file). The target imports celilo-mgmt
     // from the registry (no sentinel) before restore, so if the sentinel appears
     // on the target afterwards it could ONLY have come from the backup's
     // module_src/ — proving module CODE travels end-to-end, not just DB state.
+    // The sentinel value keeps the retired id: it is an opaque marker, not a reference.
     const SENTINEL = 'ISS-0051-SOURCE-SENTINEL';
     await net.exec('management', `touch /var/celilo/modules/celilo-mgmt/${SENTINEL}`);
 
@@ -265,7 +266,7 @@ describe('celilo-mgr migration: backup → bootstrap → restore via S3', () => 
       );
     }
 
-    // ISS-0052 regression gate: simulate recovery onto a POLLUTED box. Set the
+    // celilo#121 regression gate (restore must not trust the current DB's source_path): simulate recovery onto a POLLUTED box. Set the
     // target's celilo-mgmt source_path to a FOREIGN (macOS) path — exactly what a
     // box left over from a prior cross-OS restore carries. The code still lives at
     // ${getModuleStoragePath()}/celilo-mgmt (the import put it there); restore must
@@ -366,7 +367,7 @@ describe('celilo-mgr migration: backup → bootstrap → restore via S3', () => 
       expect(dstMachines.stdout).toContain('127.0.0.1');
     }
 
-    // 5e. ISS-0051: module SOURCE travelled in the backup and landed on the
+    // 5e. celilo#120 (restore must repopulate module source, not absolute paths): module SOURCE travelled in the backup and landed on the
     // target, with source_path reconciled to THIS box. (a) the sentinel — only
     // reachable via the backup's module_src/ — is present; (b) source_path was
     // rewritten to the target's modules dir, not the source box's path; (c) the

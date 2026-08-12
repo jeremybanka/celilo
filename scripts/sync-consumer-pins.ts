@@ -14,7 +14,7 @@
  * Sourcing from the workspace instead of npm removes the ordering constraint
  * entirely: the versions `changeset version` just wrote ARE the versions about to
  * be published, so the pins can be computed — and committed — before anything
- * ships. It is also the more honest source of truth: ISS-0104's invariant is that
+ * ships. It is also the more honest source of truth: the celilo#173 invariant (modules run their bundled copy) is that
  * a module bundles the same capability code the workspace builds.
  *
  * Run by the version-PR phase of .forgejo/workflows/release.yml, right after

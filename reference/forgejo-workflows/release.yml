@@ -1,12 +1,12 @@
-# Reference: celilo app release workflow (build-bus Phase 4, ISS-0141).
+# Reference: celilo app release workflow (build-bus Phase 4, celilo#210).
 #
 # Copy into your app repo as `.forgejo/workflows/release.yml`. On merge to main:
 # e2e (on the Docker builder runner) → build → package → publish the .netapp to
 # celilo-registry. Publishes with the per-repo SCOPED token that
 # source_forge.registerRepo provisioned as this repo's CELILO_PUBLISH_TOKEN
-# Actions secret (ISS-0140) — it can publish only THIS app's package.
+# Actions secret (per-repo scoped CI publish tokens, celilo#209) — it can publish only THIS app's package.
 #
-# celilo-mgr's registry-poll CD (ISS-0138/0139) then picks up the new version and
+# celilo-mgr's registry-poll CD (module upgrade verb + deploy-posture classifier, celilo#207 / celilo#208) then picks up the new version and
 # runs `module upgrade` (fast/safe by semver delta) — so a merged PR reaches the
 # fleet with no manual step.
 #
@@ -14,7 +14,7 @@
 # materialize the toolchain from .mise.toml. See pr-validate.yml for the rationale.
 #
 # ⚠️ The `e2e` job needs the Docker BUILDER runner (label `celilo-builder`,
-# ISS-0129). Until that's deployed it has no runner and `publish` (which
+# the Proxmox builder runner (celilo#198)). Until that's deployed it has no runner and `publish` (which
 # `needs: e2e`) stays blocked — deploy the builder to activate the full loop, or
 # temporarily drop the `needs: [e2e]` to publish on the light runner alone.
 

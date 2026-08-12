@@ -13,7 +13,7 @@ Evidence: `apps/celilo/src/manifest/schema.ts:461` (`version_source`); `apps/cel
 ## 2. Stamp + check verbs
 
 - [x] 2.1a `celilo module version` for `changeset` kind stamps `manifest.yml#version` + CHANGELOG — done: `apps/celilo/src/cli/commands/module-version.ts:116-154`, dispatched `apps/celilo/src/cli/index.ts:1470`
-- [ ] 2.1b `pin`-kind resolver stamping — NOT-DONE: `module-version.ts:74-79` returns a no-op-with-notice ("resolver-based stamping not yet implemented (ISS-0151)")
+- [ ] 2.1b `pin`-kind resolver stamping — NOT-DONE: `module-version.ts:74-79` returns a no-op-with-notice ("resolver-based stamping not yet implemented (manifest version is the payload; +N is the recipe revision, celilo#218)")
 - [x] 2.2a `celilo module check` verb exists, runs the module-validator checkers — done: `apps/celilo/src/cli/commands/module-check.ts:127-158`, dispatched `apps/celilo/src/cli/index.ts:1576`
 - [ ] 2.2b Actual drift check (pin: manifest ≠ resolved pin; changeset: pending changesets would change version) — NOT-DONE: `git-hygiene.ts:97-106` marks pin/changeset `ok` WITHOUT running any resolver or scanning `.changeset/`; no drift is computed
 - [x] 2.3 Replace `checkModuleStale` source-after-manifest heuristic — DONE (superseded): `checkModuleStale` is retained for `recipe`/unset (`git-hygiene.ts:109`), and the stale gate is skipped for `changeset`/`pin` kinds (`git-hygiene.ts:87-107`). Note: the *replacement* drift check for `pin` (see 2.2b) is not yet wired, so the gate is skipped rather than replaced.

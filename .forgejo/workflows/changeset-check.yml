@@ -2,7 +2,8 @@
 # merge-triggered release pipeline (release.yml, Phase 2 of
 # apps/celilo/designs/FORGEJO_CI_PUBLISH.md) trustworthy. Without this, a PR can
 # change a publishable package without declaring a version bump, and `main` drifts
-# out of sync with npm again (the exact state ISS-0146 / #215 is reconciling).
+# out of sync with npm again (the exact state celilo#215, reconciling changesets with manual alpha
+# publishing, is fixing).
 #
 # A "changeset" is a `.changeset/*.md` file. For a real version bump run
 # `bunx changeset`; for a change that ships no package release (CI, docs, tests,

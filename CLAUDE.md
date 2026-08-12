@@ -51,8 +51,9 @@ zero tolerance: a red CI is a blocker (Rule 9.4), never merge red.
 or shared code that can shift many outputs: the template/Ansible **generator**,
 the **deploy pipeline**, capability/manifest schemas, or anything that can change
 **golden files** (`apps/celilo/test-fixtures/golden/`; regenerate with
-`UPDATE_GOLDEN=true bun test test-integration/golden/comparison.test.ts`). An
-ISS-0090 generator change that dropped a field from the generated host_vars
+`UPDATE_GOLDEN=true bun test test-integration/golden/comparison.test.ts`). A
+generator change for celilo#159 (redeploy targets the system's actual node)
+that dropped a field from the generated host_vars
 surfaced only in the golden comparison, not in the directly-edited unit tests.
 
 ## Project Context
@@ -830,7 +831,7 @@ hypothetical: it broke release run 917, fixed by PR #368). The list is
 currently **empty**: every publishable `@celilo/*` package, `@celilo/e2e`
 included, is released by changesets and takes a normal changeset.
 
-`@celilo/e2e` used to be ignored because its tarball 413'd on npm (ISS-0047),
+`@celilo/e2e` used to be ignored because its tarball 413'd on npm (keep artifacts out of the e2e npm tarball, celilo#116),
 so it was "released manually". That size problem was fixed; the restriction
 was not lifted until it was noticed that hand-bumping had silently drifted —
 the repo sat at 0.10.1 while npm's latest was 0.10.0, and nothing was red,
@@ -868,7 +869,7 @@ bun run publish
 |------|--------|
 | `--dry-run` / `-n` | Run preflight, print all issues at once, exit 0 if clean / 1 otherwise. No publishing, no file edits. |
 | `--release-touch` | Append `# released: <ISO timestamp>` marker to every drifted module manifest, then exit. Use when you want to touch without publishing (e.g. bundling the touch with other deliberate work). For the common case, plain `bun run publish` already prompts to do this inline. |
-| `--allow-stale` | Bypass both stale checks (stale-manifest AND the ISS-0104 bundled-dep gate). ⚠️ **Claude must NOT pass `--allow-stale` without the operator's explicit OK** — see the rule below. |
+| `--allow-stale` | Bypass both stale checks (stale-manifest AND the bundled-dep gate that enforces "modules run their bundled copy", celilo#173). ⚠️ **Claude must NOT pass `--allow-stale` without the operator's explicit OK** — see the rule below. |
 | `-y` / `--yes` | Auto-confirm publish prompts (including the inline release-touch prompt). Doesn't bypass safeguards. |
 
 ### When you (Claude) are driving the publish
@@ -877,7 +878,8 @@ bun run publish
 - If only modules drifted, `bun run publish` will offer to touch + commit + continue in one step. The auto-commit message lists the touched module names — that's the documented release event.
 - For workspace drift, pick the semver bump and bump it. Patch-vs-minor-vs-major follows from what changed: a fix is a patch, new backward-compatible surface is a minor, a breaking change is a major. Say which you chose and why when you report; the operator can override.
 - **NEVER pass `--allow-stale` without the operator's explicit OK.** It bypasses
-  the stale-manifest check AND the ISS-0104 bundled-dep gate — the exact
+  the stale-manifest check AND the bundled-dep gate that enforces "modules run
+  their bundled copy" (celilo#173) — the exact
   safeguards that stop a stale-bundle or stale-manifest publish from silently
   shipping the wrong code. When a publish is blocked by a stale check, STOP and
   surface it: name what's stale (which manifest / which bundled `@celilo/*` vs
@@ -922,11 +924,11 @@ shipping the wrong path silently fails to deliver the fix:
   module → `module update` + `module deploy`. **No `.deb`.**
 - **`@celilo/capabilities`** (capability *implementation*) → publish
   capabilities → **republish EVERY consuming module** (a module runs the
-  capability code it *bundles*, not the main install — ISS-0104) → redeploy.
+  capability code it *bundles*, not the main install — modules run their bundled copy, celilo#173) → redeploy.
 - **`@celilo/cli`** (`apps/celilo/src/**`) → publish cli → build `.deb` →
   `apt_publish` → `apt upgrade` on celilo-mgr.
 - **A DB migration** → ships with the cli but apt won't auto-apply it
-  (ISS-0100) — verify/apply on celilo-mgr before deploys.
+  (apt upgrade does not run DB migrations, celilo#169) — verify/apply on celilo-mgr before deploys.
 
 `/celilo-release` composes `/ship-alpha` (publish) and `/celilo-deploy`
 (on-server redeploy); always **verify by the real signal** (dig the
@@ -1136,7 +1138,8 @@ defects are **issues in the `celilo/celilo` Forgejo project**:
 (The historical migration from the local YAML issue database to Forgejo is recorded
 in git history. The old `ISS-NNNN` ids no longer exist as files but remain searchable — every
 migrated issue's body ends with `> Migrated from ISS-NNNN …`, so an old
-reference like `ISS-0143` resolves via Forgejo issue search.)
+reference like `ISS-0143` resolves via [reference/ISSUE_ID_MAP.md](./reference/ISSUE_ID_MAP.md),
+which names every id still referenced in the tree, or via Forgejo issue search.)
 
 **When the user says any of the following:**
 - "please file an issue..."

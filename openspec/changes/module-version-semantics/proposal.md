@@ -57,5 +57,5 @@ to mean one honest thing: the payload version.
 - The `changeset` mechanism ships once in `@celilo/cli` (or a shared module hook).
 - Wrapper modules (caddy, authentik, forgejo, technitium) each add a `pin` resolver; apps
   (lunacycle, celilo-website) adopt `changeset`; payload-less modules stay `recipe`.
-- Related: ISS-0149 becomes the narrow app-side rider (app modules skip the stale gate,
+- Related: celilo#232 (app-CD trips the stale-manifest gate every merge) becomes the narrow app-side rider (app modules skip the stale gate,
   order by `+N`, use changesets for changelog/posture) on top of this model.

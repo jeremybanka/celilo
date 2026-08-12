@@ -26,7 +26,7 @@
 # MANUALLY, bypassing changesets, so an auto-run would see no changesets and
 # attempt a publish out of sync with the manual state. Re-enable the push
 # trigger once the changesets flow is reconciled with the manual releases
-# (ISS-0146).
+# (reconcile changesets with manual alpha publishing, celilo#215).
 name: release
 
 on:
@@ -254,7 +254,7 @@ jobs:
           fi
 
       # Build the .deb for arm64 (celilo-mgr is arm64).
-      # ISS-0119 tracks multi-arch; single-arch ships first.
+      # celilo#188 tracks multi-arch; single-arch ships first.
       - name: Build .deb (arm64)
         if: steps.released.outputs.already != 'true'
         env:

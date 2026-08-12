@@ -92,12 +92,13 @@ operator configures, but the zone is the role, the subnet is the config).
 : **natIp** — the firewall's LAN-side DNAT ingress address: the role by which a
 device on the `internal` network reaches a service that lives in a
 firewall-segmented zone. The internal resolver answers caddy-fronted public
-hostnames with the natIp for exactly this reason (split-horizon; ISS-0094/0095).
+hostnames with the natIp for exactly this reason (split-horizon; caddy registers the natIp, not its dmz IP, celilo#163 / celilo#164).
 **Zone-side IP** — a service's own container address inside its segmented zone
 (e.g. caddy's address in `dmz`). Unmanaged LAN devices have no route to a
 zone-side IP — only the management server (which has routes to all VLANs) and
 peers within the segmentation do. A public hostname resolving to a zone-side IP
-instead of the natIp is the ISS-0101 bug class.
+instead of the natIp is the celilo#170 bug class (system identity must not
+collide with public FQDNs).
 
 ## Module System
 

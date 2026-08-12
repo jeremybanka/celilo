@@ -101,7 +101,7 @@ modules/.tmp-module-extract/
 modules/*/scripts/node_modules/
 # Module scripts are standalone packages published as netapps; their lockfiles
 # would pin the @celilo/* versions each module BUNDLES, which is exactly the
-# thing that goes stale independently of the workspace (ISS-0104). The root
+# thing that goes stale independently of the workspace (modules run their bundled copy, celilo#173). The root
 # bun.lock is committed because CI resolves from it; these are not.
 modules/*/scripts/bun.lock
 modules/*/e2e/node_modules/

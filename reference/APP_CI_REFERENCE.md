@@ -2,7 +2,7 @@
 
 How a celilo-hosted app gets full CI/CD — a merged PR builds, publishes to
 celilo-registry, and reaches the fleet automatically. This is the **reference
-other celilo apps copy** (build-bus Phase 4, ISS-0141). lunacycle is the first.
+other celilo apps copy** (build-bus Phase 4, reference app CI/CD workflow, celilo#210). lunacycle is the first.
 
 Read [BUILD_BUS.md](./BUILD_BUS.md) for the architecture; this is the recipe.
 
@@ -119,7 +119,7 @@ your runtime is bun:sqlite), `bun install --ignore-scripts` skips their build.
 ## 4. Deploy posture (automatic)
 
 You don't choose how fast a release deploys — celilo-mgr's poll derives it from
-the semver delta (ISS-0138): a revision/patch deploys **fast** (no backup); a
+the semver delta (module upgrade verb + deploy-posture classifier, celilo#207): a revision/patch deploys **fast** (no backup); a
 minor/major deploys **safe** (backup first). A module can floor this with an
 `upgrade_policy` config (`always-safe`/`always-fast`/`by-semver`), and a release
 can override per-publish via release metadata. Auto-upgrade is **opt-in**: set

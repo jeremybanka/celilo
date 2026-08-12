@@ -45,7 +45,7 @@ describe('planFallbacks', () => {
   // THE load-bearing case. On an ordinary PR nothing is unpublished, so the
   // list is empty and every module resolves from the registry exactly as
   // before. If this ever returns a fallback, check-modules.sh has stopped
-  // testing what the fleet runs (ISS-0104) and celilo#642's fix has become a
+  // testing what the fleet runs (modules run their bundled copy, celilo#173) and celilo#642's fix has become a
   // bigger bug than celilo#642.
   test('redirects NOTHING when every workspace package is published', () => {
     expect(planFallbacks({ '@celilo/capabilities': '^0.11.0' }, [])).toEqual([]);

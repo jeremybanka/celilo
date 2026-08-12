@@ -92,7 +92,7 @@ module implements. The requirement changing here is the celilo contract.
   the celilo registry.
 - **`packages/capabilities/src/firewall.ts`**: the capability contract grows an
   optional trusted-source method — an npm-published change, so every consuming
-  module needs republishing (ISS-0104).
+  module needs republishing (modules run their bundled copy, celilo#173).
 - **`apps/celilo/src/hooks/capability-loader.ts`**: `loadFirewallZones` must merge
   registered/operator sources with the derived control-plane subnet instead of
   returning only the latter.

@@ -17,16 +17,16 @@ The build bus makes a fix flow autonomously from a merged PR to the live fleet:
 `PR merged → Forgejo CI (test → build → publish .netapp) → celilo-registry → celilo-mgr
 polls → module upgrade (posture-gated) → verify`. Most of this pipeline is **already
 shipped** to the live fleet (2026-06-23): the `celilo module upgrade` CD verb + posture
-classifier (ISS-0138), the registry-poll CD job wired to `timer.tick.15m` (ISS-0139), and
+classifier (module upgrade verb + deploy-posture classifier, celilo#207), the registry-poll CD job wired to `timer.tick.15m` (celilo#208), and
 CI publish auth via `source_forge.registerRepo` + the `registry_publish` scoped-token
-capability (ISS-0140). lunacycle is deployed and its `register-forge` hook runs in prod.
+capability (per-repo scoped CI publish tokens, celilo#209). lunacycle is deployed and its `register-forge` hook runs in prod.
 
 This change scopes to the **unshipped remainder** that still blocks the fully hands-off
 `merge → publish → poll → fleet` loop:
 
-1. The **builder VM** (ISS-0129) that runs an app's release e2e/build job — a merge
+1. The **builder VM** (the Proxmox builder runner, celilo#198) that runs an app's release e2e/build job — a merge
    currently can't trigger unattended e2e because there is no standing builder.
-2. A standing answer for the **app-CD stale-manifest gate** (ISS-0149) so an app's
+2. A standing answer for the **app-CD stale-manifest gate** (celilo#232) so an app's
    `release.yml` publish runs unattended instead of stalling on the interactive
    stale-manifest prompt.
 
@@ -59,9 +59,9 @@ not re-litigated here.
 
 ## Impact
 
-- Proxmox capacity / lifecycle: the builder VM (ISS-0129) — provisioning, sizing, and
+- Proxmox capacity / lifecycle: the builder VM (celilo#198) — provisioning, sizing, and
   runner registration.
 - App CI reference workflows (`reference/forgejo-workflows/`, `APP_CI_REFERENCE.md`) — the
   release job wires the builder and the unattended publish.
-- Publish preflight (the stale-manifest gate, ISS-0149) — a CI-scoped non-interactive path.
+- Publish preflight (the stale-manifest gate, celilo#232) — a CI-scoped non-interactive path.
 - celilo-registry poll CD — no code change; it is the downstream consumer that proves the loop.
