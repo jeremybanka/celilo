@@ -295,9 +295,12 @@ export function runAppCommandWithSecret(
  * never activated) → run `apply`; if that fails, restore the backup. `{path}` in
  * `validate`/`apply` is substituted with the (escaped) target path.
  *
- * On success the replaced file is RETAINED as `<path>.celilo-prev` — a durable
- * record of what celilo last rendered, so a caller that renders a complete
- * config can tell a removal it authored from one it cannot explain.
+ * On success the file that was just written is COPIED to `<path>.celilo-prev` —
+ * a durable record of what celilo last rendered, so a caller that renders a
+ * complete config can tell a removal it authored from one it cannot explain.
+ * It is the new content, not the replaced file: retaining the replaced one left
+ * the record a generation stale, so a rule celilo authored on the previous run
+ * read as foreign state on the next one.
  */
 export interface ApplyRenderedConfigOptions {
   /** Which box to write to. */
@@ -341,12 +344,24 @@ export function applyRenderedConfig(o: ApplyRenderedConfigOptions): RunResult {
     `if ! cat > ${q}; then echo CELILO_WRITE_FAILED >&2; exit 2; fi`,
     `if ! { ${validate} ; }; then cp -a ${bak} ${q} 2>/dev/null || rm -f ${q}; echo CELILO_VALIDATE_FAILED >&2; exit 3; fi`,
     `if ! { ${apply} ; }; then cp -a ${bak} ${q} 2>/dev/null || true; echo CELILO_APPLY_FAILED >&2; exit 4; fi`,
-    // Keep the replaced file as `.celilo-prev` instead of deleting it. A caller
-    // that renders the COMPLETE config (the firewall's whole iptables table)
-    // needs to know what it last rendered to tell a removal that follows from a
-    // registry change from one it cannot explain — this makes that exact set
+    // Retain a copy of the render that JUST SUCCEEDED as `.celilo-prev`. A
+    // caller that renders the COMPLETE config (the firewall's whole iptables
+    // table) needs to know what IT last rendered, so it can tell a removal that
+    // follows from a registry change from one it cannot explain — exact set
     // algebra rather than a heuristic (openspec/changes/firewall-converge-safety, D6).
-    `mv -f ${bak} ${prev} 2>/dev/null || rm -f ${bak}`,
+    //
+    // This retains the NEW content, not the replaced file. Retaining the
+    // replaced one left `.celilo-prev` a generation stale: a rule authored by
+    // render N is absent from it at render N+1, so withdrawing that rule read as
+    // foreign state and the converge refused. Deploy-then-uninstall hit this
+    // every time — `unexposeService` swallowed the refusal and the DNAT stayed
+    // open (caught by modules/caddy/e2e/caddy-uninstall stage 2).
+    //
+    // With the new content retained, `persisted` and `previous` agree whenever
+    // celilo wrote the file, and diverge exactly when something else did — which
+    // is the state the check exists to catch.
+    `cp -a ${q} ${prev} 2>/dev/null || true`,
+    `rm -f ${bak}`,
     'echo CELILO_APPLY_OK',
   ].join('\n');
   return remoteExec(o.target, script, { input: o.content, timeoutMs: o.timeoutMs }, runner);
