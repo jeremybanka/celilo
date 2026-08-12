@@ -1,167 +1,143 @@
 # Design
 
-## D1. Two questions, two vocabularies
+Each section states the problem first, then the decision.
 
-The defect is not that a classifier is wrong. It is that one word answers two questions, so neither answer can be checked.
+## D1. One classifier, asking one question at a time
 
-**Q1 — what kind of address is this?** A property of the address alone. No celilo state, no DB read, pure.
+**Problem.** celilo has two functions that classify a firewall's interfaces and they disagree, because one word — `external` — answers two different questions. `machine add` asks "which zone is this in?" and answers `external` when the answer is *none*. The `iptables` module asks "which one faces the internet?" and answers by skipping RFC1918. Neither is wrong for its own question; both are wrong for the other's. And the honest answer to the first — *unaccounted for* — has no spelling at all, even though `NetworkInterface.zone` is already typed `NetworkZone | 'unknown'` and nothing can produce `'unknown'`.
 
-```
-ADDRESS_CLASS = 'public' | 'private' | 'carrier' | 'reserved' | 'invalid'
-```
+**Decision.** Two separate things, neither called `external`.
 
-| class | ranges |
-|---|---|
-| `private` | RFC 1918 — `10/8`, `172.16/12`, `192.168/16` |
-| `carrier` | RFC 6598 — `100.64.0.0/10` |
-| `reserved` | `0/8`, `127/8`, `169.254/16`, `224/4`, `240/4` |
-| `public` | everything else that parses |
-| `invalid` | does not parse as dotted-quad IPv4 |
-
-`carrier` is its own class, not a flavour of `private` and not a flavour of `public`, because both conflations produce a live bug. Called `private`, a firewall behind CGNAT loses its egress path. Called `public` — today's behaviour — it publishes a carrier-NAT address to DNS and nothing inbound arrives.
-
-The RFC 5737 documentation ranges (`192.0.2/24`, `198.51.100/24`, `203.0.113/24`) are deliberately **`public`**. They are globally-routable-shaped unicast that happens to be unallocated, which is exactly why they are the right choice for a simulator (D6).
-
-**Q2 — what role does this interface play on THIS firewall?** A property of the interface given celilo's declarations.
+**A predicate about the address alone**, no celilo state:
 
 ```
-INTERFACE_ROLE = 'zone' | 'external' | 'carrier-edge' | 'owned' | 'acknowledged' | 'alien'
+isPubliclyRoutable(ip): boolean
 ```
 
-Resolved in this order, first match wins. The order is the design:
+False for RFC 1918 (`10/8`, `172.16/12`, `192.168/16`), RFC 6598 carrier-grade NAT (`100.64.0.0/10`), loopback, link-local, multicast, and the reserved ranges. True for everything else that parses as IPv4. The RFC 5737 documentation ranges (`192.0.2/24`, `198.51.100/24`, `203.0.113/24`) are deliberately **true**: they are globally-routable-shaped unicast that happens to be unallocated, which is why they are the right choice for a simulator (D7).
 
-1. **`owned`** — a module registered this interface by name (D3). Highest, because a module that owns a device knows more than any address heuristic can infer, and because an owned interface may hold an address in no celilo subnet at all.
-2. **`zone`** — the address is inside `network.<z>.subnet` for a zone in this firewall's declared `zones` list. This is the normal case for every leg of a segmenting firewall.
-3. **`acknowledged`** — the operator said explicitly: leave this one alone (D5).
-4. **`external`** — address class is `public`. The WAN edge.
-5. **`carrier-edge`** — address class is `carrier`. An upstream-provided edge that is *not* a true external edge.
-6. **`alien`** — everything else. A private address in no declared zone; a reserved address; anything unaccounted for.
+**A role for each interface**, given celilo's declarations:
 
-`external` sits **below** `zone` because a zone leg with a public address is a zone leg, not the WAN edge. `carrier-edge` sits below `external` so that a box holding both a real public address and a CGNAT address designates the public one, which is the correct edge.
-
-Both functions live in `@celilo/capabilities` — the one package the backend and the `iptables` module both already depend on. Putting them anywhere else recreates the drift this change exists to remove.
-
-## D2. A carrier-grade-NAT edge is an edge, but never a publishable one
-
-The tempting reading of defect 3 is "CGNAT should be private, so the interface is alien and gets shut off." That is catastrophic and wrong: for a home operator behind CGNAT, that interface is the entire internet connection.
-
-The real defect is narrower. Behind CGNAT you **have** an egress path and you **cannot** be reached at your own address; the carrier's NAT is in the way. So:
-
-- `carrier-edge` behaves as `external` for egress: it is a legitimate default route, it is MASQUERADE'd, it is never alien.
-- `carrier-edge` is **never** returned as the external edge. `exposeService`'s `externalIp`, the DDNS `registerHost({ip})` value, and any public A record must never carry it.
-- With no `external` interface, the firewall reports **no external edge** — which is already a first-class, correct state (production's celilo firewall is exactly this: five RFC1918 legs, `parseExternalInterface` returns `null`, greenwave holds the WAN, and exposure delegates upstream).
-- Behind CGNAT with no upstream celilo can drive, the honest outcome is a **finding**, not a guess: *this firewall's only edge is carrier-grade NAT; inbound exposure from here is not possible.* Reported at converge and at `celilo audit`.
-
-That finding is the whole value. Today celilo publishes a dead address and every in-fleet check stays green — the same shape as the `dns_registrations` incident (celilo#626), where split-horizon DNS answered from the internal view while five public names were dark.
-
-## D3. Interface ownership is a capability contract, registered by name
-
-Mirrors the trusted-source trio exactly, because the failure mode is the same one and the shape is already proven:
-
-```ts
-export interface OwnedInterface {
-  /** Interface name on the firewall host, e.g. `wg0`. */
-  name: string;
-  description: string;
-  /** Stamped by the store — never supplied by the provider. */
-  registeredBy: string;
-}
-
-registerOwnedInterface?(request: { name: string; description: string }): Promise<void>;
-withdrawOwnedInterface?(name: string): Promise<void>;
-listOwnedInterfaces?(): Promise<OwnedInterface[]>;
+```
+INTERFACE_ROLE = 'zone' | 'acknowledged' | 'external' | 'alien'
 ```
 
-Plus `supportsOwnedInterfaces()` / `requireOwnedInterfaces()`, same shape as their trusted-source siblings.
+Resolved in that order, first match wins:
 
-**By name, not by subnet — and that does not contradict the trusted-source rule.** `TrustedSource` documents "trust is by SUBNET, never by interface", and that is right: *trust* is a statement about who may reach what, and a subnet is the portable way to say it. *Ownership* is a statement about a device — "this tunnel is mine, I created it, do not touch it" — and a device has a name. A tunnel's address may not exist yet when it is registered, and may change; the device is the stable identity.
+1. **`zone`** — the address is inside `network.<z>.subnet` for a zone in this firewall's declared `zones`. The normal case for every leg of a segmenting firewall.
+2. **`acknowledged`** — something said "leave this one alone". Usually the operator (D5); sometimes celilo itself, for an interface it depends on.
+3. **`external`** — `isPubliclyRoutable` is true. The WAN edge.
+4. **`alien`** — everything else. A private address in no declared zone, a carrier-NAT address, a reserved address. Unaccounted for.
 
-Three constraints carried over verbatim, each earned:
+Both live in `@celilo/capabilities` — the one package the backend and the `iptables` module already share. Anywhere else recreates the drift this change removes.
 
-- **Optional method; a provider that cannot support it leaves it undefined.** `greenwave` drives a vendor web UI and cannot.
-- **A silent no-op is PROHIBITED.** Here the consequence is worse than in the trusted-source case: a discarded registration means celilo shuts down the registering module's own interface.
-- **The store is read FRESH at converge time**, never snapshotted when the capability is built. That precise bug already shipped once — `wireguard`'s `on_uninstall` withdrew its trusted source, logged success, and the reach was re-rendered anyway from a stale load-time snapshot, so the set could grow but never shrink (`wireguard-module` §7.9, defect 2).
+**celilo never classifies an interface it depends on as alien.** The interface carrying the default route, and the one holding `firewall_ip`, are self-acknowledged: killing your own uplink or your own management path is never the intent, whatever else is true. celilo reports them as *self-acknowledged and undeclared* — a warning, not a refusal, because refusing would block every deploy on that firewall while the interface goes right on working.
 
-An owned interface that is registered but absent from the box is a **warning**, not an error: the module may not have created it yet, and refusing a converge over it would deadlock the deploy that creates it.
+## D2. An address the internet cannot reach is not an external edge
 
-## D4. Classification is recomputed; authorization is persisted
+**Problem.** `isInternalIp` treats carrier-grade NAT (`100.64.0.0/10`) as public — documented as deliberate, because the e2e simulator uses `100.100.0.100` as its internet edge. So a firewall holding a CGNAT address reports it as the WAN edge, `exposeService` returns it as `externalIp`, `registerHost` publishes it, and public DNS now points at an address in the carrier's shared space. Every in-fleet check stays green, because split-horizon DNS answers the internal view. That is celilo#626's shape exactly.
 
-The operator asked which. Neither horn: they are different kinds of thing.
+**What CGNAT actually means here.** Not "nobody can arrive" — inbound works fine, the carrier NATs it like any other NAT. It means: **this interface cannot tell you your real external address.** The address on it is the carrier's, shared with other subscribers, and it is not what the internet sees when you connect out.
 
-**Recomputed every converge:** the classification itself. It is derived from declarations plus the live interface table, and both change — declare a zone, deploy a module, add a NIC. A persisted classification is a cached copy of a fact, and it will be wrong the moment either input moves. The codebase already made this call twice for the same reason: `egressIp` is read off the box rather than configured because "a configured copy of a fact is a copy that can be wrong", and `frontedSubnets` is derived from `NETWORK_ZONES` rather than a hand-maintained list, after four separate copies of that list drifted.
+**Decision.** Nothing new. celilo already models this.
 
-**Persisted:** the declarations and the authorization only.
+A firewall that does not know its own external address delegates: `exposeService` chains up through `upstreamFirewall` until it reaches one with a true `external` interface, which *does* know. That machinery exists and is the production path — celilo's own firewall has five RFC1918 legs, `parseExternalInterface` returns `null`, and exposure delegates to greenwave, correctly, on every deploy.
+
+So carrier-grade NAT needs no class, no role, and no new finding. It needs one thing: **`isPubliclyRoutable` returns false for it**, so it is never selected as the external edge, and the existing delegation takes over. And because it carries the default route, D1 self-acknowledges it — it is never alien and never disabled.
+
+When there is no upstream to delegate to, `exposeService` already fails. The only change is that the message should say what happened, because "no external interface found" is not obviously the same event as "your uplink holds `100.83.4.17`": *this firewall's uplink holds a carrier-grade NAT address, which is not your real public address; celilo needs an upstream firewall it can drive in order to learn it.*
+
+**And note where this should ever arise: nowhere, in a real deployment.** Only ISP equipment holds a carrier address. In celilo's topology that boundary is `greenwave`, which never hands its carrier side to the `iptables` firewall. The simulator manufactured the situation by giving fw-main an ISP's interface — that is the cardinal sin, and D7 fixes it. The predicate above is the guard for if it ever happens anyway.
+
+## D3. The firewall is the only authority on its own interfaces
+
+**Problem.** A module can create an interface on the firewall host — `wireguard` creates `wg0`. Nothing declares that interface, so it classifies alien and the next converge shuts down the operator's tunnel.
+
+The obvious fix is to let the module register the interface it owns, mirroring `registerTrustedSource`. That is wrong, and it took the operator to see why: it lets any module hand celilo an allow-list entry for any interface name. A module nobody audited could register `eth3` and celilo would take its word.
+
+**Decision.** A module may *create* an interface. Only the firewall decides what it is **for**.
+
+The module declares the **network**, not the device: `wireguard`'s `on_install` already does `applySystemConfig(['network.control-plane-vpn.subnet=' + config.client_subnet])`. The firewall then re-scans its interfaces and classifies `wg0` by the same subnet containment it uses for every other leg — the address is in the control-plane-VPN network, so the interface is that zone's leg. No registration, no store, no capability method, no special role. One mechanism for every interface on the box.
+
+The subnet is declared rather than hardcoded because pinning a literal address to a zone role is exactly what celilo forbids elsewhere, and because a site could already be using that range. `client_subnet` is required module config today, so nothing new is being asked of the operator.
+
+**One ordering rule, and it is load-bearing.** `on_install` currently brings the interface up (around line 126) and declares the subnet afterwards (line 149). Between those, `wg0` exists and is undeclared — a converge firing in that window calls it alien. **Declare the network before creating the interface.** A one-line move in the module, with a test asserting the order, rather than a grace period that would weaken classification everywhere to paper over one module's sequencing.
+
+## D4. Classification is recomputed; declarations and authorization are persisted
+
+**Problem.** A stored classification goes stale; a recomputed one can change under you. Which failure do you want?
+
+**Decision.** Neither, because they are different kinds of thing.
+
+**Recomputed every converge:** the classification. It is derived from declarations plus the live interface table, and both move — declare a zone, deploy a module, add a NIC. A persisted classification is a cached copy of a fact and is wrong the moment either input changes. celilo already made this call twice for the same reason: `egressIp` is read off the box rather than configured, because "a configured copy of a fact is a copy that can be wrong", and `frontedSubnets` is derived from `NETWORK_ZONES` rather than a hand-maintained list, after four separate copies of that list drifted.
+
+**Persisted:** statements of intent only.
 
 | persisted | where | kind |
 |---|---|---|
 | the firewall's `zones` list and `zone.<z>.ip` | module config | operator declaration |
 | `network.<z>.subnet` | system config | operator declaration |
-| owned-interface registrations | new store, sibling of `TrustedSourceStore` | module declaration |
 | operator acknowledgements | new store | operator declaration |
 | the enforcement gate | firewall module config | operator authorization |
 
-The risk the operator named — "a recomputed one can flip under you" — is real and is not fixed by persisting. Persisting only delays the flip and hides the cause. It is addressed by the enforcement gate (D5), the refusal floor, and alerting on every disable: a flip is either a change in declarations, which is an operator act, or a change on the box, which is precisely the thing worth catching.
+"Recomputed can flip under you" is a real risk, and persisting does not fix it — it only delays the flip and hides the cause. It is handled by the enforcement gate (D5) and by alerting on every disable. A flip is either a change in declarations, which is an operator act, or a change on the box, which is precisely the thing worth catching.
 
-## D5. Enforcement: two states, an explicit act, and a floor
+## D5. Enforcement is opt-in, per firewall, and never turns itself on
 
-**Two states, per firewall**, stored as `interface_policy` in the firewall module's config:
+**Problem.** Disabling an interface can sever the operator's only path to the box, and a converge fires unattended — from timers, from the registry-poll CD, from any module deploy. An irreversible action driven by an automated loop needs a stated answer, not a default.
 
-- **`report`** (default, and the value on first deploy of any firewall) — classify, report, change nothing.
+**Decision.** Two states per firewall, stored as `interface_policy` in the firewall module's config:
+
+- **`report`** — the default, and the value on first deploy of every firewall. Classify, report, change nothing.
 - **`enforce`** — alien interfaces are disabled on every converge.
 
-`report → enforce` is reached **only** by `celilo firewall interface enforce <firewall>`, which prints the current classification, asks through the **event-bus interview** (never a direct CLI prompt — new interactive decisions are bus questions, so this is answerable headlessly, by `celilo events reply`, or by an automated policy), and persists. **No converge ever flips it.**
+`report → enforce` happens **only** through `celilo firewall interface enforce <firewall>`, which prints the current classification, names the exact set that would be disabled, and confirms through the **event-bus interview** — never a direct CLI prompt, so it is answerable headlessly, by `celilo events reply`, or by an automated policy. **No converge ever changes it.**
 
-**The refusal floor.** Even under `enforce`, converge REFUSES — a blocking finding, nothing applied — if the alien set contains any interface celilo can *prove* is load-bearing:
+Under `enforce`, a newly appeared alien interface **is** disabled unattended. That is the contract the operator opted into: an unannounced segment is the threat. Refusing instead would block every subsequent deploy on that firewall — a worse unattended outcome than disabling the thing the operator asked to have disabled. Every disable emits a bus event and an alert, so the action is visible after the fact.
 
-- the interface holding `firewall_ip`, celilo's own management path to this box;
-- the default-route interface (`detectEgressIface`), whose loss takes out egress for everything behind the firewall;
-- an interface whose address is inside `controlPlaneSubnet` or any registered trusted-source subnet.
+**Acknowledgement** is the escape hatch: `celilo firewall interface acknowledge <firewall> <iface> --reason "..."`, persisted with the reason, listed in `celilo audit`, withdrawable. It exists so "I know what this is and celilo doesn't" needs neither a fictitious zone nor enforcement off for the whole box.
 
-It refuses rather than skipping those and enforcing the rest, because a partial enforcement is a policy the operator did not choose. The refusal names the interface and the two ways out (declare it, or acknowledge it).
+**An honest limit.** D1's self-acknowledgement covers what celilo can *prove* it depends on. It would not have saved `wg0` on the live fleet today: nothing declares that network, and the interface does not carry the default route. What protects it is that enforcement is off by default and enabling it shows you the list first. That is the actual protection; the self-acknowledgement is defence in depth, not a guarantee.
 
-**And an honest limit.** The floor only covers what celilo can prove. The live celilo-mgr case is the counterexample that matters: `wg0` at `10.255.255.1` is the operator's only path in, and celilo has no way to know that — `network.external.subnet` is unset, nothing owns the interface, no registered trusted source covers it. The floor would not save it. What saves it is that enforcement is off by default and enabling it shows you the list first. That is the actual protection; the floor is defence in depth, not a guarantee.
+## D6. Disable means DROP rules plus link-down, in that order
 
-**Acknowledgement** is the escape hatch: `celilo firewall interface acknowledge <firewall> <iface> --reason "..."`. Persisted with the reason, listed in `celilo audit`, withdrawable. It exists so that "I know what this is and celilo doesn't" is expressible without either declaring a fictitious zone or leaving enforcement off entirely.
+**Problem.** "Shut it off" collapses two different actions. Refusing to *forward* on an interface is reversible and expressible in the rendered ruleset, but it protects against the wrong thing: `FORWARD` never sees traffic addressed to the firewall itself, and `renderRuleset` leaves `:INPUT ACCEPT`. An interface that is up but not forwarding still terminates connections to every service on the firewall host. If a segment is untrusted, holding an address on it *is* the exposure.
 
-## D6. Disable means DROP plus link-down, in that order
+**Decision.** Both, layered, because they persist differently.
 
-The operator overruled a forwarding-only refusal, correctly: `FORWARD` never sees traffic addressed to the firewall itself, and `renderRuleset` leaves `:INPUT ACCEPT`, so an interface that is up but not forwarding still terminates connections to every service on the firewall host. If a segment is untrusted, holding an address on it *is* the exposure.
+1. **Rendered into the ruleset** — `-A INPUT -i <alien> -j DROP`, `-A FORWARD -i <alien> -j DROP`, `-A FORWARD -o <alien> -j DROP`. Persistent (writing `rules.v4` *is* the reboot-persistence), reversible, diffable, and visible in the artifact an operator reads. This hardens INPUT **per interface** without flipping the INPUT chain's policy — the risk `ruleset-renderer.ts` already declines to take.
+2. **Applied at runtime** — `ip link set <iface> down`. Immediate, and the only thing that actually takes the address off the segment. Same class of runtime state as `ensureIpAssigned`, which is explicitly not reboot-persistent.
 
-Two mechanisms, layered, because they have different persistence:
+**Order is load-bearing: rules first, link second**, and the link step runs only after `applyRenderedConfig` reports success. Bringing the link down first opens a window with neither protection nor connectivity, and leaves a link down after a ruleset that failed validation and rolled back.
 
-1. **Rendered into the ruleset** — `-A INPUT -i <alien> -j DROP`, `-A FORWARD -i <alien> -j DROP`, `-A FORWARD -o <alien> -j DROP`. Persistent (writing `rules.v4` *is* the reboot-persistence), reversible, diffable, and visible in the artifact an operator reads. Note this hardens INPUT **per-interface** without flipping the INPUT policy — the risk `ruleset-renderer.ts` already declines to take.
-2. **Applied at runtime** — `ip link set <iface> down`. Immediate, and the only thing that actually removes the address from the segment. Same class of runtime state as `ensureIpAssigned`, which is explicitly not reboot-persistent.
+**The ceiling, stated:** after a reboot the link returns, and the persisted DROP rules still isolate it — fail-safe, not fail-open. Making link-down survive a reboot means owning the box's network configuration (netplan/ifupdown), a far larger surface than this change should take.
 
-**Order is load-bearing: rules first, link second**, and the link step runs only after `applyRenderedConfig` reports success. Bringing the link down before the ruleset is in place opens a window with neither protection nor connectivity; and if the apply validates badly and rolls back, no link has been touched.
+## D7. The simulator's public edge is renumbered
 
-**The ceiling, stated:** after a reboot the link comes back up, and the persisted DROP rules still isolate it — fail-safe, not fail-open. Making link-down survive a reboot means owning the box's network configuration (netplan/ifupdown), which is a far larger surface than this change should take.
+**Problem.** `100.100.0.0/24` is carrier-grade NAT space, and the e2e topology uses it as the public internet. That is what forces `isInternalIp` to treat CGNAT as public, which is defect 2 — the suite depends on the wrong answer, which is why a green run has never caught it.
 
-## D7. The simulator's public edge is renumbered, not the classifier made configurable
+The deeper fault is whose interface it is. Only ISP equipment holds a carrier address. In celilo's topology that boundary is `greenwave`, and it never hands its carrier side to the `iptables` firewall. The simulator gave fw-main an ISP's interface, making a celilo firewall play a role it never plays in production.
 
-`isInternalIp` documents CGNAT-as-public as deliberate, and it is load-bearing for the whole e2e suite: `100.100.0.100` is the simulated internet edge. Tighten the classifier naively and `caddy-direct-internet` and its neighbours break.
+**Decision.** Renumber the `isp-external` network from `100.100.0.0/24` to `203.0.113.0/24` (TEST-NET-3, RFC 5737). Both boxes on it then hold honest addresses: `greenwave` as the thing that genuinely knows the real public IP, and — in the direct-internet topology, where there is no ISP router — fw-main as a firewall that genuinely owns a public edge.
 
-Two ways out. **Renumber the simulator to `203.0.113.0/24` (TEST-NET-3, RFC 5737).**
+The alternative, a configurable CGNAT policy, gives "what counts as public" two sources of truth. This repo has been bitten by that shape at least four times, all with the zone list, all found late.
 
-- The simulator's own charter says public networks carry public addresses — *"Public IPs only on `internet-external`/`isp-external` networks"*, and *"any container on them that holds a private IP is a model violation."* CGNAT space is neither public nor RFC1918; it is the carrier's private range. Claiming it as the public internet is a simulation leak of exactly the family that rule forbids, and the e2e's own `zone-classifier.ts` already documents the exemption it had to carve to keep it working.
-- The alternative — a configurable CGNAT policy — gives "what counts as public" two sources of truth. This repo has been bitten by that shape at least four times, all with the zone list, all found late.
-- The e2e suite currently *depends on the wrong answer*, which is why defect 2 has never been caught by a green run.
-
-Scope is bounded and mostly mechanical: `externalWanIp()` and `externalWanSubnet()` in `packages/e2e/src/types.ts` already centralise the address, with the remaining literals concentrated in `docker-compose-generator.ts` and a handful of `config/routing/*.sh` and DNS zone files. It touches `packages/e2e/config/`, so **`cele2e build-infra` is required**.
+Scope is bounded: `externalWanIp()` and `externalWanSubnet()` in `packages/e2e/src/types.ts` already centralise the address, with the remaining literals concentrated in `docker-compose-generator.ts` and a handful of `config/routing/*.sh` and DNS zone files. It touches `packages/e2e/config/`, so **`cele2e build-infra` is required**.
 
 ## D8. Tests declare every zone their firewall is wired for — structurally
 
-`deployFirewall` defaults to `['dmz','app','secure']` while ~20 call sites pass `['dmz']`, and the compose generator wires fw-main to `internal`/`dmz`/`app`/`secure` **unconditionally**, regardless of what the test declared. Under this change the undeclared legs classify alien, so those tests break — and the operator's position is that this is correct.
+**Problem.** `deployFirewall` defaults to `['dmz','app','secure']` while ~20 call sites pass `['dmz']`, and the compose generator wires fw-main to `internal`/`dmz`/`app`/`secure` **unconditionally**, whatever the test declared. Under this change the undeclared legs classify alien, so those tests break — correctly. A test that under-declares is a bug in the test.
 
-The fix is not 20 edits. `deployFirewall` should derive the declared zone list from **the topology it actually builds**, since the compose generator is the source of truth for which NICs exist. `opts.zones` keeps its real meaning — which zones get `provided_networks` written to system config — and stops being a second, silently-wrong statement about the box's hardware.
+**Decision.** Not 20 edits. `deployFirewall` derives the declared zone list from **the topology it actually builds**, since the compose generator is the source of truth for which NICs exist. `opts.zones` keeps its real meaning — which zones get `provided_networks` written to system config — and stops doubling as a second, silently-wrong statement about the box's hardware.
 
-That makes under-declaring structurally impossible rather than a discipline every future test author has to remember, and removes one more hand-maintained copy of a list something else already knows. A test that genuinely wants a firewall with fewer legs changes the topology, which is the honest way to express it.
+That makes under-declaring structurally impossible rather than a discipline every future test author has to remember, and removes one more hand-maintained copy of a list something else already knows. A test that genuinely wants a firewall with fewer legs changes the topology, which is the honest way to say it.
 
 ## D9. One containment function
 
-Three implementations exist today:
+**Problem.** Three implementations of "is this IP inside this CIDR" exist, and they do not agree:
 
 - `apps/celilo/src/services/zone-detector.ts` `ipInSubnet` — `mask = ~((1 << (32 - prefixLength)) - 1)`, which for `/0` shifts by 32 (a no-op in JS) and yields a mask matching nothing instead of everything;
 - `modules/iptables/scripts/iptables-rules.ts` `subnetContains` — masks `/0` explicitly, with a comment saying why;
 - `packages/e2e/src/zone-classifier.ts` `inCidr` — a third, also correct.
 
-One implementation, in `@celilo/capabilities` beside the classifiers, and the other two deleted outright. Not aliased, not re-exported from their old homes: an old name left in place is where the next divergence hides.
+**Decision.** One implementation, in `@celilo/capabilities` beside the classifier, and the other two deleted outright. Not aliased, not re-exported from their old homes: an old name left in place is where the next divergence hides.

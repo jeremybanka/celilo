@@ -1,40 +1,45 @@
 ## ADDED Requirements
 
-### Requirement: An address is classified independently of celilo's declarations
+### Requirement: Public routability is decided by the address alone
 
-celilo SHALL classify an IPv4 address into exactly one address class — `public`, `private`, `carrier`, `reserved`, or `invalid` — from the address alone, with no reference to any zone, subnet, or module state.
+celilo SHALL decide whether an IPv4 address is publicly routable from the address alone, with no reference to any zone, subnet, or module state.
 
-`carrier` (RFC 6598, `100.64.0.0/10`) SHALL be a class of its own, neither `private` nor `public`. Both conflations produce a live defect: classified `private`, a firewall behind carrier-grade NAT loses its egress path; classified `public` — the behaviour before this change — it publishes an unreachable address to public DNS and no in-fleet check can detect it.
+An address SHALL NOT be publicly routable when it falls in RFC 1918 space, RFC 6598 carrier-grade NAT space (`100.64.0.0/10`), loopback, link-local, multicast, or the reserved ranges. Everything else that parses SHALL be publicly routable.
 
-The RFC 5737 documentation ranges SHALL classify as `public`. They are globally-routable-shaped unicast that is merely unallocated.
+Carrier-grade NAT is excluded because such an address cannot tell a firewall its real external address: it belongs to the carrier and is shared with other subscribers. Before this change it was treated as publicly routable, so celilo returned it from `exposeService` and published it in public DNS, and no in-fleet check could detect the failure.
+
+The RFC 5737 documentation ranges SHALL be publicly routable. They are globally-routable-shaped unicast that is merely unallocated.
 
 There SHALL be exactly one implementation, in `@celilo/capabilities`, used by both the celilo backend and every firewall provider module. A second implementation is the defect this requirement exists to prevent.
 
 #### Scenario: RFC 1918 address
 
-- **WHEN** an address in `10/8`, `172.16/12`, or `192.168/16` is classified
-- **THEN** its class SHALL be `private`
+- **WHEN** an address in `10/8`, `172.16/12`, or `192.168/16` is tested
+- **THEN** it SHALL NOT be publicly routable
 
 #### Scenario: Carrier-grade NAT address
 
-- **WHEN** an address in `100.64.0.0/10` is classified
-- **THEN** its class SHALL be `carrier`
-- **AND** it SHALL NOT be reported as `public`
+- **WHEN** an address in `100.64.0.0/10` is tested
+- **THEN** it SHALL NOT be publicly routable
 
 #### Scenario: Loopback, link-local, multicast, and reserved
 
-- **WHEN** an address in `0/8`, `127/8`, `169.254/16`, `224/4`, or `240/4` is classified
-- **THEN** its class SHALL be `reserved`
+- **WHEN** an address in `0/8`, `127/8`, `169.254/16`, `224/4`, or `240/4` is tested
+- **THEN** it SHALL NOT be publicly routable
+
+#### Scenario: Documentation range
+
+- **WHEN** an address in `203.0.113.0/24` is tested
+- **THEN** it SHALL be publicly routable
 
 #### Scenario: Malformed input
 
-- **WHEN** a string that does not parse as a dotted-quad IPv4 address is classified
-- **THEN** its class SHALL be `invalid`
-- **AND** no other class SHALL be returned by guessing
+- **WHEN** a string that does not parse as a dotted-quad IPv4 address is tested
+- **THEN** the result SHALL be false, and no address SHALL be classified by guessing
 
 ### Requirement: An interface's role is resolved against celilo's declarations, in a defined order
 
-celilo SHALL assign each interface on a firewall host exactly one role — `owned`, `zone`, `acknowledged`, `external`, `carrier-edge`, or `alien` — resolved in that order, first match winning.
+celilo SHALL assign each interface on a firewall host exactly one role — `zone`, `acknowledged`, `external`, or `alien` — resolved in that order, first match winning.
 
 `alien` SHALL mean *unaccounted for*: an interface celilo cannot attribute to any declaration. It SHALL NOT be conflated with `external`.
 
@@ -45,54 +50,78 @@ An interface SHALL NOT be reported as `external` merely because celilo failed to
 - **WHEN** an interface's address falls inside `network.<zone>.subnet` for a zone in this firewall's declared `zones`
 - **THEN** its role SHALL be `zone`, naming that zone
 
-#### Scenario: A module-owned interface
-
-- **WHEN** a module has registered this interface by name
-- **THEN** its role SHALL be `owned`, naming the registering module
-- **AND** this SHALL take precedence over every address-derived role, because a module that owns a device knows more than any address heuristic and the device may hold an address in no celilo subnet at all
-
 #### Scenario: A private address in no declared zone
 
-- **WHEN** an interface holds an RFC 1918 address that no declared zone subnet contains, and no module owns it, and the operator has not acknowledged it
+- **WHEN** an interface holds an RFC 1918 address that no declared zone subnet contains, and it is neither acknowledged nor depended upon
 - **THEN** its role SHALL be `alien`
 - **AND** it SHALL NOT be reported as `external`
 
-#### Scenario: A zone leg that happens to hold a public address
+#### Scenario: A publicly routable address in no declared zone
 
-- **WHEN** an interface's address is publicly routable AND falls inside a declared zone's subnet
-- **THEN** its role SHALL be `zone`, not `external`
+- **WHEN** an interface holds a publicly routable address that no declared zone subnet contains
+- **THEN** its role SHALL be `external`
 
 #### Scenario: Every interface on a firewall with nothing declared
 
 - **WHEN** a firewall is classified before any zone has been declared for it
-- **THEN** every interface not matched by ownership, acknowledgement, or address class SHALL be `alien`
+- **THEN** every interface not acknowledged, depended upon, or publicly routable SHALL be `alien`
 - **AND** the classification SHALL be reported rather than acted upon (see the enforcement requirements below)
 
-### Requirement: A carrier-grade-NAT edge is usable for egress and never publishable
+### Requirement: celilo never classifies an interface it depends on as alien
 
-An interface whose address class is `carrier` SHALL be assigned the role `carrier-edge`. It SHALL be treated as `external` for egress purposes — it may carry the default route, it is translated, and it is never `alien`.
+The interface carrying the firewall's default route, and the interface holding its management address (`firewall_ip`), SHALL be self-acknowledged by celilo and SHALL NOT classify as `alien`, regardless of what else is declared.
 
-It SHALL NEVER be reported as a firewall's external edge. No `exposeService` result, no `dns_registrar.registerHost({ip})` argument, and no public DNS record SHALL carry a `carrier-edge` address.
+Disabling the firewall's own uplink or its own management path is never the intent, whatever the declarations say.
 
-A firewall whose only internet-facing interface is a `carrier-edge`, with no upstream firewall celilo can drive, SHALL report that inbound exposure from that firewall is not possible. Reporting no external edge is a correct and already-supported state; silently publishing an unreachable address is not.
+When such an interface is not otherwise accounted for, celilo SHALL report it as self-acknowledged and undeclared — a **warning**, not a refusal. Refusing would block every subsequent deploy on that firewall while the interface goes on working normally.
 
-#### Scenario: Firewall behind carrier-grade NAT
+This covers only what celilo can prove it depends on. An interface that is load-bearing for reasons celilo has not been told — an administrative tunnel whose network is undeclared and which does not carry the default route — is NOT covered.
 
-- **WHEN** a firewall's only internet-facing interface holds a `100.64.0.0/10` address
+#### Scenario: The default-route interface is undeclared
+
+- **WHEN** the interface carrying the default route matches no declared zone subnet
+- **THEN** it SHALL classify as `acknowledged`, attributed to celilo
+- **AND** a warning SHALL name it and say it should be declared
+- **AND** the converge SHALL NOT refuse
+
+#### Scenario: The management interface is undeclared
+
+- **WHEN** the interface holding `firewall_ip` matches no declared zone subnet
+- **THEN** it SHALL classify as `acknowledged`, attributed to celilo
+- **AND** it SHALL NOT be disabled under enforcement
+
+### Requirement: A carrier-grade-NAT address is never the external edge
+
+An interface whose address is in RFC 6598 space SHALL NOT be selected as a firewall's external edge. A firewall with no other candidate SHALL report no external edge and delegate exposure to an upstream firewall, which is celilo's existing behaviour for a firewall that does not own an external edge.
+
+No `exposeService` result, no `dns_registrar.registerHost({ip})` argument, and no public DNS record SHALL carry a carrier-grade-NAT address.
+
+Such an interface SHALL NOT be disabled. It normally carries the default route, and is therefore covered by celilo's self-acknowledgement.
+
+When there is no upstream firewall to delegate to, `exposeService` SHALL fail, and the failure SHALL name carrier-grade NAT as the reason. "No external interface found" does not convey that the uplink holds an address the caller can see.
+
+#### Scenario: Firewall behind carrier-grade NAT with an upstream
+
+- **WHEN** a firewall's only internet-facing interface holds a `100.64.0.0/10` address and an upstream firewall is available
 - **THEN** the firewall SHALL report no external edge
-- **AND** the interface SHALL still carry the default route and receive egress translation
-- **AND** the interface SHALL NOT be classified `alien` or disabled
+- **AND** exposure SHALL be delegated upstream, returning the upstream's external address
 
-#### Scenario: Exposure attempted from behind carrier-grade NAT
+#### Scenario: Firewall behind carrier-grade NAT with no upstream
 
-- **WHEN** a module calls `exposeService` on a firewall whose only edge is `carrier-edge` and no upstream firewall is available
-- **THEN** the call SHALL fail with a message naming carrier-grade NAT as the reason
-- **AND** it SHALL NOT return the carrier-NAT address as `externalIp`
+- **WHEN** no upstream firewall is available
+- **THEN** `exposeService` SHALL fail
+- **AND** the message SHALL name carrier-grade NAT and the address observed
 
-#### Scenario: Both a public and a carrier address
+#### Scenario: The carrier-NAT interface is not disabled
 
-- **WHEN** a firewall holds one `public` and one `carrier` interface
-- **THEN** the `public` one SHALL be the external edge
+- **WHEN** a firewall's uplink holds a carrier-grade-NAT address
+- **THEN** that interface SHALL NOT classify as `alien`
+- **AND** it SHALL keep its default route and its egress translation
+
+#### Scenario: Both a publicly routable and a carrier address
+
+- **WHEN** a firewall holds one publicly routable and one carrier-grade-NAT interface
+- **THEN** the publicly routable one SHALL be the external edge
 
 ### Requirement: An ambiguous external edge is refused, never guessed
 
@@ -118,6 +147,32 @@ Designation SHALL reuse the firewall's existing per-zone address configuration (
 
 - **WHEN** a firewall holds exactly one `external` interface
 - **THEN** it SHALL be the external edge with no designation required
+
+### Requirement: A module declares the network it creates, not the interface
+
+A module that creates a network interface on a firewall host SHALL declare the **network** the interface serves, by writing `network.<zone>.subnet` to system config. The firewall SHALL then classify that interface by subnet containment, as it classifies every other leg.
+
+The firewall SHALL remain the only authority on what its interfaces are for. There SHALL be no mechanism by which a module names an interface directly and has celilo exempt it: that would let any module hand celilo an allow-list entry for any interface on the box.
+
+A module SHALL declare the network **before** creating the interface. Between creation and declaration the interface is unaccounted for, and a converge firing in that window would classify it `alien`.
+
+#### Scenario: A tunnel module creates its interface
+
+- **WHEN** a module declares its client subnet and then brings up its interface
+- **THEN** the firewall's next classification SHALL resolve that interface to the declared zone
+- **AND** no interface-specific registration SHALL be required
+
+#### Scenario: Declaration ordering
+
+- **WHEN** a module's install hook runs
+- **THEN** the network declaration SHALL be written before the interface is created
+- **AND** a converge firing after the declaration SHALL never see the interface as `alien`
+
+#### Scenario: The module is removed
+
+- **WHEN** the declaration is withdrawn and the interface remains
+- **THEN** the interface SHALL classify as `alien`
+- **AND** under `report` it SHALL be named rather than disabled
 
 ### Requirement: Enforcement is per-firewall, off by default, and never self-enabling
 
@@ -176,30 +231,6 @@ Link state is runtime state and is not reboot-persistent; the DROP rules are, be
 - **WHEN** the firewall reboots and an alien interface's link returns up
 - **THEN** the persisted ruleset SHALL still DROP its traffic on `INPUT` and `FORWARD`
 
-### Requirement: Enforcement refuses rather than disabling an interface celilo can prove is load-bearing
-
-Under `enforce`, a converge SHALL refuse — applying nothing — if the alien set contains the interface holding the firewall's management address, the default-route interface, or an interface whose address is inside the control-plane subnet or any registered trusted-source subnet.
-
-It SHALL refuse rather than skipping those and enforcing the remainder: a partial enforcement is a policy the operator did not choose.
-
-This floor covers only what celilo can prove. An interface that is load-bearing for reasons celilo has not been told — an administrative tunnel that no module owns and no declared subnet contains — is NOT protected by it. The protection for that case is that enforcement is off by default and enabling it presents the list first.
-
-#### Scenario: The management interface classifies alien
-
-- **WHEN** the interface holding `firewall_ip` would be disabled
-- **THEN** the converge SHALL refuse, naming the interface
-- **AND** no other alien interface SHALL be disabled in that converge
-
-#### Scenario: The default-route interface classifies alien
-
-- **WHEN** the interface carrying the default route would be disabled
-- **THEN** the converge SHALL refuse, naming it
-
-#### Scenario: A trusted source's own interface classifies alien
-
-- **WHEN** an alien interface's address falls inside the control-plane subnet or a registered trusted-source subnet
-- **THEN** the converge SHALL refuse, naming the subnet and what registered it
-
 ### Requirement: An operator can acknowledge an interface celilo cannot attribute
 
 An operator SHALL be able to mark a named interface on a named firewall as acknowledged, with a recorded reason. An acknowledged interface SHALL classify as `acknowledged` and SHALL NOT be disabled.
@@ -224,17 +255,12 @@ This exists so that "I know what this is and celilo does not" is expressible wit
 
 The classification of a firewall's interfaces SHALL be recomputed at every converge from the current declarations and the live interface table. It SHALL NOT be stored on the machine record.
 
-A stored classification is a cached copy of a fact and is wrong as soon as a zone is declared, a module deploys, or a NIC is added. Only statements of intent SHALL be persisted: the firewall's declared zones and their addresses, `network.<zone>.subnet`, module interface registrations, operator acknowledgements, and the enforcement policy.
+A stored classification is a cached copy of a fact and is wrong as soon as a zone is declared, a module deploys, or a NIC is added. Only statements of intent SHALL be persisted: the firewall's declared zones and their addresses, `network.<zone>.subnet`, operator acknowledgements, and the enforcement policy.
 
 #### Scenario: A zone is declared after the firewall was deployed
 
 - **WHEN** `network.<zone>.subnet` is set for a zone the firewall holds a leg on and the zone is added to its declared list
 - **THEN** the next converge SHALL classify that leg as `zone` with no re-detection step
-
-#### Scenario: A module claims an interface after the firewall was deployed
-
-- **WHEN** a module registers an interface that previously classified `alien`
-- **THEN** the next converge SHALL classify it as `owned`
 
 #### Scenario: A new interface appears on an enforcing firewall
 
@@ -244,7 +270,7 @@ A stored classification is a cached copy of a fact and is wrong as soon as a zon
 
 ### Requirement: Interface classification is reported where an operator already looks
 
-`celilo audit` SHALL report each firewall's interface classification: the role of every interface, every alien interface by name and address, the enforcement policy, every acknowledgement with its reason, and any firewall whose only edge is carrier-grade NAT.
+`celilo audit` SHALL report each firewall's interface classification: the role of every interface, every alien interface by name and address, the enforcement policy, every acknowledgement with its reason, any interface celilo self-acknowledged because it depends on it, and any firewall whose uplink holds a carrier-grade-NAT address.
 
 The condition that produced `fw-keeper.sh` was not that celilo lacked information — it was that celilo said nothing. An alien interface that is never surfaced is an unowned network waiting to be discovered as an outage.
 
@@ -256,5 +282,5 @@ The condition that produced `fw-keeper.sh` was not that celilo lacked informatio
 
 #### Scenario: A fully declared firewall
 
-- **WHEN** every interface resolves to `zone`, `owned`, `acknowledged`, or `external`
+- **WHEN** every interface resolves to `zone`, `acknowledged`, or `external`
 - **THEN** the audit SHALL report no interface findings
