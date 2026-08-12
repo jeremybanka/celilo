@@ -37,22 +37,25 @@
 - [x] 3.1 Pure `planPause(request)` / `planUnpause(request)` producing an explicit ordered plan (Rule 10.4); no I/O.
 - [x] 3.2 `executePause(plan)` / `executeUnpause(plan)` performing the side effects, recording progress in `module_operations`.
 - [x] 3.3 `module pause <id>` / `module unpause <id>` CLI commands; unpause runs the full deploy path (design D4).
-- [~] 3.4 **Partially done — the machine-hosted case is not implementable as specified (celilo#696).** `--stop-infra`: stop the container for a celilo-provisioned system; stop only the service for a machine-hosted module; report "nothing to stop" for a systemless driver module (design D2).
+- [x] 3.4 `--stop-infra`: stop the container for a celilo-provisioned system; report **not applicable** for a machine-hosted module; report "nothing to stop" for a systemless driver module (design D2, revised).
 
-  > Container (`ProxmoxClient.setGuestPower`, `shutdown` not `stop` — a pause is
-  > planned, not a fault) and systemless-driver cases both work.
+  > Revised by operator ruling after the first implementation. The rule is now
+  > OWNERSHIP, not capability: `--stop-infra` acts only on infrastructure celilo
+  > PROVISIONED for the module.
   >
-  > The MACHINE-HOSTED case cannot be built: D2 says stop the module's service,
-  > never the machine, but **nothing records which systemd unit belongs to a
-  > module** — no manifest field declares one, and `requires.system` describes
-  > sizing and placement, not the running service. `serviceCtl(target, unit,
-  > action)` exists and needs a unit name that cannot be derived.
+  > A machine-pool system is operator-pre-provisioned, may predate celilo, and
+  > may run work celilo has never been told about — so stopping it, or services
+  > on it, reaches outside what celilo owns. Same principle as the sizing rule:
+  > a module must not own a host-level fact, because the host outlives any one
+  > module's config.
   >
-  > `systemctl stop <module-id>` was deliberately NOT guessed: on a box hosting
-  > several modules that either stops an unrelated service or silently stops
-  > nothing while reporting success, and `--stop-infra`'s whole audience is
-  > operators who want the process down. It reports that celilo cannot determine
-  > the unit; the pause itself still succeeds. Tracked in celilo#696.
+  > The earlier framing ("celilo cannot determine the service unit") was wrong
+  > in a way that mattered: it implied a capability gap where the answer is that
+  > this is not celilo's to stop. The safety property the original scenario
+  > protected — never stop the machine — now holds a priori.
+  >
+  > celilo#696 is rescoped accordingly: no longer a blocker, just optional
+  > future per-module service control on machines.
 - [x] 3.5 Idempotency: re-pausing preserves the original `pausedAt`/`pauseReason`; unpausing an unpaused module succeeds and changes nothing.
 - [x] 3.6 A failed unpause leaves the module paused rather than half-bound.
 - [x] 3.7 Legal source states: permit pause from `INSTALLED`, `VERIFIED`, and `ERROR`; refuse from `IMPORTED`/`VALIDATED`/`CONFIGURED` (nothing deployed to quiesce) and from `GENERATING`/`DEPLOYING`/`UNINSTALLING` (would strand the transition). Error messages say which case applies.
@@ -94,8 +97,9 @@
 > 201s), not from an exit code.** The migration suite (7.6, 7.8, 7.9) is a
 > separate file and is still being verified; those stay unchecked.
 >
-> 7.3 is checked on the container-stop path only — see 3.4 and celilo#696 for
-> the machine-hosted case, which cannot be built as D2 specifies.
+> 7.3 covers the container-stop path. The machine-hosted case is now
+> not-applicable by design (3.4, revised), so there is no shutdown behaviour
+> there to e2e — only the not-applicable report.
 >
 > Getting green took five runs. Two failures were operator error, not code
 > (`cele2e down` without `build-infra` deletes the ssh-keys volume and every

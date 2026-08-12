@@ -92,12 +92,21 @@ Pausing SHALL NOT stop, destroy, or reconfigure the module's infrastructure unle
 operator explicitly requests it. A paused module's deployed service continues running and
 serving traffic.
 
-When infrastructure shutdown IS requested, it SHALL be scoped to the module: for a module
-on a celilo-provisioned system the container SHALL be stopped; for a module hosted on a
-machine (machine-pool sense) only the module's own service SHALL be stopped, never the
-machine, which may host other modules. For a module that declares no system at all — a
-driver that reaches a device over the network — the request SHALL be reported as having
-nothing to stop rather than failing.
+When infrastructure shutdown IS requested, it SHALL act ONLY on infrastructure celilo
+provisioned for that module. For a module on a celilo-provisioned system the container
+SHALL be stopped, because celilo created it. For a module hosted on a machine
+(machine-pool sense) the request SHALL be reported as **not applicable**: a machine is
+operator-pre-provisioned, may predate celilo, and may run work celilo has never been told
+about, so stopping it or its services reaches outside what celilo owns. For a module that
+declares no system at all — a driver that reaches a device over the network — the request
+SHALL be reported as having nothing to stop.
+
+None of these cases SHALL fail the pause: quiescing the control plane is what pausing is
+for, and infrastructure shutdown is an opt-in convenience on top of it.
+
+This is an ownership rule, not a capability limit. celilo could reach a machine over SSH;
+it declines to, for the same reason a module must not own its host's size — the host
+outlives any one module's configuration.
 
 #### Scenario: Default pause leaves the service running
 
@@ -112,12 +121,17 @@ nothing to stop rather than failing.
 - **THEN** celilo SHALL stop that container and SHALL record that the pause included
   infrastructure shutdown
 
-#### Scenario: Shutdown on a machine-hosted module spares the machine
+#### Scenario: Shutdown on a machine-hosted module is not applicable
 
-- **WHEN** a module hosted on a machine that also hosts other modules is paused with
-  infrastructure shutdown requested
-- **THEN** celilo SHALL stop only that module's service and SHALL leave the machine and the
-  other modules running
+- **WHEN** a module hosted on a machine (machine-pool sense) is paused with infrastructure
+  shutdown requested
+- **THEN** celilo SHALL complete the pause, SHALL report the request as not applicable
+  because the machine is not celilo-provisioned, and SHALL NOT stop the machine or any
+  service on it
+
+  > The safety property the previous wording protected — never stop the machine, which may
+  > host other modules — now holds a priori rather than by careful implementation, since
+  > celilo does not touch operator-managed hosts at all.
 
 #### Scenario: Shutdown on a systemless driver module reports nothing to stop
 
