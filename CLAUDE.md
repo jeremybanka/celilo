@@ -407,6 +407,71 @@ gates" above)
     5. **Captured stdout strips trailing whitespace**: `dockerExec`'s `run()` strips trailing newlines from stdout. If you `cat` a file that ends with `\n` and re-encode the bytes in JS, you lose 1 byte. For binary-sensitive copies (SSH keys, certs), encode INSIDE the source container (`base64 -w 0 < /tmp/file`) so the captured payload is whitespace-tolerant.
     6. **Only re-fire when you have STRONG signal.** The SOCKS proxy from the run remains listening on `127.0.0.1:<port>` (find it with `docker ps | grep socks`), so you can attach Playwright to the same vantage the test used.
   - Failure investigation: the runner's `Full logs:` line points at `results/<timestamp>/` (per-test `output.log`); `tail -30` those (never `cat`).
+  - **⚠️ Foot-guns that present as code bugs. Every one below was hit while
+    landing `module-pause` (celilo#695); each cost a ~2-6 min run, and several
+    were initially diagnosed as product defects. Read before iterating.**
+
+    1. **`cele2e down` deletes the ssh-keys volume — you MUST `build-infra`
+       before the next run.** Skip it and EVERY stage fails, starting with
+       `machine add <ip>` → *"Cannot connect to root@… with provided SSH key"*.
+       That reads like a network or firewall bug and is neither. Safe sequence
+       is always `down && build-infra && run`.
+    2. **NEVER `docker image prune`/`system prune` to relieve Docker pressure.**
+       It removes the cached BASE images (`ubuntu:22.04`), so the next build
+       re-pulls from Docker Hub and can die on
+       `TLS handshake timeout … registry-1.docker.io` — and you pay a full
+       27-image rebuild on top. To clear celilo containers use the by-name form
+       already documented below (`docker ps -aq --filter name=celilo-e2e | xargs
+       -r docker rm -f`). If you have already pruned: `docker pull ubuntu:22.04`
+       before rebuilding.
+    3. **A `--keep`'d stack blocks your NEXT run with exit 3, and the failure is
+       easy to misread as a result.** `cele2e run` refuses with *"holds a kept
+       stack"*. The trap is what you do next: if you read pass/fail out of
+       `ls -t e2e/results | head -1`, you get the PREVIOUS run's numbers, which
+       look exactly like a clean pass for a suite that never executed. Always
+       confirm the run actually ran (check `exit=`, or read the
+       `e2e.run.completed` payload and match its `runId`). Release with
+       `cele2e release` (lock only) or `cele2e down` (teardown + release).
+    4. **Iterating against a keep'd stack: probing MUTATES it.** Pausing or
+       redeploying an infrastructure provider (firewall, DNS) in sequences the
+       test never performs can leave the stack unable to resolve anything, after
+       which every further observation is worthless. Fine for isolating a
+       hypothesis; the moment you have it, re-run clean. Do not report findings
+       from a stack you have hand-mutated.
+
+  - **⚠️ Writing a new e2e fixture — get the setup right in ONE run, not six.**
+    Deploy prerequisites fail **one field per run**, ~90s each, and each error
+    names only the field it stopped on. Before the first run:
+
+    1. **Copy the whole known-good config from the module's existing e2e test**
+       (`modules/<m>/e2e/*.test.ts`) rather than discovering fields
+       incrementally. Every `required: true` config value AND secret must be set
+       — none can be answered without a TTY, and the error
+       (*"No responder is listening and stdin isn't a TTY"*) looks like an
+       interview-plumbing bug rather than a missing fixture value.
+    2. **A module declaring a base-module aspect needs
+       `module import <path> --accept-aspects`** — its approval interview is
+       likewise unanswerable headlessly.
+    3. **EARMARK every machine.** Placement is first-fit by zone, so a module
+       whose `requires.system` merely *permits* a zone can take the box you
+       intended for something else — `technitium` claimed caddy's dmz machine,
+       and caddy then failed with *"No suitable infrastructure in zone 'dmz'"*,
+       which reads as a topology bug. `machine add <ip> --ssh-user root
+       --earmark <module>`.
+    4. **Stage your suite, and expect a stage-1 fixture error to report as N
+       failures.** With `requireStage`, one bad setup line fails every stage
+       after it; the counts overstate the problem. Read the FIRST failure only —
+       the rest are usually 0.1-0.5ms skips.
+
+  - **⚠️ Asserting on CLI output — it is clack-formatted.** Every line carries a
+    `│  ` prefix and ANSI colour, so `line.startsWith('<module> ')` silently
+    matches nothing and you get a "module not listed" that looks like a real
+    absence. Strip `\x1b[…m` and leading `[\s│|]+` first. Related: plan/summary
+    output repeats the subject in its HEADER, so a raw
+    `stdout.indexOf('a') < stdout.indexOf('b')` ordering assertion compares the
+    header against the list and is meaningless — parse the numbered lines.
+    Prefer `--json` where a command offers it.
+
   - **Running cele2e locally on macOS (two env rules — both operational, not code):**
     1. **Run from under `~`, never `/tmp` or `/private/tmp`.** Docker Desktop only bind-mounts shared host paths; `/private/tmp` is not shared by default, so a worktree there gets *empty* bind-mounts — Knot fails to load `/config/knot.conf` ("file error") → DNS never converges → build-infra dies. A worktree/checkout under `~/hobby/...` works. (Or add `/private/tmp` in Docker Desktop → Settings → Resources → File Sharing.)
     2. **Start from clean Docker state on a fresh checkout / after a crash.** The shared infra is a *global* compose project (`celilo-e2e-shared`), independent of which checkout started it. cele2e's start-of-run cleanup now removes **all** `celilo-e2e-*` containers/networks/volumes by name prefix (#212), so a botched-mount orphan from a crashed or different-path run self-heals on the next run. If you ever need to nuke by hand: `docker ps -aq --filter name=celilo-e2e | xargs -r docker rm -f; docker network ls --format '{{.Name}}' | grep '^celilo-e2e' | xargs -r docker network rm; docker volume prune -f`.
