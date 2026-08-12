@@ -79,6 +79,7 @@ export async function handleModuleHealth(
     return {
       success: true,
       message: JSON.stringify({ modules: results }, null, 2),
+      rawOutput: true,
     };
   }
 

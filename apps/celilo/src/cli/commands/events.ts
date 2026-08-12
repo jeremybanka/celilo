@@ -55,7 +55,7 @@ import {
   unitInstalledInAnyScope,
 } from '../../services/events-daemon';
 import { getArg, hasFlag } from '../parser';
-import type { CommandResult } from '../types';
+import type { CommandResult, CommandSuccess } from '../types';
 
 const NO_SCHEMAS = defineEvents({});
 
@@ -63,10 +63,16 @@ function openCliBus() {
   return openBus({ dbPath: getEventBusPath(), events: NO_SCHEMAS });
 }
 
+/**
+ * Every `celilo events` JSON verb returns through here, so `rawOutput` is set
+ * once: without it the payload goes through the CLI's decorating renderer and
+ * reaches stdout prefixed and re-wrapped, and no longer parses.
+ */
 function jsonResult(data: unknown): CommandResult {
   return {
     success: true,
     message: JSON.stringify(data, null, 2),
+    rawOutput: true,
     data,
   };
 }
@@ -902,7 +908,7 @@ async function runProgrammaticResponder(
 
   let stopping = false;
   let stopReason: 'idle' | 'max-duration' | 'signal' = 'idle';
-  const buildSummary = (): { success: true; message: string; data: unknown } => {
+  const buildSummary = (): CommandSuccess => {
     if (!stopping) {
       stopping = true;
       handle.close();
@@ -913,7 +919,12 @@ async function runProgrammaticResponder(
       answered: handle.answered(),
       missed: handle.missed(),
     };
-    return { success: true, message: JSON.stringify(summary, null, 2), data: summary };
+    return {
+      success: true,
+      message: JSON.stringify(summary, null, 2),
+      rawOutput: true,
+      data: summary,
+    };
   };
 
   process.on('SIGINT', () => {
