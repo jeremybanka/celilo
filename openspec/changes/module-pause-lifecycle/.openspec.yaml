@@ -1,0 +1,6 @@
+schema: spec-driven
+created: 2026-08-12
+goal: Let an operator quiesce a module's control-plane participation (and
+  optionally its infra), so the dependency guard allows removing a provider its
+  consumers still declare; unpause redeploys, which rebinds consumers to the new
+  provider.
