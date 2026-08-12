@@ -320,7 +320,11 @@ describe('celilo-website deploy on a NEW public hostname', () => {
     // ever sees them.
     const script = [
       'set -e',
-      "EXT=$(ip -o -4 addr show | awk '/100[.]100[.]0[.]/{print $2; exit}')",
+      // The WAN prefix is derived from the topology constant rather than
+      // written out: this awk pattern hardcoded the old `100.100.0.` and the
+      // renumber to TEST-NET-3 left it behind, matching nothing and leaving
+      // `$EXT` empty — the failure then looked like the address change itself.
+      `EXT=$(ip -o -4 addr show | awk '/${externalWanIp().split('.').slice(0, 3).join('[.]')}[.]/{print $2; exit}')`,
       // Delete first: Linux drops secondary addresses when the primary on the
       // same prefix goes away (promote_secondaries is off by default), so
       // adding first and deleting after would leave the interface bare.
