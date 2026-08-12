@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: authentik
 name: Authentik Identity Provider
-version: 1.2.1
+version: 1.2.2
 description: Authentik identity provider with OIDC support. Deploys via Docker Compose (server, worker, PostgreSQL, Redis). Provides idp capability for OIDC client management.
 
 requires:
@@ -148,7 +148,11 @@ hooks:
   on_backup:
     script: ./scripts/backup.ts
     timeout: 300000
+  # restore.ts's own step timeouts sum to ~340s, above this outer budget — so a
+  # restore that used its full allowance would be killed mid-step, on the one
+  # code path you cannot afford to have fail. Backup fits (~220s) and is left
+  # alone; only the restore side was under-budgeted.
   on_restore:
     script: ./scripts/restore.ts
-    timeout: 300000
+    timeout: 600000
 # released: 2026-06-29T01:55:47Z

@@ -1,0 +1,266 @@
+## Context
+
+See proposal.md — Why. The constraints that shape the approach:
+
+**The guard is a pure manifest/DB check.** `module-remove.ts:76-103` reads the target's
+`capabilities` rows, collects the names, and blocks if any *other installed module's*
+manifest `requires` one of them. It never touches infrastructure, never asks whether a
+replacement exists, and returns before `--force` is consulted. So a paused module is still a
+row and still blocks — pause only unblocks anything if the guard learns to skip it.
+
+**Capability consumption is deploy-time.** Every consumer of `firewall` / `dhcp_server`
+calls it from `on_install`. The runtime hazard is a *different* set of hooks: timer- and
+event-driven ones (`reconcile_routes`, `on_system_event`, `refresh_registrations`) run from
+the dispatcher against celilo-mgr's module store and can call into a provider that is gone.
+That asymmetry is what lets pause be cheap: quiesce the control plane, leave the data plane
+alone.
+
+**The graph already exists.** `services/update/dep-graph.ts` is pure, unit-tested, and
+already used by `system audit` and `system update`. It gives `buildModuleGraph`,
+`topologicalOrder`, `transitiveConsumers`, and `levelsOf`. Notably it builds edges from
+`requires` **or** `optional`, which is a *wider* notion of dependency than the remove guard
+uses.
+
+**`module_operations` already exists** — durable per-module operation rows with
+`operation`, `status`, `pid`, `startedAt`, `errorMessage`, deliberately not FK'd to
+`modules` so they survive uninstall.
+
+## Goals / Non-Goals
+
+**Goals:**
+- A module can be taken out of celilo's control plane and put back, without uninstalling,
+  losing config/secrets, or releasing its IPAM/VMID allocation.
+- Removing a capability provider is possible when its consumers are paused.
+- The operator never has to hand-compute dependency order.
+- A pause cannot become an invisible outage.
+
+**Non-Goals:**
+- Orchestrating the swap itself (`module replace`) — see proposal.md.
+- Resolving multi-provider precedence (celilo#684). This design avoids the overlap window
+  rather than fixing the race.
+- Making provider-local state portable (`hook-owned-state`, celilo#679). Unpause's redeploy
+  recreates it from consumers instead.
+- Pausing anything finer than a module (a single hook, a single capability).
+
+## Decisions
+
+### D1. `PAUSED` is a real `ModuleState`, plus a `pausedAt` timestamp
+
+**Revised after review — the first draft of this decision was wrong.** It argued that
+`PAUSED` as a `ModuleState` would be lossy, because unpause would need to know which state to
+restore. It would not, for the reason the operator gave: **pause is only legal from a narrow
+set of source states, and unpause redeploys**, so the deploy path decides the resulting state.
+There is nothing to remember.
+
+Chosen:
+
+- `PAUSED` added to the `ModuleState` union (currently `IMPORTED`, `VALIDATED`, `CONFIGURED`,
+  `GENERATING`, `DEPLOYING`, `INSTALLED`, `VERIFIED`, `ERROR`, `UNINSTALLING`).
+- `pausedAt` (timestamp, nullable) and `pauseReason` (text, nullable) alongside it, because
+  the **duration** is what makes a forgotten pause detectable and a state alone cannot answer
+  "how long".
+
+No `prePauseState` column.
+
+The argument I originally made *against* the enum turns out to be the strongest argument
+*for* it. I claimed a new member would make every existing `state === 'VERIFIED'` check a
+potential bug. That is backwards: adding a member to a TypeScript union makes the
+**type-checker enumerate every site that must now consider it**, which is exactly the Rule 3.9
+mechanism — delete the assumption from the type and let the compiler find the work. A separate
+`pausedAt` flag is invisible to the type checker, so every existing state comparison would
+silently ignore paused-ness and keep compiling. The enum surfaces the work; the flag hides it.
+
+**Pause is only legal from a settled state.** `INSTALLED` and `VERIFIED` are pausable. The
+in-flight states (`VALIDATED`, `CONFIGURED`, `GENERATING`, `DEPLOYING`, `UNINSTALLING`) and
+`IMPORTED` are not — there is no deployed thing to quiesce, and pausing mid-transition would
+strand the transition. This is a spec requirement, not just an implementation detail.
+
+`ERROR` **is** pausable (decided at review). Pausing a broken module to stop alert noise while
+working on it is a legitimate use, and refusing would push the operator toward silencing those
+alerts by some less visible route — which is the failure mode this whole design is trying to
+avoid.
+
+*Alternative considered:* `pausedAt` as the sole source of truth with `state` untouched.
+Rejected per the above — it keeps `state` honest-looking while making it quietly incomplete.
+
+### D2. Pause quiesces the control plane only; infra shutdown is opt-in
+
+Default `module pause <id>`: stop event/timer delivery, stop health checks, suppress
+alerts. The LXC keeps running.
+
+Rationale in proposal.md — pausing `caddy` to swap the *firewall* must not take the
+websites down, and it does not need to, because `caddy` does not call the firewall while
+serving.
+
+`--stop-infra` additionally stops the container. Two notes:
+- It is only meaningful for a module with a celilo-provisioned system. `greenwave`, `axon`,
+  and `namecheap` declare no `requires.system` — they are drivers that talk to a device over
+  HTTP — so there is nothing to stop, and the flag must be a clear no-op-with-warning rather
+  than an error.
+- For a module hosted on a **machine** (machine-pool sense) the box may host other things,
+  so `--stop-infra` stops the module's service, never the machine.
+
+*Alternative considered:* always stop the infra, matching the operator's first instinct.
+Rejected on the grounds above.
+
+### D3. The remove guard skips paused modules, and adopts the graph's definition of a dependent
+
+Two coupled changes to the guard:
+
+1. A paused module is not counted as a dependent. Sound because unpause cannot return it to
+   service without a redeploy, and a redeploy re-resolves capabilities. The invariant is
+   *"paused implies not currently bound, and guaranteed to rebind before going live"*.
+2. The guard adopts `dep-graph.ts`'s definition — `requires` **or** `optional` — rather than
+   `requires` alone.
+
+(2) is a behavior change beyond the minimum, included deliberately because the two
+definitions disagree *today* and the disagreement is silently harmful: `technitium` consumes
+`dhcp_server` under `optional:`, so removing `greenwave` would have orphaned its
+DHCP-handed-out DNS without a word, while correctly blocking on `caddy`. Fixing this while
+touching the guard is cheaper than leaving two notions of "depends on" in the tree, and it
+makes the guard and the cascade agree on the set — which they must, or `pause --cascade`
+will pause a set the guard still rejects.
+
+Note this makes the guard *stricter* for optional consumers (more modules must be paused)
+while making it *looser* for paused ones. Both directions are intended.
+
+*Alternative considered:* make `--force` bypass the guard. Rejected: it is the wrong
+mechanism for a routine operation, gives no ordering help, and leaves consumers deployed
+against a vanished provider with nothing guaranteeing a rebind.
+
+### D4. Unpause always redeploys
+
+Unpause runs the module's normal deploy path rather than trying to determine whether a
+redeploy is needed. The redeploy *is* the rebinding mechanism and the state-recreation
+mechanism, so skipping it as an optimization would defeat the purpose.
+
+Consequences accepted: unpause is minutes per module and can fail. Therefore cascade
+unpause records progress in `module_operations` and is resumable — a failure mid-cascade
+leaves the remaining modules paused (safe, visible) rather than half-bound.
+
+### D5. Cascade order comes from the existing graph, and pause is the primitive
+
+```
+  pause  --cascade <id>  →  reverse(topologicalOrder) restricted to
+                            transitiveConsumers(graph, id) ∪ {id}   consumers first
+  unpause --cascade <id>  →  topologicalOrder over the same set      providers first
+```
+
+Unpause must be provider-first: unpausing redeploys, a redeploy resolves capabilities, so
+the provider has to be live first.
+
+Plain `pause <id>` stays single-module, for the maintenance-window case that has nothing to
+do with swapping providers.
+
+Per Rule 10.4 this splits into a pure `planPause(request)` producing an explicit ordered
+plan, and an `executePause(plan)` that performs the side effects. `--dry-run` prints the
+plan — which for a fleet-wide operation is the highest-value part of the feature.
+
+**A cascade walks through members that are already in the target condition.** This is what
+makes a failed cascade resumable, and it is subtler than plain idempotency. If
+`unpause --cascade caddy` gets caddy up but fails on one of the websites that depend on it,
+re-running it must be accepted even though caddy is no longer paused, and must continue past
+caddy to reach the consumers that still need unpausing. So "unpausing an unpaused module
+changes nothing" must NOT mean "the cascade stops here" — the named module being already
+unpaused is not an error and not a reason to halt.
+
+An already-unpaused member is **skipped, not redeployed** — a redeploy would be wasted work.
+That is safe because of D4: a failed unpause leaves its module *paused*, so an unpaused member
+is one that either succeeded or was never paused. There is no "unpaused but never redeployed"
+state to worry about.
+
+The same applies in reverse for `pause --cascade` over a partially paused set.
+
+### D6. Interview questions, not prompts
+
+Cascade pause/unpause affects modules the operator did not name, so it needs confirmation.
+Per the repo rule, that is an **event-bus interview question**, not a stdin prompt, so the
+operation is drivable headlessly (CI, the MCP, a remote responder). A `--yes` flag wins when
+given.
+
+### D7. Visibility is part of this change, not a follow-up
+
+- `module list` / `module status` render `PAUSED (3d)` — state plus age.
+- `system doctor` reports **any** paused module. Not past a threshold — paused is a degraded
+  state, full stop. (This replaces the threshold the first draft proposed, and is simpler:
+  no configuration, no tuning, no argument about the right number.)
+- The pause is recorded with a reason so the row explains itself.
+- **Every celilo MCP command response carries a warning when any module is paused.** This is
+  the strongest of the four, because it does not depend on the operator choosing to look. A
+  pause is discovered incidentally, while doing something unrelated, which is exactly how a
+  forgotten one gets caught. It should name the modules and their ages, and stay cheap enough
+  to compute on every call (one indexed query).
+
+This is deliberately not deferred. A pause suppresses alerts by design, which means the
+normal signal that something is wrong is switched off; the only remaining defence is that
+the paused-ness itself is loud. The fleet had just run 20 hours of failing forgejo backups
+whose sole symptom was a column of `0 B` rows that read as healthy cadence — the same
+failure shape, and the argument for building the detector at the same time as the mechanism.
+
+### D8. The MCP runbook is the stand-in for `module replace`
+
+The `celilo-mcp` server's instructions gain an explicit provider-swap sequence (pause the
+consumers, remove the old provider, import/configure/deploy the new one, unpause). This is
+what makes deferring `replace` acceptable: the orchestration exists as instructions an agent
+follows, rather than as code, and the risky steps stay individually visible to the operator.
+
+## Risks / Trade-offs
+
+**A forgotten pause is a silent outage with alerting deliberately off** → D7: age shown in
+`list`/`status`, `doctor` reports any paused module, reason recorded, and every MCP command
+response warns while anything is paused. Highest-severity risk in this design; it is why D7 is
+in scope, and why the warning is unconditional rather than threshold-gated.
+
+**Cascade pause fails partway, leaving the fleet half-paused** → the half-paused state is
+durable, visible, and safe (paused modules are merely quiesced, not broken). Progress is
+recorded in `module_operations`, and re-running the cascade is idempotent.
+
+**Cascade unpause fails partway, so some consumers are still bound to nothing** → unpause is
+provider-first, so the provider is live before any consumer redeploys; a failure leaves the
+remaining modules paused rather than mis-bound. Resumable via `module_operations`.
+
+**The guard change makes removal stricter for `optional` consumers** → more modules must be
+paused than before for some removals. Intended (D3), but it will surface as "this used to
+work". The error message must name *why* a module is a dependent (`requires` vs `optional`).
+
+**A paused module drifts** while the world changes around it — its config is preserved but
+the fleet it rejoins may differ → unpause's full redeploy re-resolves everything, which is
+the mitigation; but a very long pause plus a breaking capability version change will fail at
+unpause rather than at pause. Acceptable: it fails loudly, at a moment the operator is
+watching.
+
+**`--stop-infra` on a machine-hosted module** could stop something that hosts other modules
+→ D2: it stops the module's service, never the machine.
+
+**Pause does not stop the data plane, so a consumer keeps serving with stale resolved
+config** → deliberate (D2). Safe for the deploy-time capabilities we have; would need
+revisiting if a capability were ever consumed on the request path.
+
+## Migration Plan
+
+Additive schema change (`pausedAt`, `pauseReason` nullable), so no data migration and
+nothing to backfill — every existing module is simply not paused. Ships with `@celilo/cli`,
+so it reaches the fleet via the apt path; note `apt upgrade` does not auto-apply DB
+migrations (ISS-0100), so the migration must be applied on celilo-mgr before use.
+
+Rollback is *better* under the revised D1 than it was under the flag design, which is worth
+recording because it inverts this note's first draft. Old code reading `state = 'PAUSED'` hits
+a value outside its union and fails to recognise it, rather than reading a module as live
+because it ignored a column it did not know about. Loud beats silent. It is still not a good
+idea to downgrade while modules are paused — the old CLI has no `unpause` to bring them back —
+so the release note stands: unpause everything before rolling the CLI back.
+
+## Open Questions
+
+None outstanding.
+
+### Closed by review
+
+- ~~Is `ERROR` a pausable state?~~ → **yes.** Pausable, so an operator can stop the noise while
+  working on it. Folded into D1.
+
+- ~~The doctor threshold for "paused too long"~~ → **no threshold.** Doctor reports any paused
+  module, because paused is a degraded state. Simpler than the first draft: nothing to
+  configure, nothing to tune, no argument about the right number. Folded into D7.
+- ~~Whether `pause` refuses while the module has an in-flight operation~~ → **yes, it refuses.**
+  Promoted from an open question to a requirement.

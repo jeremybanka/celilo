@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: forgejo
 name: Forgejo
-version: 0.3.5
+version: 0.3.6
 description: >-
   Self-hosted Forgejo git forge. Phase 1.1 of openspec/specs/forgejo-runner/spec.md ships
   the bare deploy: Forgejo running on port 3000, accessible inside
@@ -258,12 +258,22 @@ hooks:
   # ISS-0166: capture/restore the forge's stateful surface (SQLite DB + data +
   # repositories + app.ini). Gives `module upgrade` a pre-upgrade backup on
   # minor/major bumps and backs the rehearsal orchestrator (ISS-0165).
+  # The outer budget MUST exceed the sum of the hook's own step timeouts, or the
+  # executor kills it mid-step and the run ends without recording an outcome —
+  # which surfaces as `abandoned`, 0 B, and no usable backup. backup.ts's steps
+  # sum to ~660s (snapshot 120 + fetch 120 + data tar 180 + repo tar 180 + the
+  # small reads); restore.ts's to ~700s. Both sat at 300s, so every hourly
+  # forgejo backup on celilo-mgr had been abandoned at 0 B for at least 20h, and
+  # the restore path would have failed the same way when it was needed most.
+  # Note a declared timeout also sets the idle timeout to the same value
+  # (resolveHookTimeouts), which is what these streaming tars need — they run for
+  # minutes without a logger call and the 30s idle default would kill them.
   on_backup:
     script: ./scripts/backup.ts
-    timeout: 300000
+    timeout: 900000
   on_restore:
     script: ./scripts/restore.ts
-    timeout: 300000
+    timeout: 900000
 
 e2e:
   tests_dir: e2e
