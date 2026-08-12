@@ -1,11 +1,13 @@
 import { type ExecSyncOptions, execSync, spawn } from 'node:child_process';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
+import { parse as parseYaml } from 'yaml';
 import { startBrowser } from './browser';
 import { MIN_CLI_VERSION, checkCliVersion } from './cli-version-contract';
 import {
   SHARED_PROJECT_NAME,
+  firewallZoneLegs,
   generateTestComposeYaml,
   getAllMachines,
 } from './docker-compose-generator';
@@ -20,6 +22,7 @@ import type {
   NetworkHandle,
   ProxyOptions,
   SocksProxyHandle,
+  TopologyPreset,
 } from './types';
 import {
   CeliloCommandError,
@@ -521,6 +524,7 @@ function buildNetworkHandle(
   projectName: string,
   composeDir: string,
   celiloRoot: string | undefined,
+  topology: TopologyPreset,
 ): NetworkHandle {
   // Track host-side resources spawned via the handle (SOCKS proxies,
   // Playwright browsers). stop() tears these down before the docker
@@ -604,10 +608,21 @@ function buildNetworkHandle(
     },
 
     async deployFirewall(opts = {}): Promise<void> {
-      const zones = opts.zones ?? ['dmz', 'app', 'secure'];
+      // `opts.zones` says which zones get `provided_networks` written to system
+      // config. It does NOT say which NICs the box has — the compose topology
+      // decides that, and it wires fw-main to every segmented zone regardless of
+      // what a test passed. Roughly twenty call sites passed `['dmz']` against a
+      // four-leg firewall, so every one of them under-declared the hardware.
+      //
+      // Deriving the declared list from the topology makes under-declaring
+      // structurally impossible rather than something each future test author has
+      // to remember, and removes one more hand-maintained copy of a list the
+      // compose generator already owns.
+      const providedZones = opts.zones ?? ['dmz', 'app', 'secure'];
+      const declaredZones = firewallZoneLegs(topology);
       const firewallIp = ZONE_GATEWAYS.internal; // fw-main on internal
       const natIp = opts.natIp ?? internalNatIp();
-      const providedNetworks = zones.map((zone) => ({
+      const providedNetworks = providedZones.map((zone) => ({
         zone,
         subnet: ZONE_SUBNETS[zone],
         gateway: ZONE_GATEWAYS[zone],
@@ -643,9 +658,7 @@ function buildNetworkHandle(
       await handle.celilo('module import iptables');
       await handle.celilo(`module config set iptables firewall_ip ${firewallIp}`);
       await handle.celilo(`module config set iptables nat_ip ${natIp}`);
-      await handle.celilo(
-        `module config set iptables zones '${JSON.stringify(['internal', ...zones])}'`,
-      );
+      await handle.celilo(`module config set iptables zones '${JSON.stringify(declaredZones)}'`);
       await handle.celilo(
         `module config set iptables provided_networks '${JSON.stringify(providedNetworks)}'`,
       );
@@ -1111,7 +1124,7 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
   // Emit project name so the runner can persist it if --keep is set
   console.log(`[e2e:project] ${projectName}`);
 
-  return buildNetworkHandle(projectName, composeDir, celiloRoot);
+  return buildNetworkHandle(projectName, composeDir, celiloRoot, config.topology);
 }
 
 /**
@@ -1122,6 +1135,26 @@ export async function startNetwork(config: NetworkConfig): Promise<NetworkHandle
  *
  * If the project doesn't exist, throws with an actionable error.
  */
+/**
+ * Which topology a already-running stack was built with, read back from its
+ * generated compose file. `direct-internet` is the one where fw-main holds a leg
+ * on `isp-external`; everything else is `default`.
+ */
+function topologyFromComposeFile(composePath: string): TopologyPreset {
+  try {
+    const compose = parseYaml(readFileSync(composePath, 'utf-8')) as {
+      services?: Record<string, { networks?: Record<string, unknown> }>;
+    };
+    return compose.services?.['fw-main']?.networks?.['isp-external']
+      ? 'direct-internet'
+      : 'default';
+  } catch {
+    // An unreadable compose file means the stack was not built by this
+    // generator; `default` is the topology the fleet runs and the safer guess.
+    return 'default';
+  }
+}
+
 export function reconnectNetwork(projectName: string): NetworkHandle {
   const composeDir = PACKAGE_ROOT;
 
@@ -1144,5 +1177,14 @@ export function reconnectNetwork(projectName: string): NetworkHandle {
   console.log(`[progress:done] reconnected to existing network (${projectName})`);
   console.log(`[e2e:project] ${projectName}`);
 
-  return buildNetworkHandle(projectName, composeDir, findCeliloRoot());
+  // `--reuse` has no NetworkConfig to read, so the topology is recovered from the
+  // compose file that built the running stack — the same artifact the generator
+  // wrote. Guessing a default here would silently mis-declare the firewall's legs
+  // on exactly the runs used for debugging.
+  return buildNetworkHandle(
+    projectName,
+    composeDir,
+    findCeliloRoot(),
+    topologyFromComposeFile(join(composeDir, COMPOSE_FILE)),
+  );
 }
