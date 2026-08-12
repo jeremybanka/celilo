@@ -8,9 +8,10 @@ description: Apply psbanka's TypeScript engineering standards when writing or re
 # Celilo
 
 The general engineering standards — the numbered rules, the validation stance,
-the working agreements — live in the global `~/AGENTS.md` and apply here as
-written. This file is celilo-specific context only; where it names a rule
-number, that number refers to the global file.
+the working agreements — live in peba's personal global `~/AGENTS.md`, which is
+**not checked into this repo** (Claude Code loads it via `~/.claude/CLAUDE.md`).
+They apply here as written. This file is celilo-specific context only; where it
+names a rule number, that number refers to the global file.
 
 ## Testing on an isolated instance
 
@@ -1476,9 +1477,9 @@ password: {{ db_password }}  # From secrets.yml
 
 The numbered rules — 1. Documentation, 2. Code Organization, 3. Type Safety,
 4. Configuration, 5. Naming, 6. Error Handling, 7. Testing, 8. Formatting,
-9. Git Workflow, 10. Functions — live in the global `~/AGENTS.md` and apply here
-unchanged. Cite them the same way: `**[Rule 3.9]**: … Fix: …`. Below is what is
-celilo-specific.
+9. Git Workflow, 10. Functions — live in peba's personal global `~/AGENTS.md`
+(not checked into this repo) and apply here unchanged. Cite them the same way:
+`**[Rule 3.9]**: … Fix: …`. Below is what is celilo-specific.
 
 ### Rule 7 — on a fresh worktree run `bun run setup`, not `bun install`
 
