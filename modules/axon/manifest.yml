@@ -1,0 +1,72 @@
+# yaml-language-server: $schema=../../schemas/module-manifest.schema.json
+celilo_contract: "1.0"
+id: axon
+name: Axon Networks Q1000K ISP Router
+version: 1.0.0
+description: Manages an Axon Networks Q1000K ISP router (Brightspeed) via its TR-181 CGI API — port forwarding, public IP discovery, and DHCP DNS. Use modules/greenwave instead for the older GreenWave C4000XG.
+
+provides:
+  capabilities:
+    - name: firewall
+      version: 1.0.0
+      zones: [internal]
+      data:
+        has_external: true
+        router_ip: $self:router_ip
+      functions:
+        - expose_service
+        - unexpose_service
+        - list_exposed_services
+    - name: dhcp_server
+      version: 1.0.0
+      data:
+        router_ip: $self:router_ip
+      functions:
+        - set_dns_servers
+        - get_dns_servers
+
+requires:
+  capabilities: []
+
+variables:
+  owns:
+    - name: router_ip
+      type: string
+      required: true
+      description: Router management IP address
+      source: user
+      default: "192.168.0.1"
+
+    - name: port_forwards
+      type: array
+      required: false
+      description: User-configured port forwarding rules
+      source: user
+      default: []
+
+  imports: []
+
+secrets:
+  declares:
+    - name: router_username
+      type: string
+      required: true
+      description: Router admin username
+      sensitive: true
+
+    - name: router_password
+      type: string
+      required: true
+      description: Router admin password
+      sensitive: true
+
+hooks:
+  validate_config:
+    script: ./scripts/validate-config.ts
+    timeout: 15000
+  health_check:
+    script: ./scripts/health-check.ts
+    timeout: 15000
+
+e2e:
+  tests_dir: e2e

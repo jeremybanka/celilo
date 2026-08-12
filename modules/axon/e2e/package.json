@@ -1,0 +1,7 @@
+{
+  "name": "axon-e2e",
+  "private": true,
+  "dependencies": {
+    "@celilo/e2e": "workspace:*"
+  }
+}

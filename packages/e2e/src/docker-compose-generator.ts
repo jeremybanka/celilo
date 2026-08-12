@@ -146,7 +146,7 @@ const PROTECTED_SUBNETS = (['dmz', 'app', 'secure', 'secure-mgmt'] as const)
   .map((zone) => ZONE_SUBNETS[zone])
   .join(' ');
 
-function defaultTopologyServices(): Record<string, unknown> {
+function defaultTopologyServices(config: NetworkConfig): Record<string, unknown> {
   return {
     'fw-main': baseService({
       build: { context: '.', dockerfile: 'docker/Dockerfile.firewall' },
@@ -178,6 +178,9 @@ function defaultTopologyServices(): Record<string, unknown> {
       devices: ['/dev/net/tun'],
       sysctls: ROUTER_SYSCTLS,
       volumes: ['ssh-keys:/ssh-keys:ro'],
+      // Which real ISP router this sim stands in for. The protocol is identical
+      // across the two; only the TR-181 vendor extension prefix differs.
+      environment: { ROUTER_VENDOR_PREFIX: config.routerVendorPrefix ?? 'X_GWS_' },
     }),
   };
 }
@@ -211,7 +214,10 @@ function directInternetTopologyServices(): Record<string, unknown> {
   };
 }
 
-const TOPOLOGY_SERVICES: Record<TopologyPreset, () => Record<string, unknown>> = {
+const TOPOLOGY_SERVICES: Record<
+  TopologyPreset,
+  (config: NetworkConfig) => Record<string, unknown>
+> = {
   default: defaultTopologyServices,
   'direct-internet': directInternetTopologyServices,
 };
@@ -565,7 +571,7 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
 
   // --- Topology-specific infrastructure (south of fw-ext) ---
   const topologyFn = TOPOLOGY_SERVICES[config.topology] || TOPOLOGY_SERVICES.default;
-  Object.assign(services, topologyFn());
+  Object.assign(services, topologyFn(config));
 
   // Give fw-main a leg on the control-plane network when celilo-mgr lives there,
   // so the management box is routed like any other segmented network rather than
@@ -748,7 +754,7 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
   });
 
   const topologyFn = TOPOLOGY_SERVICES[config.topology] || TOPOLOGY_SERVICES.default;
-  Object.assign(services, topologyFn());
+  Object.assign(services, topologyFn(config));
 
   const legacyCaddyIp =
     config.dmzMachines.find((m) => m.name === 'caddy')?.ip ??

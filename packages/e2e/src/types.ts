@@ -55,6 +55,15 @@ export interface NetworkConfig {
   domain: string;
   ddnsPassword: string;
   verifyRouting: boolean;
+  /**
+   * Which real ISP router the `fw-isp` simulator stands in for, expressed as
+   * its TR-181 vendor extension prefix. `X_GWS_` (the default) is the GreenWave
+   * C4000XG that `modules/greenwave` drives; `X_AXON_` is the Axon Networks
+   * Q1000K that `modules/axon` drives. The CGI protocol is identical across the
+   * two — this prefix IS the entire difference, which is why one simulator
+   * serves both rather than a near-duplicate second one.
+   */
+  routerVendorPrefix?: string;
   /** Extra volume mounts for the management container (host:container format) */
   managementVolumes: string[];
   /** Include a DHCP client container on the internal network */
