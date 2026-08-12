@@ -35,13 +35,34 @@ Run all three from the **repo root** — every one covers the WHOLE repo, not ju
 the app you happen to be in (celilo#582: they used to cover two app directories,
 and `packages/*` + `modules/*/scripts` drifted for months unseen):
 
-1. **Tests** — `bun test`, 100% pass
+1. **Tests** — `bun run test`, 100% pass
 2. **Linting** — `bunx biome check .`, zero errors
 3. **Type checking** — `bun run check:typecheck` (every project with a tsconfig)
    **and** `bun run check:modules` (every `modules/<id>/scripts`), both zero
 
+**⚠️ `bun run test`, NEVER a bare `bun test` at the repo root.** They are
+different commands and only the first is the gate. `bun run test` is the
+package.json script — `bun run --filter '@celilo/*' test && bun test ./scripts/`
+— which runs each workspace package's own suite **with that package's cwd**.
+
+A bare `bun test` from the repo root instead does unscoped discovery of every
+`*.test.ts` in the tree, with the wrong cwd, and it is wrong in two ways that
+both look like something else:
+
+- **It reports hundreds of failures that are not real.** Helpers that resolve
+  paths relative to the cwd (e.g. `setupTestDatabase` → the drizzle migrations
+  folder) miss, throw before assigning `db`, and each suite then fails AGAIN in
+  its own `afterEach` on `db.$client`. Measured: 668 failures across 533 files,
+  every one an artifact of the invocation. Nothing in the output points at the
+  cause, and it reads exactly like "my change broke the world".
+- **It runs the Docker e2e suites WITHOUT taking the cele2e run-lock.**
+  `e2e/tests/**` and `modules/*/e2e/**` match the discovery glob, so a stray
+  `bun test` starts spinning up networks that can collide with a real `cele2e
+  run` and leaves orphaned `celilo-e2e-*` containers behind. Clean up with
+  `cele2e down` if this happens.
+
 **Local gates vs CI.** Every PR runs the full suite in CI (the Forgejo `ci.yml`
-validate workflow), so **do not block locally on the full `bun test`** — it's
+validate workflow), so **do not block locally on the full `bun run test`** — it's
 several minutes and CI re-runs it anyway. Before opening a PR run the fast gates
 (`bunx biome check .` + `bun run check:typecheck`, already in the pre-commit
 hook) plus the test files **directly affected**, then push. This does NOT relax
@@ -355,12 +376,15 @@ try {
 - Update output periodically so animation moves
 - Call `stop(true)` on success, `stop(false)` on error
 
-**Testing:**
-- Unit tests: `bun test` (from apps/celilo directory)
+**Testing:** (these are the per-app commands — the repo-root GATE is
+`bun run test`, and a bare `bun test` at the ROOT is not it; see "Validation
+gates" above)
+- Unit tests: `bun test` (from apps/celilo directory — correct HERE, because the
+  cwd is what makes it work)
 - Fast integration tests: `bun run test:integration` (from apps/celilo directory)
 - Slow integration tests: `bun run test:integration-slow` (includes Caddy build, 3-5 minutes)
 - Completion tests: `bun run test:completion` (from apps/celilo directory) - validates tab completion coverage
-- Before committing: Always run `bun test && bun run test:integration` (see Rule 7.4 and Rule 9.4)
+- Before committing: Always run `bun test && bun run test:integration` **from apps/celilo** (see Rule 7.4 and Rule 9.4)
 - Before major releases: Run `bun run test:integration-slow` for full coverage
 - E2E tests: drive directly with `cele2e run <test-name>` (requires Docker, ~5 min). **Full operator guide in `docs/RUNNING_CELE2E_TESTS.md` — read that before running anything.** Run it in the foreground, or use `Bash` with `run_in_background: true` for a long suite so you keep working (the harness notifies you on completion). Add `--notify` for a desktop banner when it finishes. (The old `cele2e-run.sh` wrapper is gone — it existed only to dodge a harness OOM bug that was retracted 2026-05-23; direct invocation is the path now.)
   - **Full regression (every test):** `cele2e run --all` runs every module suite + the top-level `e2e/tests/` in one invocation (`cele2e list` enumerates them first; `--all-modules` is modules-only). The whole 24-test suite is ~45-60 min. Use this after a cross-cutting change; use a single named test for targeted iteration.
