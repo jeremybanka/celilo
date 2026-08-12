@@ -18,6 +18,21 @@
  *
  * Deliberately checks EVERY module manifest, not just iptables: the next module
  * to offer a zone picker should not have to know this history.
+ *
+ * ── And a THIRD copy, which this gate originally missed ──
+ *
+ * Fixing the manifest was not enough. `modules/<id>/schema/user_config.json`
+ * carries its own `enum` for the same field, and iptables' still read
+ * `["dmz","app","secure","internal"]` — missing `secure-mgmt` AND `external`.
+ * The manifest offered a zone the schema then rejected, so declaring the
+ * firewall's public leg failed validation at `module config set` with
+ * "/4 must be equal to one of the allowed values", naming an array index and
+ * nothing else.
+ *
+ * That is the same bug class the comment in `modules/iptables/manifest.yml`
+ * describes, in the file next door, surviving a gate written specifically to
+ * stop it. A recurrence gate is only as good as the copies it knows about, so
+ * this one now checks both surfaces.
  */
 
 import { describe, expect, test } from 'bun:test';
@@ -60,6 +75,65 @@ function manifestsWithZoneOptions(): Array<{ moduleId: string; values: string[] 
   }
   return found;
 }
+
+interface ZoneSchema {
+  properties?: { zones?: { items?: { enum?: unknown[] } } };
+}
+
+/** Every module JSON schema that constrains a `zones` array with an enum. */
+function schemasWithZoneEnums(): Array<{ moduleId: string; values: string[] }> {
+  const found: Array<{ moduleId: string; values: string[] }> = [];
+  for (const entry of readdirSync(MODULES_DIR, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const schemaPath = join(MODULES_DIR, entry.name, 'schema', 'user_config.json');
+    let raw: string;
+    try {
+      raw = readFileSync(schemaPath, 'utf-8');
+    } catch {
+      continue; // no user_config schema
+    }
+    const schema = JSON.parse(raw) as ZoneSchema;
+    const values = schema.properties?.zones?.items?.enum;
+    if (!values) continue;
+    found.push({ moduleId: entry.name, values: values.map(String) });
+  }
+  return found;
+}
+
+describe('a module JSON schema accepts every zone its manifest offers', () => {
+  test('at least one schema constrains zones (the test has something to check)', () => {
+    expect(schemasWithZoneEnums().length).toBeGreaterThan(0);
+  });
+
+  test.each(schemasWithZoneEnums().map((s) => s.moduleId))(
+    '%s schema enum is exactly NETWORK_ZONES',
+    (moduleId) => {
+      const found = schemasWithZoneEnums().find((s) => s.moduleId === moduleId);
+      if (!found) throw new Error(`no zones enum found for ${moduleId}`);
+      const offered = new Set(found.values);
+      const canonical = new Set<string>(NETWORK_ZONES);
+      // Missing is the original defect: a zone the manifest offers and the
+      // schema then rejects, failing at `module config set` rather than at the
+      // interview, with an error naming an array index.
+      const missing = [...canonical].filter((z) => !offered.has(z));
+      const extra = [...offered].filter((z) => !canonical.has(z));
+      expect({ missing, extra }).toEqual({ missing: [], extra: [] });
+    },
+  );
+
+  test('the manifest and the schema agree, module by module', () => {
+    // The two surfaces are written by hand in different files; the whole failure
+    // was that they disagreed and only one had a gate.
+    for (const schema of schemasWithZoneEnums()) {
+      const manifest = manifestsWithZoneOptions().find((m) => m.moduleId === schema.moduleId);
+      if (!manifest) continue;
+      expect({ module: schema.moduleId, values: new Set(schema.values) }).toEqual({
+        module: schema.moduleId,
+        values: new Set(manifest.values),
+      });
+    }
+  });
+});
 
 describe('a manifest zone picker offers every zone celilo has', () => {
   test('at least one manifest declares a zone picker (the test has something to check)', () => {
