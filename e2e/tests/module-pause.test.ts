@@ -59,6 +59,21 @@ describe('module pause / unpause', () => {
     );
   }
 
+  /**
+   * The module ids of a `--dry-run` plan, in plan order.
+   *
+   * Parses only the numbered step lines (`  1. caddy — skip (already paused)`),
+   * so the header — which names the requested module and would otherwise be
+   * found first by a raw string search — cannot corrupt an ordering assertion.
+   */
+  function planOrder(stdout: string): string[] {
+    return stdout
+      .split('\n')
+      .map((line) => line.replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g'), ''))
+      .map((line) => /^[\s│|]*\d+\.\s+(\S+)/.exec(line)?.[1])
+      .filter((id): id is string => id !== undefined);
+  }
+
   async function moduleState(moduleId: string): Promise<string> {
     const listed = await net.celilo('module list --json');
     const parsed = JSON.parse(listed.stdout) as {
@@ -257,19 +272,23 @@ describe('module pause / unpause', () => {
       // relative position rather than by set membership.
       progress('planning a cascade pause', 'plan rendered');
       const pausePlan = await net.celilo('module pause greenwave --cascade --dry-run');
-      const pauseOrder = pausePlan.stdout;
+      const pauseOrder = planOrder(pausePlan.stdout);
 
       expect(pauseOrder).toContain('caddy');
       expect(pauseOrder).toContain('greenwave');
+      // Consumers before the provider they depend on. Compared by POSITION IN
+      // THE PLAN, not by index in the raw output — the header line ("Pause
+      // greenwave and its transitive consumers") names the module too, so a
+      // string indexOf finds it there and compares the wrong things.
       expect(pauseOrder.indexOf('caddy')).toBeLessThan(pauseOrder.indexOf('greenwave'));
-      expect(pauseOrder).toContain('dry run');
+      expect(pausePlan.stdout).toContain('dry run');
 
       // Nothing may have happened.
       expect(await moduleState('greenwave')).toMatch(/INSTALLED|VERIFIED/);
 
       progress('planning the cascade unpause', 'reverse plan rendered');
       const unpausePlan = await net.celilo('module unpause greenwave --cascade --dry-run');
-      const unpauseOrder = unpausePlan.stdout;
+      const unpauseOrder = planOrder(unpausePlan.stdout);
       expect(unpauseOrder.indexOf('greenwave')).toBeLessThan(unpauseOrder.indexOf('caddy'));
 
       progress.done('cascade order proven in both directions');
