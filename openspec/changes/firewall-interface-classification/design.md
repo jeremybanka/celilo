@@ -142,13 +142,17 @@ That makes under-declaring structurally impossible rather than a discipline ever
 
 This has already cost an outage. `downstream-egress-converge.test.ts` exists because a `module deploy caddy` took the fleet offline, and its header names the cause: *"the caddy tests all run the `direct-internet` topology… This test runs the DEFAULT topology… the production shape."* It is the same failure mode `types.ts` records for `managementZone`, named there as why the control-plane-network bug reached production. Two incidents, one cause: an assumption that is accidentally true in every test because the suite only builds one shape.
 
-**Decision.** Two things here; the rest is celilo#673.
+**Decision.** This change owns the problem end to end. celilo#673 is absorbed, not deferred.
 
-**A recurrence gate**, in the shape the repo already uses for `zone-options-cover-network-zones`: a static test listing the behaviours that are only reachable under `default` — no external edge, upstream delegation, scoped rather than blanket MASQUERADE, and alien classification on a firewall with no edge — and failing when any of them has no test running that topology. That is a statement about what must be true, so it belongs with the design that makes it matter.
+**Flip the opt-outs.** Every one of the 17 that has no reason to be one moves to `default`. The tests asserting public reachability go first — under `direct-internet` a public name resolves to fw-main's own address and one DNAT lands it; under `default` it resolves to greenwave, which DNATs to fw-main's natIp, which DNATs to the service, and `exposeService` has to walk the delegation chain to learn the address at all. For those tests the two-hop shape is not merely also-valid, it is the faithful one.
 
-**Choosing `direct-internet` is stated, not inherited.** A test that opts out of the production shape says why, at the call site. The cost of the current situation was not that anyone chose wrong; it was that nobody chose at all.
+**Fix what the flip surfaces.** A test that fails on the two-hop path is reporting one of two things: an assumption in the test that only holds with one hop, or a real defect in delegation, DNAT chaining or return routing that nothing has exercised. The second is the entire reason this section exists. Neither is resolved by putting the test back on one hop.
 
-**What is deliberately NOT here: flipping the 17 files.** That is a mechanical sweep, and its risk is not the diff — it is that 17 suites would traverse greenwave's DNAT for the first time and surface unrelated failures. It needs its own PR so a red run is attributable to it, rather than to a design change that ships no code. The gate protects the invariant either way, and its own weakness is stated plainly: it is only as good as the path list, which has to be extended when a new `default`-only path appears.
+**A test that stays on `direct-internet` says why** — it is modelling a VPS firewall or a bridged modem, and names which. The cost of the current situation was not that anyone chose wrong; it was that nobody chose at all.
+
+**A recurrence gate**, in the shape the repo already uses for `zone-options-cover-network-zones`: a static test over the enumerated path list, failing when a listed behaviour has no test running its topology. Its own weakness is stated in its header rather than only here — it is only as good as that list, which has to grow when a new topology-specific path appears.
+
+**Sequencing, which is load-bearing rather than bookkeeping.** This work lands *before* any classification code, as its own PRs. Not to keep the design PR small — because a flip performed while classification is in flight produces failures that could be either cause, and the valuable case (a genuine two-hop defect that has been hiding for months) is precisely the one that gets read as "the new design broke it." Run against current behaviour, every failure is attributable by construction. Classification then lands on a suite that already covers the shape the fleet runs, which is the only shape its own correctness can be judged in.
 
 ## D10. One containment function
 
