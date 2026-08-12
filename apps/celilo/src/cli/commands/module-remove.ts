@@ -93,7 +93,12 @@ export async function handleModuleRemove(
     for (const m of otherModules) {
       const parsed = ModuleManifestSchema.safeParse(m.manifestData);
       if (!parsed.success) continue;
-      candidates.push({ id: m.id, manifest: parsed.data, paused: m.state === 'PAUSED' });
+      candidates.push({
+        id: m.id,
+        manifest: parsed.data,
+        paused: m.state === 'PAUSED',
+        deployed: !(['IMPORTED', 'VALIDATED', 'CONFIGURED'] as string[]).includes(m.state),
+      });
     }
 
     const blockers = findRemovalBlockers(providedNames, candidates);

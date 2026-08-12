@@ -25,9 +25,14 @@ function manifest(
 
 function candidate(
   id: string,
-  opts: { requires?: string[]; optional?: string[]; paused?: boolean } = {},
+  opts: { requires?: string[]; optional?: string[]; paused?: boolean; deployed?: boolean } = {},
 ): DependentCandidate {
-  return { id, manifest: manifest(id, opts), paused: opts.paused ?? false };
+  return {
+    id,
+    manifest: manifest(id, opts),
+    paused: opts.paused ?? false,
+    deployed: opts.deployed ?? true,
+  };
 }
 
 /** What `greenwave` provides, and the consumers that wedged its removal. */
@@ -126,5 +131,45 @@ describe('describeRemovalRefusal', () => {
     expect(message).toContain("technitium — optional 'dhcp_server'");
     // And it must point at the way out, since that is the whole change.
     expect(message).toContain('celilo module pause --cascade greenwave');
+  });
+});
+
+describe('an undeployed dependent does not block (guard/cascade agreement)', () => {
+  // The spec says removal is refused for another INSTALLED module. An imported
+  // module has never resolved the capability and cannot be orphaned by the
+  // provider going away.
+  //
+  // This is load-bearing for D3's guard/cascade agreement, not a nicety.
+  // `pause --cascade` SKIPS undeployed members — pausing needs a settled
+  // deployed state and there is nothing to quiesce. If the guard still counted
+  // them, the operator would pause the whole cascade and the removal would
+  // still refuse, naming a module that pause is structurally unable to act on.
+  // That is a dead end: no sequence of commands gets the operator out of it.
+  test('an IMPORTED consumer is not a blocker', () => {
+    expect(
+      findRemovalBlockers(GREENWAVE_CAPABILITIES, [
+        candidate('technitium', { optional: ['dhcp_server'], deployed: false }),
+      ]),
+    ).toEqual([]);
+  });
+
+  test('but a DEPLOYED one still is', () => {
+    expect(
+      findRemovalBlockers(GREENWAVE_CAPABILITIES, [
+        candidate('technitium', { optional: ['dhcp_server'], deployed: true }),
+      ]).map((b) => b.moduleId),
+    ).toEqual(['technitium']);
+  });
+
+  test('the guard and the cascade agree on every combination', () => {
+    // Whatever pause can act on, the guard must count; whatever pause skips,
+    // the guard must ignore. Enumerated so a future change to either side
+    // cannot silently break the pairing.
+    const blockers = findRemovalBlockers(GREENWAVE_CAPABILITIES, [
+      candidate('live', { requires: ['firewall'] }),
+      candidate('paused', { requires: ['firewall'], paused: true }),
+      candidate('imported', { requires: ['firewall'], deployed: false }),
+    ]);
+    expect(blockers.map((b) => b.moduleId)).toEqual(['live']);
   });
 });

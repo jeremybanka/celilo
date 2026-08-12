@@ -39,6 +39,21 @@ export interface DependentCandidate {
   id: string;
   manifest: ModuleManifest;
   paused: boolean;
+  /**
+   * Has this module actually been deployed? The spec says removal is refused
+   * when another **installed** module depends on the capability, and an
+   * imported-but-never-deployed module is not installed: it has never resolved
+   * the capability, holds no state derived from it, and cannot be orphaned by
+   * the provider going away.
+   *
+   * This is not a nicety — it is required for the guard and the cascade to
+   * agree (design D3). `pause --cascade` skips undeployed members, because
+   * pausing requires a settled deployed state and there is nothing to quiesce.
+   * If the guard still counted them, the operator would pause the full cascade
+   * and the removal would STILL refuse, naming a module that pause cannot act
+   * on — a dead end with no way forward.
+   */
+  deployed: boolean;
 }
 
 /**
@@ -58,6 +73,7 @@ export function findRemovalBlockers(
   const blockers: Blocker[] = [];
   for (const candidate of candidates) {
     if (candidate.paused) continue;
+    if (!candidate.deployed) continue;
 
     const required = (candidate.manifest.requires?.capabilities ?? []).map((c) => c.name);
     const optional = (candidate.manifest.optional?.capabilities ?? []).map((c) => c.name);
