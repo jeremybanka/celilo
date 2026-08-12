@@ -96,7 +96,9 @@ describe('module pause / unpause', () => {
       requireStage('network');
 
       progress('importing an undeployed module', 'imported, not deployed');
-      await net.celilo('module import /celilo/modules/technitium');
+      // --accept-aspects: technitium declares a base-module aspect, and its
+      // approval interview cannot be answered without a TTY.
+      await net.celilo('module import /celilo/modules/technitium --accept-aspects');
 
       const refused = await net.celilo('module pause technitium', { check: false });
       expect(refused.exitCode).not.toBe(0);

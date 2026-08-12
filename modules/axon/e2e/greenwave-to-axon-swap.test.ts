@@ -68,7 +68,9 @@ describe('greenwave → axon provider swap', () => {
     await net.celilo('module import /celilo/modules/namecheap');
     await net.celilo('module import /celilo/modules/greenwave');
     await net.celilo('module import /celilo/modules/caddy');
-    await net.celilo('module import /celilo/modules/technitium');
+    // technitium declares a base-module aspect whose approval interview cannot
+    // be answered without a TTY.
+    await net.celilo('module import /celilo/modules/technitium --accept-aspects');
 
     progress('configuring modules', 'modules configured');
     await net.celilo(
