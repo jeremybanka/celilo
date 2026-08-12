@@ -37,12 +37,25 @@ describe('module pause / unpause', () => {
     await net?.stop();
   });
 
-  /** `celilo module list` line for one module — state, age and reason. */
+  /**
+   * `celilo module list` line for one module — state, age and reason.
+   *
+   * The CLI renders through clack, so every line carries a box-drawing prefix
+   * (`│  caddy (v2.2.0) - PAUSED (just now)`) and may carry ANSI colour. Both
+   * are stripped before matching; anchoring on `startsWith(id)` silently found
+   * nothing and reported it as a missing module.
+   */
   async function moduleLine(moduleId: string): Promise<string> {
     const listed = await net.celilo('module list');
+    const clean = (line: string) =>
+      line
+        .replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g'), '')
+        .replace(/^[\s│|]+/, '');
     return (
-      listed.stdout.split('\n').find((line) => line.startsWith(`${moduleId} `)) ??
-      `<${moduleId} not listed>`
+      listed.stdout
+        .split('\n')
+        .map(clean)
+        .find((line) => line.startsWith(`${moduleId} (`)) ?? `<${moduleId} not listed>`
     );
   }
 

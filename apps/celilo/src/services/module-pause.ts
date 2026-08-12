@@ -42,12 +42,18 @@ export interface ModuleSnapshot {
 
 /**
  * `act` — the module is not yet in the target condition and will be changed.
+ *
  * `skip_already` — it is already there. Crucially NOT an error and NOT a reason
  * to halt: a cascade must walk THROUGH members already in the target condition
  * to reach the ones beyond them, which is what makes a half-finished cascade
  * resumable (design D5, task 4.7).
+ *
+ * `skip_undeployed` — swept in by `--cascade` but never deployed, so there is
+ * nothing to quiesce and nothing bound to the provider. Only ever applies to a
+ * module the operator did NOT name; naming an undeployed module directly is
+ * still refused, per the spec scenario "An undeployed module cannot be paused".
  */
-export type StepDisposition = 'act' | 'skip_already';
+export type StepDisposition = 'act' | 'skip_already' | 'skip_undeployed';
 
 export interface PlanStep {
   moduleId: string;
@@ -90,6 +96,14 @@ export interface PlanRequest {
    * flight for it. Pause is refused for those (design, closed question 3).
    */
   inFlight?: ReadonlyMap<string, string>;
+}
+
+/**
+ * Has this module ever reached a deployed state? Anything settled-or-in-flight
+ * past CONFIGURED has something on a machine; the earlier states do not.
+ */
+function isDeployed(state: ModuleState): boolean {
+  return !(['IMPORTED', 'VALIDATED', 'CONFIGURED'] as readonly ModuleState[]).includes(state);
 }
 
 function snapshotById(fleet: ModuleSnapshot[]): Map<string, ModuleSnapshot> {
@@ -154,13 +168,32 @@ function buildSteps(request: PlanRequest, action: PauseAction): PlanStep[] {
     }
     const isPaused = snapshot.state === 'PAUSED';
     const alreadyDone = action === 'pause' ? isPaused : !isPaused;
-    return alreadyDone
-      ? {
-          moduleId: id,
-          disposition: 'skip_already' as const,
-          note: action === 'pause' ? 'already paused' : 'not paused',
-        }
-      : { moduleId: id, disposition: 'act' as const };
+    if (alreadyDone) {
+      return {
+        moduleId: id,
+        disposition: 'skip_already' as const,
+        note: action === 'pause' ? 'already paused' : 'not paused',
+      };
+    }
+
+    // A cascade sweeps in every transitive consumer from the manifest graph,
+    // including ones that were imported but never deployed. Those are not bound
+    // to the provider and have nothing to quiesce, so refusing the whole cascade
+    // over them would wedge exactly the migration this feature exists to enable
+    // — one stray imported module would block the swap. Skip them instead.
+    //
+    // The module the operator NAMED is not eligible for this: asking to pause an
+    // undeployed module is a mistake worth reporting, and the spec says so.
+    const named = id === request.moduleId;
+    if (action === 'pause' && !named && !isDeployed(snapshot.state)) {
+      return {
+        moduleId: id,
+        disposition: 'skip_undeployed' as const,
+        note: `${snapshot.state} — never deployed, nothing to quiesce`,
+      };
+    }
+
+    return { moduleId: id, disposition: 'act' as const };
   });
 }
 
@@ -374,7 +407,7 @@ export async function executePause(
   const outcomes: StepOutcome[] = [];
 
   for (const step of plan.steps) {
-    if (step.disposition === 'skip_already') {
+    if (step.disposition !== 'act') {
       // Deliberately not a halt (task 4.7) and deliberately not a re-write:
       // re-pausing preserves the ORIGINAL pausedAt/pauseReason, so the age
       // keeps measuring the real outage rather than resetting on every retry.
@@ -419,7 +452,7 @@ export async function executeUnpause(plan: PausePlan, deps: PauseDeps): Promise<
   const outcomes: StepOutcome[] = [];
 
   for (const step of plan.steps) {
-    if (step.disposition === 'skip_already') {
+    if (step.disposition !== 'act') {
       // An already-unpaused member is skipped WITHOUT redeploying (task 4.8) —
       // safe because a failed unpause leaves its module PAUSED, so there is no
       // "unpaused but never redeployed" state to repair.

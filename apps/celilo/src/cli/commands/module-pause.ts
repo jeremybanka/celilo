@@ -173,7 +173,7 @@ function renderPlan(plan: PausePlan): string {
       : `${verb} ${plan.requested}:`,
   ];
   plan.steps.forEach((step, index) => {
-    const suffix = step.disposition === 'skip_already' ? ` — skip (${step.note})` : '';
+    const suffix = step.disposition === 'act' ? '' : ` — skip (${step.note})`;
     lines.push(`  ${index + 1}. ${step.moduleId}${suffix}`);
   });
   if (plan.stopInfra) {

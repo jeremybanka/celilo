@@ -524,3 +524,50 @@ describe('a pause/unpause round trip preserves everything (task 1.4)', () => {
     expect(state.redeployed).toEqual([]);
   });
 });
+
+describe('a cascade skips undeployed members instead of refusing (found by e2e)', () => {
+  // Regression: `pause --cascade greenwave` refused outright because
+  // `technitium` was IMPORTED — swept in from the manifest graph, never
+  // deployed. An undeployed module is not bound to the provider and has nothing
+  // to quiesce, so blocking on it wedges exactly the migration this feature
+  // exists to enable: one stray imported module stops the swap.
+  test('an IMPORTED consumer is skipped, and the rest of the cascade proceeds', () => {
+    const plan = planPause({
+      moduleId: 'greenwave',
+      fleet: fleet({ technitium: 'IMPORTED' }),
+      cascade: true,
+    });
+
+    const technitium = plan.steps.find((s) => s.moduleId === 'technitium');
+    expect(technitium?.disposition).toBe('skip_undeployed');
+    expect(actedOn(plan).sort()).toEqual(['caddy', 'greenwave', 'website']);
+  });
+
+  test.each([['IMPORTED'], ['VALIDATED'], ['CONFIGURED']] as const)(
+    'a %s consumer does not block the cascade',
+    (state: ModuleState) => {
+      expect(() =>
+        planPause({ moduleId: 'greenwave', fleet: fleet({ technitium: state }), cascade: true }),
+      ).not.toThrow();
+    },
+  );
+
+  test('but naming an undeployed module DIRECTLY is still refused', () => {
+    // The operator asked for something that cannot happen; that is worth saying.
+    expect(() =>
+      planPause({
+        moduleId: 'technitium',
+        fleet: fleet({ technitium: 'IMPORTED' }),
+        cascade: false,
+      }),
+    ).toThrow(/never been deployed/);
+  });
+
+  test('an in-flight cascade member still refuses — it WILL be bound', () => {
+    // Distinct from undeployed: a module mid-deploy is on its way to being
+    // bound to the provider, so pausing around it would strand the transition.
+    expect(() =>
+      planPause({ moduleId: 'greenwave', fleet: fleet({ caddy: 'DEPLOYING' }), cascade: true }),
+    ).toThrow(/strand/);
+  });
+});
