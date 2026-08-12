@@ -2,6 +2,6 @@
   "name": "source-forge-probe-celilo-hooks",
   "private": true,
   "dependencies": {
-    "@celilo/capabilities": "^1.0.0"
+    "@celilo/capabilities": "^1.0.1"
   }
 }
