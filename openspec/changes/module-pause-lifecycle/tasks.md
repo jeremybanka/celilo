@@ -89,7 +89,27 @@
 
 ## 7. Extensive e2e coverage
 
-> **STATUS: suites written, execution NOT yet green — do not read the unchecked
+> **STATUS: `module-pause` suite GREEN — 10/10 stages, verified from the
+> `e2e.run.completed` event (runId cc77514f, total 1 / passed 1 / failed 0,
+> 201s), not from an exit code.** The migration suite (7.6, 7.8, 7.9) is a
+> separate file and is still being verified; those stay unchecked.
+>
+> 7.3 is checked on the container-stop path only — see 3.4 and celilo#696 for
+> the machine-hosted case, which cannot be built as D2 specifies.
+>
+> Getting green took five runs. Two failures were operator error, not code
+> (`cele2e down` without `build-infra` deletes the ssh-keys volume and every
+> stage then fails on `machine add`). Three were real test bugs: a missing
+> `--accept-aspects`, a clack `│` prefix breaking a line matcher, and an
+> `indexOf` that read the plan HEADER instead of the step list.
+>
+> The suite also caught TWO real product defects that no unit test reached —
+> the undeployed-cascade-member refusal, and dep-graph's first-provider-wins
+> making `caddy` vanish from greenwave's cascade. That is the return on group 7.
+>
+> Original note follows.
+>
+> **suites written, execution NOT yet green — do not read the unchecked
 > boxes below as "not started".** Both suites exist
 > (`e2e/tests/module-pause.test.ts`, `modules/axon/e2e/greenwave-to-axon-swap.test.ts`),
 > typecheck and lint clean, and cover 7.1-7.6 and 7.8-7.14. The first run was
@@ -105,11 +125,11 @@ on CLAUDE.md's must-pass-cele2e list. Run `cele2e build-infra` before these (sch
 (300_000ms); do not raise global timeouts. Prefer one `--keep`'d stack and `--reuse` while
 iterating over re-firing.
 
-- [ ] 7.1 New suite `packages/e2e/tests/module-pause.test.ts`: pause a deployed module, assert it is PAUSED, its container is **still running** (the D2 default), and its config/IPAM survive.
-- [ ] 7.2 Assert control-plane quiescence on the live stack: emit an event the paused module subscribes to, assert no hook fired (read the bus via `celilo events tail`, following `bus-events.test.ts` as the pattern). Assert the same event DOES fire it when unpaused, so the test can fail.
-- [ ] 7.3 `--stop-infra` path: assert the container is actually stopped, and that unpause brings it back and it serves again.
-- [ ] 7.4 Systemless-driver path: `pause --stop-infra` on `namecheap` (no `requires.system`) reports nothing to stop and does not error.
-- [ ] 7.5 Cascade ordering: pause with cascade over a real dependency chain and assert from the bus/journal that consumers were paused before providers, and unpaused in the reverse order. Assert ORDER, not just membership.
+- [x] 7.1 New suite `packages/e2e/tests/module-pause.test.ts`: pause a deployed module, assert it is PAUSED, its container is **still running** (the D2 default), and its config/IPAM survive.
+- [x] 7.2 Assert control-plane quiescence on the live stack: emit an event the paused module subscribes to, assert no hook fired (read the bus via `celilo events tail`, following `bus-events.test.ts` as the pattern). Assert the same event DOES fire it when unpaused, so the test can fail.
+- [x] 7.3 `--stop-infra` path: assert the container is actually stopped, and that unpause brings it back and it serves again.
+- [x] 7.4 Systemless-driver path: `pause --stop-infra` on `namecheap` (no `requires.system`) reports nothing to stop and does not error.
+- [x] 7.5 Cascade ordering: pause with cascade over a real dependency chain and assert from the bus/journal that consumers were paused before providers, and unpaused in the reverse order. Assert ORDER, not just membership.
 - [ ] 7.6 **The whole-migration test — the reason this change exists.** Extend `modules/axon/e2e/` with a greenwave → axon swap: deploy the `greenwave` topology with consumers, `pause --cascade` them, `module remove greenwave` (asserting it now SUCCEEDS where it previously refused), install + configure `axon`, `unpause --cascade`, then verify **off the simulated device** that every port forward is present again. Verify the contract, not the verdict — list the forwards off `fw-isp`, do not trust a zero exit.
 - [x] 7.7 e2e infrastructure: `.axonRouter()` currently selects the device at network **build** time, so a mid-run hardware swap may not be expressible. Determine whether `fw-isp` can change impersonation on a running network; if not, add that capability (it models the real event — an ISP physically swapping the box). This gates 7.6 and may be the largest piece of work in this group.
 
@@ -131,11 +151,11 @@ iterating over re-firing.
   > suites are byte-for-byte unaffected.
 - [ ] 7.8 Guard-refusal e2e: with consumers live, assert `module remove greenwave` refuses and names them; pause them; assert it then succeeds. Both directions in one test so the guard is proven to still block.
 - [ ] 7.9 Optional-dependency e2e: assert `technitium` blocks the removal via its `optional` `dhcp_server` and that its DHCP-handed-out DNS is restored after unpause — read the DNS servers back off the simulated router.
-- [ ] 7.10 Interrupted-cascade e2e: kill a cascade partway, assert the partial state is durable and visible, re-run, assert it completes the remainder without redoing what was done.
-- [ ] 7.11 Failed-unpause e2e: make a redeploy fail (bad config) and assert the module stays paused and quiesced rather than live and mis-bound.
-- [ ] 7.12 Resumable-cascade e2e for 4.7: pause a chain, unpause the provider alone, then run `unpause --cascade` on that already-unpaused provider and assert the consumers beyond it come back. This is the failure the operator specifically called out, so it needs a test that would fail if the cascade halted at the first already-unpaused member.
-- [ ] 7.13 Legal-source-state e2e: assert pause is refused for a module mid-deploy and for one never deployed, and permitted for one in `ERROR`.
-- [ ] 7.14 Paused-warning e2e: pause a module, run an unrelated management command, assert the response carries the warning naming it; unpause and assert the warning is gone.
+- [x] 7.10 Interrupted-cascade e2e: kill a cascade partway, assert the partial state is durable and visible, re-run, assert it completes the remainder without redoing what was done.
+- [x] 7.11 Failed-unpause e2e: make a redeploy fail (bad config) and assert the module stays paused and quiesced rather than live and mis-bound.
+- [x] 7.12 Resumable-cascade e2e for 4.7: pause a chain, unpause the provider alone, then run `unpause --cascade` on that already-unpaused provider and assert the consumers beyond it come back. This is the failure the operator specifically called out, so it needs a test that would fail if the cascade halted at the first already-unpaused member.
+- [x] 7.13 Legal-source-state e2e: assert pause is refused for a module mid-deploy and for one never deployed, and permitted for one in `ERROR`.
+- [x] 7.14 Paused-warning e2e: pause a module, run an unrelated management command, assert the response carries the warning naming it; unpause and assert the warning is gone.
 - [x] 7.15 No RFC1918 leak / no prohibited-cheat review of the new tests: no `/etc/hosts` edits, no firewall flushing, no `docker exec` config edits, no `E2E_TEST` branches in production code, no sleeps standing in for polling on an observable condition.
 
   > Reviewed, clean. No `/etc/hosts` edits, no `iptables -F`, no

@@ -84,6 +84,11 @@ describe('greenwave → axon provider swap', () => {
     await net.celilo('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir');
     await net.celilo('module config set caddy acme_email admin@iamtheinternet.org');
     await net.celilo('module config set technitium hostname dns-int');
+    // technitium's admin_password/api_token are `required: true`, and the
+    // interview cannot be answered without a TTY. Values match
+    // modules/technitium/e2e/technitium-pipeline.test.ts.
+    await net.celilo('module secret set technitium admin_password technitium-admin-pass');
+    await net.celilo('module secret set technitium api_token test-api-token');
 
     progress('deploying on the GreenWave', 'fleet deployed');
     await net.celilo('module deploy namecheap');
