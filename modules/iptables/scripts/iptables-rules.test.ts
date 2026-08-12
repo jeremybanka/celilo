@@ -32,7 +32,7 @@ describe('isInternalIp', () => {
     ['169.254.1.1', true], // link-local
     // Public edges must stay public, or the firewall loses its WAN.
     ['172.32.0.1', false], // just outside 172.16/12
-    ['100.100.0.100', false], // CGNAT — the simulator's public internet edge
+    ['203.0.113.100', false], // CGNAT — the simulator's public internet edge
     ['203.0.113.5', false],
   ])('isInternalIp(%s) = %s', (ip, expected) => {
     expect(isInternalIp(ip)).toBe(expected);

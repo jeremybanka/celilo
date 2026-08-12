@@ -2,7 +2,7 @@
 # Entrypoint wrapper for a simulator on `internet-external` — a host out on
 # the simulated public internet.
 #
-# Such a host must reach the customer's public prefix (100.100.0.0/24) through
+# Such a host must reach the customer's public prefix (203.0.113.0/24) through
 # the ISP edge, fw-ext. Docker's default bridge gateway has no path across
 # networks, so without this route a reply to the customer's WAN address is
 # simply dropped and the connection hangs.

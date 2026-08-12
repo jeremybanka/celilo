@@ -9,7 +9,7 @@ import {
 
 const EXT: FirewallRenderState = {
   natIp: '192.168.0.253',
-  externalIface: { name: 'eth0', ip: '100.100.0.100' },
+  externalIface: { name: 'eth0', ip: '203.0.113.100' },
 };
 const UPSTREAM: FirewallRenderState = { natIp: '192.168.0.253', externalIface: null };
 
@@ -197,7 +197,7 @@ describe('renderRuleset — egress translation (openspec/changes/firewall-conver
     test('leaf firewalls are untouched — one blanket rule covers everything', () => {
       const out = renderRuleset([], {
         ...full,
-        externalIface: { name: 'eth0', ip: '100.100.0.100' },
+        externalIface: { name: 'eth0', ip: '203.0.113.100' },
         egressIface: 'eth0',
       });
       expect(out.split('\n').filter((l) => l.includes('MASQUERADE'))).toEqual([
@@ -365,14 +365,14 @@ describe('renderRuleset — direct-external path', () => {
     const expected = buildDnatArgs({
       natIp: '',
       externalIface: 'eth0',
-      externalIp: '100.100.0.100',
+      externalIp: '203.0.113.100',
       protocol: 'TCP',
       port: 443,
       destIp: '10.0.20.5',
     }).replace(/^-t nat /, '');
     expect(out).toContain(expected);
     expect(expected).toBe(
-      '-A PREROUTING -i eth0 -d 100.100.0.100 -p tcp --dport 443 -j DNAT --to-destination 10.0.20.5:443',
+      '-A PREROUTING -i eth0 -d 203.0.113.100 -p tcp --dport 443 -j DNAT --to-destination 10.0.20.5:443',
     );
   });
 

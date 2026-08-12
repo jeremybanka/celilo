@@ -599,7 +599,7 @@ describe('forgejo deploy', () => {
     requireStage('forgejo deploy');
 
     // SSH ops run from `fw-ext` (external vantage). The actual git
-    // protocol traffic goes: fw-ext → public IP (100.100.0.100) →
+    // protocol traffic goes: fw-ext → public IP (203.0.113.100) →
     // firewall DNAT (port 2222) → forgejo:2222. That's the path a
     // real internet user takes — and the only path that exercises
     // firewall.exposeService end-to-end. See comment in stage 1's

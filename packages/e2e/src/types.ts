@@ -511,7 +511,7 @@ export function greenwaveRouterIp(): string {
  * by construction. Reference this instead of hardcoding it.
  */
 export function externalWanIp(): string {
-  return '100.100.0.100';
+  return '203.0.113.100';
 }
 
 /**
@@ -520,7 +520,7 @@ export function externalWanIp(): string {
  * WAN address when it reaches a public service.
  */
 export function externalWanSubnet(): string {
-  return '100.100.0.0/24';
+  return '203.0.113.0/24';
 }
 
 /** The internal split-horizon DNS resolver (dns-int) in the e2e topology. */
@@ -530,5 +530,5 @@ export function internalResolverIp(): string {
 
 /** The public upstream recursive resolver (the comcast-resolver sim). */
 export function publicResolverIp(): string {
-  return '100.100.0.1';
+  return '203.0.113.1';
 }

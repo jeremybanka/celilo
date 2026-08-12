@@ -75,7 +75,7 @@ const NEW_HOST = `nexus.${DOMAIN}`;
 const PEBBLE_CERT = '/usr/local/share/ca-certificates/pebble-acme-root.crt';
 
 /** The address the ISP hands the customer when the WAN lease moves (stage 6). */
-const NEW_WAN_IP = '100.100.0.150';
+const NEW_WAN_IP = '203.0.113.150';
 
 /**
  * Where celilo checks public DNS FROM, and what it compares against.
@@ -322,7 +322,7 @@ describe('celilo-website deploy on a NEW public hostname', () => {
       `ip addr add ${NEW_WAN_IP}/24 dev "$EXT"`,
       // The connected route went with the old address, taking the default
       // route with it.
-      'ip route replace default via 100.100.0.101 dev "$EXT"',
+      'ip route replace default via 203.0.113.101 dev "$EXT"',
       'ip -4 addr show dev "$EXT"',
     ].join('\n');
     const encoded = Buffer.from(script).toString('base64');

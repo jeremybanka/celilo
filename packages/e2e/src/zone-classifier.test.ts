@@ -49,7 +49,7 @@ describe('classifyIp', () => {
     expect(classifyIp('10.226.1.253')).toEqual({ kind: 'zone', zone: 'internal' });
   });
   test('public: the CGNAT stand-in and real public space', () => {
-    expect(classifyIp('100.100.0.100')).toEqual({ kind: 'public' }); // sim firewall external
+    expect(classifyIp('203.0.113.100')).toEqual({ kind: 'public' }); // sim firewall external
     expect(classifyIp('8.8.8.8')).toEqual({ kind: 'public' });
     expect(classifyIp('71.36.115.155')).toEqual({ kind: 'public' }); // the prod DDNS target
   });
@@ -70,13 +70,13 @@ describe('isSegmentedZoneIp', () => {
     expect(isSegmentedZoneIp('10.226.10.10')).toBe(true); // caddy DMZ — the ISS-0101/0111 bug value
     expect(isSegmentedZoneIp('10.226.20.30')).toBe(true);
     expect(isSegmentedZoneIp('10.226.1.253')).toBe(false); // internal IS the LAN
-    expect(isSegmentedZoneIp('100.100.0.100')).toBe(false); // public
+    expect(isSegmentedZoneIp('203.0.113.100')).toBe(false); // public
   });
 });
 
 describe('isPublicLeakSafe (CLAUDE.md inviolable rule #1)', () => {
   test('only public addresses are leak-safe', () => {
-    expect(isPublicLeakSafe('100.100.0.100')).toBe(true);
+    expect(isPublicLeakSafe('203.0.113.100')).toBe(true);
     expect(isPublicLeakSafe('8.8.8.8')).toBe(true);
     expect(isPublicLeakSafe('10.226.10.10')).toBe(false); // managed segmented zone
     expect(isPublicLeakSafe('10.226.1.253')).toBe(false); // internal/RFC-1918 must not leak

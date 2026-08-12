@@ -47,7 +47,7 @@ export interface ObserverPlacement {
 // NO route to the segmented zones, so a dmz/app/secure container IP is unreachable.
 const HOME_ROUTER = '10.226.1.1';
 const INTERNAL_RESOLVER = '10.226.1.10';
-const PUBLIC_RESOLVER = '100.100.0.1';
+const PUBLIC_RESOLVER = '203.0.113.1';
 const INTERNET_GATEWAY = '100.64.0.1'; // fw-ext, on internet-external
 
 /** Derive an observer host IP in a zone from its gateway (no new literal subnets). */

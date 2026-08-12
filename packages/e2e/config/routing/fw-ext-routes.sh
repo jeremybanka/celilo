@@ -6,10 +6,10 @@ ip route del default 2>/dev/null || true
 # Default route via real-internet bridge (for Squid outbound to real internet)
 ip route add default via 172.30.0.1
 # Internal subnets via fw-isp
-ip route add 10.226.1.0/24 via 100.100.0.100     # Internal via fw-isp
-ip route add 10.226.10.0/24 via 100.100.0.100       # dmz via fw-isp
-ip route add 10.226.20.0/24 via 100.100.0.100       # app via fw-isp
-ip route add 10.226.30.0/24 via 100.100.0.100       # secure via fw-isp
+ip route add 10.226.1.0/24 via 203.0.113.100     # Internal via fw-isp
+ip route add 10.226.10.0/24 via 203.0.113.100       # dmz via fw-isp
+ip route add 10.226.20.0/24 via 203.0.113.100       # app via fw-isp
+ip route add 10.226.30.0/24 via 203.0.113.100       # secure via fw-isp
 
 # IP forwarding is set via sysctls in docker-compose
 
@@ -17,7 +17,7 @@ ip route add 10.226.30.0/24 via 100.100.0.100       # secure via fw-isp
 #
 # The customer's public /24 is ROUTED, never re-NAT'd. An ISP does not NAT a
 # subscriber that already holds a public address — the whole point of
-# 100.100.0.100 is that it IS the customer's address on the internet. fw-ext
+# 203.0.113.100 is that it IS the customer's address on the internet. fw-ext
 # used to MASQUERADE it anyway, so every packet leaving the fleet reached the
 # public simulators bearing fw-ext's own 100.64.0.1.
 #
@@ -28,7 +28,7 @@ ip route add 10.226.30.0/24 via 100.100.0.100       # secure via fw-isp
 # and any inbound reach. It also silently clobbered seeded apex records.
 # Anything that reasons about "the address the internet sees us as" was
 # measuring the simulator's own artefact.
-iptables -t nat -A POSTROUTING -s 100.100.0.0/24 -j RETURN
+iptables -t nat -A POSTROUTING -s 203.0.113.0/24 -j RETURN
 iptables -t nat -A POSTROUTING -j MASQUERADE
 iptables -P FORWARD ACCEPT
 
@@ -66,12 +66,12 @@ done
 
 # Transparent proxy: REDIRECT HTTP/HTTPS from isp-external to local Squid
 # Exception: traffic to simulated services (100.64.0.0/24) passes through directly
-ISP_IFACE=$(ip -o addr show | grep '100.100.0.101' | awk '{print $2}')
+ISP_IFACE=$(ip -o addr show | grep '203.0.113.101' | awk '{print $2}')
 iptables -t nat -A PREROUTING -i "$ISP_IFACE" -p tcp --dport 80 ! -d 100.64.0.0/24 -j REDIRECT --to-port 3128
 iptables -t nat -A PREROUTING -i "$ISP_IFACE" -p tcp --dport 443 ! -d 100.64.0.0/24 -j REDIRECT --to-port 3129
 
 # DNS
-echo "nameserver 100.100.0.1" > /etc/resolv.conf
+echo "nameserver 203.0.113.1" > /etc/resolv.conf
 
 # Fetch Pebble's runtime ACME root CA (Pebble generates a fresh root at each startup)
 # Retry until Pebble is up and responding

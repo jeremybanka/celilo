@@ -169,7 +169,7 @@ function defaultTopologyServices(config: NetworkConfig): Record<string, unknown>
       build: { context: '.', dockerfile: 'docker/Dockerfile.greenwave-sim' },
       networks: {
         internal: { ipv4_address: greenwaveRouterIp() },
-        'isp-external': { ipv4_address: '100.100.0.100' },
+        'isp-external': { ipv4_address: '203.0.113.100' },
       },
       cap_add: ['NET_ADMIN', 'SYS_ADMIN'],
       // A firewall may also terminate a VPN (the admin tunnel the `wireguard`
@@ -199,7 +199,7 @@ function directInternetTopologyServices(): Record<string, unknown> {
         dmz: { ipv4_address: ZONE_GATEWAYS.dmz },
         app: { ipv4_address: ZONE_GATEWAYS.app },
         secure: { ipv4_address: ZONE_GATEWAYS.secure },
-        'isp-external': { ipv4_address: '100.100.0.100' },
+        'isp-external': { ipv4_address: '203.0.113.100' },
       },
       cap_add: ['NET_ADMIN', 'SYS_ADMIN'],
       // A firewall may also terminate a VPN (the admin tunnel the `wireguard`
@@ -302,7 +302,7 @@ export function generateSharedInfraYaml(): string {
     build: { context: '.', dockerfile: 'docker/Dockerfile.pebble' },
     networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.PEBBLE } },
     cap_add: ['NET_ADMIN'],
-    command: '-config /config/pebble-config.json -dnsserver 100.100.0.1:53',
+    command: '-config /config/pebble-config.json -dnsserver 203.0.113.1:53',
     volumes: [
       './config/pebble/pebble-config.json:/config/pebble-config.json:ro',
       './config/pebble/pebble-tls.crt:/config/pebble-tls.crt:ro',
@@ -325,7 +325,7 @@ export function generateSharedInfraYaml(): string {
   // celilo's `public_dns` check resolves from.
   //
   // A peer of comcast-resolver, not a replacement: the fleet is configured to
-  // use THAT one (`system init` writes dns.primary=100.100.0.1), and celilo
+  // use THAT one (`system init` writes dns.primary=203.0.113.1), and celilo
   // refuses to accept a resolver it already asks as evidence about the public
   // internet — a check that used the fleet's own resolver would pass whatever
   // the internet sees, which is the celilo#626 blindness one layer up. So the
@@ -357,13 +357,13 @@ export function generateSharedInfraYaml(): string {
   // External website prober simulator — mimics isitup.org's /api.json endpoint.
   // Sits on internet-external so probe requests exercise the real public-facing
   // path (target domain → DNS → ISP → firewall → Caddy). Uses comcast-resolver
-  // at 100.100.0.1 as DNS so it can recursively resolve the simulated public
+  // at 203.0.113.1 as DNS so it can recursively resolve the simulated public
   // zones (e.g. iamtheinternet.org).
   services.isitup = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.isitup' },
     networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.ISITUP } },
     cap_add: ['NET_ADMIN'],
-    dns: ['100.100.0.1'],
+    dns: ['203.0.113.1'],
   });
 
   // celilo.computer static site simulator — serves install.sh and the docs
@@ -375,7 +375,7 @@ export function generateSharedInfraYaml(): string {
     build: { context: '.', dockerfile: 'docker/Dockerfile.celilo-website-sim' },
     networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.WEBSITE } },
     cap_add: ['NET_ADMIN'],
-    dns: ['100.100.0.1'],
+    dns: ['203.0.113.1'],
   });
 
   // npm-compat registry simulator — serves @celilo/* tarballs to install.sh's
@@ -452,7 +452,7 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
     // Only when celilo-mgr lives off the internal LAN — keeps the default
     // topology's generated compose byte-identical for every existing test.
     ...(needsSecureMgmt ? { 'secure-mgmt': zoneNetworkDef('secure-mgmt') } : {}),
-    'isp-external': networkDef('100.100.0.0/24', '100.100.0.250'),
+    'isp-external': networkDef('203.0.113.0/24', '203.0.113.250'),
     // internet-external is owned by shared infra; real-internet is per-test
     // (it just bridges fw-ext ↔ comcast-resolver, no shared service uses it).
     // real-internet uses Docker's default gateway (.1) because fw-ext's
@@ -588,7 +588,7 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
   services['fw-ext'] = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.router' },
     networks: {
-      'isp-external': { ipv4_address: '100.100.0.101' },
+      'isp-external': { ipv4_address: '203.0.113.101' },
       'internet-external': { ipv4_address: '100.64.0.1' },
       'real-internet': { ipv4_address: '172.30.0.5' },
     },
@@ -599,7 +599,7 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
   services['comcast-resolver'] = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.resolver' },
     networks: {
-      'isp-external': { ipv4_address: '100.100.0.1' },
+      'isp-external': { ipv4_address: '203.0.113.1' },
       'real-internet': { ipv4_address: '172.30.0.4' },
     },
     cap_add: ['NET_ADMIN'],
@@ -720,7 +720,7 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
     dmz: zoneNetworkDef('dmz'),
     app: zoneNetworkDef('app'),
     secure: zoneNetworkDef('secure'),
-    'isp-external': networkDef('100.100.0.0/24', '100.100.0.250'),
+    'isp-external': networkDef('203.0.113.0/24', '203.0.113.250'),
     'internet-external': networkDef('100.64.0.0/24', '100.64.0.250'),
     'real-internet': {
       driver: 'bridge',
@@ -774,7 +774,7 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
   services['fw-ext'] = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.router' },
     networks: {
-      'isp-external': { ipv4_address: '100.100.0.101' },
+      'isp-external': { ipv4_address: '203.0.113.101' },
       'internet-external': { ipv4_address: '100.64.0.1' },
       'real-internet': { ipv4_address: '172.30.0.5' },
     },
@@ -785,7 +785,7 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
   services['comcast-resolver'] = baseService({
     build: { context: '.', dockerfile: 'docker/Dockerfile.resolver' },
     networks: {
-      'isp-external': { ipv4_address: '100.100.0.1' },
+      'isp-external': { ipv4_address: '203.0.113.1' },
       'real-internet': { ipv4_address: '172.30.0.4' },
     },
     cap_add: ['NET_ADMIN'],
@@ -847,7 +847,7 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
     build: { context: '.', dockerfile: 'docker/Dockerfile.pebble' },
     networks: { 'internet-external': { ipv4_address: SIMULATOR_IPS.PEBBLE } },
     cap_add: ['NET_ADMIN'],
-    command: '-config /config/pebble-config.json -dnsserver 100.100.0.1:53',
+    command: '-config /config/pebble-config.json -dnsserver 203.0.113.1:53',
     volumes: [
       './config/pebble/pebble-config.json:/config/pebble-config.json:ro',
       './config/pebble/pebble-tls.crt:/config/pebble-tls.crt:ro',

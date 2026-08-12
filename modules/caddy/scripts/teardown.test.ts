@@ -42,7 +42,7 @@ function makeFirewall(): FirewallCapability & {
     exposeCalls,
     async exposeService(req) {
       exposeCalls.push(req);
-      return { externalIp: '100.100.0.100', natIp: '192.168.0.253' };
+      return { externalIp: '203.0.113.100', natIp: '192.168.0.253' };
     },
     async unexposeService(req) {
       unexposeCalls.push(req);

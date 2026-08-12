@@ -206,7 +206,7 @@ describe('knotOnInstall', () => {
   });
 
   test('repoints dns.primary at this resolver, demoting prior upstream to fallback', async () => {
-    const runCelilo = makeRunCelilo('100.100.0.1');
+    const runCelilo = makeRunCelilo('203.0.113.1');
     await knotOnInstall({
       config: baseConfig,
       systems: baseSystems,
@@ -220,7 +220,7 @@ describe('knotOnInstall', () => {
       'system',
       'apply-config',
       'dns.primary=10.0.10.5',
-      'dns.fallback=100.100.0.1',
+      'dns.fallback=203.0.113.1',
     ]);
   });
 

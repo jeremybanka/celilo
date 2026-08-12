@@ -38,7 +38,7 @@ const PORT = Number(process.env.ECHO_PORT) || 80;
 
 /**
  * Strip the IPv6-mapped-IPv4 prefix Bun returns for IPv4 connections over a
- * dual-stack socket (`::ffff:100.100.0.100` → `100.100.0.100`). Same fix as
+ * dual-stack socket (`::ffff:203.0.113.100` → `203.0.113.100`). Same fix as
  * the namecheap-ddns simulator: the mapped form is not a valid A-record value,
  * and here it would simply never compare equal to what DNS serves.
  */

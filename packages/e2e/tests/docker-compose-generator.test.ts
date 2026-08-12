@@ -28,8 +28,8 @@ describe('generateSharedInfraYaml', () => {
     expect(netCfg?.ipv4_address).toBe('100.64.0.57');
   });
 
-  test('isitup uses comcast-resolver (100.100.0.1) so it can resolve simulated public zones', () => {
-    expect(compose.services.isitup.dns).toEqual(['100.100.0.1']);
+  test('isitup uses comcast-resolver (203.0.113.1) so it can resolve simulated public zones', () => {
+    expect(compose.services.isitup.dns).toEqual(['203.0.113.1']);
   });
 
   test('isitup builds from Dockerfile.isitup', () => {

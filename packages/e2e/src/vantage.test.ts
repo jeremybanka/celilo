@@ -86,7 +86,7 @@ describe('assertResolvesInZone — the killer verb', () => {
 
   test('public vantage expecting a public answer passes; a leaked zone IP fails', async () => {
     const ok = new VantageProbe(
-      fakeTransport({ resolve: async () => ({ ips: ['100.100.0.100'] }) }),
+      fakeTransport({ resolve: async () => ({ ips: ['203.0.113.100'] }) }),
     );
     await ok.assertResolvesInZone({
       from: 'publicInternet',
