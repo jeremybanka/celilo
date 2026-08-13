@@ -16,7 +16,12 @@ import { type ModuleState, modules } from '../db/schema';
 import { moduleAlertKey } from './alerting/keys';
 import { findSuppressor } from './alerting/suppression';
 import { checkPausedModules } from './fleet-checks';
-import { describePausedModule, listPausedModules, pausedAmong } from './module-pause';
+import {
+  describeMachineStopInfra,
+  describePausedModule,
+  listPausedModules,
+  pausedAmong,
+} from './module-pause';
 
 function makeDb(): DbClient {
   const dir = mkdtempSync(join(tmpdir(), 'celilo-pause-obs-'));
@@ -196,5 +201,24 @@ describe('a paused module is suppressed BY THE PAUSE, not anonymously (task 2.3)
         topology,
       }),
     ).toBeNull();
+  });
+});
+
+describe('--stop-infra acts only on celilo-provisioned infrastructure (design D2, revised)', () => {
+  // The RULING is about ownership, not capability, and the distinction lives in
+  // the message the operator reads — so the message is what gets pinned.
+  //
+  // celilo could SSH into a machine and stop something. It declines to, because
+  // a machine-pool system is operator-pre-provisioned, may predate celilo, and
+  // may run work celilo was never told about. Reporting "celilo cannot identify
+  // the service unit" would imply a capability gap where the truth is that this
+  // is not celilo's to stop.
+  test('the machine-hosted report reads as not-applicable, not as a missing feature', () => {
+    const report = describeMachineStopInfra('iot', 'homebridge');
+
+    expect(report).toContain('not applicable');
+    expect(report).toContain('celilo provisioned');
+    // Must NOT frame it as something celilo would do if only it could.
+    expect(report).not.toMatch(/cannot determine|does not know which|unit/i);
   });
 });

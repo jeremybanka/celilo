@@ -92,13 +92,27 @@ Rationale in proposal.md — pausing `caddy` to swap the *firewall* must not tak
 websites down, and it does not need to, because `caddy` does not call the firewall while
 serving.
 
-`--stop-infra` additionally stops the container. Two notes:
-- It is only meaningful for a module with a celilo-provisioned system. `greenwave`, `axon`,
-  and `namecheap` declare no `requires.system` — they are drivers that talk to a device over
-  HTTP — so there is nothing to stop, and the flag must be a clear no-op-with-warning rather
-  than an error.
-- For a module hosted on a **machine** (machine-pool sense) the box may host other things,
-  so `--stop-infra` stops the module's service, never the machine.
+`--stop-infra` additionally stops the container. It acts ONLY on infrastructure celilo
+PROVISIONED for the module — three cases:
+- **celilo-provisioned LXC/VM** — stopped. celilo created it, so stopping it is within
+  celilo's remit.
+- **machine (machine-pool sense)** — **not applicable, by design.** Revised after review;
+  the first draft said "stop the module's service, never the machine". The reason is
+  OWNERSHIP, not capability: celilo *could* SSH in and stop something, but a machine is
+  operator-pre-provisioned, may predate celilo, and may run work celilo has never been told
+  about — not merely other celilo modules, but arbitrary operator work. Powering it off, or
+  stopping services on it, reaches outside what celilo owns. Same principle as the sizing
+  rule (CLAUDE.md): a module must not own a host-level fact, because the host outlives any
+  one module's config. Framing it as "celilo cannot identify the service unit" would be
+  wrong — that implies a capability gap where the answer is that this is not celilo's to
+  stop. The safety property the first draft protected now holds a priori.
+- **systemless driver** — `greenwave`, `axon`, `namecheap` declare no `requires.system`;
+  they talk to a device over HTTP. Nothing to stop, reported plainly rather than as an
+  error.
+
+None of the three fails the pause. The flag is a convenience for "I actually want the box
+off"; pause's real job is control-plane quiescence, and the greenwave → axon migration that
+motivated this change never needs the flag at all.
 
 *Alternative considered:* always stop the infra, matching the operator's first instinct.
 Rejected on the grounds above.
@@ -230,7 +244,8 @@ unpause rather than at pause. Acceptable: it fails loudly, at a moment the opera
 watching.
 
 **`--stop-infra` on a machine-hosted module** could stop something that hosts other modules
-→ D2: it stops the module's service, never the machine.
+→ D2 (revised): it is not applicable there at all. celilo acts only on infrastructure it
+provisioned, so the risk is removed by design rather than managed by implementation.
 
 **Pause does not stop the data plane, so a consumer keeps serving with stale resolved
 config** → deliberate (D2). Safe for the deploy-time capabilities we have; would need

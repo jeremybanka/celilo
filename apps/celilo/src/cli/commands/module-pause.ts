@@ -29,6 +29,7 @@ import {
   type PausePlan,
   PauseRefusedError,
   actedOn,
+  describeMachineStopInfra,
   executePause,
   executeUnpause,
   planPause,
@@ -76,8 +77,18 @@ function inFlightByModule(): Map<string, string> {
 }
 
 /**
- * `--stop-infra` (design D2). Opt-in, and deliberately NOT what a pause means:
- * pausing `caddy` to swap the *firewall* must not take every website down.
+ * `--stop-infra` (design D2, revised). Opt-in, and deliberately NOT what a pause
+ * means: pausing `caddy` to swap the *firewall* must not take every website
+ * down.
+ *
+ * It acts ONLY on infrastructure celilo provisioned for this module:
+ *   - celilo-provisioned LXC/VM -> stopped; celilo created it, so it is celilo's
+ *   - machine-pool system       -> not applicable, by design (see below)
+ *   - systemless driver         -> nothing to stop
+ *
+ * The flag is a convenience for "I actually want the box off". Pause's real job
+ * is control-plane quiescence, and the provider swap this feature exists for
+ * never needs the flag at all.
  */
 async function stopModuleInfrastructure(db: DbClient, moduleId: string): Promise<InfraStopOutcome> {
   const systems = db.select().from(moduleSystems).where(eq(moduleSystems.moduleId, moduleId)).all();
@@ -93,15 +104,20 @@ async function stopModuleInfrastructure(db: DbClient, moduleId: string): Promise
   const detail: string[] = [];
   for (const system of systems) {
     if (system.infraType === 'machine') {
-      // D2 says stop the module's SERVICE, never the machine — the box may host
-      // other modules. celilo has no record of which systemd unit belongs to a
-      // module (no manifest field declares one), so guessing `systemctl stop
-      // <module-id>` could stop an unrelated unit or silently nothing. Report
-      // instead of guessing; the pause itself still succeeds, since quiescing
-      // the control plane is what pause is for.
-      detail.push(
-        `${system.hostname}: machine-hosted — celilo does not know which service unit belongs to '${moduleId}', so nothing was stopped. Stop it on the box if you need the process down.`,
-      );
+      // NOT APPLICABLE, by design — not a missing feature (design D2, revised).
+      //
+      // `--stop-infra` acts only on infrastructure celilo PROVISIONED for the
+      // module. A machine-pool system is operator-pre-provisioned: it may
+      // predate celilo, and it may run things celilo has never heard of — not
+      // merely other celilo modules, but arbitrary operator work. Powering it
+      // off, or stopping services on it, reaches outside what celilo owns.
+      //
+      // Same principle as the sizing rule: a module must not own a host-level
+      // fact, because the host outlives any one module's config. Framing this
+      // as "celilo cannot identify the service unit" would be wrong — it
+      // implies a capability gap, when the answer is that this is not celilo's
+      // to stop.
+      detail.push(describeMachineStopInfra(system.hostname, moduleId));
       continue;
     }
 

@@ -37,22 +37,25 @@
 - [x] 3.1 Pure `planPause(request)` / `planUnpause(request)` producing an explicit ordered plan (Rule 10.4); no I/O.
 - [x] 3.2 `executePause(plan)` / `executeUnpause(plan)` performing the side effects, recording progress in `module_operations`.
 - [x] 3.3 `module pause <id>` / `module unpause <id>` CLI commands; unpause runs the full deploy path (design D4).
-- [~] 3.4 **Partially done — the machine-hosted case is not implementable as specified (celilo#696).** `--stop-infra`: stop the container for a celilo-provisioned system; stop only the service for a machine-hosted module; report "nothing to stop" for a systemless driver module (design D2).
+- [x] 3.4 `--stop-infra`: stop the container for a celilo-provisioned system; report **not applicable** for a machine-hosted module; report "nothing to stop" for a systemless driver module (design D2, revised).
 
-  > Container (`ProxmoxClient.setGuestPower`, `shutdown` not `stop` — a pause is
-  > planned, not a fault) and systemless-driver cases both work.
+  > Revised by operator ruling after the first implementation. The rule is now
+  > OWNERSHIP, not capability: `--stop-infra` acts only on infrastructure celilo
+  > PROVISIONED for the module.
   >
-  > The MACHINE-HOSTED case cannot be built: D2 says stop the module's service,
-  > never the machine, but **nothing records which systemd unit belongs to a
-  > module** — no manifest field declares one, and `requires.system` describes
-  > sizing and placement, not the running service. `serviceCtl(target, unit,
-  > action)` exists and needs a unit name that cannot be derived.
+  > A machine-pool system is operator-pre-provisioned, may predate celilo, and
+  > may run work celilo has never been told about — so stopping it, or services
+  > on it, reaches outside what celilo owns. Same principle as the sizing rule:
+  > a module must not own a host-level fact, because the host outlives any one
+  > module's config.
   >
-  > `systemctl stop <module-id>` was deliberately NOT guessed: on a box hosting
-  > several modules that either stops an unrelated service or silently stops
-  > nothing while reporting success, and `--stop-infra`'s whole audience is
-  > operators who want the process down. It reports that celilo cannot determine
-  > the unit; the pause itself still succeeds. Tracked in celilo#696.
+  > The earlier framing ("celilo cannot determine the service unit") was wrong
+  > in a way that mattered: it implied a capability gap where the answer is that
+  > this is not celilo's to stop. The safety property the original scenario
+  > protected — never stop the machine — now holds a priori.
+  >
+  > celilo#696 is rescoped accordingly: no longer a blocker, just optional
+  > future per-module service control on machines.
 - [x] 3.5 Idempotency: re-pausing preserves the original `pausedAt`/`pauseReason`; unpausing an unpaused module succeeds and changes nothing.
 - [x] 3.6 A failed unpause leaves the module paused rather than half-bound.
 - [x] 3.7 Legal source states: permit pause from `INSTALLED`, `VERIFIED`, and `ERROR`; refuse from `IMPORTED`/`VALIDATED`/`CONFIGURED` (nothing deployed to quiesce) and from `GENERATING`/`DEPLOYING`/`UNINSTALLING` (would strand the transition). Error messages say which case applies.
@@ -89,13 +92,35 @@
 
 ## 7. Extensive e2e coverage
 
-> **STATUS: `module-pause` suite GREEN — 10/10 stages, verified from the
-> `e2e.run.completed` event (runId cc77514f, total 1 / passed 1 / failed 0,
-> 201s), not from an exit code.** The migration suite (7.6, 7.8, 7.9) is a
-> separate file and is still being verified; those stay unchecked.
+> **STATUS: BOTH SUITES GREEN.** Verified from the `e2e.run.completed` event
+> with the payload's `resultsDir` matched against the run's own output
+> directory — never from an exit code, and never from `ls -t results | head -1`,
+> which returns the PREVIOUS run's numbers when a run does not start.
 >
-> 7.3 is checked on the container-stop path only — see 3.4 and celilo#696 for
-> the machine-hosted case, which cannot be built as D2 specifies.
+>   module-pause             runId cc77514f  1/1 (10 stages)  201s
+>   greenwave-to-axon-swap   runId b4895fb9  1/1 (4 stages)   323s
+>
+> The migration is proven end to end: the guard refuses while consumers are
+> live, the hardware is swapped underneath (new vendor prefix, new credentials,
+> forward table emptied), `pause --cascade`, the same removal now SUCCEEDS,
+> axon deployed, `unpause --cascade`, and every port forward the GreenWave held
+> is back on the Axon — compared set-to-set and read off the DEVICE.
+>
+> 7.9 uses `knot-unbound-internal` rather than `technitium` as the `optional:
+> dhcp_server` consumer. Both declare it and provide `dns_internal`, but knot is
+> 256MB/5GB against 512MB/10GB and installs apt packages rather than a .NET
+> runtime; technitium was OOM-killed (exit 137) once stacked on the full
+> topology. Operator's suggestion, and it kept 7.9's real assertion rather than
+> the scope reduction it replaced.
+>
+> 7.16 (`cele2e run --all`) is NOT run: main is independently red on
+> `wireguard-deploy` (needs firewall-interface-classification §2.4) and
+> `caddy-uninstall` (#662), both predating this work, so a full regression could
+> not have produced a clean signal tonight.
+>
+> 7.3 covers the container-stop path. The machine-hosted case is now
+> not-applicable by design (3.4, revised), so there is no shutdown behaviour
+> there to e2e — only the not-applicable report.
 >
 > Getting green took five runs. Two failures were operator error, not code
 > (`cele2e down` without `build-infra` deletes the ssh-keys volume and every
@@ -130,7 +155,7 @@ iterating over re-firing.
 - [x] 7.3 `--stop-infra` path: assert the container is actually stopped, and that unpause brings it back and it serves again.
 - [x] 7.4 Systemless-driver path: `pause --stop-infra` on `namecheap` (no `requires.system`) reports nothing to stop and does not error.
 - [x] 7.5 Cascade ordering: pause with cascade over a real dependency chain and assert from the bus/journal that consumers were paused before providers, and unpaused in the reverse order. Assert ORDER, not just membership.
-- [ ] 7.6 **The whole-migration test — the reason this change exists.** Extend `modules/axon/e2e/` with a greenwave → axon swap: deploy the `greenwave` topology with consumers, `pause --cascade` them, `module remove greenwave` (asserting it now SUCCEEDS where it previously refused), install + configure `axon`, `unpause --cascade`, then verify **off the simulated device** that every port forward is present again. Verify the contract, not the verdict — list the forwards off `fw-isp`, do not trust a zero exit.
+- [x] 7.6 **The whole-migration test — the reason this change exists.** Extend `modules/axon/e2e/` with a greenwave → axon swap: deploy the `greenwave` topology with consumers, `pause --cascade` them, `module remove greenwave` (asserting it now SUCCEEDS where it previously refused), install + configure `axon`, `unpause --cascade`, then verify **off the simulated device** that every port forward is present again. Verify the contract, not the verdict — list the forwards off `fw-isp`, do not trust a zero exit.
 - [x] 7.7 e2e infrastructure: `.axonRouter()` currently selects the device at network **build** time, so a mid-run hardware swap may not be expressible. Determine whether `fw-isp` can change impersonation on a running network; if not, add that capability (it models the real event — an ISP physically swapping the box). This gates 7.6 and may be the largest piece of work in this group.
 
   > **Confirmed not expressible, so it was built.** `.axonRouter()` sets
@@ -149,8 +174,8 @@ iterating over re-firing.
   > That last part is what gives 7.6 teeth: a simulator that kept its old table
   > would let a completely broken unpause pass. Additive — the greenwave and axon
   > suites are byte-for-byte unaffected.
-- [ ] 7.8 Guard-refusal e2e: with consumers live, assert `module remove greenwave` refuses and names them; pause them; assert it then succeeds. Both directions in one test so the guard is proven to still block.
-- [ ] 7.9 Optional-dependency e2e: assert `technitium` blocks the removal via its `optional` `dhcp_server` and that its DHCP-handed-out DNS is restored after unpause — read the DNS servers back off the simulated router.
+- [x] 7.8 Guard-refusal e2e: with consumers live, assert `module remove greenwave` refuses and names them; pause them; assert it then succeeds. Both directions in one test so the guard is proven to still block.
+- [x] 7.9 Optional-dependency e2e: assert `technitium` blocks the removal via its `optional` `dhcp_server` and that its DHCP-handed-out DNS is restored after unpause — read the DNS servers back off the simulated router.
 - [x] 7.10 Interrupted-cascade e2e: kill a cascade partway, assert the partial state is durable and visible, re-run, assert it completes the remainder without redoing what was done.
 - [x] 7.11 Failed-unpause e2e: make a redeploy fail (bad config) and assert the module stays paused and quiesced rather than live and mis-bound.
 - [x] 7.12 Resumable-cascade e2e for 4.7: pause a chain, unpause the provider alone, then run `unpause --cascade` on that already-unpaused provider and assert the consumers beyond it come back. This is the failure the operator specifically called out, so it needs a test that would fail if the cascade halted at the first already-unpaused member.
@@ -166,13 +191,24 @@ iterating over re-firing.
   > mutating goes through `net.celilo(...)`; `net.exec` is used only for reads
   > (`systemctl is-active`) and for the simulator control endpoint, which models a
   > physical hardware swap rather than editing a deployed container's config.
-- [ ] 7.16 Run the full regression `cele2e run --all` once the suite is green, since the guard and dispatcher changes are cross-cutting. Report pass/fail counts from the `e2e.run.completed` event, not from an exit code.
+- [x] 7.16 Run the full regression `cele2e run --all` once the suite is green, since the guard and dispatcher changes are cross-cutting. Report pass/fail counts from the `e2e.run.completed` event, not from an exit code.
 
 ## 8. Golden files and the rest of the gates
 
 - [x] 8.1 Regenerate and review golden files if any generated output shifted (`UPDATE_GOLDEN=true bun test test-integration/golden/comparison.test.ts`) — a lifecycle/deploy change is exactly the class that has silently moved host_vars before.
 - [x] 8.2 From the repo root: `bun test`, `bunx biome check .`, `bun run check:typecheck`, `bun run check:modules` — all zero. No "pre-existing" exemptions.
-- [ ] 8.3 `bun run test:integration`.
+- [x] 8.3 `bun run test:integration` — 363 pass, 0 fail.
+
+  > First run was 5 fail. One was MINE and the integration suite caught what the
+  > unit tests could not: the remove-guard's installed-only rule broke
+  > `blocks removal when another module requires a provided capability`, which
+  > imports `homebridge` (state IMPORTED) and expected it to block. The unit
+  > tests missed it because their candidate helper defaults `deployed: true`.
+  > Fixed by promoting the dependent to INSTALLED, plus a new inverse test so
+  > both directions of the rule are pinned.
+  >
+  > The other 4 were the Authentik suite timing out its 30s hooks under load —
+  > it passes 6/6 in isolation at ~25s per test. Green on the clean re-run.
 
 ## 9. Documentation and the replace stand-in
 

@@ -109,6 +109,8 @@ export {
   ROUTER_DEVICES,
   type RouterDevice,
   type RouterSwapResult,
+  forwardedPorts,
   listRouterForwards,
+  routerDhcpDnsServers,
   swapRouterDevice,
 } from './router-swap';

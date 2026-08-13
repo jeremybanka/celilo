@@ -329,6 +329,21 @@ export function formatPausedDuration(pausedAt: Date | null, now: Date = new Date
   return `${Math.floor(hours / 24)}d`;
 }
 
+/**
+ * What `--stop-infra` reports for a module hosted on a MACHINE (machine-pool
+ * sense): not applicable, by design (design D2, revised).
+ *
+ * Extracted so the semantics are testable rather than buried in a string. The
+ * wording is load-bearing: `--stop-infra` acts only on infrastructure celilo
+ * PROVISIONED, and a machine is operator-pre-provisioned — it may predate
+ * celilo and may run work celilo has never been told about. Saying celilo
+ * "cannot determine the service unit" would imply a capability gap where the
+ * truth is that this host is not celilo's to stop.
+ */
+export function describeMachineStopInfra(hostname: string, moduleId: string): string {
+  return `${hostname}: machine-hosted — not applicable. --stop-infra acts only on infrastructure celilo provisioned; this machine is operator-managed and may run more than '${moduleId}'.`;
+}
+
 /** `caddy (3d, "swapping the edge router")` — the shared one-line rendering. */
 export function describePausedModule(module: PausedModule, now: Date = new Date()): string {
   const age = formatPausedDuration(module.pausedAt, now);

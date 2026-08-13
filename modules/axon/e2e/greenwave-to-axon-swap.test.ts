@@ -16,10 +16,19 @@
  * reads it back OFF the simulated device. celilo reporting that it registered a
  * forward is not evidence the router has one, and those two things coming apart
  * is precisely what a hardware swap does.
+ *
+ * 7.9's `optional:` consumer is `knot-unbound-internal`, not `technitium`.
+ * Both declare `optional: dhcp_server` and provide `dns_internal`, but knot is
+ * 256MB/5GB against technitium's 512MB/10GB and installs apt packages rather
+ * than a .NET runtime. technitium was OOM-killed here (exit 137, during
+ * "Install Technitium DNS Server") once stacked on namecheap + greenwave +
+ * caddy + iptables. The module-pause suite imports technitium without deploying
+ * it and is green, which is what isolates the deploy as the cost.
  */
 
 import { afterAll, describe, expect, test } from 'bun:test';
 import {
+  forwardedPorts,
   greenwaveRouterIp,
   listRouterForwards,
   network,
@@ -27,6 +36,9 @@ import {
   publicResolverIp,
   swapRouterDevice,
 } from '@celilo/e2e';
+
+/** Matches the key modules/forgejo/e2e/forgejo-deploy.test.ts uses. */
+const TSIG_KEY = 'Y2VsaWxvLWZvcmdlam8tdGVzdC10c2lnLWtleQ==';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
 describe('greenwave → axon provider swap', () => {
@@ -42,6 +54,9 @@ describe('greenwave → axon provider swap', () => {
   afterAll(async () => {
     await net?.stop();
   });
+
+  /** Ports the GreenWave was forwarding before the swap; compared after it. */
+  let portsBefore: string[] = [];
 
   async function moduleState(moduleId: string): Promise<string> {
     const listed = await net.celilo('module list --json');
@@ -63,19 +78,20 @@ describe('greenwave → axon provider swap', () => {
     progress('adding machines', 'machines added');
     await net.celilo(`machine add ${greenwaveRouterIp()} --ssh-user root --earmark greenwave`);
     // Earmark both boxes. Without this, placement is first-fit by zone and
-    // technitium (whose requires.system permits dmz) claimed the caddy machine,
+    // the internal DNS module (whose requires.system permits dmz) claimed the
+    // caddy machine,
     // leaving caddy with "No suitable infrastructure in zone 'dmz'". Pinning
     // mirrors what the greenwave line above already does.
     await net.celilo('machine add 10.226.10.10 --ssh-user root --earmark caddy');
-    await net.celilo('machine add 10.226.1.53 --ssh-user root --earmark technitium');
+    await net.celilo('machine add 10.226.1.53 --ssh-user root --earmark knot-unbound-internal');
 
     progress('importing modules', 'modules imported');
     await net.celilo('module import /celilo/modules/namecheap');
     await net.celilo('module import /celilo/modules/greenwave');
     await net.celilo('module import /celilo/modules/caddy');
-    // technitium declares a base-module aspect whose approval interview cannot
+    // knot-unbound-internal declares a base-module aspect whose approval cannot
     // be answered without a TTY.
-    await net.celilo('module import /celilo/modules/technitium --accept-aspects');
+    await net.celilo('module import /celilo/modules/knot-unbound-internal --accept-aspects');
 
     progress('configuring modules', 'modules configured');
     await net.celilo(
@@ -88,32 +104,35 @@ describe('greenwave → axon provider swap', () => {
     await net.celilo(`module config set caddy hostnames '["www.iamtheinternet.org"]'`);
     await net.celilo('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir');
     await net.celilo('module config set caddy acme_email admin@iamtheinternet.org');
-    // technitium's full required set — config AND secrets. Every one is
-    // `required: true`, and none can be answered without a TTY, so a missing
-    // one fails the deploy rather than defaulting. Values mirror
-    // modules/technitium/e2e/technitium-pipeline.test.ts, the known-good config.
+    // knot-unbound-internal plays the `optional: dhcp_server` consumer role for
+    // 7.9. It is the light alternative to technitium: 256MB/5GB against
+    // 512MB/10GB, and apt packages rather than a .NET runtime. technitium was
+    // OOM-killed here (exit 137 during "Install Technitium DNS Server") when
+    // stacked on namecheap + greenwave + caddy + iptables.
     //
-    // It has to be genuinely DEPLOYED, not merely imported: 7.9 asserts that an
-    // `optional:` consumer blocks the removal, and the guard counts only
-    // installed modules.
-    await net.celilo('module config set technitium hostname dns-int');
-    await net.celilo('module config set technitium domain iamtheinternet.org');
-    await net.celilo(`module config set technitium upstream_dns ${publicResolverIp()}`);
-    await net.celilo('module secret set technitium admin_password technitium-admin-pass');
-    await net.celilo('module secret set technitium api_token test-api-token');
+    // It must be genuinely DEPLOYED, not merely imported: the guard counts only
+    // installed modules, so an imported one would not block the removal at all.
+    // Config mirrors modules/forgejo/e2e/forgejo-deploy.test.ts.
+    await net.celilo(`module secret set knot-unbound-internal tsig_key ${TSIG_KEY}`);
+    await net.celilo(`module config set knot-unbound-internal upstream_dns ${publicResolverIp()}`);
+    await net.celilo('module config set knot-unbound-internal domain iamtheinternet.org');
 
     progress('deploying on the GreenWave', 'fleet deployed');
     await net.celilo('module deploy namecheap');
     await net.celilo('module deploy greenwave');
-    await net.celilo('module deploy technitium', 180_000);
+    await net.celilo('module deploy knot-unbound-internal', 180_000);
     await net.celilo('module deploy caddy', 180_000);
 
     // Read the forwards OFF the device, so the "after" comparison later is
     // against something the router actually held rather than something celilo
     // believes it registered.
+    // Assert the forwarded PORTS, not caddy's container IP: a forward's
+    // InternalClient is the firewall's natIp DNAT ingress (10.226.1.253 here),
+    // because the chain hops through the firewall. Matching caddy's own address
+    // looks right and never matches.
     progress('reading port forwards off the GreenWave', 'forwards confirmed on device');
-    const before = await listRouterForwards(net, 'greenwave');
-    expect(before).toContain('10.226.10.10');
+    portsBefore = forwardedPorts(await listRouterForwards(net, 'greenwave'));
+    expect(portsBefore).toContain('443');
 
     progress.done('fleet live, consumers bound to the GreenWave');
   }, 300_000);
@@ -134,12 +153,13 @@ describe('greenwave → axon provider swap', () => {
       expect(message).toContain('caddy');
       expect(message).toMatch(/caddy\s+—\s+requires/);
 
-      // 7.9: technitium reaches greenwave only through `optional: dhcp_server`.
-      // Before this change the guard read `requires` alone, so this removal
-      // silently orphaned technitium's DHCP-handed-out DNS while correctly
-      // blocking on caddy. If this assertion fails, that regression is back.
-      expect(message).toContain('technitium');
-      expect(message).toMatch(/technitium\s+—\s+optional/);
+      // 7.9: knot-unbound-internal reaches greenwave only through
+      // `optional: dhcp_server`. Before this change the guard read `requires`
+      // alone, so this removal silently orphaned its DHCP-handed-out DNS while
+      // correctly blocking on caddy. If this assertion fails, that regression
+      // is back.
+      expect(message).toContain('knot-unbound-internal');
+      expect(message).toMatch(/knot-unbound-internal\s+—\s+optional/);
 
       // --force must NOT get past it: the guard returns before --force is ever
       // consulted, and that is deliberate.
@@ -167,8 +187,7 @@ describe('greenwave → axon provider swap', () => {
 
       // The forwards really are gone. Without this, a completely broken unpause
       // would pass the final assertion on leftovers from the old device.
-      const afterSwap = await listRouterForwards(net, 'axon');
-      expect(afterSwap).not.toContain('10.226.10.10');
+      expect(forwardedPorts(await listRouterForwards(net, 'axon'))).toEqual([]);
 
       // 2. Pause the consumers. This is what unblocks the removal, and it must
       //    NOT take the websites down — caddy does not call the firewall while
@@ -180,7 +199,7 @@ describe('greenwave → axon provider swap', () => {
       );
       expect(paused.exitCode).toBe(0);
 
-      for (const id of ['greenwave', 'caddy', 'technitium']) {
+      for (const id of ['greenwave', 'caddy', 'knot-unbound-internal']) {
         expect(await moduleState(id)).toBe('PAUSED');
       }
 
@@ -227,20 +246,22 @@ describe('greenwave → axon provider swap', () => {
       // apart the moment the hardware changed, which is the entire point.
       progress('reading port forwards off the Axon', 'forwards restored on device');
       await net.waitFor(
-        async () => (await listRouterForwards(net, 'axon')).includes('10.226.10.10'),
+        async () => forwardedPorts(await listRouterForwards(net, 'axon')).includes('443'),
         60_000,
-        "caddy's port forward re-registered on the Axon",
+        "caddy's port forwards re-registered on the Axon",
       );
 
       const forwards = await listRouterForwards(net, 'axon');
-      expect(forwards).toContain('10.226.10.10');
+      // Every port the GreenWave held is back on the Axon — the migration's
+      // whole point, read off the DEVICE rather than out of celilo's records.
+      expect(forwardedPorts(forwards)).toEqual(portsBefore);
       // And under the NEW device's spelling — a forward carrying the GreenWave
       // prefix would mean the simulator never really swapped, and the test
       // would be green against a rig that proved nothing.
       expect(forwards).toContain('X_AXON_');
       expect(forwards).not.toContain('X_GWS_Via');
 
-      for (const id of ['caddy', 'technitium']) {
+      for (const id of ['caddy', 'knot-unbound-internal']) {
         expect(await moduleState(id)).toMatch(/INSTALLED|VERIFIED/);
       }
 

@@ -185,10 +185,61 @@ describe('Module Status and Remove Commands', () => {
           .run();
       }
 
+      // The dependent must be DEPLOYED to block. The guard counts only
+      // INSTALLED modules (spec: "another installed module"), because an
+      // imported-but-never-deployed module has not resolved the capability and
+      // cannot be orphaned by the provider going away — and, critically,
+      // `pause --cascade` cannot act on it, so counting it would produce a
+      // refusal the operator has no way to clear.
+      db.update(modulesTable)
+        .set({ state: 'INSTALLED' })
+        .where(eq(modulesTable.id, 'homebridge'))
+        .run();
+
       // Attempting to remove the provider should fail
       const removeResult = await cli.run(`module remove ${moduleId}`);
       removeResult.expectFailure();
       expect(removeResult.stderr).toContain('homebridge');
+    });
+
+    test('does NOT block removal when the dependent was never deployed', async () => {
+      // The inverse of the case above, and the reason the guard is
+      // installed-only: an IMPORTED dependent is not bound to the provider, and
+      // pause cannot quiesce it. If it blocked, `pause --cascade` would skip it
+      // (nothing to quiesce) and the removal would still refuse, naming a
+      // module no command in the sequence can affect — a dead end.
+      process.env.CELILO_DB_PATH = ctx.dbPath;
+      const { getDb } = await import('../../src/db/client');
+      const { eq } = await import('drizzle-orm');
+      const { modules: modulesTable, capabilities: capsTable } = await import(
+        '../../src/db/schema'
+      );
+      const db = getDb();
+
+      (await cli.run(`module import ${modulePath}`)).expectSuccess();
+      (await cli.run('module import ./test-fixtures/modules/homebridge')).expectSuccess();
+
+      db.insert(capsTable)
+        .values({ moduleId: moduleId, capabilityName: 'dns_internal', version: '1.0.0', data: {} })
+        .run();
+
+      const hb = db.select().from(modulesTable).where(eq(modulesTable.id, 'homebridge')).get();
+      if (hb) {
+        const manifest = hb.manifestData as Record<string, unknown>;
+        db.update(modulesTable)
+          .set({
+            manifestData: {
+              ...manifest,
+              requires: { capabilities: [{ name: 'dns_internal', version: '1.0.0' }] },
+            },
+          })
+          .where(eq(modulesTable.id, 'homebridge'))
+          .run();
+      }
+      // homebridge stays IMPORTED — deliberately not promoted to INSTALLED.
+
+      const removeResult = await cli.run(`module remove ${moduleId}`);
+      expect(removeResult.stderr).not.toContain('homebridge');
     });
 
     test('allows removal of capability provider once dependent is removed first', async () => {
