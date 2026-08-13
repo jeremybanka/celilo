@@ -1,5 +1,73 @@
 # @celilo/core
 
+## 0.7.0
+
+### Minor Changes
+
+- 6bf715e: Add `celilo module pause` / `celilo module unpause`, so a capability provider can be replaced without uninstalling its consumers.
+
+  Pausing takes a module out of celilo's control plane without uninstalling it: it stops receiving dispatched events and timer-driven hooks, its health checks stop running, and its alerts are suppressed. Configuration, secrets, IPAM/VMID allocations and zone placement are preserved untouched, and `on_uninstall` does not run.
+
+  **Pausing does not stop the module.** The data plane keeps serving by default, because capability consumption is deploy-time — every consumer calls `firewall`/`dhcp_server` from `on_install` and nothing calls it while merely serving traffic. Pausing `caddy` to swap the _firewall_ must not take every website down. `--stop-infra` is the opt-in for operators who do want the box off.
+
+  **`unpause` redeploys.** That redeploy is the mechanism, not an implementation detail: it re-resolves the module's capabilities against whatever providers are present, which is how a consumer rebinds after its provider was replaced, and how provider-local state (port forwards, DHCP-handed-out DNS) is recreated from the consumers that own it. A failed unpause leaves the module paused rather than live and mis-bound.
+
+  `module pause --cascade` / `unpause --cascade` compute the affected set from the existing dependency graph and act in dependency-safe order — consumers first when pausing, providers first when unpausing. `--dry-run` prints the ordered plan. Cascade confirmation is an event-bus interview question, so the operation is drivable headlessly; `--yes` satisfies it.
+
+  **Two behaviour changes to `module remove`:**
+
+  - A **paused** module no longer counts as a dependent, which is what unblocks removing a provider. Sound rather than a loosening, because unpause cannot return the module to service without a redeploy.
+  - The dependency guard now counts a module as a dependent if it declares the capability under **`requires` or `optional`**, matching what the dependency graph already meant. This makes some removals stricter than before: `technitium` consumes `dhcp_server` under `optional:` and was previously invisible to the guard, so removing its provider silently orphaned its DHCP-handed-out DNS. Refusal messages now name each blocking module and which of the two declarations makes it one.
+
+  Paused modules are deliberately conspicuous, because a pause suppresses the alerting that would otherwise report the module as down: `module list` and `celilo status` show `PAUSED` with its age and reason, `system doctor` reports a failure for **any** paused module whatever its age, and every management-API response carries a warning naming the paused modules while anything is paused — including on commands unrelated to them.
+
+  **Rolling back while modules are paused will silently un-quiesce them.** An older CLI has no `unpause`, does not recognise `state = 'PAUSED'`, and does not consult the pause when dispatching. Unpause everything before downgrading `@celilo/cli`.
+
+  Note that `apt upgrade` does not apply database migrations; the additive `paused_at` / `pause_reason` migration must be applied on the management server before use.
+
+### Patch Changes
+
+- eb0dcbd: Remove `@clack/prompts` and separate stdout from stderr (celilo#699).
+
+  Its prompting role was already obsolete — interactive decisions belong on the
+  event-bus interview, and `headless-drivable.test.ts` already forbade command
+  files from importing it. What remained was decoration that cost us:
+
+  - It wrote to **stdout**, so diagnostics and results shared a stream.
+    `src/test-utils/cli.ts` said so twice, in a comment, and concatenated both
+    streams to cope.
+  - Its `│  ` line prefix made `line.startsWith('<module-id> ')` over
+    `celilo module list` match nothing — read in celilo#695 as a MISSING MODULE
+    rather than as a parse failure, at the cost of a full e2e run.
+  - It read keypresses off a non-TTY stdin, so it either hung
+    (`commands/module-remove.ts` carried a workaround) or took the next newline
+    as a submit at the default, indistinguishable from a human's answer.
+
+  `@celilo/cli-display` gains the replacement: `text`/`password`/`confirm`/
+  `select`/`multiselect` prompts (raw-mode, cursor movement, submit-time
+  validation, per-keystroke tokenization so a paste can't be swallowed),
+  `intro`/`outro`/`note`/`cancel`/`log.*` message chrome, and colour now gated on
+  `NO_COLOR` → `FORCE_COLOR` → `stderr.isTTY` instead of being emitted
+  unconditionally.
+
+  The contract is now: **stdout carries the command's result, verbatim; stderr
+  carries everything else.** A prompt on a non-TTY raises `PromptUnavailableError`
+  immediately rather than hanging or guessing.
+
+  Behaviour change worth naming: `celilo module remove` no longer has a separate
+  non-TTY branch that continued past an `on_uninstall` hook failure without
+  asking. It now asks the same way on a TTY or not — over the bus interview, which
+  a headless responder can answer and which fails fast when none is listening.
+  Automation that wants the old behaviour passes `--force`.
+
+  Gates: `packages/e2e/tests/no-clack-imports.test.ts` fails on any reintroduced
+  import or dependency tree-wide, and `apps/celilo/src/cli/stdout-is-undecorated.test.ts`
+  asserts `module list` parses with a plain `startsWith`, that stdout carries no
+  box-drawing or ANSI, and that a failing command's diagnostic stays off stdout.
+
+- Updated dependencies [eb0dcbd]
+  - @celilo/cli-display@0.2.0
+
 ## 0.6.0
 
 ### Minor Changes
