@@ -112,16 +112,16 @@ interface alone" was never an expressible state.
 
 ## 9. wireguard declares before it creates
 
-- [ ] 9.1 Move `applySystemConfig(['network.control-plane-vpn.subnet=…'])` **above** the interface activation in `on_install` — currently the interface comes up first (~line 126) and the declaration lands at line 149, leaving a window where `wg0` is unaccounted for (D3)
-- [ ] 9.2 Unit-test the ORDER, not just that both happen: a converge firing after the declaration must never see `wg0` as `alien`
-- [ ] 9.3 `on_uninstall` withdraws the declaration
-- [ ] 9.4 `health_check` asserts `wg0` still resolves to the control-plane-VPN zone — the property that keeps the tunnel alive across an unrelated converge
+- [x] 9.1 Move `applySystemConfig(['network.control-plane-vpn.subnet=…'])` **above** the interface activation in `on_install` — currently the interface comes up first (~line 126) and the declaration lands at line 149, leaving a window where `wg0` is unaccounted for (D3)
+- [x] 9.2 Unit-test the ORDER, not just that both happen: a converge firing after the declaration must never see `wg0` as `alien`
+- [ ] 9.3 **DROPPED 2026-08-13** — was "`on_uninstall` withdraws the declaration". Wrong under the amended design, and dropped with the operator's sign-off. `on_uninstall` deliberately LEAVES the interface running: it is the operator's recovery path into the firewall. The declaration describes the NETWORK, not the module (D3), and that network still exists after the module is removed — so withdrawing it would make a deliberately-running interface classify `alien`, reported as unaccounted for indefinitely. (It would not be disabled: the interface is in the baseline, and D12 protects baselined interfaces from a declaration change.) Withdrawing would also have required a new `celilo system config unset` verb that does not exist
+- [x] 9.4 `health_check` asserts `wg0` still resolves to the control-plane-VPN zone — the property that keeps the tunnel alive across an unrelated converge
 
 ## 10. Report it where an operator looks
 
-- [ ] 10.1 `celilo audit`: per-firewall interface classification, alien interfaces by name and address, whether a baseline has been recorded, and any blocking finding (carrier-NAT interface, ambiguous external edge, default route on the wrong leg). No acknowledgements — the role is deleted
-- [ ] 10.2 A fully declared firewall produces no interface findings
-- [ ] 10.3 Update `apps/celilo/CELILO_SUBSYSTEMS.md` (the classifier, the `celilo firewall interface` surface) and `CELILO_CORE_MODULES.md` (`wireguard`'s declare-before-create ordering)
+- [x] 10.1 `celilo audit`: per-firewall interface classification, alien interfaces by name and address, and any blocking finding (carrier-NAT interface, ambiguous external edge, default route on the wrong leg). No acknowledgements — the role is deleted. **The baseline line is deferred to §8.5**, which is what creates the baseline; reporting "no baseline" for every firewall before it exists would be accurate and useless
+- [x] 10.2 A fully declared firewall produces no interface findings
+- [x] 10.3 Update `apps/celilo/CELILO_SUBSYSTEMS.md` (the classifier, the `celilo firewall interface` surface) and `CELILO_CORE_MODULES.md` (`wireguard`'s declare-before-create ordering)
 
 ## 11. End-to-end
 

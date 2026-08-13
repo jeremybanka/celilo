@@ -40,7 +40,8 @@ export type DriftCategory =
   | 'public_dns'
   | 'disk_space'
   | 'transport_reads'
-  | 'trusted_sources';
+  | 'trusted_sources'
+  | 'interface_classification';
 
 export type DriftSeverity = 'todo' | 'drift' | 'blocked';
 
