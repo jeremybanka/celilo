@@ -171,9 +171,9 @@ async function performModuleRemove(
   // prompt on hook failure.
   const manifestForHook = module.manifestData as { hooks?: { on_uninstall?: unknown } } | undefined;
   if (manifestForHook?.hooks?.on_uninstall) {
-    // Match build-stream's TTY detection: in non-TTY contexts (tests,
-    // pipes, CI) skipAnimation prevents the gauge's setInterval and
-    // raw-stdin handlers from blocking process exit.
+    // Match build-stream's TTY detection: in non-TTY contexts (tests, pipes,
+    // CI) skipAnimation prevents the gauge's setInterval and raw-stdin
+    // handlers from blocking process exit.
     const isInteractive = process.stdout.isTTY && process.stdin.isTTY;
     const gauge = new FuelGauge(`${moduleId}: on_uninstall`, {
       skipAnimation: !isInteractive,
@@ -181,35 +181,65 @@ async function performModuleRemove(
     gauge.start();
     const logger = createGaugeLogger(gauge, moduleId, 'on_uninstall');
     const hookResult = await runNamedHook(moduleId, 'on_uninstall', db, logger, {});
+
     if (hookResult.success) {
       gauge.stop(true);
     } else {
       gauge.stop(false);
-      log.warn(`on_uninstall failed: ${hookResult.error ?? 'unknown error'}`);
-      if (force) {
-        log.info('--force set, continuing removal despite hook failure');
-      } else if (!isInteractive) {
-        // Non-TTY (tests, scripts, piped input). Don't try to prompt —
-        // @clack/prompts hangs on stdin in that context. Default
-        // behaviour: continue with removal so a hook crash doesn't
-        // wedge automation. Operators who want strict failure can
-        // re-run `celilo module run-hook <id> on_uninstall` manually.
-        log.warn('Non-interactive context detected; continuing removal despite hook failure');
-      } else {
-        const proceed = await withInterviewSession(() =>
-          askConfirm({
-            scope: `module-remove:${moduleId}`,
-            key: 'continue_after_hook_failure',
-            message:
-              'on_uninstall hook failed. Continue removing the module anyway? ' +
-              '(some external state may not be cleaned up)',
-            defaultValue: false,
-          }),
-        );
-        if (!proceed) {
-          return { success: false, error: 'Removal cancelled after on_uninstall failure' };
-        }
+      const reason = hookResult.error ?? 'unknown error';
+
+      if (!force) {
+        // STOP, and leave the module ERRORED. Do not ask.
+        //
+        // `on_uninstall` is what withdraws a module's cross-module state —
+        // caddy unexposes its ports and clears its Caddyfile, a firewall
+        // provider withdraws its forwards. If it failed, that state is still
+        // out there and we do not know how much of it the hook managed before
+        // dying. Deleting the module now orphans whatever is left, with no
+        // record of what to go clean up.
+        //
+        // This previously asked "continue removing anyway?" in a TTY and
+        // silently continued when not one. Both were wrong. The prompt offers
+        // the orphaning decision at the least informed possible moment — inside
+        // a Y/N, before anyone has looked at the machine — and the non-TTY
+        // default made orphaning the norm for every scripted removal.
+        //
+        // The module is marked ERROR rather than left reading INSTALLED,
+        // because the previous behaviour recorded the failure only in a
+        // `module_operations` row: `module list` and `system doctor` both
+        // showed the module as perfectly healthy while its teardown had failed.
+        //
+        // The way forward is deliberate: go look, clean up by hand, then
+        // re-run with --force, which means "I have remediated; drop the
+        // record."
+        db.update(modules)
+          .set({
+            state: 'ERROR',
+            errorMessage: `on_uninstall failed: ${reason}`,
+            updatedAt: new Date(),
+          })
+          .where(eq(modules.id, moduleId))
+          .run();
+
+        return {
+          success: false,
+          error: [
+            `Cannot remove '${moduleId}': its on_uninstall hook failed, so cross-module state it registered (port forwards, DNS records, web routes) may still exist.`,
+            '',
+            `  ${reason}`,
+            '',
+            `'${moduleId}' is now marked ERROR and has NOT been removed. Inspect what the hook left behind, clean it up, then re-run:`,
+            `  celilo module remove ${moduleId} --force`,
+            '',
+            '--force means "I have remediated this by hand; delete the record anyway".',
+          ].join('\n'),
+        };
       }
+
+      log.warn(`on_uninstall failed: ${reason}`);
+      log.info(
+        '--force set: continuing removal. Any state the hook left behind is yours to clean up.',
+      );
     }
   }
 
