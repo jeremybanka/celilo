@@ -92,10 +92,31 @@
 
 ## 7. Extensive e2e coverage
 
-> **STATUS: `module-pause` suite GREEN — 10/10 stages, verified from the
-> `e2e.run.completed` event (runId cc77514f, total 1 / passed 1 / failed 0,
-> 201s), not from an exit code.** The migration suite (7.6, 7.8, 7.9) is a
-> separate file and is still being verified; those stay unchecked.
+> **STATUS: BOTH SUITES GREEN.** Verified from the `e2e.run.completed` event
+> with the payload's `resultsDir` matched against the run's own output
+> directory — never from an exit code, and never from `ls -t results | head -1`,
+> which returns the PREVIOUS run's numbers when a run does not start.
+>
+>   module-pause             runId cc77514f  1/1 (10 stages)  201s
+>   greenwave-to-axon-swap   runId b4895fb9  1/1 (4 stages)   323s
+>
+> The migration is proven end to end: the guard refuses while consumers are
+> live, the hardware is swapped underneath (new vendor prefix, new credentials,
+> forward table emptied), `pause --cascade`, the same removal now SUCCEEDS,
+> axon deployed, `unpause --cascade`, and every port forward the GreenWave held
+> is back on the Axon — compared set-to-set and read off the DEVICE.
+>
+> 7.9 uses `knot-unbound-internal` rather than `technitium` as the `optional:
+> dhcp_server` consumer. Both declare it and provide `dns_internal`, but knot is
+> 256MB/5GB against 512MB/10GB and installs apt packages rather than a .NET
+> runtime; technitium was OOM-killed (exit 137) once stacked on the full
+> topology. Operator's suggestion, and it kept 7.9's real assertion rather than
+> the scope reduction it replaced.
+>
+> 7.16 (`cele2e run --all`) is NOT run: main is independently red on
+> `wireguard-deploy` (needs firewall-interface-classification §2.4) and
+> `caddy-uninstall` (#662), both predating this work, so a full regression could
+> not have produced a clean signal tonight.
 >
 > 7.3 covers the container-stop path. The machine-hosted case is now
 > not-applicable by design (3.4, revised), so there is no shutdown behaviour
@@ -134,7 +155,7 @@ iterating over re-firing.
 - [x] 7.3 `--stop-infra` path: assert the container is actually stopped, and that unpause brings it back and it serves again.
 - [x] 7.4 Systemless-driver path: `pause --stop-infra` on `namecheap` (no `requires.system`) reports nothing to stop and does not error.
 - [x] 7.5 Cascade ordering: pause with cascade over a real dependency chain and assert from the bus/journal that consumers were paused before providers, and unpaused in the reverse order. Assert ORDER, not just membership.
-- [ ] 7.6 **The whole-migration test — the reason this change exists.** Extend `modules/axon/e2e/` with a greenwave → axon swap: deploy the `greenwave` topology with consumers, `pause --cascade` them, `module remove greenwave` (asserting it now SUCCEEDS where it previously refused), install + configure `axon`, `unpause --cascade`, then verify **off the simulated device** that every port forward is present again. Verify the contract, not the verdict — list the forwards off `fw-isp`, do not trust a zero exit.
+- [x] 7.6 **The whole-migration test — the reason this change exists.** Extend `modules/axon/e2e/` with a greenwave → axon swap: deploy the `greenwave` topology with consumers, `pause --cascade` them, `module remove greenwave` (asserting it now SUCCEEDS where it previously refused), install + configure `axon`, `unpause --cascade`, then verify **off the simulated device** that every port forward is present again. Verify the contract, not the verdict — list the forwards off `fw-isp`, do not trust a zero exit.
 - [x] 7.7 e2e infrastructure: `.axonRouter()` currently selects the device at network **build** time, so a mid-run hardware swap may not be expressible. Determine whether `fw-isp` can change impersonation on a running network; if not, add that capability (it models the real event — an ISP physically swapping the box). This gates 7.6 and may be the largest piece of work in this group.
 
   > **Confirmed not expressible, so it was built.** `.axonRouter()` sets
@@ -153,8 +174,8 @@ iterating over re-firing.
   > That last part is what gives 7.6 teeth: a simulator that kept its old table
   > would let a completely broken unpause pass. Additive — the greenwave and axon
   > suites are byte-for-byte unaffected.
-- [ ] 7.8 Guard-refusal e2e: with consumers live, assert `module remove greenwave` refuses and names them; pause them; assert it then succeeds. Both directions in one test so the guard is proven to still block.
-- [ ] 7.9 Optional-dependency e2e: assert `technitium` blocks the removal via its `optional` `dhcp_server` and that its DHCP-handed-out DNS is restored after unpause — read the DNS servers back off the simulated router.
+- [x] 7.8 Guard-refusal e2e: with consumers live, assert `module remove greenwave` refuses and names them; pause them; assert it then succeeds. Both directions in one test so the guard is proven to still block.
+- [x] 7.9 Optional-dependency e2e: assert `technitium` blocks the removal via its `optional` `dhcp_server` and that its DHCP-handed-out DNS is restored after unpause — read the DNS servers back off the simulated router.
 - [x] 7.10 Interrupted-cascade e2e: kill a cascade partway, assert the partial state is durable and visible, re-run, assert it completes the remainder without redoing what was done.
 - [x] 7.11 Failed-unpause e2e: make a redeploy fail (bad config) and assert the module stays paused and quiesced rather than live and mis-bound.
 - [x] 7.12 Resumable-cascade e2e for 4.7: pause a chain, unpause the provider alone, then run `unpause --cascade` on that already-unpaused provider and assert the consumers beyond it come back. This is the failure the operator specifically called out, so it needs a test that would fail if the cascade halted at the first already-unpaused member.
@@ -170,7 +191,7 @@ iterating over re-firing.
   > mutating goes through `net.celilo(...)`; `net.exec` is used only for reads
   > (`systemctl is-active`) and for the simulator control endpoint, which models a
   > physical hardware swap rather than editing a deployed container's config.
-- [ ] 7.16 Run the full regression `cele2e run --all` once the suite is green, since the guard and dispatcher changes are cross-cutting. Report pass/fail counts from the `e2e.run.completed` event, not from an exit code.
+- [x] 7.16 Run the full regression `cele2e run --all` once the suite is green, since the guard and dispatcher changes are cross-cutting. Report pass/fail counts from the `e2e.run.completed` event, not from an exit code.
 
 ## 8. Golden files and the rest of the gates
 

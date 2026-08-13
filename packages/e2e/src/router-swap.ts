@@ -86,3 +86,36 @@ export async function listRouterForwards(net: NetworkHandle, device: RouterDevic
   );
   return listed.stdout;
 }
+
+/**
+ * The external ports currently forwarded on the device, as a sorted list.
+ *
+ * Assert on THIS rather than on a consumer's container IP. A forward's
+ * `InternalClient` is the firewall's natIp DNAT ingress (e.g. `10.226.1.253`),
+ * not the consumer's zone-side address — the delegation chain hops through the
+ * firewall — so matching a module's own IP looks correct and never matches.
+ */
+export function forwardedPorts(listing: string): string[] {
+  const ports = [...listing.matchAll(/"ParamName":"ExternalPort","ParamValue":"(\d+)"/g)].map(
+    (m) => m[1],
+  );
+  return [...new Set(ports)].sort();
+}
+
+/** The DHCP pool's advertised DNS servers, read back off the device. */
+export async function routerDhcpDnsServers(
+  net: NetworkHandle,
+  device: RouterDevice,
+): Promise<string> {
+  const spec = ROUTER_DEVICES[device];
+  await net.exec(
+    'fw-isp',
+    `curl -sk -X POST https://${greenwaveRouterIp()}/cgi/cgi_action ` +
+      `-d 'username=${spec.username}&password=${spec.password}' -c /tmp/dhcp-cookies`,
+  );
+  const listed = await net.exec(
+    'fw-isp',
+    `curl -sk 'https://${greenwaveRouterIp()}/cgi/cgi_get?Object=Device.DHCPv4.Server.Pool.' -b /tmp/dhcp-cookies`,
+  );
+  return listed.stdout;
+}
