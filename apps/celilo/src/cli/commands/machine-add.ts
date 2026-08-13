@@ -264,13 +264,11 @@ export async function handleMachineAdd(
           } else {
             // A private address in no declared subnet is UN-ZONEABLE, not
             // external. Guessing here is the original defect; ask instead.
+            const fix =
+              'Fix: pass --zone <zone>, or declare the subnet with `celilo system config set network.<zone>.subnet <cidr>` and retry.';
             return {
               success: false,
-              error:
-                `Cannot infer a zone for ${ipAddress}: it is not publicly routable and no ` +
-                'declared network.<zone>.subnet contains it.\n' +
-                'Fix: pass --zone <zone>, or declare the subnet with ' +
-                '`celilo system config set network.<zone>.subnet <cidr>` and retry.',
+              error: `Cannot infer a zone for ${ipAddress}: it is not publicly routable and no declared network.<zone>.subnet contains it.\n${fix}`,
             };
           }
         }
