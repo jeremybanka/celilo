@@ -97,33 +97,57 @@ Not every release needs every stage — §0 tells you which. Stages 1–3 (CI)
 are the same for every release. Stage 4 is **cli changes only**. A
 module-script fix is stages 1–3, 5, 6.
 
-### ⚠️ release.yml is TWO-PHASE and needs TWO dispatches
+### ⚠️ release.yml does TWO INDEPENDENT things, and still needs TWO dispatches
 
 `release.yml` is `workflow_dispatch`-only (the push-to-main trigger is
 deliberately commented out — reconcile changesets with manual alpha publishing, celilo#215). Its first step, *Detect release
-state*, counts changesets with **non-empty** frontmatter and picks ONE of
-two modes:
+state*, asks **two independent questions** and can answer yes to both:
 
-| non-empty changesets | mode | what the run does |
+| output | true when | what it drives |
 |---|---|---|
-| **> 0** | version | `changeset version` + `sync-consumer-pins`, pushes `changeset-release/main`, opens a **"chore: version packages"** PR. **Publishes nothing.** |
-| **0** | publish | npm + module registry + `changeset tag` + `.deb` + apt + Forgejo release. |
+| `should_version` | a changeset with **non-empty** frontmatter exists | `changeset version` + `sync-consumer-pins`, pushes `changeset-release/main`, opens a **"chore: version packages"** PR |
+| `should_publish` | any npm package version or module manifest version is **absent from its registry** | npm + module registry + `changeset tag`, then `.deb` + apt + Forgejo release |
 
-So the normal release is **dispatch → a human merges the version PR →
-dispatch AGAIN**. Because the push trigger is off, *nothing happens
-automatically when that PR merges.* Forgetting the second dispatch is the
-single easiest way to think you released and not have.
+⚠️ **These are NOT two mutually exclusive modes.** They used to be, and this
+skill said so — "version mode publishes nothing" was true until the modes were
+decoupled (celilo#649) and is now wrong. A single run routinely does both.
+
+That matters for reading a run, because of the ORDER: the version step runs
+**first** and rewrites `apps/celilo/package.json`, so when both fire the publish
+step ships the **bumped** versions. A run whose *Detect release state* logged
+`main carries 0.21.0` can, and does, publish `@celilo/cli@0.22.0`. Do not read
+the detect step's version as "what this run released" — read the publish step's
+`✓ Published` lines.
+
+One consequence worth knowing: after such a run, **npm is ahead of `main`**
+until the version PR merges. That is expected, not a fault.
+
+*(This asymmetry is what celilo#681 was: the .deb, the apt upload and the
+release tag all keyed on the pre-bump version, so the fleet went one release
+behind on every combined run, green throughout. The* Resolve delivery version
+*step now decides after the publish and fails the run if the version it is about
+to ship is not on npm or disagrees with the CHANGELOG the release notes come
+from — `scripts/delivery-version.ts`.)*
+
+The normal release is still **dispatch → a human merges the version PR →
+dispatch AGAIN**: the second dispatch is what gets `main`'s own `package.json`
+to the released version and cuts delivery for it. Because the push trigger is
+off, *nothing happens automatically when that PR merges.* Forgetting the second
+dispatch is the single easiest way to think you released and not have.
 
 Empty changesets (`bunx changeset --empty`, what docs/CI/module-only PRs
-carry) count as zero — so a **module-only or docs-only release goes straight
-to publish mode on the FIRST dispatch**. Know which you're in before you
-dispatch:
+carry) count as zero — so a **module-only or docs-only release needs no version
+PR at all** and delivers on the FIRST dispatch. Know what you're in for before
+you dispatch:
 
 ```bash
-# same logic as CI's "Detect release state" step
+# `should_version` — same logic as CI's "Detect release state" step
 bun -e 'const fs=require("fs");console.log(fs.readdirSync(".changeset").filter(f=>f.endsWith(".md")&&f!=="README.md").filter(f=>(fs.readFileSync(".changeset/"+f,"utf8").match(/^---\r?\n([\s\S]*?)\r?\n---/)||[,""])[1].trim()).length)'
-# >0 → dispatch #1 opens a version PR;  0 → dispatch #1 publishes for real
+# >0 → this dispatch opens a version PR (and may publish as well);  0 → no version PR
 ```
+
+`should_publish` is the other half and needs the registries, so just read it off
+the run: *Detect release state* logs every stranded package and module by name.
 
 **[1/6] Dispatch release.yml (~5–8 min).** `mcp__gitea__actions_run_write`,
 method `dispatch_workflow`, owner `celilo`, repo `celilo`, workflow_id
@@ -142,7 +166,7 @@ it landed in — the *Detect release state* step logs it.
   Never report a CI failure as un-diagnosable without trying this.
 
 **[2/6] Merge the "chore: version packages" PR (human, ~1 min — often much
-longer).** *Skip if [1/6] landed in publish mode.* It bumps `package.json`
+longer).** *Skip if [1/6] opened no version PR.* It bumps `package.json`
 versions, writes CHANGELOGs, and re-pins every consumer's `@celilo/*` (#399).
 Review it and ask the operator to merge — **merging is theirs, not yours.**
 Check its status with `mcp__gitea__pull_request_read` method `get_status`
