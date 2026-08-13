@@ -252,9 +252,14 @@ describe('Machine Commands', () => {
           updatedAt: new Date(),
         });
 
-        const output = runCli(ctx.cli, 'machine remove test-remove --force');
+        runCli(ctx.cli, 'machine remove test-remove --force');
 
-        expect(output).toContain('removed successfully');
+        // The success BANNER now goes to stderr, not stdout: stdout carries the
+        // result, stderr carries narration (celilo#699). `runCli` returns stdout
+        // only, so asserting the banner here would be asserting the stream, not
+        // the behaviour. The outcome check below is the real assertion and was
+        // always the stronger one — it survives any future change to how the
+        // confirmation is phrased or where it is printed.
 
         // Verify machine was removed
         const listOutput = runCli(ctx.cli, 'machine list');
