@@ -73,19 +73,19 @@ equipment holds one, and in celilo's topology that boundary is greenwave. The
 simulator manufactured the case and D7 removed it. What remains is a guard, and
 it stays small deliberately.
 
-- [ ] 6.1 An interface whose address is in RFC 6598 produces a **blocking** converge finding naming the interface and the address. No delegation, no fallback, no proceeding
-- [ ] 6.2 `externalEdge()` never returns an RFC 6598 address (already true via 4.1 — assert it)
+- [x] 6.1 An interface whose address is in RFC 6598 produces a **blocking** converge finding naming the interface and the address. No delegation, no fallback, no proceeding
+- [x] 6.2 `externalEdge()` never returns an RFC 6598 address (already true via 4.1 — assert it)
 - [ ] 6.3 **DELETED** — was "exposeService's failure gains the reason". The blocking finding carries the message; `nonRoutableReason()` is deleted with it
 - [ ] 6.4 **DELETED** — was a `celilo audit` line for a carrier uplink. The blocking finding is louder than an audit line
 - [ ] 6.5 **DELETED** — was "keeps its egress translation and is not alien". Nothing proceeds, so there is nothing to keep
-- [ ] 6.6 Unit-test: a `100.64/10` interface yields the blocking finding, and never appears as an external edge
+- [x] 6.6 Unit-test: a `100.64/10` interface yields the blocking finding, and never appears as an external edge
 
 ## 7. Ambiguous external edge
 
-- [ ] 7.1 Two or more `external` interfaces with no designation → blocking finding `ambiguous-external-edge`, naming every candidate interface and address
-- [ ] 7.2 Designation reads the firewall's existing `zone.external.ip` config — no new setting
-- [ ] 7.3 Unit-test: two public addresses, none designated → refuse; one designated → proceed with that one; exactly one → no designation needed
-- [ ] 7.4 **Prove it**: the same input silently returned the first interface before this change
+- [x] 7.1 Two or more `external` interfaces with no designation → blocking finding `ambiguous-external-edge`, naming every candidate interface and address
+- [x] 7.2 Designation reads the firewall's existing `zone.external.ip` config — no new setting
+- [x] 7.3 Unit-test: two public addresses, none designated → refuse; one designated → proceed with that one; exactly one → no designation needed
+- [x] 7.4 **Prove it**: the same input silently returned the first interface before this change
 
 ## 8. Onboarding, the baseline, and enforcement
 

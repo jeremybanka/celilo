@@ -601,6 +601,7 @@ function buildCapabilityInterface(
           trustedSubnets: zones?.trustedSubnets ?? [],
           controlPlaneSubnet: zones?.controlPlaneSubnet,
           frontedSubnets: zones?.frontedSubnets ?? [],
+          declaredZones: zones?.declaredZones ?? [],
         },
         store,
         undefined, // no upstream — the chain path handles that
@@ -707,6 +708,12 @@ interface FirewallZones {
   trustedSubnets: string[];
   /** celilo's control-plane network, as a DESTINATION for trusted sources. */
   controlPlaneSubnet?: string;
+  /**
+   * Every zone with a declared subnet, WITH its name — the input to interface
+   * classification. Excludes `external`, which is a residual rather than a
+   * subnet (design D1, amended).
+   */
+  declaredZones: Array<{ zone: string; subnet: string }>;
   /**
    * Every declared zone subnet — read from
    * `network.<zone>.subnet` across all of `NETWORK_ZONES`, not just the three
@@ -822,14 +829,28 @@ function loadFirewallZones(db: DbClient): FirewallZones {
   // snapshot put the subnet straight back, so the set could grow but never
   // shrink. That is exactly what happened: `on_uninstall` withdrew the VPN's
   // trusted source, logged success, and the reach rules were re-rendered anyway.
+  // Every zone that HAS a declared subnet, keeping the zone NAME. Interface
+  // classification needs the name — `external` and `internal` are the only two
+  // legs a default route may leave through (design D11), which is not a question
+  // a bare list of subnets can answer.
+  //
+  // `external` is deliberately absent from this list even when something has set
+  // `network.external.subnet`: `external` is the RESIDUAL, decided by
+  // `isPubliclyRoutable`, never by containment (design D1, amended). Matching an
+  // interface to `external` by subnet would reintroduce the overload this change
+  // removes.
+  const declaredZones = NETWORK_ZONES.filter((zone) => zone !== 'external')
+    .map((zone) => ({ zone, subnet: readZoneSubnet(db, zone) }))
+    .flatMap((z) => (z.subnet ? [{ zone: z.zone as string, subnet: z.subnet }] : []));
+
   return {
     zoneTiers,
     trustedSubnets: loadTrustedSubnets(db).map((e) => e.subnet),
     controlPlaneSubnet: loadControlPlaneSubnet(db) ?? readZoneSubnet(db, 'internal'),
-    // Every zone celilo knows about, not the tier list — see the field doc.
-    frontedSubnets: NETWORK_ZONES.map((zone) => readZoneSubnet(db, zone)).filter(
-      (subnet): subnet is string => !!subnet,
-    ),
+    declaredZones,
+    // Derived from the same traversal rather than repeating it, so the two
+    // cannot disagree. `external` is excluded above and has no subnet to front.
+    frontedSubnets: declaredZones.map((z) => z.subnet),
   };
 }
 
@@ -982,6 +1003,7 @@ async function buildFirewallChain(
         trustedSubnets: zones.trustedSubnets,
         controlPlaneSubnet: zones.controlPlaneSubnet,
         frontedSubnets: zones.frontedSubnets,
+        declaredZones: zones.declaredZones,
       },
       store,
       currentUpstream,
