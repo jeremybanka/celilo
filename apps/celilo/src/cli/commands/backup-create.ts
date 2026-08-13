@@ -10,7 +10,11 @@ import {
   isBackupDue,
 } from '../../services/backup-create';
 import { formatSize } from '../../services/backup-metadata';
-import { pruneBackupsForModule } from '../../services/backup-retention';
+import {
+  effectiveBackupRetention,
+  pruneBackupsForModule,
+  prunesNothing,
+} from '../../services/backup-retention';
 import {
   BACKUP_SCHEDULE_CONFIG_KEY,
   effectiveBackupSchedule,
@@ -91,13 +95,10 @@ export async function handleBackupCreate(
           console.log(`  → ${result.storagePath}`);
           moduleBackupCount++;
 
-          // Auto-prune per retention policy
-          const retention = manifest.backup?.retention;
-          if (retention) {
-            const pruneResult = await pruneBackupsForModule(mod.id, {
-              count: retention.count,
-              maxAgeDays: retention.max_age_days,
-            });
+          // Auto-prune per the effective retention policy
+          const policy = effectiveBackupRetention(manifest, configs);
+          if (!prunesNothing(policy)) {
+            const pruneResult = await pruneBackupsForModule(mod.id, policy);
             if (pruneResult.deleted > 0) {
               console.log(`  ✓ Pruned ${pruneResult.deleted} old backup(s)`);
             }

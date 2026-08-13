@@ -159,6 +159,8 @@ describe('validateFrameworkConfigValue (pure)', () => {
       upgrade_policy: ['by-semver', 'always-safe', 'always-fast'],
       backup_schedule: ['hourly', 'daily', 'weekly', 'monthly', 'manual', '6h'],
       health_check_interval: ['15m', '1h', 'daily', 'manual'],
+      backup_retention_count: ['1', '3', '30'],
+      backup_retention_max_age_days: ['1', '30', '365'],
     };
     // Every key must be covered, so adding one without deciding what it accepts
     // fails here rather than shipping unvalidated.
@@ -179,6 +181,16 @@ describe('validateFrameworkConfigValue (pure)', () => {
     // The alerting sweep ticks every five minutes, so the same value is fine there.
     expect(validateFrameworkConfigValue('health_check_interval', '5m')).toBeNull();
     expect(validateFrameworkConfigValue('health_check_interval', '1m')).toContain('Allowed');
+  });
+
+  test('a retention of zero or below is refused rather than read as "keep nothing"', () => {
+    // A `0` read as a bound would delete every backup the module has.
+    for (const bad of ['0', '-1', '2.5', 'lots']) {
+      expect(validateFrameworkConfigValue('backup_retention_count', bad)).toContain('1 or greater');
+      expect(validateFrameworkConfigValue('backup_retention_max_age_days', bad)).toContain(
+        '1 or greater',
+      );
+    }
   });
 
   test('a misspelled cadence is refused, and says it was not coerced', () => {

@@ -152,6 +152,22 @@ export function parseStoredConfigValue(
 }
 
 /**
+ * A module's whole operator config as a plain key → typed-value map — the shape
+ * every policy resolver takes.
+ */
+export function loadModuleConfigs(db: DbClient, moduleId: string): Record<string, unknown> {
+  const configs: Record<string, unknown> = {};
+  for (const row of db
+    .select()
+    .from(moduleConfigs)
+    .where(eq(moduleConfigs.moduleId, moduleId))
+    .all()) {
+    configs[row.key] = parseStoredConfigValue(row);
+  }
+  return configs;
+}
+
+/**
  * The raw string form of an operator override from an already-loaded config
  * map, or undefined when the key is unset.
  *

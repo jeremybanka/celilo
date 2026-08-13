@@ -18,7 +18,11 @@ import {
   isBackupDue,
 } from '../../services/backup-create';
 import { failBackup, getBackup, listInProgressBackups } from '../../services/backup-metadata';
-import { pruneBackupsForModule } from '../../services/backup-retention';
+import {
+  effectiveBackupRetention,
+  pruneBackupsForModule,
+  prunesNothing,
+} from '../../services/backup-retention';
 import { BACKUP_SCHEDULE_CONFIG_KEY } from '../../services/backup-schedule';
 import {
   STAGING_PREFIX,
@@ -81,11 +85,16 @@ function resolveAbandonedRecords() {
 }
 
 export async function handleBackupSweep(): Promise<CommandResult> {
+  // Read once, so the cadence the sweep schedules on and the retention it
+  // prunes with come from the same snapshot of the operator's config.
+  const eligible = findBackupEligibleModules();
+  const configsByModule = new Map(eligible.map(({ module, configs }) => [module.id, configs]));
+
   const report = await runBackupSweep({
     reapStaging,
     resolveAbandonedRecords,
     listEligible: () =>
-      findBackupEligibleModules().map(({ module, manifest, configs }) => ({
+      eligible.map(({ module, manifest, configs }) => ({
         id: module.id,
         manifest,
         scheduleOverride: configOverride(configs, BACKUP_SCHEDULE_CONFIG_KEY),
@@ -93,12 +102,9 @@ export async function handleBackupSweep(): Promise<CommandResult> {
     isDue: (moduleId, schedule) => isBackupDue(moduleId, schedule),
     backup: (moduleId) => createModuleBackup(moduleId),
     prune: async ({ id, manifest }) => {
-      const retention = manifest.backup?.retention;
-      if (!retention) return;
-      await pruneBackupsForModule(id, {
-        count: retention.count,
-        maxAgeDays: retention.max_age_days,
-      });
+      const policy = effectiveBackupRetention(manifest, configsByModule.get(id));
+      if (prunesNothing(policy)) return;
+      await pruneBackupsForModule(id, policy);
     },
   });
 

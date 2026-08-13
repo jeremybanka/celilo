@@ -76,17 +76,17 @@ Task groups 1-5 are PR 1 (cadence), 6 is PR 2 (retention), 7-8 is PR 3
 
 ## 6. Retention
 
-- [ ] 6.1 Add `effectiveBackupRetention(manifest, override)` resolving each
+- [x] 6.1 Add `effectiveBackupRetention(manifest, override)` resolving each
       dimension independently: override, then manifest, then **unbounded** — never
       a default bound; both unbounded returns "prune nothing"
-- [ ] 6.2 Replace the four duplicated manifest reads with the accessor:
+- [x] 6.2 Replace the four duplicated manifest reads with the accessor:
       `backup-sweep.ts:90`, `backup-create.ts:81`, `backup-prune.ts:40` and `:67`
-- [ ] 6.3 Add `backup_retention_count` and `backup_retention_max_age_days` framework
+- [x] 6.3 Add `backup_retention_count` and `backup_retention_max_age_days` framework
       keys (positive integers)
-- [ ] 6.4 Unit tests: setting one dimension leaves the other unbounded on a module
+- [x] 6.4 Unit tests: setting one dimension leaves the other unbounded on a module
       whose manifest declares no retention (the data-loss trap); per-dimension
       merge with a manifest that declares both; neither bounded prunes nothing
-- [ ] 6.5 Extend the `module status` display to retention, showing "none" when both
+- [x] 6.5 Extend the `module status` display to retention, showing "none" when both
       dimensions are unbounded
 
 ## 7. Health-check cadence
