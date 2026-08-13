@@ -268,12 +268,10 @@ export function defaultRouteFinding(
     return null;
   }
   const described = iface.role === 'zone' ? `zone:${iface.zone}` : iface.role;
+  const supported =
+    'celilo supports egress only through the external leg (a firewall that owns its WAN) or the internal leg (a downstream firewall routing out via an upstream router). Egress anywhere else leaves through a segment celilo cannot describe.';
   return {
     code: 'default-route-off-edge',
-    message:
-      `The default route is on ${iface.name} (${iface.ip}), which classified as ${described}. ` +
-      'celilo supports egress only through the external leg (a firewall that owns its WAN) or the ' +
-      'internal leg (a downstream firewall routing out via an upstream router). Egress anywhere ' +
-      'else leaves through a segment celilo cannot describe.',
+    message: `The default route is on ${iface.name} (${iface.ip}), which classified as ${described}. ${supported}`,
   };
 }
