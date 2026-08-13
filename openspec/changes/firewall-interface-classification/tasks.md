@@ -35,13 +35,19 @@ This change owns the problem end to end, not just a guard against it. The suite 
 
 Pure, no I/O, no DB — so every rule below is unit-testable without a firewall.
 
+**Amended 2026-08-13** (see design.md "Amendments"): the `acknowledged` role is
+deleted, `external` is a residual rather than a subnet match, and the
+default-route interface is constrained by D11 instead of self-acknowledged.
+
 - [x] 4.1 In `@celilo/capabilities`: `isPubliclyRoutable(ip)` — false for RFC 1918, RFC 6598 (`100.64.0.0/10`), loopback, link-local, multicast and reserved; true for everything else that parses (design D1)
 - [x] 4.2 One `subnetContains(cidr, ip)` beside it, handling `/0` correctly, and **delete** `zone-detector.ipInSubnet` and `e2e/zone-classifier.inCidr` outright — no alias, no re-export from the old paths (D10, Rule 3.9)
-- [ ] 4.3 `classifyInterfaces(table, declaration) → InterfaceClassification[]` resolving `zone → acknowledged → external → alien`, first match winning (D1)
-- [ ] 4.4 Self-acknowledge the interface carrying the default route and the one holding `firewall_ip`; emit a **warning** when either is otherwise undeclared, never a refusal (D1)
+- [ ] 4.3 `classifyInterfaces(table, declaration) → InterfaceClassification[]` resolving `zone → external → alien`, first match winning (D1). `external` is the RESIDUAL — routable and claimed by no declared zone — and is never subnet-matched; there is no `network.external.subnet`
+- [ ] 4.4 **DELETED.** Self-acknowledgement is replaced by D11: the default-route interface must classify `internal` or `external`, so it cannot be `alien` and there is nothing to rescue it from. Anything else is a blocking finding — see 4.8
 - [ ] 4.5 `externalEdge(classifications)` returning the single `external` interface, `null` when there is none, and a distinguishable **ambiguous** result when there is more than one and none is designated
 - [x] 4.6 Unit-test the boundaries: `100.63.255.255` / `100.64.0.0` / `100.127.255.255` / `100.128.0.0`, and `203.0.113.1` must be publicly routable
-- [ ] 4.7 Unit-test the case that motivated this: five RFC1918 legs, three declared → three `zone`, one self-`acknowledged` (the management leg), one `alien`, zero `external`
+- [ ] 4.7 Unit-test the case that motivated this: five RFC1918 legs, three declared → three `zone`, two `alien`, zero `external`. (Amended: the management leg is no longer self-acknowledged. If it is undeclared it IS alien, which is what onboarding refuses on)
+- [ ] 4.8 `defaultRouteFinding(classifications, defaultRouteIface)` — a blocking finding unless that interface classifies `internal` or `external` (D11), naming the interface and what it did classify as
+- [ ] 4.9 Unit-test D11 both ways: default route on the internal leg and on the external leg both pass; on a dmz leg, an undeclared leg, or an absent interface, each produces the finding
 
 ## 5. Retire the two disagreeing classifiers
 
@@ -57,14 +63,22 @@ After this group there is exactly one implementation. Delete the old names rathe
 
 ## 6. Carrier-grade NAT
 
-No new class, no new role, no new store — the existing upstream-delegation path does the work (D2).
+**Rewritten 2026-08-13.** The original section had celilo delegate upstream on a
+carrier address and carry on. That is a guess dressed as a policy: celilo does
+not know what a carrier interface is for, whether to NAT on it, or what reach it
+should have. It refuses instead (design D2, amended).
 
-- [ ] 6.1 `externalEdge()` never returns an RFC 6598 address, so a firewall holding one reports no edge and `exposeService` delegates upstream
-- [ ] 6.2 The carrier interface is not `alien`: it carries the default route, so §4.4 self-acknowledges it, and it keeps its egress translation
-- [ ] 6.3 With no upstream, `exposeService`'s existing failure gains the reason — name carrier-grade NAT and the observed address, because "no external interface found" does not convey it
-- [ ] 6.4 `celilo audit` line when a firewall's uplink holds a carrier address
-- [ ] 6.5 Unit-test: a `100.64/10` uplink yields no external edge, is not alien, keeps translation, and delegates when an upstream exists
-- [ ] 6.6 Unit-test: `exposeService` never returns a carrier address, so `registerHost` can never receive one
+A carrier address should never appear on a celilo-managed firewall — only ISP
+equipment holds one, and in celilo's topology that boundary is greenwave. The
+simulator manufactured the case and D7 removed it. What remains is a guard, and
+it stays small deliberately.
+
+- [ ] 6.1 An interface whose address is in RFC 6598 produces a **blocking** converge finding naming the interface and the address. No delegation, no fallback, no proceeding
+- [ ] 6.2 `externalEdge()` never returns an RFC 6598 address (already true via 4.1 — assert it)
+- [ ] 6.3 **DELETED** — was "exposeService's failure gains the reason". The blocking finding carries the message; `nonRoutableReason()` is deleted with it
+- [ ] 6.4 **DELETED** — was a `celilo audit` line for a carrier uplink. The blocking finding is louder than an audit line
+- [ ] 6.5 **DELETED** — was "keeps its egress translation and is not alien". Nothing proceeds, so there is nothing to keep
+- [ ] 6.6 Unit-test: a `100.64/10` interface yields the blocking finding, and never appears as an external edge
 
 ## 7. Ambiguous external edge
 
@@ -73,20 +87,28 @@ No new class, no new role, no new store — the existing upstream-delegation pat
 - [ ] 7.3 Unit-test: two public addresses, none designated → refuse; one designated → proceed with that one; exactly one → no designation needed
 - [ ] 7.4 **Prove it**: the same input silently returned the first interface before this change
 
-## 8. Enforcement
+## 8. Onboarding, the baseline, and enforcement
 
-- [ ] 8.1 `interface_policy` in the firewall module's config, `report | enforce`, defaulting to `report` (D5)
+**Rewritten 2026-08-13** (design D5 amended, D12 new). `interface_policy`
+(`report`/`enforce`) is deleted: what celilo does about an alien interface is
+decided by WHEN it appeared, not by a toggle. The operator `acknowledge` command
+and its store are deleted with it — see the D1 amendment for why "leave this
+interface alone" was never an expressible state.
+
+- [ ] 8.1 Onboarding (no baseline): any interface classifying `alien` is a **blocking** finding naming every one by interface and address. Nothing is applied to the box
 - [ ] 8.2 `celilo firewall interface list <firewall>` — the classification, on demand, no side effects
-- [ ] 8.3 `celilo firewall interface acknowledge <firewall> <iface> --reason "..."` and its withdrawal; persisted with the reason
-- [ ] 8.4 `celilo firewall interface enforce <firewall>` — presents the classification and the exact set that would be disabled, then confirms via an **event-bus interview question**, never a direct CLI prompt
-- [ ] 8.5 Render `-A INPUT -i <alien> -j DROP`, `-A FORWARD -i <alien> -j DROP`, `-A FORWARD -o <alien> -j DROP` — without changing the `INPUT` chain policy (D6)
-- [ ] 8.6 `ip link set <iface> down`, **after** `applyRenderedConfig` reports success and never before
-- [ ] 8.7 Bus event + alert on every disable, naming firewall and interface, so an unattended converge's action is visible after the fact
-- [ ] 8.8 Add the CLI surface to `src/cli/completion.ts`, run `bun run test:completion`, and regenerate with `completions/install-zsh-completion.sh`
-- [ ] 8.9 Unit-test: `report` mode renders no DROP lines and touches no link
-- [ ] 8.10 Unit-test: a failed or rolled-back apply brings no link down
-- [ ] 8.11 Unit-test: neither the default-route interface nor the `firewall_ip` interface is ever disabled, whatever the declarations say
-- [ ] 8.12 **Prove the gate**: a converge cannot reach `enforce` without the interview being answered (Rule 7.6)
+- [ ] 8.3 **DELETED** — was `celilo firewall interface acknowledge`. An acknowledged interface got no FORWARD rules, no INPUT rules, and `:INPUT ACCEPT`, so it was exposed rather than protected. Declare a zone for it instead
+- [ ] 8.4 **DELETED** — was `celilo firewall interface enforce`, the interview-gated toggle. There is no toggle
+- [ ] 8.5 Record the baseline (D12) on the first converge where every interface is `zone` or `external` and there are no findings — into the firewall module's config
+- [ ] 8.6 After a baseline: an interface NOT in it and classifying `alien` is disabled — render `-A INPUT -i <alien> -j DROP`, `-A FORWARD -i <alien> -j DROP`, `-A FORWARD -o <alien> -j DROP`, without changing the `INPUT` chain policy (D6)
+- [ ] 8.7 `ip link set <iface> down`, **after** `applyRenderedConfig` reports success and never before
+- [ ] 8.8 Bus event + alert on every disable, naming firewall and interface, so an unattended converge's action is visible after the fact
+- [ ] 8.9 Add the CLI surface to `src/cli/completion.ts`, run `bun run test:completion`, and regenerate with `completions/install-zsh-completion.sh`
+- [ ] 8.10 Unit-test: onboarding with an alien interface applies NOTHING to the box — no ruleset, no link change
+- [ ] 8.11 Unit-test: a failed or rolled-back apply brings no link down
+- [ ] 8.12 Unit-test: an interface present in the baseline never gets disabled, even if a later declaration change would make it alien — the baseline is what "known good" means
+- [ ] 8.13 Unit-test: the default-route interface is never disabled (D11 makes it `internal` or `external`, so this asserts the invariant holds end to end)
+- [ ] 8.14 **Prove the split** (Rule 7.6): the same alien interface errors at onboarding and is disabled after a baseline. One test, two states, opposite outcomes
 
 ## 9. wireguard declares before it creates
 
@@ -97,7 +119,7 @@ No new class, no new role, no new store — the existing upstream-delegation pat
 
 ## 10. Report it where an operator looks
 
-- [ ] 10.1 `celilo audit`: per-firewall interface classification, alien interfaces by name and address, the policy, acknowledgements with reasons, self-acknowledged-but-undeclared warnings, and any carrier-NAT uplink
+- [ ] 10.1 `celilo audit`: per-firewall interface classification, alien interfaces by name and address, whether a baseline has been recorded, and any blocking finding (carrier-NAT interface, ambiguous external edge, default route on the wrong leg). No acknowledgements — the role is deleted
 - [ ] 10.2 A fully declared firewall produces no interface findings
 - [ ] 10.3 Update `apps/celilo/CELILO_SUBSYSTEMS.md` (the classifier, the `celilo firewall interface` surface) and `CELILO_CORE_MODULES.md` (`wireguard`'s declare-before-create ordering)
 
@@ -109,11 +131,11 @@ Every test names its topology. After §2 the suite covers both shapes properly, 
 
 - [ ] 11.1 E2E (**default**): deploy the firewall, assert the classification names every leg with the right role, zero alien once §3 lands, and **no external edge** — the production shape
 - [ ] 11.2 E2E (**direct-internet**): the same firewall with a public leg classifies it `external` and owns the edge. Both shapes, or the classifier is only half tested
-- [ ] 11.3 E2E (**default**): an interface the topology wires but nothing declares classifies `alien` and is REPORTED, with nothing disabled
-- [ ] 11.4 E2E (**default**): enable enforcement, converge, and assert by **real signal** — the alien segment can no longer reach a service on the firewall host, not merely that a rule string is present
-- [ ] 11.5 E2E (**default**): the wireguard tunnel survives an enforcing converge driven by an unrelated module. This is the whole point of §9, and the live fleet runs `default`
-- [ ] 11.6 E2E (**default**): an enforcing converge never disables the management or default-route interface
-- [ ] 11.7 E2E: the no-op property — a fully declared firewall in `report` mode renders byte-identically to before this change, under **both** topologies
+- [ ] 11.3 E2E (**default**): onboarding a firewall with an interface nothing declares REFUSES — the finding names it, and nothing is applied to the box
+- [ ] 11.4 E2E (**default**): converge clean to record a baseline, THEN add an undeclared interface and converge again; assert by **real signal** — the new segment can no longer reach a service on the firewall host, not merely that a rule string is present
+- [ ] 11.5 E2E (**default**): the wireguard tunnel survives a converge driven by an unrelated module, on a firewall WITH a baseline. This is the whole point of §9, and it is now load-bearing rather than tidy: declare-before-create is what stops celilo shutting the module's own tunnel down
+- [ ] 11.6 E2E (**default**): a converge never disables the default-route interface (D11 says it is `internal` or `external`, so this asserts the invariant end to end)
+- [ ] 11.7 E2E: the no-op property — a fully declared firewall with a baseline renders byte-identically to before this change, under **both** topologies
 - [ ] 11.8 Firewall-adjacent regressions: `iptables-deploy`, `caddy-direct-internet`, `downstream-egress-converge`, `split-horizon-views`, `wireguard-deploy`
 - [ ] 11.9 `cele2e run --all` before any live rollout — the blast radius is the firewall ruleset
 
@@ -127,10 +149,10 @@ Every test names its topology. After §2 the suite covers both shapes properly, 
 
 ## 13. The live fleet — ordered, and the order is the safety
 
-Every step below is the operator's to run. Step 13.4 can sever the operator's only path in; do not run it holding the VPN as your only way to the box.
+Every step below is the operator's to run. Recording the baseline (13.4) arms automatic disabling of any interface that appears afterwards; do not run it holding the VPN as your only way to the box.
 
-- [ ] 13.1 Deploy with `interface_policy: report` (the default) and read the classification. Expect exactly one alien: `wg0` at `10.255.255.1`
+- [ ] 13.1 Deploy and read the classification. Expect the converge to REFUSE at onboarding, naming exactly one unaccounted interface: `wg0` at `10.255.255.1`. Nothing is applied
 - [ ] 13.2 Deploy `wireguard` (`wireguard-module` §8.1), which declares `network.control-plane-vpn.subnet`
 - [ ] 13.3 Re-answer the firewall's zone interview so the leg is `zone.control-plane-vpn.ip`, not `zone_ip_external` (`firewall-converge-safety` §7.11 owns that rename; this change only depends on it)
-- [ ] 13.4 Confirm the classification reports **zero** alien interfaces. Only then enable enforcement, and only with a console or LAN path available
+- [ ] 13.4 Confirm the classification reports **zero** alien interfaces, which is what lets the converge succeed and record the baseline (D12). There is no enforcement switch to throw — from that point a NEW undeclared interface is disabled automatically, so do this with a console or internal-zone path available
 - [ ] 13.5 Verify by real signal, not by the converge's verdict: reach a service in a segmented zone over the VPN, and SSH from the control plane into a box in each managed zone

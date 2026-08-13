@@ -1,6 +1,11 @@
 /**
  * The address predicate and the one containment function.
  *
+ * A carrier address is an ERROR on a celilo-managed firewall rather than
+ * something to route around (design D2, amended) — so this file only has to
+ * establish that the predicate says false. The blocking finding lives with the
+ * converge.
+ *
  * The boundaries below are not decoration. RFC 6598 (`100.64.0.0/10`) used to be
  * classified as PUBLIC, deliberately, because the e2e simulator's internet edge
  * lived at `100.100.0.100` — so the suite depended on the wrong answer and no
@@ -11,12 +16,7 @@
  */
 
 import { describe, expect, test } from 'bun:test';
-import {
-  isPubliclyRoutable,
-  nonRoutableReason,
-  parseIpv4,
-  subnetContains,
-} from './interface-classification';
+import { isPubliclyRoutable, parseIpv4, subnetContains } from './interface-classification';
 
 describe('isPubliclyRoutable — the RFC 6598 boundary (§4.6)', () => {
   test('the address just below carrier space is publicly routable', () => {
@@ -83,26 +83,6 @@ describe('isPubliclyRoutable — malformed input is false, never a guess', () =>
       expect(isPubliclyRoutable(ip)).toBe(false);
     },
   );
-
-  test('the reason says it did not parse, rather than naming a range', () => {
-    expect(nonRoutableReason('nonsense')).toBe('not a dotted-quad IPv4 address');
-  });
-});
-
-describe('nonRoutableReason — carries WHY, so a failure can say it', () => {
-  test('a carrier address names RFC 6598', () => {
-    // §6.3 depends on this: "no external interface found" does not convey
-    // "your uplink holds a carrier-grade NAT address".
-    expect(nonRoutableReason('100.83.4.17')).toBe('carrier-grade NAT (RFC 6598)');
-  });
-
-  test('a private address names RFC 1918', () => {
-    expect(nonRoutableReason('192.168.0.254')).toBe('private (RFC 1918)');
-  });
-
-  test('a routable address has no reason', () => {
-    expect(nonRoutableReason('203.0.113.100')).toBeNull();
-  });
 });
 
 describe('subnetContains — one implementation, and /0 works (§4.2, D10)', () => {

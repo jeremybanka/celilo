@@ -75,35 +75,27 @@ export function subnetContains(cidr: string, ip: string): boolean {
  * shared with other subscribers, so returning it from `exposeService` publishes
  * an address that is not the operator's — and split-horizon DNS keeps every
  * in-fleet check green while it is wrong. That is celilo#626's shape.
- */
-const NON_ROUTABLE: ReadonlyArray<{ cidr: string; label: string }> = [
-  { cidr: '0.0.0.0/8', label: 'unspecified/this-host' },
-  { cidr: '10.0.0.0/8', label: 'private (RFC 1918)' },
-  { cidr: '100.64.0.0/10', label: 'carrier-grade NAT (RFC 6598)' },
-  { cidr: '127.0.0.0/8', label: 'loopback' },
-  { cidr: '169.254.0.0/16', label: 'link-local (RFC 3927)' },
-  { cidr: '172.16.0.0/12', label: 'private (RFC 1918)' },
-  { cidr: '192.0.0.0/24', label: 'IETF protocol assignments (RFC 6890)' },
-  { cidr: '192.168.0.0/16', label: 'private (RFC 1918)' },
-  { cidr: '198.18.0.0/15', label: 'benchmarking (RFC 2544)' },
-  { cidr: '224.0.0.0/4', label: 'multicast' },
-  { cidr: '240.0.0.0/4', label: 'reserved (RFC 1112)' },
-];
-
-/**
- * Why an address is not publicly routable, or null when it is.
  *
- * Returning the label rather than a bare boolean is what lets `exposeService`
- * fail with the reason: "no external interface found" does not convey "your
- * uplink holds a carrier-grade NAT address".
+ * A carrier address on a celilo-managed firewall is an ERROR, not a fallback
+ * (design D2, amended 2026-08-13). celilo does not know what such an interface
+ * is for, whether to NAT on it, or what reach it should have, so it refuses
+ * rather than guessing. Only ISP equipment holds one and celilo is not running a
+ * carrier; this list entry is the guard, and no further machinery is justified
+ * for a case that should not occur.
  */
-export function nonRoutableReason(ip: string): string | null {
-  if (parseIpv4(ip) === null) return 'not a dotted-quad IPv4 address';
-  for (const range of NON_ROUTABLE) {
-    if (subnetContains(range.cidr, ip)) return range.label;
-  }
-  return null;
-}
+const NON_ROUTABLE: readonly string[] = [
+  '0.0.0.0/8', // unspecified / this-host
+  '10.0.0.0/8', // RFC 1918
+  '100.64.0.0/10', // RFC 6598 carrier-grade NAT
+  '127.0.0.0/8', // loopback
+  '169.254.0.0/16', // RFC 3927 link-local
+  '172.16.0.0/12', // RFC 1918
+  '192.0.0.0/24', // RFC 6890 IETF protocol assignments
+  '192.168.0.0/16', // RFC 1918
+  '198.18.0.0/15', // RFC 2544 benchmarking
+  '224.0.0.0/4', // multicast
+  '240.0.0.0/4', // RFC 1112 reserved
+];
 
 /**
  * Is this address one the internet can route to us at?
@@ -118,5 +110,6 @@ export function nonRoutableReason(ip: string): string | null {
  * A string that does not parse is false. Nothing is classified by guessing.
  */
 export function isPubliclyRoutable(ip: string): boolean {
-  return nonRoutableReason(ip) === null;
+  if (parseIpv4(ip) === null) return false;
+  return !NON_ROUTABLE.some((cidr) => subnetContains(cidr, ip));
 }
