@@ -9,6 +9,7 @@
 
 import { describe, expect, test } from 'bun:test';
 import {
+  assessInterfaces,
   blockingInterfaceFindings,
   checkInterfaces,
   formatInterfaceRefusal,
@@ -210,5 +211,171 @@ describe('the refusal message', () => {
     expect(text).toContain('no ruleset was applied');
     expect(text).toContain('[carrier-grade-nat]');
     expect(text).toContain('100.83.4.17');
+  });
+});
+
+/**
+ * §8 — what celilo DOES about an interface it cannot account for.
+ *
+ * There is no policy toggle. The response follows from what celilo knows, and
+ * the two cases are deliberately asymmetric:
+ *
+ *   no baseline  ignorance   → refuse, touch nothing
+ *   baseline     evidence    → disable the thing that appeared
+ */
+describe('§8 — the onboarding / baseline split', () => {
+  const withAlien = table(
+    ['eth0', '192.168.0.254'], // declared: internal
+    ['eth1', '10.0.10.1'], // declared: dmz
+    ['wg0', '10.255.255.1'], // NOT declared
+  );
+
+  test('§8.1 — onboarding REFUSES and nothing is marked for disabling', () => {
+    const a = assessInterfaces({
+      interfaceTable: withAlien,
+      declaredZones: DECLARED,
+      baseline: null,
+    });
+    expect(codes(a.findings)).toContain('unaccounted-interfaces');
+    // The load-bearing half: celilo does not act on a box it does not
+    // understand. Refusing AND disabling would be the worst of both.
+    expect(a.toDisable).toEqual([]);
+    expect(a.clean).toBe(false);
+  });
+
+  test('§8.1 — the refusal names every unaccounted interface, by name and address', () => {
+    const a = assessInterfaces({
+      interfaceTable: withAlien,
+      declaredZones: [{ zone: 'internal', subnet: '192.168.0.0/24' }],
+      baseline: null,
+    });
+    const f = a.findings.find((x) => x.code === 'unaccounted-interfaces');
+    expect(f?.interfaces).toEqual(['eth1 (10.0.10.1)', 'wg0 (10.255.255.1)']);
+    expect(f?.message).toContain('nothing was applied');
+  });
+
+  test('§8.6 — after a baseline, a NEW alien interface is disabled and does NOT refuse', () => {
+    const a = assessInterfaces({
+      interfaceTable: withAlien,
+      declaredZones: DECLARED,
+      baseline: ['eth0', 'eth1'], // wg0 was not here when the box was signed off
+    });
+    expect(codes(a.findings)).not.toContain('unaccounted-interfaces');
+    expect(a.toDisable).toEqual([{ name: 'wg0', ip: '10.255.255.1' }]);
+  });
+
+  test('§8.12 — an interface IN the baseline is never disabled, even if it turns alien', () => {
+    // A declaration change is an operator act, not evidence that a physical leg
+    // became hostile. The baseline is what "known good" means.
+    const a = assessInterfaces({
+      interfaceTable: withAlien,
+      declaredZones: [{ zone: 'internal', subnet: '192.168.0.0/24' }], // dmz un-declared
+      baseline: ['eth0', 'eth1', 'wg0'],
+    });
+    expect(a.toDisable).toEqual([]);
+    expect(codes(a.findings)).not.toContain('unaccounted-interfaces');
+  });
+
+  /**
+   * §8.14 — PROVE THE SPLIT. One interface, two states, opposite outcomes.
+   *
+   * This is the whole of D5 in a single assertion pair. If a refactor ever
+   * collapses the two branches, this fails rather than one of them silently
+   * winning.
+   */
+  test('§8.14: the SAME alien interface errors at onboarding and is disabled after a baseline', () => {
+    const input = { interfaceTable: withAlien, declaredZones: DECLARED };
+
+    const onboarding = assessInterfaces({ ...input, baseline: null });
+    const established = assessInterfaces({ ...input, baseline: ['eth0', 'eth1'] });
+
+    // Opposite outcomes, same input.
+    expect(codes(onboarding.findings)).toContain('unaccounted-interfaces');
+    expect(onboarding.toDisable).toEqual([]);
+
+    expect(codes(established.findings)).not.toContain('unaccounted-interfaces');
+    expect(established.toDisable.map((i) => i.name)).toEqual(['wg0']);
+  });
+
+  test('§8.5 — a clean box reports the names to record, and only when clean', () => {
+    const clean = assessInterfaces({
+      interfaceTable: table(['eth0', '192.168.0.254'], ['eth1', '10.0.10.1']),
+      declaredZones: DECLARED,
+      baseline: null,
+    });
+    expect(clean.clean).toBe(true);
+    expect(clean.interfaceNames).toEqual(['eth0', 'eth1']);
+
+    // Anything unaccounted for, and there is nothing to record.
+    expect(
+      assessInterfaces({ interfaceTable: withAlien, declaredZones: DECLARED, baseline: null })
+        .clean,
+    ).toBe(false);
+  });
+
+  test('§8.5 — a blocking finding also prevents a baseline, even with no alien legs', () => {
+    // A carrier leg is not alien (it is simply unroutable), but celilo still
+    // does not understand the box, so it must not sign it off as known-good.
+    const a = assessInterfaces({
+      interfaceTable: table(['eth0', '192.168.0.254'], ['eth9', '100.83.4.17']),
+      declaredZones: DECLARED,
+      baseline: null,
+    });
+    expect(a.clean).toBe(false);
+  });
+
+  test('loopback is neither recorded nor disabled', () => {
+    const a = assessInterfaces({
+      interfaceTable: table(['lo', '127.0.0.1'], ['eth0', '192.168.0.254']),
+      declaredZones: DECLARED,
+      baseline: ['eth0'],
+    });
+    expect(a.toDisable).toEqual([]);
+    expect(a.interfaceNames).toEqual(['eth0']);
+  });
+});
+
+describe('D11 — the default route must leave through internal or external', () => {
+  const legs = table(['eth0', '192.168.0.254'], ['eth1', '10.0.10.1'], ['eth2', '203.0.113.100']);
+
+  test('on the internal leg: no finding — the downstream shape', () => {
+    const a = assessInterfaces({
+      interfaceTable: legs,
+      declaredZones: DECLARED,
+      defaultRouteInterface: 'eth0',
+      baseline: null,
+    });
+    expect(codes(a.findings)).not.toContain('default-route-off-edge');
+  });
+
+  test('on the external leg: no finding — the owns-its-WAN shape', () => {
+    const a = assessInterfaces({
+      interfaceTable: legs,
+      declaredZones: DECLARED,
+      defaultRouteInterface: 'eth2',
+      baseline: null,
+    });
+    expect(codes(a.findings)).not.toContain('default-route-off-edge');
+  });
+
+  test('on a segmented zone: blocking, naming the leg', () => {
+    const a = assessInterfaces({
+      interfaceTable: legs,
+      declaredZones: DECLARED,
+      defaultRouteInterface: 'eth1',
+      baseline: null,
+    });
+    const f = a.findings.find((x) => x.code === 'default-route-off-edge');
+    expect(f?.severity).toBe('error');
+    expect(f?.message).toContain('eth1');
+  });
+
+  test('not measured is not checked — an absent reading is not evidence', () => {
+    const a = assessInterfaces({
+      interfaceTable: legs,
+      declaredZones: DECLARED,
+      baseline: null,
+    });
+    expect(codes(a.findings)).not.toContain('default-route-off-edge');
   });
 });

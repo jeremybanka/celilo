@@ -17,6 +17,7 @@
  * applyRenderedConfig for the ruleset, runAppCommand for interface reads/assigns.
  */
 
+import { execFileSync } from 'node:child_process';
 import {
   type PortForward,
   type PortForwardStore,
@@ -31,8 +32,8 @@ import {
 } from '@celilo/capabilities';
 import type { HookLogger, Runner } from '@celilo/capabilities';
 import {
+  assessInterfaces,
   blockingInterfaceFindings,
-  checkInterfaces,
   formatInterfaceRefusal,
 } from './interface-checks';
 import {
@@ -94,6 +95,16 @@ export interface FirewallConfig {
    * which is a residual decided by routability rather than containment.
    */
   declaredZones?: { zone: string; subnet: string }[];
+  /**
+   * The recorded interface baseline (D12) — the interface NAMES from the last
+   * converge where celilo understood every one of them.
+   *
+   * Absent means this firewall is being ONBOARDED: an interface celilo cannot
+   * attribute refuses the converge rather than being disabled. Present means the
+   * operator brought the box to a fully-understood state, so anything NEW that
+   * matches no declaration is isolated.
+   */
+  interfaceBaseline?: string[];
   /**
    * The operator's designated external edge, from the firewall's existing
    * `zone.external.ip` config. Only consulted when the box holds MORE THAN ONE
@@ -284,12 +295,31 @@ function diffAgainstBox(
  * rule no registry change explains — `converge()` no longer applies
  * unconditionally (BREAKING). `config.force` overrides, on the record.
  */
+/**
+ * Side effects the converge performs OUTSIDE the firewall host — writing the
+ * baseline back to module config, and announcing a disable.
+ *
+ * Injected rather than imported so the converge stays unit-testable without a
+ * celilo CLI on PATH, and so a test can assert that onboarding records nothing.
+ */
+export interface ConvergeHooks {
+  /** Persist the interface baseline into the firewall module's config (D12). */
+  recordBaseline?: (interfaceNames: string[]) => void;
+  /**
+   * Announce that an interface was isolated. An unattended converge acting on
+   * its own must be visible after the fact rather than discovered.
+   */
+  emitInterfaceDisabled?: (event: { firewallIp: string; iface: string; ip: string }) => void;
+}
+
 export function converge(
   run: Runner,
   config: FirewallConfig,
   forwards: PortForward[],
   log: (m: string) => void,
+  hooks: ConvergeHooks = {},
 ): void {
+  const { recordBaseline, emitInterfaceDisabled } = hooks;
   // Assign the shared natIp + every dedicated ingress IP to the firewall's NIC so
   // the DNAT'd addresses are reachable (ISS-0098 / ISS-0156). Runtime, additive.
   ensureIpAssigned(run, config.firewallIp, config.natIp, 'NAT IP', log);
@@ -313,13 +343,19 @@ export function converge(
   //
   // Skipped when the interface table could not be read: an absent measurement is
   // not evidence of a problem.
-  if (interfaceTable !== null) {
-    const interfaceFindings = checkInterfaces({
-      interfaceTable,
-      declaredZones: config.declaredZones ?? [],
-      designatedExternalIp: config.designatedExternalIp,
-    });
-    const blockingInterface = blockingInterfaceFindings(interfaceFindings);
+  const assessment =
+    interfaceTable === null
+      ? null
+      : assessInterfaces({
+          interfaceTable,
+          declaredZones: config.declaredZones ?? [],
+          designatedExternalIp: config.designatedExternalIp,
+          defaultRouteInterface: egressIface ?? null,
+          baseline: config.interfaceBaseline ?? null,
+        });
+
+  if (assessment) {
+    const blockingInterface = blockingInterfaceFindings(assessment.findings);
     if (blockingInterface.length > 0) {
       const refusal = formatInterfaceRefusal(config.firewallIp, blockingInterface);
       if (config.dryRun) {
@@ -327,8 +363,16 @@ export function converge(
       } else if (config.force) {
         log(`force: applying anyway.\n${refusal}`);
       } else {
+        // Nothing has touched the box at this point, and nothing will. That is
+        // the whole of the onboarding contract: celilo does not act on a device
+        // it does not understand.
         throw new Error(refusal);
       }
+    }
+    for (const iface of assessment.toDisable) {
+      log(
+        `Interface ${iface.name} (${iface.ip}) appeared after this firewall's baseline and matches no declaration — isolating it.`,
+      );
     }
   }
   // The egress interface's OWN address, from the table just read. Which network
@@ -347,6 +391,7 @@ export function converge(
     controlPlaneSubnet: config.controlPlaneSubnet,
     egressIp,
     frontedSubnets: config.frontedSubnets,
+    disabledIfaces: assessment?.toDisable.map((i) => i.name) ?? [],
   };
   const ruleset = renderRuleset(forwards, state);
   const findings = checkRenderedSet(ruleset, state);
@@ -389,6 +434,50 @@ export function converge(
     throw new Error(`firewall converge failed: ${result.stderr || result.stdout || 'unknown'}`);
   }
   log(`Converged ${forwards.length} port-forward(s) via iptables-restore`);
+
+  // ORDER IS LOAD-BEARING: rules first, link second, and only now (D6).
+  //
+  // Bringing the link down first opens a window with neither protection nor
+  // connectivity, and leaves a link down after a ruleset that failed validation
+  // and rolled back. `applyRenderedConfig` has reported success above, so the
+  // DROP rules are in place and persisted before the address leaves the segment.
+  //
+  // Link state is runtime state and is NOT reboot-persistent. After a reboot the
+  // link returns and the persisted DROP rules still isolate it — fail-safe
+  // rather than fail-open. Owning the box's network configuration is a far
+  // larger surface than this change should take.
+  for (const iface of assessment?.toDisable ?? []) {
+    const down = runAppCommand(
+      { ipv4_address: config.firewallIp },
+      `ip link set ${iface.name} down`,
+      run,
+      { timeoutMs: FIREWALL_SSH_TIMEOUT_MS },
+    );
+    if (down.ok) {
+      log(`Brought ${iface.name} (${iface.ip}) down.`);
+      emitInterfaceDisabled?.({ firewallIp: config.firewallIp, iface: iface.name, ip: iface.ip });
+    } else {
+      // The rules are already applied, so the segment is isolated either way.
+      // Report rather than throw: failing here would roll nothing back and would
+      // turn a partially-completed isolation into a failed converge.
+      log(
+        `Warning: ${iface.name} is isolated by the ruleset but could not be brought down: ${down.stderr || down.stdout}`,
+      );
+    }
+  }
+
+  // Record the baseline once celilo understands every interface (D12).
+  //
+  // Only on a clean assessment, which is what makes the baseline trustworthy: it
+  // can only ever describe a state an operator brought about deliberately,
+  // because onboarding refuses until nothing is alien. An attacker's interface
+  // cannot be captured into it.
+  if (assessment?.clean && !config.interfaceBaseline) {
+    recordBaseline?.(assessment.interfaceNames);
+    log(
+      `Recorded the interface baseline for ${config.firewallIp}: ${assessment.interfaceNames.join(', ')}. A NEW interface that matches no declaration will be isolated from now on.`,
+    );
+  }
   if (diff && diff.attributable.length > 0) {
     log(
       `Removed ${diff.attributable.length} rule(s) celilo previously rendered and no longer does.`,
@@ -444,6 +533,11 @@ export interface CreateFirewallDeps {
    */
   trustedSourceStore?: TrustedSourceStore;
   upstreamFirewall?: UpstreamFirewall;
+  /**
+   * Out-of-host side effects (baseline write, disable announcement). Injected in
+   * tests; production uses `realConvergeHooks`, which shells out to celilo.
+   */
+  hooks?: ConvergeHooks;
   logger?: HookLogger;
 }
 
@@ -451,6 +545,48 @@ export interface CreateFirewallDeps {
  * Create the firewall capability interface (converge model). `store` is the
  * DB-backed PortForwardStore injected by the capability-loader.
  */
+/**
+ * The production hooks: write the baseline into this module's own config, and
+ * announce a disable on the bus.
+ *
+ * escape-hatch: both reach celilo itself, and no capability models "persist my
+ * own module config" or "emit an event". Shelling out to the CLI is the same
+ * route `wireguard` takes for `system apply-config`. Failures are logged rather
+ * than thrown: the ruleset is already applied and the interface already
+ * isolated, so failing here would turn a completed action into a failed
+ * converge without undoing anything.
+ */
+export function realConvergeHooks(log: (m: string) => void): ConvergeHooks {
+  return {
+    recordBaseline(interfaceNames) {
+      try {
+        execFileSync(
+          'celilo',
+          ['module', 'config', 'set', 'iptables', 'interface_baseline', interfaceNames.join(',')],
+          { stdio: 'pipe' },
+        );
+      } catch (err) {
+        log(
+          `Warning: could not record the interface baseline (${err instanceof Error ? err.message : String(err)}). The next converge will treat this firewall as un-onboarded and refuse on any interface it cannot attribute.`,
+        );
+      }
+    },
+    emitInterfaceDisabled(event) {
+      try {
+        execFileSync(
+          'celilo',
+          ['events', 'emit', 'firewall.interface.disabled', JSON.stringify(event)],
+          { stdio: 'pipe' },
+        );
+      } catch (err) {
+        log(
+          `Warning: isolated ${event.iface} but could not announce it (${err instanceof Error ? err.message : String(err)}). The action IS in the rendered ruleset; it is the notification that is missing.`,
+        );
+      }
+    },
+  };
+}
+
 export function createFirewallWithDeps(deps: CreateFirewallDeps) {
   const { run, config, store, trustedSourceStore, upstreamFirewall, logger } = deps;
   const log = makeLog(logger);
@@ -469,6 +605,7 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
       { ...config, trustedSubnets: [...(config.trustedSubnets ?? []), ...registered] },
       store.list(fwIp),
       log,
+      deps.hooks ?? realConvergeHooks(log),
     );
   };
 

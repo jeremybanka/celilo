@@ -2,12 +2,25 @@
  * SEMANTIC validation of the firewall's INTERFACES, run before a ruleset is
  * applied (openspec/changes/firewall-interface-classification §6, §7, D11).
  *
- * SCOPE: this covers §6 (carrier-grade NAT) and §7 (an ambiguous edge) only.
- * D11's default-route invariant and the alien-interface refusal land with §8,
- * where the recorded baseline decides what "celilo cannot account for this"
- * should DO — refuse at onboarding, or disable a leg that appeared afterwards.
- * `defaultRouteFinding` already exists in `@celilo/capabilities` and is tested;
- * it is deliberately not wired here.
+ * WHAT CELILO DOES ABOUT AN INTERFACE IT CANNOT ACCOUNT FOR DEPENDS ON WHEN IT
+ * APPEARED (design D5, amended). There is no policy toggle; the response follows
+ * from what celilo knows:
+ *
+ *   NO BASELINE (onboarding)   celilo has never converged this box. An
+ *                              unattributable interface means "I do not
+ *                              understand this device" — ignorance, not
+ *                              evidence. It REFUSES and applies nothing.
+ *                              Shutting interfaces down on a box you have just
+ *                              met is how you brick someone's router on first
+ *                              contact.
+ *
+ *   AFTER A BASELINE           celilo converged this box with every interface
+ *                              understood. One that is NOT in that baseline is
+ *                              not a puzzle, it is a change to a known-good
+ *                              state that nobody declared. It is DISABLED.
+ *
+ * An interface that IS in the baseline is never disabled, even if a declaration
+ * change would now make it alien — the baseline is what "known good" means.
  *
  * `ruleset-checks.ts` asks whether the rendered text says what the fleet needs.
  * This asks a question that comes earlier: does celilo understand the box it is
@@ -26,6 +39,7 @@ import {
   type InterfaceAddress,
   type ZoneDeclaration,
   classifyInterfaces,
+  defaultRouteFinding,
   externalEdge,
   subnetContains,
 } from '@celilo/capabilities';
@@ -33,6 +47,9 @@ import type { FindingSeverity } from './ruleset-checks';
 
 /** RFC 6598. celilo refuses rather than guessing — design D2 (amended). */
 const CARRIER_GRADE_NAT = '100.64.0.0/10';
+
+/** Never classified, never disabled — otherwise every firewall fails onboarding on `lo`. */
+const LOOPBACK = '127.0.0.0/8';
 
 const CARRIER_EXPLANATION =
   "That address belongs to the carrier and is shared with other subscribers, so it cannot tell celilo the fleet's real external address. celilo does not know what such an interface is for and will not guess. Only ISP equipment should hold one.";
@@ -44,7 +61,11 @@ export type InterfaceFindingCode =
   /** An interface holds a carrier-grade NAT address (§6.1). */
   | 'carrier-grade-nat'
   /** Two or more public legs and no designation (§7.1). */
-  | 'ambiguous-external-edge';
+  | 'ambiguous-external-edge'
+  /** The default route leaves through neither `internal` nor `external` (D11). */
+  | 'default-route-off-edge'
+  /** Onboarding a box with interfaces celilo cannot attribute (§8.1). */
+  | 'unaccounted-interfaces';
 
 export interface InterfaceFinding {
   code: InterfaceFindingCode;
@@ -79,6 +100,34 @@ export interface InterfaceCheckInput {
   declaredZones: ZoneDeclaration[];
   /** The operator's designated edge, from the firewall's `zone.external.ip`. */
   designatedExternalIp?: string | null;
+  /** The interface carrying the default route, when celilo could read it. */
+  defaultRouteInterface?: string | null;
+  /**
+   * The recorded baseline: the interface NAMES from the last converge where
+   * celilo understood every one of them (D12).
+   *
+   * `null` means no baseline — this box is being onboarded, and an interface
+   * celilo cannot attribute is a refusal rather than something to act on.
+   */
+  baseline?: readonly string[] | null;
+}
+
+/** What the converge should do about this firewall's interfaces. */
+export interface InterfaceAssessment {
+  /** Blocking reasons not to apply anything. */
+  findings: InterfaceFinding[];
+  /**
+   * Interfaces to disable: `alien`, and NOT in the baseline. Always empty when
+   * there is no baseline — onboarding refuses instead of acting.
+   */
+  toDisable: InterfaceAddress[];
+  /**
+   * Every interface classified `zone` or `external`, with no findings — the
+   * condition under which the caller records a baseline (D12).
+   */
+  clean: boolean;
+  /** The names to record, when `clean`. */
+  interfaceNames: string[];
 }
 
 /** Describe an interface the way a refusal should name it. */
@@ -136,6 +185,77 @@ export function checkInterfaces(input: InterfaceCheckInput): InterfaceFinding[] 
   }
 
   return findings;
+}
+
+const ONBOARDING_EXPLANATION =
+  'celilo has never converged this firewall, so it has no known-good state to compare against. An interface it cannot attribute means it does not understand this device, and it will not act on that: nothing was applied. Declare a zone for each interface below, or remove it, and converge again.';
+
+/**
+ * Assess the firewall's interfaces and say what the converge should DO.
+ *
+ * This is the whole of D5's split, in one function, so the two cases cannot
+ * drift apart:
+ *
+ *   no baseline  → alien interfaces are a REFUSAL. `toDisable` is empty.
+ *   baseline     → alien interfaces NOT in it are DISABLED. No refusal.
+ *
+ * The asymmetry is deliberate and is the point. At onboarding celilo is
+ * ignorant, and acting on ignorance by shutting interfaces down on a box it has
+ * just met is how you brick someone's router on first contact. After a baseline
+ * celilo has evidence: this interface was not here when the operator signed the
+ * box off, and an unannounced segment is the threat.
+ */
+export function assessInterfaces(input: InterfaceCheckInput): InterfaceAssessment {
+  const interfaces = parseInterfaceTable(input.interfaceTable).filter(
+    (i) => !subnetContains(LOOPBACK, i.ip),
+  );
+  const classifications = classifyInterfaces(interfaces, input.declaredZones);
+  const findings = checkInterfaces(input);
+
+  // D11 — egress must leave through `internal` or `external`.
+  //
+  // Only checked when celilo actually read the routing table. An absent
+  // measurement is not evidence, and reporting from one celilo never took is how
+  // a check starts inventing things.
+  if (input.defaultRouteInterface !== undefined) {
+    const route = defaultRouteFinding(classifications, input.defaultRouteInterface);
+    if (route) {
+      findings.push({
+        code: 'default-route-off-edge',
+        severity: 'error',
+        message: route.message,
+        interfaces: input.defaultRouteInterface ? [input.defaultRouteInterface] : [],
+      });
+    }
+  }
+
+  const alien = classifications.filter((c) => c.role === 'alien');
+  const hasBaseline = input.baseline !== null && input.baseline !== undefined;
+
+  if (!hasBaseline && alien.length > 0) {
+    findings.push({
+      code: 'unaccounted-interfaces',
+      severity: 'error',
+      message: `${alien.length} interface(s) celilo cannot attribute: ${alien.map(describe).join(', ')}. ${ONBOARDING_EXPLANATION}`,
+      interfaces: alien.map(describe),
+    });
+  }
+
+  // Disable only what appeared AFTER the box was understood. An interface in the
+  // baseline stays up even if a declaration change would now make it alien:
+  // the baseline is what "known good" means, and a config edit is not evidence
+  // that a physical leg became hostile.
+  const baseline = new Set(input.baseline ?? []);
+  const toDisable = hasBaseline
+    ? alien.filter((c) => !baseline.has(c.name)).map((c) => ({ name: c.name, ip: c.ip }))
+    : [];
+
+  return {
+    findings,
+    toDisable,
+    clean: findings.length === 0 && alien.length === 0,
+    interfaceNames: interfaces.map((i) => i.name),
+  };
 }
 
 /** The blocking subset. Every interface finding is blocking; this is explicit. */

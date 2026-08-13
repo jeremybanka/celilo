@@ -95,20 +95,20 @@ decided by WHEN it appeared, not by a toggle. The operator `acknowledge` command
 and its store are deleted with it — see the D1 amendment for why "leave this
 interface alone" was never an expressible state.
 
-- [ ] 8.1 Onboarding (no baseline): any interface classifying `alien` is a **blocking** finding naming every one by interface and address. Nothing is applied to the box
+- [x] 8.1 Onboarding (no baseline): any interface classifying `alien` is a **blocking** finding naming every one by interface and address. Nothing is applied to the box
 - [ ] 8.2 `celilo firewall interface list <firewall>` — the classification, on demand, no side effects
 - [ ] 8.3 **DELETED** — was `celilo firewall interface acknowledge`. An acknowledged interface got no FORWARD rules, no INPUT rules, and `:INPUT ACCEPT`, so it was exposed rather than protected. Declare a zone for it instead
 - [ ] 8.4 **DELETED** — was `celilo firewall interface enforce`, the interview-gated toggle. There is no toggle
-- [ ] 8.5 Record the baseline (D12) on the first converge where every interface is `zone` or `external` and there are no findings — into the firewall module's config
-- [ ] 8.6 After a baseline: an interface NOT in it and classifying `alien` is disabled — render `-A INPUT -i <alien> -j DROP`, `-A FORWARD -i <alien> -j DROP`, `-A FORWARD -o <alien> -j DROP`, without changing the `INPUT` chain policy (D6)
-- [ ] 8.7 `ip link set <iface> down`, **after** `applyRenderedConfig` reports success and never before
-- [ ] 8.8 Bus event + alert on every disable, naming firewall and interface, so an unattended converge's action is visible after the fact
+- [x] 8.5 Record the baseline (D12) on the first converge where every interface is `zone` or `external` and there are no findings — into the firewall module's config
+- [x] 8.6 After a baseline: an interface NOT in it and classifying `alien` is disabled — render `-A INPUT -i <alien> -j DROP`, `-A FORWARD -i <alien> -j DROP`, `-A FORWARD -o <alien> -j DROP`, without changing the `INPUT` chain policy (D6)
+- [x] 8.7 `ip link set <iface> down`, **after** `applyRenderedConfig` reports success and never before
+- [x] 8.8 Bus event + alert on every disable, naming firewall and interface, so an unattended converge's action is visible after the fact
 - [ ] 8.9 Add the CLI surface to `src/cli/completion.ts`, run `bun run test:completion`, and regenerate with `completions/install-zsh-completion.sh`
-- [ ] 8.10 Unit-test: onboarding with an alien interface applies NOTHING to the box — no ruleset, no link change
-- [ ] 8.11 Unit-test: a failed or rolled-back apply brings no link down
-- [ ] 8.12 Unit-test: an interface present in the baseline never gets disabled, even if a later declaration change would make it alien — the baseline is what "known good" means
-- [ ] 8.13 Unit-test: the default-route interface is never disabled (D11 makes it `internal` or `external`, so this asserts the invariant holds end to end)
-- [ ] 8.14 **Prove the split** (Rule 7.6): the same alien interface errors at onboarding and is disabled after a baseline. One test, two states, opposite outcomes
+- [x] 8.10 Unit-test: onboarding with an alien interface applies NOTHING to the box — no ruleset, no link change
+- [x] 8.11 Unit-test: a failed or rolled-back apply brings no link down
+- [x] 8.12 Unit-test: an interface present in the baseline never gets disabled, even if a later declaration change would make it alien — the baseline is what "known good" means
+- [x] 8.13 Unit-test: the default-route interface is never disabled (D11 makes it `internal` or `external`, so this asserts the invariant holds end to end)
+- [x] 8.14 **Prove the split** (Rule 7.6): the same alien interface errors at onboarding and is disabled after a baseline. One test, two states, opposite outcomes
 
 ## 9. wireguard declares before it creates
 

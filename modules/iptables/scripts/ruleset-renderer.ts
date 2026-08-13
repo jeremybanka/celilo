@@ -53,6 +53,20 @@ export interface FirewallRenderState {
    */
   externalIface?: { name: string; ip: string } | null;
   /**
+   * Interfaces to isolate: `alien`, and not in the recorded baseline (D6/D12).
+   *
+   * Rendered as per-interface INPUT and FORWARD DROP rules. Refusing to FORWARD
+   * alone is insufficient — FORWARD never sees traffic addressed to the firewall
+   * itself, and the INPUT chain's policy is ACCEPT, so an interface that is up
+   * but not forwarding still terminates connections to every service on the
+   * host. Holding an address on an untrusted segment IS the exposure.
+   *
+   * The chain POLICY stays ACCEPT. Hardening it wholesale risks celilo's own SSH
+   * management path and is out of scope (see the header of this file); these are
+   * targeted, per-interface rules instead.
+   */
+  disabledIfaces?: readonly string[];
+  /**
    * The egress (internet-bound) interface — the default route's device. On a leaf
    * this equals `externalIface.name`; on a DOWNSTREAM firewall (no external edge)
    * it's the uplink toward the upstream firewall. The default-DROP FORWARD egress
@@ -297,6 +311,16 @@ export function renderRuleset(forwards: PortForward[], state: FirewallRenderStat
     );
   }
 
+  // Per-interface isolation for anything celilo could not account for (D6).
+  // Persistent by construction: writing `rules.v4` IS the reboot-persistence, so
+  // after a reboot the link returns and these still isolate it — fail-safe.
+  const disabledLines: string[] = [];
+  for (const iface of state.disabledIfaces ?? []) {
+    disabledLines.push(`-A INPUT -i ${iface} -j DROP`);
+    disabledLines.push(`-A FORWARD -i ${iface} -j DROP`);
+    disabledLines.push(`-A FORWARD -o ${iface} -j DROP`);
+  }
+
   return [
     '# Managed by celilo — rendered from the port-forward registry. DO NOT EDIT BY HAND:',
     '# the next converge (exposeService/unexposeService) overwrites this file.',
@@ -311,6 +335,10 @@ export function renderRuleset(forwards: PortForward[], state: FirewallRenderStat
     ':INPUT ACCEPT [0:0]',
     ':FORWARD DROP [0:0]',
     ':OUTPUT ACCEPT [0:0]',
+    // Isolation FIRST: an alien interface must not be reachable via a rule
+    // rendered further down for a zone it happens to share an address family
+    // with. iptables is first-match, so these precede everything.
+    ...disabledLines,
     ...forwardLines,
     'COMMIT',
     '',
