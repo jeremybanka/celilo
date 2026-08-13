@@ -6,16 +6,22 @@
  * openspec/specs/headless-cli-interview/spec.md): commands ask their questions via
  * `askInterview`/`askText`/`askSelect`/`askMultiselect`/`askConfirm` from
  * `services/bus-interview`, which a headless responder (`events respond
- * --values` / `events reply`) can answer. clack is reduced to ONE renderer of
- * a bus question (the terminal-responder), never an input path a command calls
- * directly.
+ * --values` / `events reply`) can answer. A terminal prompt is reduced to ONE
+ * renderer of a bus question (the terminal-responder), never an input path a
+ * command calls directly.
  *
  * This test statically scans every `src/cli/commands/*.ts` and FAILS if a
- * command file reaches for clack (`@clack/prompts`) or the interactive
- * `prompts.ts` helpers (`promptText` / `promptPassword` / `promptConfirm`) as
- * an input path. The only exception is the SECRET_PROMPT_ALLOWLIST below:
- * commands that legitimately keep a LOCAL clack `password` prompt for a service
- * credential that ALSO has a flag/env headless path (design decision D7).
+ * command file reaches for a direct input path — the interactive `prompts.ts`
+ * helpers (`promptText` / `promptPassword` / `promptConfirm`), or the
+ * `@clack/prompts` package that used to provide them. The only exception is
+ * the SECRET_PROMPT_ALLOWLIST below: commands that legitimately keep a LOCAL
+ * masked `password` prompt for a service credential that ALSO has a flag/env
+ * headless path (design decision D7).
+ *
+ * The `@clack/prompts` arm is now historical — the package was removed
+ * tree-wide in celilo#699 and `packages/e2e/tests/no-clack-imports.test.ts`
+ * keeps it out. It is kept here because this scan is about input paths in
+ * command files, and a reintroduction should fail both gates, not one.
  *
  * If this test fails on a file you added: route its prompts through
  * `askInterview` (the bus) — see openspec/specs/headless-cli-interview/spec.md. Only a secret
@@ -31,17 +37,17 @@ import { join } from 'node:path';
 const COMMANDS_DIR = join(import.meta.dir, '..', '..', 'src', 'cli', 'commands');
 
 /**
- * Commands permitted to keep a LOCAL clack `password` prompt because the same
+ * Commands permitted to keep a LOCAL masked `password` prompt because the same
  * secret is also resolvable via a flag/env path (D7). Each entry MUST name the
  * secret and its flag/env so a future reviewer can confirm the headless path
  * still exists.
  *
  * Currently EMPTY: the two `service add` flows and `storage add s3` route their
  * credential reads through the shared `cli/service-credential.ts` helper
- * (flag → env → TTY clack password → fail-fast), which lives OUTSIDE
- * `commands/` and so isn't scanned. No command file holds a clack input
- * directly. Keep this list minimal — prefer the shared helper over a per-command
- * clack password.
+ * (flag → env → TTY password prompt → fail-fast), which lives OUTSIDE
+ * `commands/` and so isn't scanned. No command file holds a direct input
+ * path. Keep this list minimal — prefer the shared helper over a per-command
+ * password prompt.
  */
 const SECRET_PROMPT_ALLOWLIST: Record<string, string> = {
   // 'example-command.ts': 'EXAMPLE_SECRET via --example-secret / $EXAMPLE_SECRET',
@@ -68,7 +74,7 @@ describe('ISS-0127 recurrence gate — every command is headlessly drivable', ()
   });
 
   for (const file of files) {
-    test(`${file} routes prompts through the event bus (no direct clack/prompt input)`, () => {
+    test(`${file} routes prompts through the event bus (no direct prompt input)`, () => {
       const source = readFileSync(join(COMMANDS_DIR, file), 'utf8');
       const usesClack = CLACK_IMPORT.test(source);
       const usesPromptHelper = PROMPTS_HELPER_IMPORT.test(source);
@@ -78,7 +84,7 @@ describe('ISS-0127 recurrence gate — every command is headlessly drivable', ()
       }
 
       const allowReason = SECRET_PROMPT_ALLOWLIST[file];
-      const guidance = `${file} imports a clack/prompt input path. Route prompts through askInterview (bus) — see openspec/specs/headless-cli-interview/spec.md; only secret password prompts with a flag/env fallback may stay, add to SECRET_PROMPT_ALLOWLIST.`;
+      const guidance = `${file} imports a direct prompt input path. Route prompts through askInterview (bus) — see openspec/specs/headless-cli-interview/spec.md; only secret password prompts with a flag/env fallback may stay, add to SECRET_PROMPT_ALLOWLIST.`;
 
       expect(allowReason, guidance).toBeDefined();
     });

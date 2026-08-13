@@ -10,8 +10,16 @@
 
 import { spawn } from 'node:child_process';
 import { Readable } from 'node:stream';
-import { type DisplayWriter, ProgressDisplay } from '@celilo/cli-display';
-import * as clack from '@clack/prompts';
+import {
+  type DisplayWriter,
+  ProgressDisplay,
+  isCancel,
+  cancel as uiCancel,
+  confirm as uiConfirm,
+  multiselect as uiMultiselect,
+  select as uiSelect,
+  text as uiText,
+} from '@celilo/cli-display';
 import {
   type ClientMessage,
   type InterviewMessage,
@@ -40,15 +48,17 @@ export class InterviewUnanswerableError extends Error {
 }
 
 /**
- * Render a forwarded interview via clack, returning the operator's answer.
+ * Render a forwarded interview on the terminal, returning the operator's answer.
  *
- * Refuses to prompt when stdin isn't a TTY. clack reads keypresses off stdin
- * whether or not it is a terminal, so on a piped stdin (an MCP server's
- * JSON-RPC stream, a CI harness) the very next newline submits the prompt at
- * its `initialValue` — i.e. the question's `defaultValue` — and the answer
- * looks exactly like a considered human decision. That is how a live rollout
- * came to report "operator declined" for a breaking update nobody was asked
- * about. A client with no terminal must say so instead of guessing.
+ * Refuses to prompt when stdin isn't a TTY, and keeps its own check rather than
+ * relying on the prompt layer's: this is the boundary that must produce an
+ * `unanswerable` message, not an exception. The hazard it guards against is
+ * specific — a prompt that reads keypresses off a non-terminal stdin (an MCP
+ * server's JSON-RPC stream, a CI harness) takes the very next newline as a
+ * submit at the question's `defaultValue`, and the answer is indistinguishable
+ * from a considered human decision. That is how a live rollout came to report
+ * "operator declined" for a breaking update nobody was asked about. A client
+ * with no terminal must say so instead of guessing.
  */
 async function defaultRenderInterview(iv: InterviewMessage): Promise<unknown> {
   if (!process.stdin.isTTY) {
@@ -61,30 +71,30 @@ async function defaultRenderInterview(iv: InterviewMessage): Promise<unknown> {
   let result: unknown;
   switch (iv.kind) {
     case 'confirm':
-      result = await clack.confirm({
+      result = await uiConfirm({
         message: iv.message,
         initialValue: iv.defaultValue === 'true',
       });
       break;
     case 'select':
-      result = await clack.select({ message: iv.message, options });
+      result = await uiSelect({ message: iv.message, options });
       break;
     case 'multiselect':
-      result = await clack.multiselect({
+      result = await uiMultiselect({
         message: iv.message,
         options,
         required: iv.required ?? false,
       });
       break;
     default:
-      result = await clack.text({
+      result = await uiText({
         message: iv.message,
         defaultValue: iv.defaultValue,
         placeholder: iv.placeholder,
       });
   }
-  if (clack.isCancel(result)) {
-    clack.cancel('Cancelled.');
+  if (isCancel(result)) {
+    uiCancel('Cancelled.');
     process.exit(130);
   }
   return result;

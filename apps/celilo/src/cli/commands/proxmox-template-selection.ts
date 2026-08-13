@@ -60,7 +60,7 @@ function compareDescending(a: ParsedUbuntu, b: ParsedUbuntu): number {
 
 /**
  * Build the option list used by the select prompt and tests.
- * Exported so tests can assert on filtering/sorting without mocking @clack.
+ * Exported so tests can assert on filtering/sorting without driving a prompt.
  */
 export function buildUbuntuOptions(appliances: ProxmoxAppliance[]): ParsedUbuntu[] {
   return appliances

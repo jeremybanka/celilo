@@ -20,8 +20,13 @@ export interface CommandSuccess {
   message: string;
   data?: unknown;
   /**
-   * When true, the CLI writes `message` directly to stdout (no clack formatting).
-   * Use for commands designed to be consumed by scripts (e.g. `module secret get`).
+   * Marks a command whose `message` is a machine-readable payload (JSON, a
+   * unit file, a secret) rather than prose for a human.
+   *
+   * Every successful message now reaches stdout verbatim, so this no longer
+   * selects a different destination. It is kept as the contract: these are the
+   * commands a script parses, and nothing may ever decorate them (celilo#698,
+   * where ten JSON payloads were rendered unparseable by the formatter).
    */
   rawOutput?: boolean;
 }

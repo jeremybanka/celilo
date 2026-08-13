@@ -4,6 +4,7 @@
  * Orchestration function (Rule 10.1) - routes commands to handlers
  */
 
+import { log as uiLog } from '@celilo/cli-display';
 import {
   COMMANDS,
   type CommandDef,
@@ -11,7 +12,6 @@ import {
   resolveRemote,
   runRemoteClient,
 } from '@celilo/core';
-import * as p from '@clack/prompts';
 import { CLIServerRequestSchema, parseJsonWithValidation } from '../validation/schemas';
 import {
   handleApiAuthorizedKeys,
@@ -1418,8 +1418,8 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     const { main: runPublish } = await import('./commands/publish');
     await runPublish(publishArgv);
     // runPublish handles its own console output (multi-phase, multi-line);
-    // returning an empty success message tells the outer CLI loop to skip
-    // the clack outro and exit 0 cleanly. Any failure inside runPublish
+    // returning an empty success message tells the outer CLI loop to write
+    // nothing more and exit 0 cleanly. Any failure inside runPublish
     // calls process.exit() directly and never returns here.
     return { success: true, message: '' };
   }
@@ -2490,31 +2490,31 @@ export async function main(): Promise<void> {
         process.exit(0);
       }
 
-      // Script-friendly commands bypass clack and write directly to stdout
-      if (result.rawOutput) {
-        process.stdout.write(`${result.message}\n`);
-        process.exit(0);
-      }
-
       // Empty message → command already emitted its own output (e.g. via
-      // ProgressDisplay) and doesn't want a clack outro on top.
+      // ProgressDisplay) and doesn't want anything written on top.
       if (!result.message) {
         process.exit(0);
       }
 
-      // Handle multi-line messages: split on section boundaries (\n\n) so
-      // lines within a section are logged together (avoiding clack's per-call spacing).
-      const sections = result.message.split('\n\n');
-      p.log.success(sections[0]);
-      for (let i = 1; i < sections.length; i++) {
-        if (sections[i].trim()) {
-          p.log.message(sections[i]);
-        }
-      }
+      // A successful command's message IS its result, so it goes to stdout
+      // verbatim — no glyph, no `│  ` prefix, no re-wrapping on `\n\n`.
+      //
+      // `rawOutput` no longer selects a different destination; it is kept
+      // because it still records which commands are contractually
+      // machine-readable, and because JSON payloads must never acquire a
+      // decoration if this branch ever grows one again (celilo#698).
+      //
+      // The old path split the message on `\n\n` and fed each section to the
+      // clack renderer, which prefixed every line. That is what made
+      // `line.startsWith('<module-id> ')` over `celilo module list` match
+      // nothing — read in celilo#695 as a missing module rather than as a
+      // parse failure, at the cost of a full e2e run.
+      process.stdout.write(`${result.message}\n`);
       process.exit(0);
     }
 
-    p.log.error(`Error: ${result.error}`);
+    // Diagnostics go to stderr so a caller can separate them from the result.
+    uiLog.error(`Error: ${result.error}`);
     if (result.details) {
       console.error('Details:', result.details);
     }

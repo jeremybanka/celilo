@@ -8,10 +8,10 @@
  * secrets therefore travel by **flag or env var**, never over the event bus.
  *
  * The resolution order is: explicit `--<flag>` → `$ENV` → (only when stdin is
- * a TTY) a local clack `password` prompt → otherwise a fail-fast error naming
+ * a TTY) a local masked `password` prompt → otherwise a fail-fast error naming
  * the flag and env var. This keeps a zero-TTY `service add` possible while the
  * credential never lands on the bus, and the local password prompt is the one
- * clack input the recurrence gate (D6) allow-lists — precisely because a
+ * direct prompt the recurrence gate (D6) tolerates — precisely because a
  * flag/env path always exists alongside it.
  */
 
@@ -29,7 +29,7 @@ export interface ServiceCredentialSpec {
 }
 
 /**
- * Resolve a service-credential secret from flag → env → (TTY) clack password →
+ * Resolve a service-credential secret from flag → env → (TTY) password prompt →
  * error. Returns the secret value as a string. Throws an actionable error when
  * no value is available on a non-TTY run.
  */

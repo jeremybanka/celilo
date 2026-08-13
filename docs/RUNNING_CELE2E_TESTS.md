@@ -136,7 +136,13 @@ in a 10-stage suite — nine counts of a defect that does not exist.
 The structured payload is also on the bus:
 
 ```sh
-celilo events tail --limit 5 | sed 's/\x1b\[[0-9;]*m//g' | grep -A 8 "e2e.run.completed.<runId>"
+celilo events tail --limit 5 | grep -A 8 "e2e.run.completed.<runId>"
+```
+
+`events tail` emits plain JSON on stdout, so it pipes into `jq` directly:
+
+```sh
+celilo events tail --limit 5 | jq '.[] | select(.type | startswith("e2e.run.completed")) | .payload'
 ```
 
 The payload has `total`, `passed`, `failed`, `durationMs`, and `resultsDir`.
