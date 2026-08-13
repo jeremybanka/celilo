@@ -53,13 +53,13 @@ default-route interface is constrained by D11 instead of self-acknowledged.
 
 After this group there is exactly one implementation. Delete the old names rather than leaving them to drift again.
 
-- [ ] 5.1 `isInternalIp` and `parseExternalInterface` (`modules/iptables/scripts/iptables-rules.ts`) become thin selectors over §4 — no independent range logic left inside. `isInternalIp` has exactly one production caller, so this is a small, contained change
-- [ ] 5.2 `detectZoneFromIp` returns `NetworkZone | 'unknown'`, never `'external'` on no-match. Change the RETURN TYPE first and let `tsc` enumerate the callers (Rule 3.9(a))
-- [ ] 5.3 `machine add`'s *machine* zone: `unknown` + a publicly routable address → `external`; `unknown` + anything else → fail asking for `--zone`. A private address in no declared subnet is un-zoneable, not external
-- [ ] 5.4 `machine add`'s per-interface listing prints the role vocabulary, not `(external)/(internal)`
-- [ ] 5.5 `MachineRole` router detection currently filters an `'unknown'` that can never occur — re-derive it from the real classification now that `'unknown'` exists
-- [ ] 5.6 Update `zone-detector.test.ts`: the case asserting a public address returns `external` stays; add the no-match-private case asserting `'unknown'`
-- [ ] 5.7 **Prove the old behaviour is gone**: a test that fails against pre-change code because it asserts three RFC1918 legs are NOT `external` (Rule 7.6)
+- [ ] 5.1 `isInternalIp` and `parseExternalInterface` (`modules/iptables/scripts/iptables-rules.ts`) become thin selectors over §4 — no independent range logic left inside. `isInternalIp` has exactly one production caller, so this is a small, contained change. **BLOCKED on publishing `@celilo/capabilities`** — modules bundle the npm copy, which has no `isPubliclyRoutable`; verified: `error TS2305: Module '"@celilo/capabilities"' has no exported member 'isPubliclyRoutable'`. This is #669 / task 12.4's delivery chain, and publishing is the operator's call
+- [x] 5.2 `detectZoneFromIp` returns `NetworkZone | 'unknown'`, never `'external'` on no-match. Change the RETURN TYPE first and let `tsc` enumerate the callers (Rule 3.9(a))
+- [x] 5.3 `machine add`'s *machine* zone: `unknown` + a publicly routable address → `external`; `unknown` + anything else → fail asking for `--zone`. A private address in no declared subnet is un-zoneable, not external
+- [x] 5.4 `machine add`'s per-interface listing prints the role vocabulary, not `(external)/(internal)`
+- [x] 5.5 `MachineRole` router detection currently filters an `'unknown'` that can never occur — re-derive it from the real classification now that `'unknown'` exists
+- [x] 5.6 Update `zone-detector.test.ts`: the case asserting a public address returns `external` stays; add the no-match-private case asserting `'unknown'`
+- [x] 5.7 **Prove the old behaviour is gone**: a test that fails against pre-change code because it asserts three RFC1918 legs are NOT `external` (Rule 7.6)
 
 ## 6. Carrier-grade NAT
 

@@ -70,9 +70,14 @@ describe('zone-detector', () => {
       expect(zone).toBe('secure');
     });
 
-    it('returns external for non-matching IP', async () => {
+    it("returns 'unknown' for a PUBLIC address in no declared subnet", async () => {
+      // This asserted `external` before. It is now `'unknown'` because that is
+      // the question this function answers: containment. Whether 167.99.123.45
+      // is an external EDGE is `isPubliclyRoutable`'s question, and the caller
+      // resolves the two — see machine-add. Conflating them is the defect this
+      // change exists to remove (design D1).
       const zone = await detectZoneFromIp('167.99.123.45');
-      expect(zone).toBe('external');
+      expect(zone).toBe('unknown');
     });
 
     it('matches first IP in subnet', async () => {
@@ -87,7 +92,33 @@ describe('zone-detector', () => {
 
     it('does not match IP outside subnet', async () => {
       const zone = await detectZoneFromIp('192.168.1.100');
-      expect(zone).toBe('external');
+      expect(zone).toBe('unknown');
+    });
+
+    it("a PRIVATE address in no declared subnet is 'unknown', never 'external'", async () => {
+      // The heart of it. 172.16.5.5 is RFC 1918 — the internet cannot route to
+      // it under any circumstances — and it matched no declared subnet. Calling
+      // that `external` is the claim that broke `machine add`.
+      const zone = await detectZoneFromIp('172.16.5.5');
+      expect(zone).toBe('unknown');
+    });
+
+    /**
+     * §5.7 — PROOF THE OLD BEHAVIOUR IS GONE.
+     *
+     * The proposal's opening example, against the real subnet declarations in
+     * this fixture. Three RFC1918 gateway legs that no declared subnet contains.
+     * Pre-change, `detectZoneFromIp` returned `'external'` for every one of
+     * them, so `machine add` printed three private addresses as facing the
+     * internet. This test fails against that code and passes against this.
+     */
+    it('§5.7: three RFC1918 legs in no declared subnet are NOT external', async () => {
+      const undeclaredPrivateLegs = ['172.16.5.1', '10.99.0.1', '192.168.77.1'];
+      const zones = await Promise.all(undeclaredPrivateLegs.map((ip) => detectZoneFromIp(ip)));
+
+      expect(zones).toEqual(['unknown', 'unknown', 'unknown']);
+      // Stated separately so a failure says WHICH property broke.
+      expect(zones.filter((z) => z === 'external')).toEqual([]);
     });
   });
 
