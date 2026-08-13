@@ -1,5 +1,79 @@
 # @celilo/e2e
 
+## 0.13.0
+
+### Minor Changes
+
+- 412885c: Make cele2e misuse-resistant: preflight the environment instead of failing later and elsewhere (celilo#704)
+
+  Every foot-gun addressed here shared one shape — the mistake was silent, and the
+  failure surfaced later and somewhere unrelated, so each was first diagnosed as a
+  product bug. All are mechanically detectable before a run starts.
+
+  - **`cele2e doctor`** — one answer to "is my environment sane?": lock state and
+    heartbeat age, the baked management images (present _and_ still running
+    `/startup.sh`), base images the next build would have to fetch, `celilo-e2e-*`
+    debris, and reclaimable disk. `run` calls it as an implicit preflight and
+    refuses before starting a run that cannot succeed.
+  - **`cele2e last [--json]`** — `{runId, resultsDir, total, passed, failed,
+skipped}`, and every run prints its results directory at start and end.
+    Inferring it from `ls -t results | head -1` returns the previous run's numbers
+    when a run refuses to start, which reads as a clean pass.
+  - **Own-session `kept` locks auto-release.** `run` after `run --keep` from the
+    same branch+worktree proceeds with a notice; another session's kept lock still
+    exits 3.
+  - **Stale-heartbeat holders are flagged `SUSPECT`.** A wedged build keeps a live
+    PID, so PID-liveness cannot see it; `status` and `doctor` now print heartbeat
+    age and call it out. Surfaced, never auto-reclaimed.
+  - **`build-infra` bounds each image build** (15 min) instead of hanging
+    indefinitely, and a build failure naming an image reference is explained as a
+    missing local image with the `docker pull` remedy rather than as a network
+    error.
+  - **Staged-suite summaries separate real failures from cascade-skips**
+    (`1 failed, 8 skipped (blocked by an earlier stage)`), so one bad fixture line
+    no longer reports as N defects.
+
+### Patch Changes
+
+- b9f1be8: Add the shared address classifier: `isPubliclyRoutable`, `parseIpv4` and one
+  `subnetContains`. RFC 6598 carrier-grade NAT is no longer treated as publicly
+  routable, so an address the caller cannot be reached at can never be selected as
+  a firewall's external edge. The two other CIDR containment implementations — the
+  backend's `ipInSubnet`, which mishandled `/0`, and the e2e harness's `inCidr` —
+  are deleted rather than aliased.
+- 6f6ff91: Move the e2e suite onto the topology the fleet actually runs. Sixteen tests
+  opted out of the `default` two-hop shape (greenwave owns the WAN, celilo's
+  firewall is downstream and delegates exposure upstream) in favour of
+  `direct-internet`, none of them stating a reason; two production incidents have
+  already come through that gap. They now run `default`, `deployGreenwave()` gives
+  them the upstream firewall that shape requires, and
+  `tests/topology-path-coverage.test.ts` is a static gate that fails when an
+  enumerated topology-specific behaviour loses the coverage that reaches it.
+- 9ba8422: `deployFirewall` derives the firewall's declared zone list from the topology it
+  actually builds, so `opts.zones` stops doubling as a claim about the box's NICs
+  and goes back to meaning only "which zones get `provided_networks`". The compose
+  generator and the declaration now share one source of truth, `firewallZoneLegs()`.
+- a58cce3: Renumber the simulated public edge (`isp-external`) from `100.100.0.0/24` to
+  `203.0.113.0/24` (TEST-NET-3, RFC 5737). The old prefix was carrier-grade NAT
+  space (RFC 6598), which forced every classifier in the suite to treat a carrier
+  address as publicly routable — the suite depended on the wrong answer, so no
+  green run could ever catch a firewall publishing an address it does not own.
+  `zone-classifier` now treats RFC 6598 as reserved rather than public.
+- 5a25ebb: Point the two tests that need the fleet's WAN address at the box that actually
+  holds it. Under the `default` topology greenwave (`fw-isp`) owns the WAN and
+  celilo's firewall is downstream with only RFC1918 legs, so looking for a public
+  address on `fw-main` finds nothing — which made the wireguard endpoint empty and
+  the website suite's WAN-move a silent no-op.
+- db2c346: Match the firewall's WAN address in `wireguard-deploy` with `grep -oF` rather
+  than an escaped regex. The escaped form had been wrong twice — once by
+  hardcoding the pre-renumber prefix, once by over-escaping the replacement — and
+  both times it matched nothing, produced an empty endpoint, and surfaced 90
+  seconds later as a handshake timeout.
+- Updated dependencies [b9f1be8]
+- Updated dependencies [eb0dcbd]
+  - @celilo/capabilities@1.1.0
+  - @celilo/cli-display@0.2.0
+
 ## 0.12.0
 
 ### Minor Changes

@@ -1,5 +1,45 @@
 # @celilo/mcp
 
+## 0.5.0
+
+### Minor Changes
+
+- 6bf715e: Add `celilo module pause` / `celilo module unpause`, so a capability provider can be replaced without uninstalling its consumers.
+
+  Pausing takes a module out of celilo's control plane without uninstalling it: it stops receiving dispatched events and timer-driven hooks, its health checks stop running, and its alerts are suppressed. Configuration, secrets, IPAM/VMID allocations and zone placement are preserved untouched, and `on_uninstall` does not run.
+
+  **Pausing does not stop the module.** The data plane keeps serving by default, because capability consumption is deploy-time — every consumer calls `firewall`/`dhcp_server` from `on_install` and nothing calls it while merely serving traffic. Pausing `caddy` to swap the _firewall_ must not take every website down. `--stop-infra` is the opt-in for operators who do want the box off.
+
+  **`unpause` redeploys.** That redeploy is the mechanism, not an implementation detail: it re-resolves the module's capabilities against whatever providers are present, which is how a consumer rebinds after its provider was replaced, and how provider-local state (port forwards, DHCP-handed-out DNS) is recreated from the consumers that own it. A failed unpause leaves the module paused rather than live and mis-bound.
+
+  `module pause --cascade` / `unpause --cascade` compute the affected set from the existing dependency graph and act in dependency-safe order — consumers first when pausing, providers first when unpausing. `--dry-run` prints the ordered plan. Cascade confirmation is an event-bus interview question, so the operation is drivable headlessly; `--yes` satisfies it.
+
+  **Two behaviour changes to `module remove`:**
+
+  - A **paused** module no longer counts as a dependent, which is what unblocks removing a provider. Sound rather than a loosening, because unpause cannot return the module to service without a redeploy.
+  - The dependency guard now counts a module as a dependent if it declares the capability under **`requires` or `optional`**, matching what the dependency graph already meant. This makes some removals stricter than before: `technitium` consumes `dhcp_server` under `optional:` and was previously invisible to the guard, so removing its provider silently orphaned its DHCP-handed-out DNS. Refusal messages now name each blocking module and which of the two declarations makes it one.
+
+  Paused modules are deliberately conspicuous, because a pause suppresses the alerting that would otherwise report the module as down: `module list` and `celilo status` show `PAUSED` with its age and reason, `system doctor` reports a failure for **any** paused module whatever its age, and every management-API response carries a warning naming the paused modules while anything is paused — including on commands unrelated to them.
+
+  **Rolling back while modules are paused will silently un-quiesce them.** An older CLI has no `unpause`, does not recognise `state = 'PAUSED'`, and does not consult the pause when dispatching. Unpause everything before downgrading `@celilo/cli`.
+
+  Note that `apt upgrade` does not apply database migrations; the additive `paused_at` / `pause_reason` migration must be applied on the management server before use.
+
+### Patch Changes
+
+- b4fe0e3: Run the `@celilo/mcp` suite with `--timeout 30000` instead of bun's 5s default,
+  matching `@celilo/event-bus`. Its tests stand up an MCP client over a transport,
+  which is milliseconds of work locally and comfortably over 5s on a loaded CI
+  runner — producing timeouts that read as regressions in whatever PR happens to
+  be open.
+- ebcd994: `module remove` now stops and marks the module ERROR when its `on_uninstall` hook fails, instead of asking whether to continue.
+
+  `on_uninstall` is what withdraws a module's cross-module state — port forwards, DNS records, web routes. If it fails, that state may still exist and there is no record of how much the hook managed before dying. Previously this asked "Continue removing the module anyway?" in a terminal and **silently continued** when not attached to one, so every scripted removal orphaned that state by default, and the module was deleted with no trace beyond a `module_operations` row.
+
+  The module is now left in place, marked `ERROR` with the reason, so `module list` and `system doctor` show it. The way forward is deliberate: inspect what the hook left behind, clean it up, then re-run with `--force`, which now means "I have remediated this by hand; delete the record anyway" rather than "try again".
+
+  **Breaking for automation that relied on the old silent-continue.** A script removing a module whose teardown fails will now fail rather than proceeding; add `--force` where orphaning is genuinely intended.
+
 ## 0.4.0
 
 ### Minor Changes

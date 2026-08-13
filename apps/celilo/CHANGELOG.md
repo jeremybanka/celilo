@@ -1,5 +1,130 @@
 # @celilo/cli
 
+## 0.23.0
+
+### Minor Changes
+
+- 6bf715e: Add `celilo module pause` / `celilo module unpause`, so a capability provider can be replaced without uninstalling its consumers.
+
+  Pausing takes a module out of celilo's control plane without uninstalling it: it stops receiving dispatched events and timer-driven hooks, its health checks stop running, and its alerts are suppressed. Configuration, secrets, IPAM/VMID allocations and zone placement are preserved untouched, and `on_uninstall` does not run.
+
+  **Pausing does not stop the module.** The data plane keeps serving by default, because capability consumption is deploy-time — every consumer calls `firewall`/`dhcp_server` from `on_install` and nothing calls it while merely serving traffic. Pausing `caddy` to swap the _firewall_ must not take every website down. `--stop-infra` is the opt-in for operators who do want the box off.
+
+  **`unpause` redeploys.** That redeploy is the mechanism, not an implementation detail: it re-resolves the module's capabilities against whatever providers are present, which is how a consumer rebinds after its provider was replaced, and how provider-local state (port forwards, DHCP-handed-out DNS) is recreated from the consumers that own it. A failed unpause leaves the module paused rather than live and mis-bound.
+
+  `module pause --cascade` / `unpause --cascade` compute the affected set from the existing dependency graph and act in dependency-safe order — consumers first when pausing, providers first when unpausing. `--dry-run` prints the ordered plan. Cascade confirmation is an event-bus interview question, so the operation is drivable headlessly; `--yes` satisfies it.
+
+  **Two behaviour changes to `module remove`:**
+
+  - A **paused** module no longer counts as a dependent, which is what unblocks removing a provider. Sound rather than a loosening, because unpause cannot return the module to service without a redeploy.
+  - The dependency guard now counts a module as a dependent if it declares the capability under **`requires` or `optional`**, matching what the dependency graph already meant. This makes some removals stricter than before: `technitium` consumes `dhcp_server` under `optional:` and was previously invisible to the guard, so removing its provider silently orphaned its DHCP-handed-out DNS. Refusal messages now name each blocking module and which of the two declarations makes it one.
+
+  Paused modules are deliberately conspicuous, because a pause suppresses the alerting that would otherwise report the module as down: `module list` and `celilo status` show `PAUSED` with its age and reason, `system doctor` reports a failure for **any** paused module whatever its age, and every management-API response carries a warning naming the paused modules while anything is paused — including on commands unrelated to them.
+
+  **Rolling back while modules are paused will silently un-quiesce them.** An older CLI has no `unpause`, does not recognise `state = 'PAUSED'`, and does not consult the pause when dispatching. Unpause everything before downgrading `@celilo/cli`.
+
+  Note that `apt upgrade` does not apply database migrations; the additive `paused_at` / `pause_reason` migration must be applied on the management server before use.
+
+- eb0dcbd: Remove `@clack/prompts` and separate stdout from stderr (celilo#699).
+
+  Its prompting role was already obsolete — interactive decisions belong on the
+  event-bus interview, and `headless-drivable.test.ts` already forbade command
+  files from importing it. What remained was decoration that cost us:
+
+  - It wrote to **stdout**, so diagnostics and results shared a stream.
+    `src/test-utils/cli.ts` said so twice, in a comment, and concatenated both
+    streams to cope.
+  - Its `│  ` line prefix made `line.startsWith('<module-id> ')` over
+    `celilo module list` match nothing — read in celilo#695 as a MISSING MODULE
+    rather than as a parse failure, at the cost of a full e2e run.
+  - It read keypresses off a non-TTY stdin, so it either hung
+    (`commands/module-remove.ts` carried a workaround) or took the next newline
+    as a submit at the default, indistinguishable from a human's answer.
+
+  `@celilo/cli-display` gains the replacement: `text`/`password`/`confirm`/
+  `select`/`multiselect` prompts (raw-mode, cursor movement, submit-time
+  validation, per-keystroke tokenization so a paste can't be swallowed),
+  `intro`/`outro`/`note`/`cancel`/`log.*` message chrome, and colour now gated on
+  `NO_COLOR` → `FORCE_COLOR` → `stderr.isTTY` instead of being emitted
+  unconditionally.
+
+  The contract is now: **stdout carries the command's result, verbatim; stderr
+  carries everything else.** A prompt on a non-TTY raises `PromptUnavailableError`
+  immediately rather than hanging or guessing.
+
+  Behaviour change worth naming: `celilo module remove` no longer has a separate
+  non-TTY branch that continued past an `on_uninstall` hook failure without
+  asking. It now asks the same way on a TTY or not — over the bus interview, which
+  a headless responder can answer and which fails fast when none is listening.
+  Automation that wants the old behaviour passes `--force`.
+
+  Gates: `packages/e2e/tests/no-clack-imports.test.ts` fails on any reintroduced
+  import or dependency tree-wide, and `apps/celilo/src/cli/stdout-is-undecorated.test.ts`
+  asserts `module list` parses with a plain `startsWith`, that stdout carries no
+  box-drawing or ANSI, and that a failing command's diagnostic stays off stdout.
+
+- ebcd994: `module remove` now stops and marks the module ERROR when its `on_uninstall` hook fails, instead of asking whether to continue.
+
+  `on_uninstall` is what withdraws a module's cross-module state — port forwards, DNS records, web routes. If it fails, that state may still exist and there is no record of how much the hook managed before dying. Previously this asked "Continue removing the module anyway?" in a terminal and **silently continued** when not attached to one, so every scripted removal orphaned that state by default, and the module was deleted with no trace beyond a `module_operations` row.
+
+  The module is now left in place, marked `ERROR` with the reason, so `module list` and `system doctor` show it. The way forward is deliberate: inspect what the hook left behind, clean it up, then re-run with `--force`, which now means "I have remediated this by hand; delete the record anyway" rather than "try again".
+
+  **Breaking for automation that relied on the old silent-continue.** A script removing a module whose teardown fails will now fail rather than proceeding; add `--force` where orphaning is genuinely intended.
+
+### Patch Changes
+
+- b9f1be8: Add the shared address classifier: `isPubliclyRoutable`, `parseIpv4` and one
+  `subnetContains`. RFC 6598 carrier-grade NAT is no longer treated as publicly
+  routable, so an address the caller cannot be reached at can never be selected as
+  a firewall's external edge. The two other CIDR containment implementations — the
+  backend's `ipInSubnet`, which mishandled `/0`, and the e2e harness's `inCidr` —
+  are deleted rather than aliased.
+- be474ec: Clarify in CLAUDE.md that the repo-root test gate is `bun run test`, not a bare `bun test`.
+
+  The two are different commands and only the first is the gate. `bun run test` runs each workspace package's suite with that package's cwd (`bun run --filter '@celilo/*' test`). A bare `bun test` at the repo root does unscoped discovery with the wrong cwd, which fails 668 tests that are entirely artifacts of the invocation, and additionally runs the Docker e2e suites without taking the cele2e run-lock.
+
+- 319eacf: Document the cele2e foot-guns that present as code bugs, and how to get a new e2e fixture right in one run.
+
+  Adds to CLAUDE.md: `cele2e down` deletes the ssh-keys volume so `build-infra` must follow it; never `docker image prune` (it removes cached base images and forces a full rebuild plus a Docker Hub re-pull); a `--keep`'d stack blocks the next run with exit 3 and reading the latest results dir then returns the _previous_ run's numbers; hand-probing a kept stack mutates it. Plus fixture guidance — copy the whole known-good config from the module's existing e2e test, `--accept-aspects` for aspect-declaring modules, earmark every machine because placement is first-fit by zone, and parse clack-prefixed CLI output rather than matching on raw prefixes.
+
+- a8b2486: Fix `bun test` from the repo root, which was failing 668 tests for one missing path candidate.
+
+  `src/test-utils/setup-test-db.ts` carried its own copy of `findMigrationsFolder()`, and the copy had drifted from the exported one in `db/client.ts`: it listed only CWD-relative candidates and was missing the `join(currentDir, '../../drizzle')` fallback that resolves relative to the source file.
+
+  Run from `apps/celilo` the first candidate (`./drizzle`) hit and everything passed. Run from the **repo root** — which is where CLAUDE.md says to run the gate — every candidate missed, `setupTestDatabase` threw, `db` was never assigned, and each affected suite then failed a second time in its own `afterEach` on `db.$client`. One missing path candidate presented as hundreds of unrelated-looking assertion failures across the alerting, backup and deploy suites.
+
+  The duplicate is deleted and the shared helper imported instead.
+
+- edcb4ae: Make every JSON-emitting CLI command emit JSON that parses (celilo#698).
+
+  `cli/index.ts` writes a `CommandResult` straight to stdout when it carries
+  `rawOutput: true`, and otherwise routes it through the renderer that prefixes
+  each line with `│  ` and wraps it in ANSI colour. Three JSON payloads never set
+  the flag, so their stdout could not be `JSON.parse`d: `events.ts`'s shared
+  `jsonResult()` helper (which every `celilo events` JSON verb returns through —
+  16 call sites, including `status`, `tail`, `list-subscribers` and
+  `list-pending`), the `events respond` exit summary, and `module health --json`.
+
+  The workaround had been documented rather than fixed: CLAUDE.md and
+  `docs/RUNNING_CELE2E_TESTS.md` both told readers to pipe `events tail` through
+  `sed 's/\x1b\[[0-9;]*m//g'` first. That guidance is removed, and `events tail`
+  now pipes into `jq` directly.
+
+  Two gates come with it: a table-driven test that spawns the real CLI and parses
+  its raw stdout, and a static scan that fails on any `message: JSON.stringify`
+  result object missing `rawOutput`.
+
+- 7361542: `module pause --stop-infra` now acts only on infrastructure celilo provisioned for the module.
+
+  A machine-pool system is reported as **not applicable** rather than attempted. The reason is ownership, not capability: a machine is operator-pre-provisioned, may predate celilo, and may run work celilo has never been told about, so stopping it or its services reaches outside what celilo owns — the same principle as a module not owning its host's size. celilo-provisioned containers are still stopped, and a systemless driver module still reports nothing to stop. None of the three fails the pause.
+
+- Updated dependencies [b9f1be8]
+- Updated dependencies [6bf715e]
+- Updated dependencies [eb0dcbd]
+  - @celilo/capabilities@1.1.0
+  - @celilo/core@0.7.0
+  - @celilo/cli-display@0.2.0
+
 ## 0.22.0
 
 ### Minor Changes
