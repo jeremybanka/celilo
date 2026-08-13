@@ -115,7 +115,10 @@ describe('s3 storage provider (ISS-0016)', () => {
     const fileSize = UPLOAD_PART_SIZE * parts;
     writeFileSync(file, Buffer.alloc(fileSize, 0x7a));
 
-    const bodySizes: number[] = [];
+    // Deliberately NOT a running total. Parts are uploaded concurrently and can
+    // arrive in any order, so the only way to show the artifact survives is to
+    // keep each part against its number and reassemble.
+    const received = new Map<number, Buffer>();
     let inFlight = 0;
     let peakInFlight = 0;
     sendSpy = spyOn(S3Client.prototype, 'send').mockImplementation(async (command: unknown) => {
@@ -125,16 +128,19 @@ describe('s3 storage provider (ISS-0016)', () => {
       expect(command).toBeInstanceOf(UploadPartCommand);
       const part = command as UploadPartCommand;
       const body = part.input.Body as Buffer;
+      const partNumber = part.input.PartNumber as number;
 
       // Each part is still a replayable Buffer — ISS-0016 holds per part.
       expect(Buffer.isBuffer(body)).toBe(true);
-      bodySizes.push(body.length);
+      // A part number reused would silently lose data on reassembly.
+      expect(received.has(partNumber)).toBe(false);
+      received.set(partNumber, Buffer.from(body));
 
       inFlight += 1;
       peakInFlight = Math.max(peakInFlight, inFlight);
       await new Promise((resolve) => setTimeout(resolve, 1));
       inFlight -= 1;
-      return { ETag: `"etag-${part.input.PartNumber}"` };
+      return { ETag: `"etag-${partNumber}"` };
     });
 
     const provider = createS3StorageProvider(CONFIG);
@@ -143,12 +149,16 @@ describe('s3 storage provider (ISS-0016)', () => {
     // The bound. No single request ever carries the whole artifact, and no more
     // than the queue depth are resident at once, so peak bytes is
     // UPLOAD_PART_SIZE * UPLOAD_QUEUE_SIZE no matter how big the file gets.
-    expect(bodySizes.length).toBe(parts);
-    for (const size of bodySizes) expect(size).toBeLessThanOrEqual(UPLOAD_PART_SIZE);
-    expect(Math.max(...bodySizes)).toBeLessThan(fileSize);
+    expect(received.size).toBe(parts);
+    for (const body of received.values()) expect(body.length).toBeLessThanOrEqual(UPLOAD_PART_SIZE);
     expect(peakInFlight).toBeLessThanOrEqual(UPLOAD_QUEUE_SIZE);
-    // Every byte still got sent.
-    expect(bodySizes.reduce((a, b) => a + b, 0)).toBe(fileSize);
+
+    // A bound is only worth having if the artifact still arrives. Reassembled
+    // in part order, the bytes must be the file — sizes summing correctly would
+    // not catch a swapped or duplicated part, and a backup that restores to
+    // scrambled bytes is worse than one that fails loudly.
+    const ordered = [...received.entries()].sort(([a], [b]) => a - b).map(([, body]) => body);
+    expect(Buffer.concat(ordered).equals(readFileSync(file))).toBe(true);
   });
 
   it('downloads a multi-chunk response body to disk intact (short-read safe)', async () => {
