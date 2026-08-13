@@ -40,6 +40,6 @@ export type ForgejoRunnerConfig = {
   labels: string;
   /** Max concurrent jobs this runner accepts. */
   concurrency: number;
-  /** Pinned act_runner release to install (downloaded from code.forgejo.org/forgejo/runner releases). Bump the default once a newer release is verified locally — same policy as forgejo_version. */
+  /** Pinned act_runner release to install (downloaded from code.forgejo.org/forgejo/runner releases). Bump the default once a newer release is verified locally. */
   runner_version: string;
 };

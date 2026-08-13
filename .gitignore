@@ -107,6 +107,19 @@ modules/*/scripts/bun.lock
 modules/*/e2e/node_modules/
 apps/celilo/.tmp-module-extract/
 
+# Vendored binaries a module's manifest `build:` step fetches or compiles into
+# its Ansible role at PUBLISH time. The packager writes these into a staged
+# copy, so the source tree normally never sees them — but `celilo module build
+# <id>` builds in place, and these run to tens of megabytes each. Ignored so a
+# stray local build can't be committed by accident.
+#
+# Listed per-artifact rather than ignoring `roles/*/files/` wholesale: that dir
+# also holds hand-written source that IS tracked (celilo-apt-repo's
+# apt-publish-server.ts), and a blanket rule there would silently swallow the
+# next one somebody adds.
+modules/forgejo/ansible/roles/forgejo/files/forgejo-linux-*
+modules/celilo-registry/ansible/roles/celilo-registry/files/celilo-registry-server-linux-*
+
 # e2e runtime artifacts
 e2e/docker-compose*.yml
 e2e/.docker-cache/

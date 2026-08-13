@@ -21,7 +21,6 @@ import { forgejoTeardown } from './teardown';
 
 const baseConfig: ForgejoConfig = {
   hostname: 'forgejo',
-  forgejo_version: '9.0.0',
   forgejo_fqdn: 'forgejo.lab.example.com',
   admin_email: 'admin@example.com',
   admin_username: 'forgejo-admin',
