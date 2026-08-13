@@ -31,6 +31,11 @@ import {
 } from '@celilo/capabilities';
 import type { HookLogger, Runner } from '@celilo/capabilities';
 import {
+  blockingInterfaceFindings,
+  checkInterfaces,
+  formatInterfaceRefusal,
+} from './interface-checks';
+import {
   flattenPorts,
   parseDefaultRouteIface,
   parseExternalInterface,
@@ -83,6 +88,18 @@ export interface FirewallConfig {
    * filtered here.
    */
   frontedSubnets?: string[];
+  /**
+   * Every zone with a declared subnet, WITH its name — the input to interface
+   * classification. Injected by the capability-loader. Excludes `external`,
+   * which is a residual decided by routability rather than containment.
+   */
+  declaredZones?: { zone: string; subnet: string }[];
+  /**
+   * The operator's designated external edge, from the firewall's existing
+   * `zone.external.ip` config. Only consulted when the box holds MORE THAN ONE
+   * publicly routable interface; with exactly one there is nothing to designate.
+   */
+  designatedExternalIp?: string;
   /**
    * Apply a ruleset the safety checks would otherwise refuse, recording what it
    * removed (D4). An operator policy choice, not an internal control flag:
@@ -285,6 +302,35 @@ export function converge(
   const interfaceTable = readInterfaceTable(run, config.firewallIp);
   const externalIface = interfaceTable === null ? null : parseExternalInterface(interfaceTable);
   const egressIface = detectEgressIface(run, config.firewallIp) ?? externalIface?.name;
+
+  // Before rendering anything: can celilo account for this box's interfaces?
+  //
+  // A ruleset can be perfect and still be the wrong ruleset for a firewall
+  // holding an interface nobody declared. These findings all block, and all for
+  // the same reason — celilo cannot say what the interface is FOR, so anything
+  // it renders is a guess. Refusing leaves the working ruleset in place, which
+  // is strictly safer than acting on one.
+  //
+  // Skipped when the interface table could not be read: an absent measurement is
+  // not evidence of a problem.
+  if (interfaceTable !== null) {
+    const interfaceFindings = checkInterfaces({
+      interfaceTable,
+      declaredZones: config.declaredZones ?? [],
+      designatedExternalIp: config.designatedExternalIp,
+    });
+    const blockingInterface = blockingInterfaceFindings(interfaceFindings);
+    if (blockingInterface.length > 0) {
+      const refusal = formatInterfaceRefusal(config.firewallIp, blockingInterface);
+      if (config.dryRun) {
+        log(`[DRY RUN] ${refusal}`);
+      } else if (config.force) {
+        log(`force: applying anyway.\n${refusal}`);
+      } else {
+        throw new Error(refusal);
+      }
+    }
+  }
   // The egress interface's OWN address, from the table just read. Which network
   // the firewall egresses through is then a containment question, not a
   // configured claim that could disagree with the routing table.
