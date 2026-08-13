@@ -53,7 +53,7 @@ default-route interface is constrained by D11 instead of self-acknowledged.
 
 After this group there is exactly one implementation. Delete the old names rather than leaving them to drift again.
 
-- [ ] 5.1 `isInternalIp` and `parseExternalInterface` (`modules/iptables/scripts/iptables-rules.ts`) become thin selectors over §4 — no independent range logic left inside. `isInternalIp` has exactly one production caller, so this is a small, contained change. **BLOCKED on publishing `@celilo/capabilities`** — modules bundle the npm copy, which has no `isPubliclyRoutable`; verified: `error TS2305: Module '"@celilo/capabilities"' has no exported member 'isPubliclyRoutable'`. This is #669 / task 12.4's delivery chain, and publishing is the operator's call
+- [x] 5.1 `isInternalIp` and `parseExternalInterface` (`modules/iptables/scripts/iptables-rules.ts`) become thin selectors over §4 — no independent range logic left inside. `isInternalIp` is DELETED outright (Rule 3.9); its one production caller now selects over `isPubliclyRoutable`, and the module's `subnetContains` re-exports the shared one instead of reimplementing it
 - [x] 5.2 `detectZoneFromIp` returns `NetworkZone | 'unknown'`, never `'external'` on no-match. Change the RETURN TYPE first and let `tsc` enumerate the callers (Rule 3.9(a))
 - [x] 5.3 `machine add`'s *machine* zone: `unknown` + a publicly routable address → `external`; `unknown` + anything else → fail asking for `--zone`. A private address in no declared subnet is un-zoneable, not external
 - [x] 5.4 `machine add`'s per-interface listing prints the role vocabulary, not `(external)/(internal)`

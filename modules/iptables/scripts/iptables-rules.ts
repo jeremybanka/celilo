@@ -4,41 +4,16 @@
  * can be tested without invoking the real SSH/iptables pipeline.
  */
 
+import { isPubliclyRoutable, subnetContains } from '@celilo/capabilities';
+
+// `subnetContains` is re-exported, not reimplemented. Three copies of "is this
+// IP inside this CIDR" existed and disagreed — the backend's mis-handled `/0`.
+// There is now one, in @celilo/capabilities; this keeps the name the renderer
+// already imports pointing at it (design D10).
+export { subnetContains };
+
 export type Protocol = 'TCP' | 'UDP';
 export type PortOrRange = number | { start: number; end: number };
-
-/**
- * Is this a private (non-routable) address?
- *
- * Classified by RFC1918 + loopback + link-local rather than a list of literal
- * zone prefixes. The previous list enumerated the *expected* zone subnets
- * ('10.0.10.', '10.0.20.', '10.0.30.', …), which meant any private network it
- * hadn't been told about was treated as PUBLIC. When celilo's control plane got
- * its own network, the firewall picked that interface as its WAN edge and
- * published an RFC1918 address as the service's public address — a private
- * address escaping into public DNS.
- *
- * Subnets are operator config, so a literal pinned to a zone role is always a
- * latent bug (CLAUDE.md: "Never pin a literal address to a zone role"). What
- * makes an address non-public is the RFC, not celilo's zone layout.
- *
- * Note 100.64.0.0/10 (CGNAT) is deliberately NOT private here: it is routable
- * from the firewall's perspective and the e2e simulator uses it for the public
- * internet edge.
- */
-export function isInternalIp(ip: string): boolean {
-  const octets = ip.split('.').map(Number);
-  if (octets.length !== 4 || octets.some((o) => !Number.isInteger(o) || o < 0 || o > 255)) {
-    return false;
-  }
-  const [a, b] = octets;
-  if (a === 10) return true; // 10.0.0.0/8
-  if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
-  if (a === 192 && b === 168) return true; // 192.168.0.0/16
-  if (a === 127) return true; // loopback
-  if (a === 169 && b === 254) return true; // link-local
-  return false;
-}
 
 /**
  * Validate that `n` is an integer in the valid TCP/UDP port range. Throws
@@ -79,13 +54,29 @@ export function flattenPorts(ports: PortOrRange[]): number[] {
   return result;
 }
 
-/** Parse the first non-internal interface from `ip -o addr show scope global` output. */
+/**
+ * The first PUBLICLY ROUTABLE interface in `ip -o addr show scope global` output.
+ *
+ * A selector over `@celilo/capabilities`, with no range logic of its own. It
+ * used to carry a private copy — `isInternalIp` — which answered a different
+ * question from the backend's classifier and disagreed with it. One word,
+ * `external`, meant "the WAN edge" here and "no zone matched" there, so the same
+ * firewall got two answers and neither errored (design D1).
+ *
+ * The behaviour change worth naming: `isInternalIp` deliberately treated RFC
+ * 6598 carrier-grade NAT as PUBLIC, because the e2e simulator's internet edge
+ * lived in that range. `isPubliclyRoutable` does not, so a carrier address is
+ * never selected as the edge. That address belongs to the carrier and is shared
+ * with other subscribers — returning it from `exposeService` publishes an
+ * address that is not the operator's, and split-horizon DNS keeps every in-fleet
+ * check green while it is wrong (#626's shape).
+ */
 export function parseExternalInterface(output: string): { name: string; ip: string } | null {
   for (const line of output.split('\n')) {
     const match = line.match(/^\d+:\s+(\S+)\s+inet\s+(\d+\.\d+\.\d+\.\d+)/);
     if (!match) continue;
     const [, iface, ip] = match;
-    if (isInternalIp(ip)) continue;
+    if (!isPubliclyRoutable(ip)) continue;
     return { name: iface, ip };
   }
   return null;
@@ -193,25 +184,6 @@ export function parseInterfaceAddress(output: string, iface: string): string | n
  * an interface sits in — no library, and deliberately strict about malformed
  * input rather than guessing.
  */
-export function subnetContains(cidr: string, ip: string): boolean {
-  const [network, bitsRaw] = cidr.split('/');
-  const bits = Number(bitsRaw);
-  if (!network || !Number.isInteger(bits) || bits < 0 || bits > 32) return false;
-  const toInt = (addr: string): number | null => {
-    const octets = addr.split('.').map(Number);
-    if (octets.length !== 4 || octets.some((o) => !Number.isInteger(o) || o < 0 || o > 255)) {
-      return null;
-    }
-    return ((octets[0] << 24) | (octets[1] << 16) | (octets[2] << 8) | octets[3]) >>> 0;
-  };
-  const net = toInt(network);
-  const addr = toInt(ip);
-  if (net === null || addr === null) return false;
-  // `/0` would shift by 32, which is a no-op in JS — mask it explicitly.
-  const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0;
-  return (net & mask) === (addr & mask);
-}
-
 /** Parse the interface name from `ip -o addr show to <ip>/32` output. */
 export function parseInterfaceFromAddrShow(output: string): string | null {
   const match = output.match(/^\d+:\s+(\S+)/);

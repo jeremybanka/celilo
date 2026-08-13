@@ -3,7 +3,6 @@ import {
   buildDnatArgs,
   buildForwardArgs,
   flattenPorts,
-  isInternalIp,
   parseDefaultRouteIface,
   parseDnatRules,
   parseExternalInterface,
@@ -12,32 +11,16 @@ import {
   toDeleteArgs,
 } from './iptables-rules';
 
-describe('isInternalIp', () => {
-  test.each([
-    ['192.168.1.5', true],
-    ['10.0.10.3', true],
-    ['10.0.20.3', true],
-    ['10.0.30.3', true],
-    ['127.0.0.1', true],
-    ['1.2.3.4', false],
-    // Private by RFC, not by celilo's zone layout. These two previously asserted
-    // `false` — encoding the bug that any private network the firewall hadn't
-    // been told about counted as public. 10.0.120.x (celilo's control plane) hit
-    // exactly that: the firewall chose it as the WAN edge and published an
-    // RFC1918 address into public DNS.
-    ['10.0.40.3', true], // 10.0.0.0/8, zone or not
-    ['10.0.120.1', true], // control-plane network
-    ['172.16.0.1', true], // 172.16.0.0/12
-    ['172.31.255.254', true],
-    ['169.254.1.1', true], // link-local
-    // Public edges must stay public, or the firewall loses its WAN.
-    ['172.32.0.1', false], // just outside 172.16/12
-    ['203.0.113.100', false], // CGNAT — the simulator's public internet edge
-    ['203.0.113.5', false],
-  ])('isInternalIp(%s) = %s', (ip, expected) => {
-    expect(isInternalIp(ip)).toBe(expected);
-  });
-});
+/**
+ * `isInternalIp` is DELETED, not renamed (Rule 3.9).
+ *
+ * It was a private copy of range logic that answered a different question from
+ * the backend's classifier and disagreed with it — the `external` overload this
+ * change exists to remove. Its one production caller was
+ * `parseExternalInterface`, which now selects over `isPubliclyRoutable` from
+ * `@celilo/capabilities`, so the cases the old table covered are asserted
+ * through the caller below rather than against a deleted function.
+ */
 
 describe('flattenPorts', () => {
   test('expands single numbers and ranges', () => {
@@ -136,6 +119,68 @@ describe('parseExternalInterface', () => {
       '2: eth0 inet 203.0.113.5/24 scope global',
     ].join('\n');
     expect(parseExternalInterface(output)?.ip).toBe('203.0.113.5');
+  });
+
+  /**
+   * The range table the deleted `isInternalIp` used to own, asserted through
+   * the only thing that ever called it.
+   */
+  function edgeOf(ip: string) {
+    return parseExternalInterface(`1: eth0 inet ${ip}/24 scope global eth0`);
+  }
+
+  test.each([
+    // Private by RFC, not by celilo's zone layout. 10.0.120.x is celilo's own
+    // control plane: the firewall used to choose it as the WAN edge and publish
+    // an RFC1918 address into public DNS, because the old list enumerated the
+    // EXPECTED zone prefixes and treated anything else private as public.
+    '192.168.1.5',
+    '10.0.10.3',
+    '10.0.40.3',
+    '10.0.120.1',
+    '172.16.0.1',
+    '172.31.255.254',
+    '127.0.0.1',
+    '169.254.1.1',
+  ])('%s is never selected as the external edge', (ip) => {
+    expect(edgeOf(ip)).toBeNull();
+  });
+
+  test.each(['1.2.3.4', '172.32.0.1', '203.0.113.5', '203.0.113.100'])(
+    '%s IS a valid external edge',
+    (ip) => {
+      // Public edges must stay public, or the firewall loses its WAN. 172.32.0.1
+      // is just outside 172.16/12 and 203.0.113.x is TEST-NET-3.
+      expect(edgeOf(ip)?.ip).toBe(ip);
+    },
+  );
+
+  /**
+   * THE BEHAVIOUR CHANGE, stated as its own test.
+   *
+   * `isInternalIp` returned false for RFC 6598, deliberately — its comment said
+   * so — because the e2e simulator's internet edge lived at 100.100.0.100. So a
+   * carrier address was selected as the WAN edge, `exposeService` returned it,
+   * and the DNS registrar published an address belonging to the carrier and
+   * shared with other subscribers. Every in-fleet check stayed green because
+   * split-horizon DNS answers the internal view. That is #626's shape.
+   */
+  test('a carrier-grade NAT address is NEVER the external edge', () => {
+    expect(edgeOf('100.83.4.17')).toBeNull();
+    expect(edgeOf('100.64.0.0')).toBeNull();
+    expect(edgeOf('100.127.255.255')).toBeNull();
+    // Just outside RFC 6598, so still a real edge.
+    expect(edgeOf('100.63.255.255')?.ip).toBe('100.63.255.255');
+    expect(edgeOf('100.128.0.0')?.ip).toBe('100.128.0.0');
+  });
+
+  test('a carrier address is skipped in favour of a real public leg', () => {
+    const output = [
+      '1: eth0 inet 10.0.10.1/24 scope global eth0',
+      '2: eth1 inet 100.83.4.17/24 scope global eth1',
+      '3: eth2 inet 203.0.113.100/24 scope global eth2',
+    ].join('\n');
+    expect(parseExternalInterface(output)).toEqual({ name: 'eth2', ip: '203.0.113.100' });
   });
 });
 
