@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: celilo-mgmt
 name: Celilo Management Server
-version: 0.2.2
+version: 0.3.0
 description: >-
   The celilo management server itself, deployed as a celilo module.
   Replaces install.sh + 'celilo system init' as the bootstrap path
