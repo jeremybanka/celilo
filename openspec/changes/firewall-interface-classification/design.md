@@ -2,9 +2,49 @@
 
 Each section states the problem first, then the decision.
 
+## Amendments — 2026-08-13
+
+Sections D1, D2 and D5 below were **rewritten** during implementation of §4,
+after the operator reviewed them. The original text is in git history; this
+records what changed and why, because several of the original arguments are now
+reversed and a reader should not have to guess which version they are holding.
+
+1. **The `acknowledged` role is deleted.** It could not do what it claimed. The
+   converge renders the COMPLETE ruleset, so "leave this interface alone" is not
+   an expressible state: an acknowledged interface gets no FORWARD rules and no
+   INPUT rules, and `renderRuleset` leaves `:INPUT ACCEPT` — so every service on
+   the firewall host stays reachable from that segment. It was a hole with a
+   reason string attached, listed in `celilo audit` so that it looked handled.
+   If an interface should be left alone, declare a zone for it; that is the only
+   form in which celilo can render coherent policy for it.
+
+2. **Carrier-grade NAT is an ERROR, not a fallback.** D2 originally had celilo
+   silently delegate upstream on a carrier address. That is a guess presented as
+   a policy. celilo does not know how to behave on a carrier interface and is not
+   running a carrier; the honest response is to refuse.
+
+3. **Enforcement is decided by WHEN the interface appears, not by a toggle.**
+   `report`/`enforce` is deleted. Onboarding a firewall with an interface celilo
+   cannot attribute is ignorance and must ERROR. The same interface appearing
+   *after* a known-good baseline is a change nobody declared, and is treated as
+   the threat it is.
+
+4. **New invariant (D11):** the interface carrying the default route must be
+   `internal` or `external`.
+
+5. **New concept (D12):** the interface baseline, persisted in the firewall
+   module's config.
+
 ## D1. One classifier, asking one question at a time
 
-**Problem.** celilo has two functions that classify a firewall's interfaces and they disagree, because one word — `external` — answers two different questions. `machine add` asks "which zone is this in?" and answers `external` when the answer is *none*. The `iptables` module asks "which one faces the internet?" and answers by skipping RFC1918. Neither is wrong for its own question; both are wrong for the other's. And the honest answer to the first — *unaccounted for* — has no spelling at all, even though `NetworkInterface.zone` is already typed `NetworkZone | 'unknown'` and nothing can produce `'unknown'`.
+**Problem.** celilo has two functions that classify a firewall's interfaces and
+they disagree, because one word — `external` — answers two different questions.
+`machine add` asks "which zone is this in?" and answers `external` when the
+answer is *none*. The `iptables` module asks "which one faces the internet?" and
+answers by skipping RFC1918. Neither is wrong for its own question; both are
+wrong for the other's. And the honest answer to the first — *unaccounted for* —
+has no spelling at all, even though `NetworkInterface.zone` is already typed
+`NetworkZone | 'unknown'` and nothing can produce `'unknown'`.
 
 **Decision.** Two separate things, neither called `external`.
 
@@ -14,40 +54,83 @@ Each section states the problem first, then the decision.
 isPubliclyRoutable(ip): boolean
 ```
 
-False for RFC 1918 (`10/8`, `172.16/12`, `192.168/16`), RFC 6598 carrier-grade NAT (`100.64.0.0/10`), loopback, link-local, multicast, and the reserved ranges. True for everything else that parses as IPv4. The RFC 5737 documentation ranges (`192.0.2/24`, `198.51.100/24`, `203.0.113/24`) are deliberately **true**: they are globally-routable-shaped unicast that happens to be unallocated, which is why they are the right choice for a simulator (D7).
+False for RFC 1918 (`10/8`, `172.16/12`, `192.168/16`), RFC 6598 carrier-grade
+NAT (`100.64.0.0/10`), loopback, link-local, multicast, and the reserved ranges.
+True for everything else that parses as IPv4. The RFC 5737 documentation ranges
+(`192.0.2/24`, `198.51.100/24`, `203.0.113/24`) are deliberately **true**: they
+are globally-routable-shaped unicast that happens to be unallocated, which is why
+they are the right choice for a simulator (D7).
 
 **A role for each interface**, given celilo's declarations:
 
 ```
-INTERFACE_ROLE = 'zone' | 'acknowledged' | 'external' | 'alien'
+INTERFACE_ROLE = 'zone' | 'external' | 'alien'
 ```
 
 Resolved in that order, first match wins:
 
-1. **`zone`** — the address is inside `network.<z>.subnet` for a zone in this firewall's declared `zones`. The normal case for every leg of a segmenting firewall.
-2. **`acknowledged`** — something said "leave this one alone". Usually the operator (D5); sometimes celilo itself, for an interface it depends on.
-3. **`external`** — `isPubliclyRoutable` is true. The WAN edge.
-4. **`alien`** — everything else. A private address in no declared zone, a carrier-NAT address, a reserved address. Unaccounted for.
+1. **`zone`** — the address is inside `network.<z>.subnet` for a zone in this
+   firewall's declared `zones`. The normal case for every leg of a segmenting
+   firewall.
+2. **`external`** — `isPubliclyRoutable` is true and no declared zone claimed it.
+3. **`alien`** — everything else. Unaccounted for.
 
-Both live in `@celilo/capabilities` — the one package the backend and the `iptables` module already share. Anywhere else recreates the drift this change removes.
+**`external` is a residual, never a subnet match.** There is no
+`network.external.subnet` and there must not be one: `external` is not a segment
+celilo manages, it is whatever the ISP handed you. An interface is `external`
+when its address is routable and no operator-defined zone has claimed it. A
+firewall holding **more than one** `external` interface with no designation is a
+blocking finding, not a guess (§7).
 
-**celilo never classifies an interface it depends on as alien.** The interface carrying the default route, and the one holding `firewall_ip`, are self-acknowledged: killing your own uplink or your own management path is never the intent, whatever else is true. celilo reports them as *self-acknowledged and undeclared* — a warning, not a refusal, because refusing would block every deploy on that firewall while the interface goes right on working.
+**There is no `acknowledged` role.** An earlier draft had one, as an escape hatch
+meaning "leave this interface alone" — set by the operator, or by celilo for
+interfaces it depends on. It is deleted, for a reason worth stating so it is not
+reinvented: **the converge renders the complete ruleset, so "leave alone" is not
+a state the firewall can be in.** An acknowledged interface receives no FORWARD
+rules and no INPUT rules, and `renderRuleset` leaves the INPUT chain policy at
+ACCEPT — so it is not protected, it is exposed, and it is listed in `celilo
+audit` in a way that reads as handled. If celilo should leave an interface alone,
+the operator declares a zone for it. If it cannot be described as a zone, celilo
+cannot render coherent policy for it, and that is an error rather than a
+checkbox.
 
-## D2. An address the internet cannot reach is not an external edge
+The interfaces the old self-acknowledgement existed to protect are covered by
+D11 instead: the default-route interface must be `internal` or `external`, so it
+is in a declared zone by definition and can never classify `alien`.
 
-**Problem.** `isInternalIp` treats carrier-grade NAT (`100.64.0.0/10`) as public — documented as deliberate, because the e2e simulator uses `100.100.0.100` as its internet edge. So a firewall holding a CGNAT address reports it as the WAN edge, `exposeService` returns it as `externalIp`, `registerHost` publishes it, and public DNS now points at an address in the carrier's shared space. Every in-fleet check stays green, because split-horizon DNS answers the internal view. That is celilo#626's shape exactly.
+## D2. A carrier-grade NAT address is an error, not a fallback
 
-**What CGNAT actually means here.** Not "nobody can arrive" — inbound works fine, the carrier NATs it like any other NAT. It means: **this interface cannot tell you your real external address.** The address on it is the carrier's, shared with other subscribers, and it is not what the internet sees when you connect out.
+**Problem.** `isInternalIp` treats carrier-grade NAT (`100.64.0.0/10`) as public
+— documented as deliberate, because the e2e simulator used `100.100.0.100` as its
+internet edge. Production behaviour was bent to fit a test fixture. So a firewall
+holding a CGNAT address reports it as the WAN edge, `exposeService` returns it as
+`externalIp`, `registerHost` publishes it, and public DNS now points at an
+address in the carrier's shared space. Every in-fleet check stays green, because
+split-horizon DNS answers the internal view. That is celilo#626's shape exactly.
 
-**Decision.** Nothing new. celilo already models this.
+**What CGNAT actually means here.** Not "nobody can arrive" — inbound works fine,
+the carrier NATs it like any other NAT. It means: **this interface cannot tell
+you your real external address.** The address on it is the carrier's, shared with
+other subscribers, and it is not what the internet sees when you connect out.
 
-A firewall that does not know its own external address delegates: `exposeService` chains up through `upstreamFirewall` until it reaches one with a true `external` interface, which *does* know. That machinery exists and is the production path — celilo's own firewall has five RFC1918 legs, `parseExternalInterface` returns `null`, and exposure delegates to greenwave, correctly, on every deploy.
+**Decision (amended).** `isPubliclyRoutable` returns false for RFC 6598, so a
+carrier address can never be selected as the external edge. An interface holding
+one produces a **blocking converge finding** naming the interface and the
+address. celilo refuses to proceed.
 
-So carrier-grade NAT needs no class, no role, and no new finding. It needs one thing: **`isPubliclyRoutable` returns false for it**, so it is never selected as the external edge, and the existing delegation takes over. And because it carries the default route, D1 self-acknowledges it — it is never alien and never disabled.
+The earlier version of this section had celilo fall back to upstream delegation
+instead. That is rejected: it is a guess dressed as a policy. celilo does not
+know what a carrier interface is for, whether to NAT on it, or what reach it
+should have. We are not running a carrier. Refusing is the only honest response,
+and it cannot sever an uplink as a side effect the way disabling would.
 
-When there is no upstream to delegate to, `exposeService` already fails. The only change is that the message should say what happened, because "no external interface found" is not obviously the same event as "your uplink holds `100.83.4.17`": *this firewall's uplink holds a carrier-grade NAT address, which is not your real public address; celilo needs an upstream firewall it can drive in order to learn it.*
-
-**And note where this should ever arise: nowhere, in a real deployment.** Only ISP equipment holds a carrier address. In celilo's topology that boundary is `greenwave`, which never hands its carrier side to the `iptables` firewall. The simulator manufactured the situation by giving fw-main an ISP's interface — that is the cardinal sin, and D7 fixes it. The predicate above is the guard for if it ever happens anyway.
+**Where this should ever arise: nowhere, in a real deployment.** Only ISP
+equipment holds a carrier address. In celilo's topology that boundary is
+`greenwave`, which never hands its carrier side to the `iptables` firewall. The
+simulator manufactured the situation by giving fw-main an ISP's interface — that
+is the cardinal sin, and D7 fixes it. The predicate and the finding are the guard
+for if it ever happens anyway; no further machinery is justified for a case that
+should not occur. If a carrier ever adopts celilo, they can revisit this.
 
 ## D3. The firewall is the only authority on its own interfaces
 
@@ -77,27 +160,51 @@ The subnet is declared rather than hardcoded because pinning a literal address t
 |---|---|---|
 | the firewall's `zones` list and `zone.<z>.ip` | module config | operator declaration |
 | `network.<z>.subnet` | system config | operator declaration |
-| operator acknowledgements | new store | operator declaration |
-| the enforcement gate | firewall module config | operator authorization |
+| the interface baseline (D12) | firewall module config | operator declaration — "this box is fully understood" |
 
-"Recomputed can flip under you" is a real risk, and persisting does not fix it — it only delays the flip and hides the cause. It is handled by the enforcement gate (D5) and by alerting on every disable. A flip is either a change in declarations, which is an operator act, or a change on the box, which is precisely the thing worth catching.
+"Recomputed can flip under you" is a real risk, and persisting does not fix it — it only delays the flip and hides the cause. It is handled by the onboarding/baseline split (D5) and by alerting on every disable. A flip is either a change in declarations, which is an operator act, or a change on the box, which is precisely the thing worth catching.
 
-## D5. Enforcement is opt-in, per firewall, and never turns itself on
+## D5. What celilo does about an alien interface depends on WHEN it appeared
 
-**Problem.** Disabling an interface can sever the operator's only path to the box, and a converge fires unattended — from timers, from the registry-poll CD, from any module deploy. An irreversible action driven by an automated loop needs a stated answer, not a default.
+**Problem.** Disabling an interface can sever the operator's only path to the
+box, and a converge fires unattended — from timers, from the registry-poll CD,
+from any module deploy. An irreversible action driven by an automated loop needs
+a stated answer, not a default. But refusing forever is not the answer either: an
+unannounced segment on a firewall celilo already manages is a security event, and
+declining to act on it is its own failure.
 
-**Decision.** Two states per firewall, stored as `interface_policy` in the firewall module's config:
+**Decision (amended).** The `report` / `enforce` toggle is deleted. The response
+is decided by what celilo *knows*, which differs sharply in two situations.
 
-- **`report`** — the default, and the value on first deploy of every firewall. Classify, report, change nothing.
-- **`enforce`** — alien interfaces are disabled on every converge.
+**Onboarding — no baseline exists. ERROR.** celilo has never converged this
+firewall. An interface it cannot attribute means "I do not understand this
+device" — ignorance, not evidence of anything wrong. Acting on ignorance by
+shutting down interfaces on a box you have just met is how you brick someone's
+router on first contact. The converge refuses, names every unaccounted interface
+by name and address, and changes nothing. The operator declares a zone for each,
+or removes them. Nothing is applied to the box until every interface is
+accounted for — which is also what makes the baseline trustworthy (D12).
 
-`report → enforce` happens **only** through `celilo firewall interface enforce <firewall>`, which prints the current classification, names the exact set that would be disabled, and confirms through the **event-bus interview** — never a direct CLI prompt, so it is answerable headlessly, by `celilo events reply`, or by an automated policy. **No converge ever changes it.**
+**After a baseline — a NEW unaccounted interface. ALIEN, and disabled.** celilo
+converged this firewall successfully before, with every interface understood. An
+interface that was not in that baseline is not a puzzle; it is a change to a
+known-good state that nobody declared. Once celilo manages a firewall, an
+unannounced segment is the threat model. It is disabled per D6 — rules first,
+then link — and every disable emits a bus event and an alert, so an unattended
+converge's action is visible after the fact rather than discovered.
 
-Under `enforce`, a newly appeared alien interface **is** disabled unattended. That is the contract the operator opted into: an unannounced segment is the threat. Refusing instead would block every subsequent deploy on that firewall — a worse unattended outcome than disabling the thing the operator asked to have disabled. Every disable emits a bus event and an alert, so the action is visible after the fact.
+**An honest limit, stated so nobody mistakes this for a lock.** If someone can
+add an interface to your firewall, they typically have root, and root can bring
+the link back up. The shutdown is not a containment guarantee. It is a loud,
+automatic, timestamped reaction that closes the window on the non-root cases — a
+rogue VLAN from a misconfigured switch, an unexpected DHCP lease — and makes the
+root case impossible to miss.
 
-**Acknowledgement** is the escape hatch: `celilo firewall interface acknowledge <firewall> <iface> --reason "..."`, persisted with the reason, listed in `celilo audit`, withdrawable. It exists so "I know what this is and celilo doesn't" needs neither a fictitious zone nor enforcement off for the whole box.
-
-**An honest limit.** D1's self-acknowledgement covers what celilo can *prove* it depends on. It would not have saved `wg0` on the live fleet today: nothing declares that network, and the interface does not carry the default route. What protects it is that enforcement is off by default and enabling it shows you the list first. That is the actual protection; the self-acknowledgement is defence in depth, not a guarantee.
+**This makes declare-before-create mandatory rather than advisory.** D3's
+ordering rule for `wireguard` stops being tidiness: on a firewall with a
+baseline, an interface created before its network is declared is indistinguishable
+from an intruder's, and celilo will shut the module's own tunnel down. The same
+applies to an operator adding a NIC — declare the zone, then wire it.
 
 ## D6. Disable means DROP rules plus link-down, in that order
 
@@ -111,6 +218,8 @@ Under `enforce`, a newly appeared alien interface **is** disabled unattended. Th
 **Order is load-bearing: rules first, link second**, and the link step runs only after `applyRenderedConfig` reports success. Bringing the link down first opens a window with neither protection nor connectivity, and leaves a link down after a ruleset that failed validation and rolled back.
 
 **The ceiling, stated:** after a reboot the link returns, and the persisted DROP rules still isolate it — fail-safe, not fail-open. Making link-down survive a reboot means owning the box's network configuration (netplan/ifupdown), a far larger surface than this change should take.
+
+**Scope, after the D5 amendment:** this applies ONLY to an interface that appeared after a baseline (D12). On a firewall celilo is onboarding, an unattributable interface produces an error and nothing is applied to the box at all — celilo does not reach into a device it does not yet understand.
 
 ## D7. The simulator's public edge is renumbered
 
@@ -163,3 +272,49 @@ This has already cost an outage. `downstream-egress-converge.test.ts` exists bec
 - `packages/e2e/src/zone-classifier.ts` `inCidr` — a third, also correct.
 
 **Decision.** One implementation, in `@celilo/capabilities` beside the classifier, and the other two deleted outright. Not aliased, not re-exported from their old homes: an old name left in place is where the next divergence hides.
+
+## D11. The default route must leave through `internal` or `external`
+
+**Problem.** celilo never stated where a firewall's default route is allowed to
+live. The old design worked around the consequences instead: it self-acknowledged
+whatever interface happened to carry it, so that enforcement could not sever the
+uplink.
+
+**Decision.** State the invariant directly. The interface carrying the default
+route SHALL be classified `internal` or `external`. Anything else is a blocking
+finding.
+
+Those are the only two shapes that exist:
+
+- **`external`** — the firewall owns the WAN and egresses through its own public
+  leg. A VPS firewall, or a bridged modem with the Linux box doing PPPoE.
+- **`internal`** — the firewall is downstream and egresses via an upstream router
+  on the internal segment. This is celilo's own production shape: fw-main's
+  default route goes via greenwave.
+
+A default route on any other interface means the fleet's egress leaves through a
+segment celilo does not understand, which is worth stopping for.
+
+This replaces self-acknowledgement rather than supplementing it. Under this rule
+the default-route interface is in a declared zone by definition, so it can never
+classify `alien`, so there is nothing for enforcement to sever.
+
+## D12. The interface baseline
+
+**Problem.** D5 distinguishes "an interface celilo has never seen" from "an
+interface that appeared after celilo understood this box". That requires
+remembering what it understood.
+
+**Decision.** On the first converge where **every** interface classifies `zone`
+or `external` — no alien, no findings — celilo records that interface set as the
+firewall's baseline, in the **firewall module's config**.
+
+D4 says classification is recomputed and only statements of intent are persisted.
+The baseline is not a cached classification: it is a record that an operator
+brought this firewall to a fully-understood state, which is a statement of intent
+and cannot be recomputed from the live box. The classification itself is still
+derived fresh every converge.
+
+Because onboarding refuses until nothing is alien, the baseline can only ever be
+a state someone signed off on. An attacker's interface cannot be captured into it
+— onboarding would not have completed.

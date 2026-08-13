@@ -3,47 +3,10 @@
  * Auto-detects network zone from IP address by matching against system subnets
  */
 
+import { subnetContains } from '@celilo/capabilities';
 import { eq } from 'drizzle-orm';
 import { getDb } from '../db/client';
 import { type NetworkZone, systemConfig } from '../db/schema';
-
-/**
- * Parse CIDR notation to get network address and prefix length
- */
-function parseCIDR(cidr: string): { network: string; prefixLength: number } {
-  const [ip, prefix] = cidr.split('/');
-  return {
-    network: ip,
-    prefixLength: Number.parseInt(prefix, 10),
-  };
-}
-
-/**
- * Convert IP address string to 32-bit integer
- */
-function ipToInt(ip: string): number {
-  const parts = ip.split('.').map((part) => Number.parseInt(part, 10));
-  return (parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3];
-}
-
-/**
- * Check if an IP address is in a CIDR subnet
- */
-function ipInSubnet(ip: string, cidr: string): boolean {
-  try {
-    const { network, prefixLength } = parseCIDR(cidr);
-    const ipInt = ipToInt(ip);
-    const networkInt = ipToInt(network);
-
-    // Create subnet mask
-    const mask = ~((1 << (32 - prefixLength)) - 1);
-
-    // Check if IP is in subnet
-    return (ipInt & mask) === (networkInt & mask);
-  } catch {
-    return false;
-  }
-}
 
 /**
  * Get system network configuration for a zone
@@ -77,7 +40,7 @@ export async function detectZoneFromIp(ip: string): Promise<NetworkZone> {
 
   for (const zone of zones) {
     const subnet = await getZoneSubnet(zone);
-    if (subnet && ipInSubnet(ip, subnet)) {
+    if (subnet && subnetContains(subnet, ip)) {
       return zone;
     }
   }

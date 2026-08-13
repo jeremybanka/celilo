@@ -13,7 +13,7 @@ exposed through a firewall.
 
 The returned `externalIp` SHALL be an address the service is genuinely reachable at from the intended origin. It SHALL NEVER be a carrier-grade-NAT address (RFC 6598): such an address belongs to the carrier and is shared with other subscribers, so it is not what the internet sees when the fleet connects out. Returning it causes callers — the DNS registrar above all — to publish an address that is not the operator's, with no in-fleet check able to detect it.
 
-A firewall whose only internet-facing interface holds a carrier-grade-NAT address SHALL report no external edge and delegate to an upstream firewall, which is celilo's existing behaviour for a firewall that does not own an edge. With no upstream to delegate to, the call SHALL fail, naming carrier-grade NAT and the observed address, rather than returning an address that will not work.
+A firewall holding a carrier-grade-NAT interface SHALL refuse to converge (see `firewall-interface-classification`), so `exposeService` never runs against one. celilo SHALL NOT delegate upstream on a carrier address: it does not know what such an interface is for, and proceeding would be a guess. **Amended 2026-08-13** — an earlier version of this requirement had the exposure delegate upstream instead.
 
 #### Scenario: Exposed result carries the reachable address
 
@@ -26,16 +26,11 @@ A firewall whose only internet-facing interface holds a carrier-grade-NAT addres
 - **WHEN** the firewall holds exactly one publicly routable interface
 - **THEN** `exposeService()` SHALL return that address as `externalIp`
 
-#### Scenario: Carrier-grade NAT with an upstream firewall
+#### Scenario: Carrier-grade NAT on the firewall
 
-- **WHEN** the firewall's only internet-facing interface holds an RFC 6598 address and an upstream firewall is available
-- **THEN** the exposure SHALL be delegated upstream and the upstream's external IP returned
-- **AND** the carrier-NAT address SHALL NOT be returned
-
-#### Scenario: Carrier-grade NAT with no upstream firewall
-
-- **WHEN** no upstream firewall is available
-- **THEN** `exposeService()` SHALL fail, naming carrier-grade NAT and the observed address
+- **WHEN** any interface on the firewall holds an RFC 6598 address
+- **THEN** the converge SHALL refuse before any exposure is attempted
+- **AND** no carrier-NAT address SHALL ever be returned as `externalIp`
 
 #### Scenario: Upstream delegation
 
