@@ -24,8 +24,6 @@ export type ForgejoConfig = {
   lxc_template?: string;
   /** Container hostname */
   hostname: string;
-  /** Forgejo release version to install (binary downloaded from codeberg.org/forgejo/forgejo/releases). Default tracks the latest stable Forgejo at the time the module was authored; bump by editing this default once a newer release is verified locally. */
-  forgejo_version: string;
   /** Public hostname Forgejo serves on, e.g. forgejo.lab.example.com. Phase 1.2 of CI_PIPELINE wires public_web to terminate TLS at Caddy and reverse-proxy to this LXC's port 3000. Even in Phase 1.1 (no public exposure yet) we need the value baked into app.ini's ROOT_URL so generated clone URLs come out right. */
   forgejo_fqdn: string;
   /** Email for the bootstrap admin user (created in Phase 1.3). */

@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: forgejo
 name: Forgejo
-version: 0.3.8
+version: 0.4.0
 description: >-
   Self-hosted Forgejo git forge. Phase 1.1 of openspec/specs/forgejo-runner/spec.md ships
   the bare deploy: Forgejo running on port 3000, accessible inside
@@ -91,18 +91,6 @@ variables:
       source: user
       pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
       default: forgejo
-
-    - name: forgejo_version
-      type: string
-      required: false
-      description: >-
-        Forgejo release version to install (binary downloaded from
-        codeberg.org/forgejo/forgejo/releases). Default tracks the
-        latest stable Forgejo at the time the module was authored;
-        bump by editing this default once a newer release is
-        verified locally.
-      source: user
-      default: "15.0.0"
 
     - name: forgejo_fqdn
       type: string
@@ -260,6 +248,69 @@ secrets:
 # not need backups — it is the module that hosts this repository. It must go
 # back to `daily` the moment celilo#685 lands, and celilo#724 tracks making
 # this an operator setting so a future outage does not need a module republish.
+build:
+  # celilo#733 — fetch the pinned Forgejo release ONCE, here at publish time,
+  # into the role's files/ dir. The role then installs from local disk, so a
+  # redeploy never needs codeberg.org to be reachable. A codeberg asset-delivery
+  # outage had blocked `module unpause forgejo` on the box hosting this repo;
+  # the fetch belongs at publish time, where a human is watching and a retry is
+  # free, not at deploy time, which is exactly when a third party being down
+  # costs the most. Same shape celilo-registry uses for its server binary.
+  #
+  # We ship the .xz variants (34MB amd64 + 30MB arm64) rather than the raw
+  # binaries (113MB + 106MB): both arches compressed cost less than one raw
+  # arch. Both ship because this fleet runs both — the production forge is an
+  # amd64 LXC and celilo-mgr is an arm64 Raspberry Pi.
+  #
+  # The upstream .sha256 is kept verbatim except for the filename it labels,
+  # rewritten to the local name because `sha256sum -c` matches that label
+  # literally. The hash is upstream's and is checked twice: here, so a truncated
+  # fetch fails the publish rather than shipping a bad bundle, and again on the
+  # target at deploy time.
+  #
+  # POSIX sh only (no `pipefail`) — deploy-time `celilo module build` runs this
+  # through `sh -c`, which is dash on Debian. sha256sum is coreutils (Linux);
+  # macOS ships shasum instead, and a publish can be driven from either.
+  #
+  # codeberg's asset delivery flaps rather than failing cleanly (celilo#733 saw
+  # a 30s read timeout on this exact path, and a 504 on one arch while the other
+  # returned 200), so retry instead of losing a publish to one bad minute.
+  #
+  # The .sha256 goes to a temp file rather than straight down a pipe so a failed
+  # fetch breaks the && chain as curl's own error. Piped into awk it would
+  # instead surface two steps later as "no properly formatted checksum lines
+  # found", which reads like a corrupt release rather than a 504. Observed.
+  #
+  # --http1.1 because codeberg repeatedly aborted mid-transfer with "HTTP/2
+  # stream was not closed cleanly: CANCEL (err 8)"; forcing 1.1 sidesteps it.
+  # `-C -` resumes the partial this run already wrote instead of restarting the
+  # 34MB from zero on each retry — the `rm -f` first is what keeps that safe,
+  # since the filename carries no version and a leftover partial from a previous
+  # pin would otherwise be resumed onto. Both observed while building this.
+  command: >-
+    set -eu &&
+    V=15.0.0 &&
+    D=ansible/roles/forgejo/files &&
+    BASE="https://codeberg.org/forgejo/forgejo/releases/download/v$V" &&
+    SUM="$(command -v sha256sum >/dev/null 2>&1 && echo sha256sum || echo 'shasum -a 256')" &&
+    mkdir -p "$D" &&
+    for arch in amd64 arm64; do
+    rm -f "$D/forgejo-linux-$arch.xz" &&
+    curl -fsSL --http1.1 -C - --retry 10 --retry-delay 15 --retry-all-errors --max-time 900
+    -o "$D/forgejo-linux-$arch.xz" "$BASE/forgejo-$V-linux-$arch.xz" &&
+    curl -fsSL --http1.1 --retry 10 --retry-delay 15 --retry-all-errors --max-time 120
+    -o "$D/.upstream-$arch.sha256" "$BASE/forgejo-$V-linux-$arch.xz.sha256" &&
+    awk -v n="forgejo-linux-$arch.xz" '{print $1 "  " n}'
+    "$D/.upstream-$arch.sha256" > "$D/forgejo-linux-$arch.xz.sha256" &&
+    rm -f "$D/.upstream-$arch.sha256" &&
+    ( cd "$D" && $SUM -c "forgejo-linux-$arch.xz.sha256" ) ;
+    done
+  artifacts:
+    - ansible/roles/forgejo/files/forgejo-linux-amd64.xz
+    - ansible/roles/forgejo/files/forgejo-linux-amd64.xz.sha256
+    - ansible/roles/forgejo/files/forgejo-linux-arm64.xz
+    - ansible/roles/forgejo/files/forgejo-linux-arm64.xz.sha256
+
 backup:
   schedule: manual
 

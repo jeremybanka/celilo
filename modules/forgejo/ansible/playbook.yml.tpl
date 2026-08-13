@@ -5,7 +5,6 @@
   gather_facts: true
 
   vars:
-    forgejo_version: "$self:forgejo_version"
     forgejo_fqdn: "$self:forgejo_fqdn"
     forgejo_admin_email: "$self:admin_email"
     forgejo_admin_username: "$self:admin_username"

@@ -2,8 +2,9 @@
 # Forgejo install + systemd unit. Phase 1.1 of openspec/specs/forgejo-runner/spec.md.
 #
 # Forgejo ships a single static binary per arch; no runtime
-# (Go embeds everything). We download it, drop a system user,
-# write app.ini, enable systemd, and Forgejo is up on port 3000.
+# (Go embeds everything). We install the copy bundled in this module
+# package, drop a system user, write app.ini, enable systemd, and
+# Forgejo is up on port 3000.
 
 - name: Update apt cache
   ansible.builtin.apt:
@@ -17,6 +18,7 @@
       - curl
       - git
       - sqlite3
+      - xz-utils  # expands the bundled forgejo binary (shipped .xz to keep the package small)
     state: present
 
 # Dedicated system user. Forgejo runs as this user; git data lives
@@ -63,73 +65,78 @@
     forgejo_arch: >-
       {{ {'x86_64': 'amd64', 'aarch64': 'arm64'}[ansible_architecture] | default('amd64') }}
 
-# Download the binary if not already present at the requested version.
-# `creates:` makes this idempotent — a re-deploy with the same version
-# is a no-op. Forgejo publishes SHA256SUM files alongside each release;
-# we verify the checksum before installing.
+# The binary ships INSIDE the module package — it is fetched once at publish
+# time by manifest.yml's `build:` step, not here. A redeploy therefore needs no
+# network access to codeberg.org (celilo#733: a codeberg asset-delivery outage
+# blocked `module unpause forgejo` on the box hosting this very repository).
+# The fetch moved to publish time because a publish happens with a human
+# watching and is trivially retryable; a deploy happens during an incident.
 #
-# Local filename matches the upstream release-asset name
-# (forgejo-X.Y.Z-linux-<arch>) because the .sha256 file's body
-# references that exact filename — `sha256sum -c` does literal name
-# matching, so renaming on download breaks verification.
-- name: Download Forgejo binary
-  ansible.builtin.get_url:
-    url: "https://codeberg.org/forgejo/forgejo/releases/download/v{{ forgejo_version }}/forgejo-{{ forgejo_version }}-linux-{{ forgejo_arch }}"
-    dest: "/opt/forgejo/forgejo-{{ forgejo_version }}-linux-{{ forgejo_arch }}"
+# `copy` is checksum-idempotent: a re-deploy of the same module version is a
+# no-op, so `forgejo_binary_installed.changed` means "a genuinely different
+# binary arrived" — which is what the stop/migrate/start gate below keys on.
+# The dest filename MUST stay the same as the bundled filename. The .sha256
+# body names the file it covers and `sha256sum -c` matches that name literally,
+# so renaming the archive on the way in breaks verification — the check fails
+# with "No such file or directory", not with a hash mismatch. The pre-bundling
+# code carried this same warning about renaming on download; it applies just as
+# much to renaming on copy.
+- name: Install bundled Forgejo binary
+  ansible.builtin.copy:
+    src: "forgejo-linux-{{ forgejo_arch }}.xz"
+    dest: "/opt/forgejo/forgejo-linux-{{ forgejo_arch }}.xz"
+    mode: "0640"
+    owner: root
+    group: forgejo
+  register: forgejo_binary_installed
+
+- name: Install bundled Forgejo checksum
+  ansible.builtin.copy:
+    src: "forgejo-linux-{{ forgejo_arch }}.xz.sha256"
+    dest: "/opt/forgejo/forgejo-linux-{{ forgejo_arch }}.xz.sha256"
+    mode: "0644"
+    owner: root
+    group: forgejo
+
+# Still verified on the target, not just at publish time — being local is not
+# being intact. The hash is upstream Forgejo's, shipped verbatim; only the
+# filename it labels was rewritten at build time, from the upstream asset name
+# to the bundled name this task installs under.
+#
+# Be precise about what this does and does not prove, because celilo#735 (the
+# interim fix this supersedes) argued the point and was right on its own terms:
+# checking an on-disk artifact against a checksum on the SAME disk is no defence
+# against anyone who can write there — they can replace both. What it catches is
+# corruption: a bad copy from the package to the target, or bit rot. The
+# ANTI-TAMPER guarantee comes from somewhere stronger — the .netapp's own signed
+# checksums.json covers these files and is verified at import, so the bundle
+# cannot be altered between publish and install without failing that signature.
+# Which is why the check is worth keeping here but is not what is holding the
+# line: it is the cheap corruption catch behind a real signature.
+- name: Verify bundled Forgejo binary checksum
+  ansible.builtin.shell:
+    cmd: "cd /opt/forgejo && sha256sum -c forgejo-linux-{{ forgejo_arch }}.xz.sha256"
+  changed_when: false  # verification is read-only
+
+# Decompress only when the archive actually changed, so routine same-version
+# re-deploys neither spend time on a 113MB expansion nor bounce the service.
+#
+# Expand to a temp path and rename: writing directly over /opt/forgejo/forgejo
+# while forgejo is running fails with ETXTBSY ("Text file busy"). A rename
+# swaps the directory entry and leaves the running process on its old inode,
+# which is what lets the stop/migrate/start sequence below stay orderly.
+- name: Decompress Forgejo binary
+  ansible.builtin.shell:
+    cmd: "cd /opt/forgejo && xz -dc forgejo-linux-{{ forgejo_arch }}.xz > forgejo.new && mv forgejo.new forgejo"
+  when: forgejo_binary_installed is changed
+  notify: Restart forgejo
+
+- name: Set Forgejo binary ownership
+  ansible.builtin.file:
+    path: /opt/forgejo/forgejo
     mode: "0750"
     owner: root
     group: forgejo
-    timeout: 120
-  register: forgejo_binary_download
-  notify: Restart forgejo
-
-# @psbanka - 2026-08: fetch and verify the checksum ONLY when we actually
-# downloaded the binary (celilo#733).
-#
-# Before this, both tasks ran unconditionally, so EVERY deploy — including a
-# no-op redeploy that installs nothing — required codeberg.org to be reachable.
-# `get_url` defaults to `force: no`, so an already-present binary is skipped
-# without touching the network; the .sha256 was then fetched anyway, and if it
-# was absent from disk that fetch was the only thing standing between us and a
-# successful deploy. A codeberg asset-delivery outage therefore made this module
-# undeployable while its binary was already installed and serving. That happened
-# in production: forgejo could not be unpaused during the greenwave → axon
-# migration, blocked on re-fetching 93 bytes to verify software that was running.
-#
-# Gating on `is changed` is also the correct security model, not merely the
-# convenient one. Verifying an on-disk binary against a checksum file on the SAME
-# disk proves nothing against anyone able to write there — they can replace both.
-# The verification has real value at exactly one moment: against a freshly
-# fetched vendor checksum, for bytes we just pulled over the network. That is
-# what this now does, and nothing is installed unverified: the binary is only
-# ever written by the task above, which triggers the check.
-#
-# celilo#733 tracks the stronger fix — bundling the binary in the module package
-# so a FRESH install needs no third-party host either. This change only removes
-# the dependency for a host that already has it.
-- name: Download Forgejo SHA256SUM
-  ansible.builtin.get_url:
-    url: "https://codeberg.org/forgejo/forgejo/releases/download/v{{ forgejo_version }}/forgejo-{{ forgejo_version }}-linux-{{ forgejo_arch }}.sha256"
-    dest: "/opt/forgejo/forgejo-{{ forgejo_version }}-linux-{{ forgejo_arch }}.sha256"
-    mode: "0644"
-    timeout: 30
-  when: forgejo_binary_download is changed
-
-- name: Verify Forgejo binary checksum
-  ansible.builtin.shell:
-    cmd: "cd /opt/forgejo && sha256sum -c forgejo-{{ forgejo_version }}-linux-{{ forgejo_arch }}.sha256"
-  changed_when: false  # verification is read-only
-  when: forgejo_binary_download is changed
-
-- name: Symlink active Forgejo binary
-  ansible.builtin.file:
-    src: "/opt/forgejo/forgejo-{{ forgejo_version }}-linux-{{ forgejo_arch }}"
-    dest: /opt/forgejo/forgejo
-    state: link
-    owner: root
-    group: forgejo
-  register: forgejo_binary_link
-  notify: Restart forgejo
 
 # Config file. Secrets land here, so mode 0640 (root + forgejo only).
 #
@@ -285,7 +292,7 @@
   ansible.builtin.systemd:
     name: forgejo
     state: stopped
-  when: forgejo_binary_link is changed
+  when: forgejo_binary_installed is changed
 
 - name: Run Forgejo DB migrations before starting the new binary (binary/version change only)
   ansible.builtin.command:
@@ -295,7 +302,7 @@
   environment:
     GITEA_WORK_DIR: /var/lib/forgejo
   changed_when: true
-  when: forgejo_binary_link is changed
+  when: forgejo_binary_installed is changed
 
 - name: Enable and start forgejo
   ansible.builtin.systemd:

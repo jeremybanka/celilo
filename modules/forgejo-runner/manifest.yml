@@ -137,7 +137,7 @@ variables:
       description: >-
         Pinned act_runner release to install (downloaded from
         code.forgejo.org/forgejo/runner releases). Bump the default once a
-        newer release is verified locally — same policy as forgejo_version.
+        newer release is verified locally.
       source: user
       default: "6.3.1"
 
