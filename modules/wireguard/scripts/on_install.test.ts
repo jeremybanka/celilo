@@ -183,3 +183,80 @@ describe('wireguard on_install', () => {
     expect(registered).toEqual([]);
   });
 });
+
+/**
+ * §9.2 — the ORDER, not merely that both happen.
+ *
+ * The firewall classifies every interface on its host, and one that no
+ * declaration accounts for is ALIEN. On a firewall celilo has already brought
+ * to a known-good state an alien interface is DISABLED — DROP rules and link
+ * down (design D5/D12). So creating `wg0` before declaring the network it
+ * serves opens a window in which the admin VPN is indistinguishable from an
+ * intruder's interface, and a converge firing in that window — a timer, the
+ * registry-poll CD, any unrelated module deploy — shuts the tunnel down.
+ *
+ * Asserting that both calls happened would pass with the old, broken ordering.
+ * Only the sequence proves the window is closed.
+ */
+describe('wireguard declares the network BEFORE it creates the interface (§9.2)', () => {
+  /** Every side effect in the order it occurred, so sequence is assertable. */
+  function recordingDeps() {
+    const sequence: string[] = [];
+    const applySystemConfig = (pairs: string[]) => {
+      sequence.push(`declare:${pairs.join(',')}`);
+    };
+    const run = ((cmd: string) => {
+      if (cmd.includes('wg genkey')) {
+        sequence.push('key');
+        return { ok: true, stdout: 'CELILO_KEY_PRESENT', stderr: '', exitCode: 0 };
+      }
+      if (cmd.includes('wg syncconf') || cmd.includes('wg-quick')) {
+        sequence.push('activate');
+        return { ok: true, stdout: 'CELILO_WG_SYNCED', stderr: '', exitCode: 0 };
+      }
+      sequence.push('write-body');
+      return { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '', exitCode: 0 };
+    }) as unknown as Parameters<typeof wireguardInstall>[0]['run'];
+    return { sequence, applySystemConfig, run };
+  }
+
+  test('the declaration precedes the interface coming up', async () => {
+    const { sequence, applySystemConfig, run } = recordingDeps();
+    const { firewall } = capableFirewall();
+
+    await wireguardInstall({ config, firewall, logger: silentLogger(), run, applySystemConfig });
+
+    const declaredAt = sequence.findIndex((s) => s.startsWith('declare:'));
+    const activatedAt = sequence.indexOf('activate');
+
+    expect(declaredAt).toBeGreaterThanOrEqual(0);
+    expect(activatedAt).toBeGreaterThanOrEqual(0);
+    // The whole property, in one comparison.
+    expect(declaredAt).toBeLessThan(activatedAt);
+  });
+
+  test('the declaration is the FIRST side effect, before any host command', async () => {
+    // Stronger than "before activation": nothing touches the box until the
+    // network is on record, so there is no window at all.
+    const { sequence, applySystemConfig, run } = recordingDeps();
+    const { firewall } = capableFirewall();
+
+    await wireguardInstall({ config, firewall, logger: silentLogger(), run, applySystemConfig });
+
+    expect(sequence[0]).toBe('declare:network.control-plane-vpn.subnet=10.255.255.0/24');
+  });
+
+  test('it declares the NETWORK, never the interface name', async () => {
+    // design D3: a module may create an interface, but only the firewall
+    // decides what it is for. A module that could name an interface directly
+    // could hand celilo an allow-list entry for any interface on the box.
+    const { sequence, applySystemConfig, run } = recordingDeps();
+    const { firewall } = capableFirewall();
+
+    await wireguardInstall({ config, firewall, logger: silentLogger(), run, applySystemConfig });
+
+    const declarations = sequence.filter((s) => s.startsWith('declare:'));
+    expect(declarations).toEqual(['declare:network.control-plane-vpn.subnet=10.255.255.0/24']);
+    expect(declarations.join()).not.toContain('wg0');
+  });
+});
