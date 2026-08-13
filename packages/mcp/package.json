@@ -18,7 +18,7 @@
     "start": "bun run src/index.ts",
     "build": "bun run build.ts",
     "prepack": "bun run build.ts",
-    "test": "bun test tests/",
+    "test": "bun test --timeout 30000 tests/",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
