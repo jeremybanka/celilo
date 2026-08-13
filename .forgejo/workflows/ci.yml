@@ -284,18 +284,30 @@ jobs:
       - name: Module scripts (typecheck + tests)
         run: mise exec -- bash scripts/check-modules.sh
 
-      # Release-graph gates (WORKSPACE_PACKAGE_GRAPH.md): fast, no Docker, on
-      # every PR. The sync test fails the instant a new @celilo/* package or dep
-      # edge drifts the build.ts install-closure literal from the derivation —
-      # the exact break that turned npm-consumer-smoke red for days, caught here
-      # in milliseconds instead of days later in an unrelated PR.
-      - name: Release-graph and toolchain gates
-        run: |
-          mise exec -- bun test \
-            packages/e2e/tests/workspace-graph.test.ts \
-            packages/e2e/tests/workflow-trigger-paths.test.ts \
-            packages/e2e/tests/published-packages-in-sync.test.ts \
-            packages/e2e/tests/consumer-load-isolation.test.ts \
-            packages/e2e/tests/root-biome-is-real.test.ts \
-            packages/e2e/tests/gates-cover-every-package.test.ts \
-            packages/e2e/tests/gates-cover-every-integration-suite.test.ts
+      # The release-graph and toolchain gates (WORKSPACE_PACKAGE_GRAPH.md) — the
+      # install-closure drift check, the workflow-trigger check, the two
+      # "does the gate look at everything" gates — used to be re-run here by
+      # name, in a step of their own. They are NOT gone: every one of them lives
+      # in `packages/e2e/tests/`, and `@celilo/e2e`'s own `test` script is
+      # `bun test tests/` — a DIRECTORY SWEEP, which the `Unit tests` step above
+      # already runs via `bun run test:unit`. So this step re-ran the same 54
+      # tests a second time and could not fail on anything the sweep had not
+      # already caught.
+      #
+      # Removed rather than kept as belt-and-braces, because the hand-written
+      # list was a liability with no upside. `bun test` exits 0 when a bogus path
+      # sits beside a valid one (exit 1 only when NO argument matches), so a
+      # renamed file would have left a silently shorter list here — the very
+      # failure `gates-cover-every-package` and `gates-cover-every-integration-
+      # suite` exist to prevent, sitting in the step that invoked them.
+      #
+      # Checked before deleting, not assumed:
+      #   - all seven are cwd-independent (six derive REPO_ROOT from
+      #     `import.meta.dir`; `workspace-graph` is a synthetic in-memory graph
+      #     that never touches disk), so the sweep's cwd of `packages/e2e`
+      #     changes nothing versus this step's repo root;
+      #   - none of them consult `CELILO_UNIT_ONLY`, so the sweep does not skip
+      #     them the way it skips tool-dependent integration tests;
+      #   - a planted failure in `workspace-graph.test.ts` turns the sweep RED
+      #     (verified), which is the property that made this step redundant
+      #     rather than merely duplicated.
