@@ -108,6 +108,20 @@ export const ResultMessageSchema = z.object({
   type: z.literal('result'),
   success: z.boolean(),
   exitCode: z.number(),
+  /**
+   * Fleet-level conditions the operator should know about, regardless of what
+   * they ran. Today that is exactly one thing: modules are paused
+   * (openspec/changes/module-pause-lifecycle, design D7).
+   *
+   * Attached to EVERY result, including commands unrelated to the paused
+   * modules, and that is the point — a pause switches off the alerting that
+   * would otherwise report those modules as down, so the only remaining defence
+   * is that the paused-ness is discovered incidentally, while doing something
+   * else. A warning the operator has to go looking for does not do that job.
+   *
+   * Optional so an older client parses a newer server's result unchanged.
+   */
+  warnings: z.array(z.string()).optional(),
 });
 export type ResultMessage = z.infer<typeof ResultMessageSchema>;
 

@@ -100,6 +100,22 @@ export const COMMANDS: CommandDef[] = [
     flags: [{ name: '--json', description: 'Emit a machine-readable lock snapshot for polling' }],
   },
   {
+    name: 'doctor',
+    description:
+      "Check everything a run needs (baked images, base images, lock, disk) — run's implicit preflight",
+    flags: [{ name: '--json', description: 'Emit the full report as JSON' }],
+  },
+  {
+    name: 'last',
+    description: "Show the most recent run's results dir and counts",
+    flags: [
+      {
+        name: '--json',
+        description: 'Emit {runId, resultsDir, total, passed, failed} for scripting',
+      },
+    ],
+  },
+  {
     name: 'release',
     description: 'Free a run-lock left by --keep/up (does not tear down)',
   },
@@ -140,5 +156,8 @@ export const RUN_FLAGS = [
 ];
 
 export const DOWN_FLAGS = ['--keep', '--all'];
+
+/** Read-only reporters whose only flag is `--json`. */
+export const JSON_FLAG_COMMANDS = ['status', 'doctor', 'last'];
 
 export const BUILD_INFRA_FLAGS = ['--save', '--skip-modules', '--published'];

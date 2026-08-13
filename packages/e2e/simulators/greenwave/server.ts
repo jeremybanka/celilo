@@ -12,6 +12,7 @@
 
 import {
   addPortMapping,
+  currentDevice,
   getDhcpPool,
   getPublicIp,
   isAuthenticated,
@@ -19,6 +20,7 @@ import {
   login,
   logout,
   setDhcpPool,
+  swapDevice,
 } from './state';
 import type { CgiResponse } from './types';
 
@@ -77,6 +79,39 @@ const server = Bun.serve({
 
   async fetch(req) {
     const url = new URL(req.url);
+
+    // --- POST /sim/swap-device — HARNESS CONTROL, not part of the CGI API ---
+    //
+    // Replaces the physical device this container impersonates, on a RUNNING
+    // network, modelling an ISP swapping the box on the wall. Namespaced under
+    // /sim/ and deliberately unauthenticated: it is not reachable from any
+    // module (nothing in modules/ knows this path exists) and the whole
+    // container is a simulator. Real firmware has no such endpoint, which is
+    // exactly why it cannot live under /cgi/.
+    if (url.pathname === '/sim/swap-device' && req.method === 'POST') {
+      const body = await req.text();
+      const params = parseUrlEncoded(body);
+      if (!params.vendorPrefix) {
+        return new Response('vendorPrefix is required', { status: 400 });
+      }
+      const result = swapDevice({
+        vendorPrefix: params.vendorPrefix,
+        username: params.username,
+        password: params.password,
+      });
+      return new Response(JSON.stringify({ ...result, device: currentDevice() }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    // --- GET /sim/device — what is currently being impersonated ---
+    if (url.pathname === '/sim/device' && req.method === 'GET') {
+      return new Response(JSON.stringify(currentDevice()), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
 
     // --- POST /cgi/cgi_action (login/logout) ---
     if (url.pathname === '/cgi/cgi_action' && req.method === 'POST') {

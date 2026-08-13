@@ -11,6 +11,8 @@
  *   cele2e version
  *   cele2e shell [container]
  *   cele2e status
+ *   cele2e doctor
+ *   cele2e last [--json]
  *   cele2e load
  *   cele2e scaffold <test-name>
  */
@@ -19,11 +21,13 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parse as parseYaml } from 'yaml';
+import { diagnose, formatHolderLine, formatReport } from '../doctor';
+import { readLastRun } from '../last-run';
 import {
   E2eBusyError,
+  type LockHolder,
   acquireRunLock,
   clearLock,
-  formatBusy,
   lockStatus,
   markKept,
 } from '../run-lock';
@@ -129,6 +133,19 @@ function discoverSuiteTests(suiteRoot: string): { name: string; file: string; gr
   return out;
 }
 
+/**
+ * Say out loud when we cleared this session's own kept stack. Silence would be
+ * worse than the old refusal: the operator asked for a kept stack, and it is
+ * gone now for a reason they should be able to read.
+ */
+function noteAutoRelease(holder: LockHolder | null): void {
+  if (!holder) return;
+  console.log(
+    `Auto-released your own kept stack (${holder.test}, held since ${holder.startedAt}) and continuing.`,
+  );
+  console.log('Use `cele2e run --reuse` instead if you meant to run against it.');
+}
+
 function runScript(script: string, args: string[], env?: Record<string, string>): never {
   const result = spawnSync(join(BIN_DIR, script), args, {
     stdio: 'inherit',
@@ -155,6 +172,8 @@ Commands:
   version           Show cele2e version
   shell [container] Shell into a running container (default: management)
   status            Show run-lock holder + network status (exit 3 if busy)
+  doctor            Check the environment a run needs (run's implicit preflight)
+  last              Show the most recent run's results dir + counts
   release           Free a run-lock left by --keep/up (does not tear down)
   load              Load cached Docker images from tarball
   scaffold <name>   Generate a new test file from template
@@ -179,6 +198,9 @@ Options for \`up\`:
 Options for \`down\`:
   --keep            Stop containers but preserve volumes
   --all             Also stop competing module containers
+
+Options for \`doctor\` / \`last\` / \`status\`:
+  --json            Machine-readable output
 
 Options for \`build-infra\`:
   --save            Save Docker images to tarball after build
@@ -341,7 +363,11 @@ switch (command) {
     // kept state (cleared by `cele2e down`/`release`) to stop a concurrent run
     // from wiping it.
     try {
-      acquireRunLock({ test: 'up', runId: process.env.CELE2E_RUN_ID ?? crypto.randomUUID() });
+      const outcome = acquireRunLock({
+        test: 'up',
+        runId: process.env.CELE2E_RUN_ID ?? crypto.randomUUID(),
+      });
+      noteAutoRelease(outcome.autoReleasedOwnKept);
       markKept();
     } catch (err) {
       if (err instanceof E2eBusyError) {
@@ -385,7 +411,19 @@ switch (command) {
     if (lock.free) {
       console.log('  free');
     } else if (lock.holder) {
-      console.log(`  BUSY — ${formatBusy(lock.holder)}`);
+      // Heartbeat age is always printed: a wedged holder keeps a live PID, so
+      // the only thing separating "slow" from "hung for 32 minutes" is how long
+      // ago it last beat — previously visible only by reading beatAt by hand.
+      console.log(`  BUSY — ${formatHolderLine(lock.holder)}`);
+      if (lock.suspect) {
+        console.log(
+          '  ⚠ SUSPECT: the process is alive but has stopped beating. It is probably wedged;',
+        );
+        console.log(`    inspect or kill pid ${lock.holder.pid}, then \`cele2e down\`.`);
+      }
+      if (lock.ownKept) {
+        console.log('  This is YOUR OWN kept stack — the next `cele2e run` auto-releases it.');
+      }
     }
     console.log('');
 
@@ -410,6 +448,48 @@ switch (command) {
     break;
   }
 
+  case 'doctor': {
+    // The single "is my environment sane?" answer. `run` calls the same
+    // diagnose() as its preflight, so what doctor reports is exactly what a run
+    // will refuse on — no second, drifting copy of the rules.
+    const report = diagnose({ pkgDir: PKG_DIR });
+    if (args.includes('--json')) {
+      console.log(JSON.stringify(report, null, 2));
+      process.exit(report.ok ? 0 : 1);
+    }
+    console.log('=== cele2e doctor ===');
+    for (const line of formatReport(report)) console.log(line);
+    console.log('');
+    console.log(
+      report.ok ? 'Environment looks runnable.' : 'Environment is NOT runnable — see fixes above.',
+    );
+    process.exit(report.ok ? 0 : 1);
+    break;
+  }
+
+  case 'last': {
+    // Which results directory was MINE? Inferring it from `ls -t results` returns
+    // the newest run, which after a refused start is somebody else's — a suite
+    // that never executed then reads as a clean pass.
+    const last = readLastRun();
+    if (args.includes('--json')) {
+      console.log(JSON.stringify(last));
+      process.exit(last ? 0 : 1);
+    }
+    if (!last) {
+      console.error('No cele2e run recorded yet.');
+      process.exit(1);
+    }
+    console.log(`runId:      ${last.runId}`);
+    console.log(`resultsDir: ${last.resultsDir}`);
+    console.log(`status:     ${last.status}`);
+    console.log(
+      `results:    ${last.passed} passed, ${last.failed} failed${last.skipped > 0 ? `, ${last.skipped} skipped (blocked by an earlier stage)` : ''} of ${last.total}`,
+    );
+    process.exit(0);
+    break;
+  }
+
   case 'load':
     runScript('e2e-load', args);
     break;
@@ -422,10 +502,11 @@ switch (command) {
     // build-infra mutates the shared Docker images — serialize against runs.
     // Released via the lock's exit handler (runBuild may process.exit on failure).
     try {
-      acquireRunLock({
+      const outcome = acquireRunLock({
         test: 'build-infra',
         runId: process.env.CELE2E_RUN_ID ?? crypto.randomUUID(),
       });
+      noteAutoRelease(outcome.autoReleasedOwnKept);
     } catch (err) {
       if (err instanceof E2eBusyError) {
         console.error(err.message);

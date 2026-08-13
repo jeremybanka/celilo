@@ -136,6 +136,38 @@ collide with public FQDNs).
 - `INSTALLED` - Module fully deployed and healthy
 - `ERROR` - Deployment failed
 - `UNINSTALLING` - Being removed
+- `PAUSED` - Deployed, but deliberately taken out of the control plane (see **Paused**)
+
+**Paused**
+: A module that is still deployed and still running, but that celilo has stopped
+  *driving*. A paused module receives no dispatched events and no timer-driven
+  hooks, its health checks do not run, and its alerts are suppressed. Its
+  configuration, secrets, IPAM/VMID allocation and zone placement are preserved
+  untouched, and `on_uninstall` is NOT run — a pause is not a partial uninstall.
+
+  Three things people reliably get wrong about it:
+
+  1. **Paused does not mean stopped.** The data plane keeps serving by default.
+     Capability consumption is deploy-time, so a consumer only has to stop
+     participating in the control plane for its provider to be replaced
+     underneath it. Pausing `caddy` to swap the *firewall* would otherwise take
+     every website down for no reason. `--stop-infra` is the opt-in that does
+     stop the container.
+  2. **Unpausing is a redeploy, not a flag flip.** That redeploy is the whole
+     mechanism: it re-resolves the module's capabilities against whatever
+     providers exist at that moment, which is how a consumer rebinds after its
+     provider was replaced, and how provider-local state (port forwards,
+     DHCP-handed-out DNS) is recreated from the consumers that own it. A failed
+     unpause leaves the module paused rather than live and mis-bound.
+  3. **A pause is a degraded state, not a neutral one.** Because it suppresses
+     the alerting that would report the module as down, `system doctor` fails on
+     ANY paused module whatever its age, and every management-API response
+     carries a warning while anything is paused.
+
+  Its reason for existing is that `module remove` refuses while an unpaused
+  module depends on the target's capabilities: pausing the consumers is what
+  makes replacing a capability provider possible. See
+  `openspec/changes/module-pause-lifecycle/`.
 
 **Module Import**
 : Process of adding module code to Celilo (via local directory, Git URL, or tarball).

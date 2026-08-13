@@ -194,6 +194,8 @@ export async function getCompletions(words: string[], current: number): Promise<
       'terraform-unlock',
       'types',
       'validate',
+      'pause',
+      'unpause',
     ];
     return filterSuggestions(subcommands, args[1] || '');
   }
@@ -437,6 +439,8 @@ export async function getCompletions(words: string[], current: number): Promise<
       'terraform-unlock',
       'verify',
       'audit', // deprecation alias for `verify`
+      'pause',
+      'unpause',
     ];
     if (moduleCommands.includes(args[1] || '')) {
       const db = getDb();

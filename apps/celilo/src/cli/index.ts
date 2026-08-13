@@ -77,6 +77,7 @@ import { handleModuleJournal } from './commands/module-journal';
 import { handleModuleList } from './commands/module-list';
 import { handleModuleLogs } from './commands/module-logs';
 import { handleModuleOperations } from './commands/module-operations';
+import { handleModulePause, handleModuleUnpause } from './commands/module-pause';
 import { handleModulePublish } from './commands/module-publish';
 import { handleModuleRemove } from './commands/module-remove';
 import { handleModuleSearch } from './commands/module-search';
@@ -578,6 +579,20 @@ Subcommands:
 
   remove <id>                          Remove a module and all its data
 
+  pause <id>                           Quiesce a module without uninstalling it (container keeps running)
+    Options:
+      --cascade                        Also pause every dependent module, consumers first
+      --stop-infra                     Also stop the module's container or service
+      --reason <text>                  Why the pause was taken, recorded on the module
+      --dry-run                        Print the ordered plan and change nothing
+      --yes                            Skip the cascade confirmation
+
+  unpause <id>                         Redeploy a paused module, rebinding it to current providers
+    Options:
+      --cascade                        Also unpause every dependent module, providers first
+      --dry-run                        Print the ordered plan and change nothing
+      --yes                            Skip the cascade confirmation
+
   verify <id>                          Verify module integrity (signature + checksums)
                                          (legacy alias: 'audit')
 
@@ -649,6 +664,12 @@ Examples:
   celilo module publish ./modules/*                # publish every module in a dir
   celilo module list
   celilo module remove homebridge
+
+  # Swap a capability provider (e.g. a replaced edge router):
+  celilo module pause --cascade greenwave --reason "ISP swapped the router"
+  celilo module remove greenwave
+  celilo module import axon && celilo module deploy axon
+  celilo module unpause --cascade axon
   celilo module verify homebridge
   celilo module config set homebridge hostname myhost
   celilo module config set homebridge container_ip "192.168.0.110/24"
@@ -1499,6 +1520,10 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return handleModuleHealth(parsed.args, parsed.flags);
       case 'operations':
         return handleModuleOperations(parsed.args, parsed.flags);
+      case 'pause':
+        return handleModulePause(parsed.args, parsed.flags);
+      case 'unpause':
+        return handleModuleUnpause(parsed.args, parsed.flags);
       case 'remove':
         return handleModuleRemove(parsed.args, parsed.flags);
       case 'update':

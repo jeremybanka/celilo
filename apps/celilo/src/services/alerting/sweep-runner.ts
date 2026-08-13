@@ -43,6 +43,8 @@ export interface SweepDeps {
   loadTopology(): SuppressionTopology;
   /** Modules currently inside a deploy window. */
   loadDeployWindowModules(): Set<string>;
+  /** Ids of modules currently PAUSED — a pause explains its own module's alerts. */
+  loadPausedModules(): Set<string>;
   /** Whether the monitor owning an alert may be suppressed at all. */
   isSuppressible(alert: Alert): boolean;
   /** Compose the per-alert notification context. Null when nothing can page. */
@@ -156,6 +158,7 @@ export async function runSweep(
   );
   const topology = deps.loadTopology();
   const deployWindows = deps.loadDeployWindowModules();
+  const paused = deps.loadPausedModules();
 
   for (const alert of live) {
     const suppressor = findSuppressor({
@@ -163,13 +166,20 @@ export async function runSweep(
       firingKeys,
       suppressible: deps.isSuppressible(alert),
       modulesInDeployWindow: deployWindows,
+      pausedModules: paused,
       topology,
     });
     const wasSuppressed = alert.state === 'suppressed';
     if (suppressor && !wasSuppressed) {
       markSuppressed(db, alert.id, {
         alertId: suppressor.kind === 'alert' ? suppressor.key : undefined,
-        windowId: suppressor.kind === 'deploy_window' ? suppressor.moduleId : undefined,
+        // A pause is recorded on the same column as a deploy window: both are
+        // "a module-scoped condition explains this", and the operator reads the
+        // module id either way.
+        windowId:
+          suppressor.kind === 'deploy_window' || suppressor.kind === 'paused'
+            ? suppressor.moduleId
+            : undefined,
       });
       report.suppressed++;
     } else if (!suppressor && wasSuppressed) {

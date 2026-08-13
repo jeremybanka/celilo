@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { extractFailureMessage } from '../src/extract-failure';
+import { extractFailureMessage, tallyStages } from '../src/extract-failure';
 
 describe('extractFailureMessage', () => {
   // Verbatim from e2e/results/.../technitium-pipeline/output.log — the run that
@@ -45,5 +45,44 @@ describe('extractFailureMessage', () => {
       'error: could not connect to docker',
     );
     expect(extractFailureMessage([], 7)).toBe('exit code 7');
+  });
+
+  describe('tallyStages', () => {
+    test('separates the real failure from the stages it blocked', () => {
+      // Same captured log as above: two (fail) lines, but only ONE defect. The
+      // second stage never ran — requireStage threw "Skipped:" the moment it
+      // saw stage 0 had died. Counting them together is how one bad fixture
+      // line in a 10-stage suite reports as "9 failed".
+      expect(tallyStages(stagedCascade)).toEqual({ failed: 1, skipped: 1 });
+    });
+
+    test('a suite where every later stage cascades reports one failure', () => {
+      const lines = ['(fail) suite > stage 0 [120001.06ms]', '  ^ this test timed out.'];
+      for (let i = 1; i <= 8; i++) {
+        lines.push(`(fail) suite > stage ${i} [0.05ms]`);
+        lines.push(`error: Skipped: stage ${i} — stage 0 failed`);
+      }
+      expect(tallyStages(lines)).toEqual({ failed: 1, skipped: 8 });
+    });
+
+    test('genuinely independent failures are all counted as failures', () => {
+      const lines = [
+        '(fail) suite > a [10.00ms]',
+        '  ^ expected 1 to be 2',
+        '(fail) suite > b [11.00ms]',
+        '  ^ expected 3 to be 4',
+      ];
+      expect(tallyStages(lines)).toEqual({ failed: 2, skipped: 0 });
+    });
+
+    test('a clean run tallies nothing', () => {
+      expect(tallyStages(['(pass) suite > a [10.00ms]'])).toEqual({ failed: 0, skipped: 0 });
+    });
+
+    test('survives ANSI colour', () => {
+      expect(
+        tallyStages(['\x1b[31m(fail)\x1b[0m suite > s [0.05ms]', '\x1b[2merror: Skipped: s — x']),
+      ).toEqual({ failed: 0, skipped: 1 });
+    });
   });
 });

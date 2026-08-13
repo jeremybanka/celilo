@@ -124,4 +124,43 @@ export function registerPrompts(server: McpServer): void {
         '3. Summarize: what is healthy, what is degraded or has unresolved capabilities, and the highest-priority follow-up. No changes — this is assessment only.',
       ]),
   );
+
+  server.registerPrompt(
+    'swap-a-capability-provider',
+    {
+      title: 'Swap a capability provider',
+      description:
+        'Replace the module providing a capability (e.g. a new edge router) without uninstalling its consumers.',
+      argsSchema: {
+        old: z
+          .string()
+          .optional()
+          .describe('Module id of the provider being replaced (e.g. greenwave)'),
+        new: z.string().optional().describe('Module id of the replacement provider (e.g. axon)'),
+      },
+    },
+    ({ old, new: replacement }): GetPromptResult =>
+      userText([
+        `Replace the capability provider ${old ?? '<old>'} with ${replacement ?? '<new>'} on the celilo fleet.`,
+        '',
+        'This is the deliberate substitute for a `module replace` command, which celilo does NOT have. Follow the steps in order — the ordering is the whole point, and skipping a step leaves consumers bound to a provider that is gone.',
+        '',
+        'Why the obvious approaches do not work, so you do not try them:',
+        '- `module remove <old>` on its own is REFUSED while any unpaused module depends on its capabilities, and `--force` does not reach that guard.',
+        '- Installing the replacement alongside does NOT take over. Provider selection is by row order, so the old provider keeps the role and the new one sits inert.',
+        '',
+        'Ground yourself first:',
+        '1. Read `celilo://live/capabilities` and `celilo://docs/core-modules` to see exactly which modules consume what the old provider offers. Consumers that declare it under `optional:` count too.',
+        '',
+        'Then, in this order:',
+        '2. `celilo_module_pause` on the old provider with `cascade: true` and a `reason`. Run it with `dry_run: true` FIRST and read the ordered plan back to the operator — it names every module that will be affected, consumers before providers. Pausing quiesces the control plane only; the containers keep running and keep serving, so this is not an outage.',
+        '3. `celilo_module_remove` the old provider. It now succeeds, because a paused module does not count as a dependent.',
+        '4. `celilo_module_import`, then configure, then `celilo_module_deploy` the replacement. Give it the config the old provider had (credentials, addresses) — that does NOT travel automatically.',
+        '5. `celilo_module_unpause` with `cascade: true` on the replacement. This REDEPLOYS each consumer, which is what rebinds it to the new provider and recreates provider-local state (port forwards, DHCP-handed-out DNS) from the consumers that own it. Providers come back before consumers.',
+        '',
+        'Verify by the real signal, never by a zero exit:',
+        '6. Confirm the state off the DEVICE or the endpoint — list the port forwards on the new router, dig the record, curl the service. A successful command is not evidence the forward exists.',
+        '7. Run `celilo_system_doctor`. It reports a FAILURE for any module still paused, so a clean doctor is how you know the cascade finished. If an unpause failed, that module stayed paused rather than going live mis-bound — fix the cause and re-run the same cascade, which completes only the outstanding work.',
+      ]),
+  );
 }

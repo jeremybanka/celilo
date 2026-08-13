@@ -2,8 +2,8 @@ import { execSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import type { CgiObject, CgiParam, PortMapping, Session } from './types';
 
-const VALID_USERNAME = process.env.ROUTER_USERNAME || 'admin';
-const VALID_PASSWORD = process.env.ROUTER_PASSWORD || 'admin';
+let validUsername = process.env.ROUTER_USERNAME || 'admin';
+let validPassword = process.env.ROUTER_PASSWORD || 'admin';
 const PUBLIC_IP = process.env.ROUTER_PUBLIC_IP || '203.0.113.100';
 
 // The network interface facing the ISP (isp-external network)
@@ -18,15 +18,68 @@ const EXTERNAL_INTERFACE = process.env.EXTERNAL_INTERFACE || 'eth1';
  * folds both into `X_AXON_`. Defaults to the GreenWave spelling so the existing
  * greenwave suite is byte-for-byte unaffected.
  */
-const VENDOR_PREFIX = process.env.ROUTER_VENDOR_PREFIX || 'X_GWS_';
-const PARAM_VIA = `${VENDOR_PREFIX}Via`;
+let vendorPrefix = process.env.ROUTER_VENDOR_PREFIX || 'X_GWS_';
 
 /**
  * The C4000XG named the interface selector after the chipset vendor rather than
  * the device vendor, so it does NOT follow the prefix. Axon firmware does.
  */
-const PARAM_INTERFACE =
-  VENDOR_PREFIX === 'X_GWS_' ? 'X_LANTIQ_COM_INTERFACE' : `${VENDOR_PREFIX}INTERFACE`;
+function paramVia(): string {
+  return `${vendorPrefix}Via`;
+}
+
+function paramInterface(): string {
+  return vendorPrefix === 'X_GWS_' ? 'X_LANTIQ_COM_INTERFACE' : `${vendorPrefix}INTERFACE`;
+}
+
+/**
+ * Replace the physical device this container is impersonating, WITHOUT
+ * restarting it — the way an ISP swaps the box on the wall while the line, the
+ * public IP and everything downstream stay put.
+ *
+ * `ROUTER_VENDOR_PREFIX` alone cannot model this: it is baked into the compose
+ * file at network-build time and read once at module load, so a mid-run swap
+ * was not expressible and the migration this whole change exists for could not
+ * be tested end to end.
+ *
+ * Three things change together, because all three are true of a real swap and
+ * each one matters to what is under test:
+ *
+ *  1. The vendor prefix, so a module written for the old device now speaks the
+ *     wrong TR-181 spelling.
+ *  2. The CREDENTIALS. This is why the fleet wedges in practice rather than
+ *     merely misbehaving: the old module cannot even authenticate, so it can
+ *     neither drive the new box nor tear its own state down.
+ *  3. Every port forward is GONE. A new device arrives empty. This is the
+ *     assertion that gives the migration test its teeth — the forwards must be
+ *     recreated by unpausing the consumers that own them, and a simulator that
+ *     kept its old table would let a completely broken unpause pass.
+ */
+export function swapDevice(options: {
+  vendorPrefix: string;
+  username?: string;
+  password?: string;
+}): { forwardsDiscarded: number } {
+  const forwardsDiscarded = portMappings.length;
+
+  vendorPrefix = options.vendorPrefix;
+  if (options.username !== undefined) validUsername = options.username;
+  if (options.password !== undefined) validPassword = options.password;
+
+  portMappings.length = 0;
+  nextIndex = 1;
+  // Sessions are per-device: a cookie minted by the old box is meaningless to
+  // the new one, so anything still holding one gets a 401 rather than silently
+  // continuing to work.
+  sessions.clear();
+
+  return { forwardsDiscarded };
+}
+
+/** What the simulator is currently impersonating — for assertions and debugging. */
+export function currentDevice(): { vendorPrefix: string; username: string } {
+  return { vendorPrefix, username: validUsername };
+}
 
 const sessions = new Map<string, Session>();
 const portMappings: PortMapping[] = [];
@@ -47,7 +100,7 @@ const dhcpPool: Record<string, string> = {
 };
 
 export function login(username: string, password: string): string | null {
-  if (username !== VALID_USERNAME || password !== VALID_PASSWORD) {
+  if (username !== validUsername || password !== validPassword) {
     return null;
   }
   const sessionId = `sim-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -91,7 +144,7 @@ export function addPortMapping(params: Record<string, string>): CgiObject[] {
     enable: params.Enable || '1',
     description: params.Description || '',
     protocol: params.Protocol || 'TCP',
-    via: params[PARAM_VIA] || 'UI',
+    via: params[paramVia()] || 'UI',
     remoteHost: params.RemoteHost || '',
   };
 
@@ -219,9 +272,9 @@ function mappingToParams(pm: PortMapping): CgiParam[] {
     { ParamName: 'Enable', ParamValue: pm.enable },
     { ParamName: 'Description', ParamValue: pm.description },
     { ParamName: 'Protocol', ParamValue: pm.protocol },
-    { ParamName: PARAM_VIA, ParamValue: pm.via },
+    { ParamName: paramVia(), ParamValue: pm.via },
     { ParamName: 'RemoteHost', ParamValue: pm.remoteHost },
-    { ParamName: PARAM_INTERFACE, ParamValue: 'wan' },
+    { ParamName: paramInterface(), ParamValue: 'wan' },
     { ParamName: 'AllInterfaces', ParamValue: '0' },
   ];
 }

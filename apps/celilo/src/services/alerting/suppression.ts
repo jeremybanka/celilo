@@ -106,12 +106,20 @@ export interface SuppressorLookup {
   suppressible: boolean;
   /** Modules currently inside a deploy window. */
   modulesInDeployWindow: ReadonlySet<string>;
+  /**
+   * Modules currently PAUSED. A pause is a deliberate quiescing, so its alerts
+   * are explained by the pause itself (openspec/changes/module-pause-lifecycle,
+   * task 2.3) — same mechanism as a deploy window, with the pause as the source
+   * instead of an ancestor alert.
+   */
+  pausedModules: ReadonlySet<string>;
   topology: SuppressionTopology;
 }
 
 export type Suppressor =
   | { kind: 'alert'; key: string }
-  | { kind: 'deploy_window'; moduleId: string };
+  | { kind: 'deploy_window'; moduleId: string }
+  | { kind: 'paused'; moduleId: string };
 
 /**
  * Find what is suppressing `key`, or null if it should be reported.
@@ -127,6 +135,15 @@ export function findSuppressor(lookup: SuppressorLookup): Suppressor | null {
   if (!lookup.suppressible) return null;
 
   const parsed = parseAlertKey(lookup.key);
+
+  // A pause is checked before a deploy window because it is the longer-lived
+  // and more consequential explanation: a paused module may also be inside a
+  // deploy window (unpause redeploys), and "paused" is the fact the operator
+  // needs to see. Attributed to the pause rather than suppressed anonymously —
+  // silently dropping the alert is what turns a pause into an invisible outage.
+  if (parsed?.source === 'module' && lookup.pausedModules.has(parsed.moduleId)) {
+    return { kind: 'paused', moduleId: parsed.moduleId };
+  }
 
   // A deploy is the same mechanism with a window as the source instead of an
   // ancestor alert — which is why deploy auto-silencing is not a second feature.

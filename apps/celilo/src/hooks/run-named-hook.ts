@@ -49,6 +49,13 @@ export interface RunNamedHookResult extends HookResult {
    * gracefully when a module has no `on_uninstall` defined.
    */
   notDefined?: boolean;
+  /**
+   * True when the hook was not run because the module is PAUSED. Reported as
+   * success rather than failure: the module is deliberately quiesced, and a
+   * failure here would be retried by the bus and then alerted on — paging the
+   * operator about the pause they took themselves.
+   */
+  skippedPaused?: boolean;
 }
 
 /**
@@ -79,6 +86,27 @@ export async function runNamedHook(
       outputs: {},
       error: `Module not found: ${moduleId}`,
       duration: Date.now() - startedAt,
+    };
+  }
+
+  // Quiescence for a paused module (openspec/changes/module-pause-lifecycle,
+  // tasks 2.1/2.2). This is the chokepoint every non-lifecycle invocation
+  // funnels through — bus dispatch, timer fan-out, aspect fan-out,
+  // public-web republish, the dns-provider backfill, and `module run-hook` —
+  // so guarding here covers the paths individually rather than each caller
+  // remembering to.
+  //
+  // The exemptions are decided from the hook NAME, not a caller-supplied flag
+  // (Rule 10.3): `on_install` is how unpause redeploys the module back to life,
+  // and `on_uninstall` is how a paused module is removed — which is the entire
+  // point of pausing it. Both must run while `state` is still PAUSED.
+  const LIFECYCLE_HOOKS: readonly HookName[] = ['on_install', 'on_uninstall'];
+  if (module.state === 'PAUSED' && !LIFECYCLE_HOOKS.includes(hookName)) {
+    return {
+      success: true,
+      outputs: {},
+      duration: Date.now() - startedAt,
+      skippedPaused: true,
     };
   }
 

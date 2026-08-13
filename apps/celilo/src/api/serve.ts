@@ -27,8 +27,10 @@ import {
 } from '@celilo/core';
 import { parseArguments } from '../cli/parser';
 import { getEventBusPath } from '../config/paths';
+import { getDb } from '../db/client';
 import { isAuthorized } from '../services/api-access';
 import { EVENT_TYPES } from '../services/bus-interview';
+import { describePausedModule, listPausedModules } from '../services/module-pause';
 import { type WireInterview, startRemoteResponder } from '../services/remote-responder';
 import {
   SessionWriter,
@@ -48,6 +50,38 @@ const ATTACH_POLL_MS = 250;
 
 function send(msg: ServerMessage): void {
   process.stdout.write(`${JSON.stringify(msg)}\n`);
+}
+
+/**
+ * The fleet-level warnings stamped onto every terminal result (design D7).
+ *
+ * Deliberately unconditional and deliberately on UNRELATED commands: a pause
+ * suppresses its module's alerting, so the paused-ness itself is the only
+ * remaining signal, and a forgotten pause is found incidentally rather than by
+ * someone choosing to look. One indexed query (`modules_state_idx`), so this
+ * stays cheap enough to run on every call.
+ *
+ * Never throws: a broken or missing DB must not turn a working command into a
+ * failure over a warning.
+ */
+function fleetWarnings(): string[] {
+  try {
+    const paused = listPausedModules(getDb());
+    if (paused.length === 0) return [];
+    return [
+      `${paused.length} module(s) PAUSED: ${paused.map((m) => describePausedModule(m)).join(', ')}. A paused module is quiesced and its alerts are suppressed. Unpause with "celilo module unpause <id>".`,
+    ];
+  } catch {
+    return [];
+  }
+}
+
+/** Terminal result, with the fleet warnings attached. */
+function resultMessage(success: boolean, exitCode: number): ServerMessage {
+  const warnings = fleetWarnings();
+  return warnings.length > 0
+    ? { type: 'result', success, exitCode, warnings }
+    : { type: 'result', success, exitCode };
 }
 
 function audit(principal: string, op: string, decision: string, exitCode?: number): void {
@@ -107,7 +141,7 @@ async function runCommand(argv: string[], forward: (msg: ServerMessage) => void)
 
   await Promise.all([pumpLines(child.stdout, forward), pumpLines(child.stderr, forward)]);
   const exitCode = await child.exited;
-  forward({ type: 'result', success: exitCode === 0, exitCode });
+  forward(resultMessage(exitCode === 0, exitCode));
   return exitCode;
 }
 
@@ -119,7 +153,7 @@ async function handleAttach(principal: string, sessionId: string): Promise<void>
   const record = readSession(sessionId);
   if (!record) {
     send({ type: 'error', error: `no such session: ${sessionId}` });
-    send({ type: 'result', success: false, exitCode: 1 });
+    send(resultMessage(false, 1));
     return;
   }
   if (record.principal !== principal) {
@@ -127,7 +161,7 @@ async function handleAttach(principal: string, sessionId: string): Promise<void>
       type: 'error',
       error: `permission denied: session ${sessionId} belongs to another principal`,
     });
-    send({ type: 'result', success: false, exitCode: EXIT_PERMISSION_DENIED });
+    send(resultMessage(false, EXIT_PERMISSION_DENIED));
     audit(principal, `attach:${sessionId}`, 'deny');
     return;
   }
@@ -167,7 +201,7 @@ function handleCancel(principal: string, sessionId: string): void {
   const record = readSession(sessionId);
   if (!record) {
     send({ type: 'error', error: `no such session: ${sessionId}` });
-    send({ type: 'result', success: false, exitCode: 1 });
+    send(resultMessage(false, 1));
     return;
   }
   if (record.principal !== principal) {
@@ -175,7 +209,7 @@ function handleCancel(principal: string, sessionId: string): void {
       type: 'error',
       error: `permission denied: session ${sessionId} belongs to another principal`,
     });
-    send({ type: 'result', success: false, exitCode: EXIT_PERMISSION_DENIED });
+    send(resultMessage(false, EXIT_PERMISSION_DENIED));
     audit(principal, `cancel:${sessionId}`, 'deny');
     return;
   }
@@ -185,7 +219,7 @@ function handleCancel(principal: string, sessionId: string): void {
     emittedBy: `api:${principal}`,
   });
   audit(principal, `cancel:${sessionId}`, 'allow');
-  send({ type: 'result', success: true, exitCode: 0 });
+  send(resultMessage(true, 0));
 }
 
 export async function apiServeMode(principal: string): Promise<void> {
@@ -251,7 +285,7 @@ export async function apiServeMode(principal: string): Promise<void> {
 
     if (!(await isAuthorized(principal, command, subcommand))) {
       send({ type: 'error', error: `permission denied: "${principal}" is not granted "${label}"` });
-      send({ type: 'result', success: false, exitCode: EXIT_PERMISSION_DENIED });
+      send(resultMessage(false, EXIT_PERMISSION_DENIED));
       audit(principal, label, 'deny');
       return;
     }

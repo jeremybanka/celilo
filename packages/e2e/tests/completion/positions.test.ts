@@ -59,8 +59,11 @@ describe('Subcommand / flag position (position 2)', () => {
     expect(completions).toEqual([]);
   });
 
-  test('status: no subcommand completions', () => {
-    expectNoCompletions(['cele2e', 'status']);
+  // status/doctor/last are read-only reporters whose one flag is --json. The
+  // registry always declared it for `status`; completion did not offer it, and
+  // this test encoded that gap rather than the intent.
+  test.each(['status', 'doctor', 'last'])('%s: offers --json at position 2', (command) => {
+    expect(getCompletions(['cele2e', command])).toEqual(['--json']);
   });
 
   test('load: no subcommand completions', () => {

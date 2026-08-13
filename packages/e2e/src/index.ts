@@ -102,3 +102,13 @@ export {
   SHARED_PROJECT_NAME,
   SHARED_NETWORKS,
 } from './docker-compose-generator';
+
+// Runtime router-device swap — the harness half of "the ISP replaced the box"
+// (openspec/changes/module-pause-lifecycle task 7.7).
+export {
+  ROUTER_DEVICES,
+  type RouterDevice,
+  type RouterSwapResult,
+  listRouterForwards,
+  swapRouterDevice,
+} from './router-swap';

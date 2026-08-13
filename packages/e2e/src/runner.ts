@@ -29,7 +29,9 @@ import {
   emitTestCompleted,
   emitTestStarted,
 } from './bus-events';
-import { extractFailureMessage, stripAnsi } from './extract-failure';
+import { diagnose, formatReport } from './doctor';
+import { type StageTally, extractFailureMessage, stripAnsi, tallyStages } from './extract-failure';
+import { writeLastRun } from './last-run';
 import { parseLine } from './parse-line';
 import { E2eBusyError, acquireRunLock, markKept } from './run-lock';
 import { SIMULATOR_IPS } from './simulator-ips';
@@ -200,6 +202,12 @@ interface TestResult {
   rawTail?: string;
   hadDebugPause?: boolean;
   projectName?: string;
+  /**
+   * Real stage failures vs stages a failing earlier stage blocked. Without the
+   * split, one bad fixture line in stage 1 of a 10-stage suite reports as "9
+   * failed" — nine counts of a defect that does not exist.
+   */
+  stages?: StageTally;
 }
 
 async function runTest(
@@ -399,10 +407,22 @@ async function runTest(
           projectName: capturedProjectName,
           error: extractFailureMessage(lines, code ?? 1),
           rawTail,
+          stages: tallyStages(lines),
         });
       }
     });
   });
+}
+
+/**
+ * " — 1 stage failed, 8 skipped (blocked by an earlier stage)". Rendered only
+ * when a cascade actually happened, so an ordinary single-stage failure stays
+ * as terse as it was.
+ */
+function stageSuffix(stages: StageTally | undefined): string {
+  if (!stages || stages.skipped === 0) return '';
+  const failed = `${stages.failed} stage${stages.failed === 1 ? '' : 's'} failed`;
+  return ` ${dim}— ${failed}, ${stages.skipped} skipped (blocked by an earlier stage)${reset}`;
 }
 
 // ─── Shared Infrastructure ───────────────────────────────────────────
@@ -475,11 +495,20 @@ async function main() {
   // docker mutation so a competing run can't wipe our shared infra mid-setup.
   const lockLabel = patterns.length ? patterns.join(',') : moduleDirs.length ? 'modules' : 'all';
   try {
-    acquireRunLock({
+    const outcome = acquireRunLock({
       test: lockLabel,
       runId: process.env.CELE2E_RUN_ID ?? ambientRunId,
       allowKept: flagReuse,
     });
+    if (outcome.autoReleasedOwnKept) {
+      const own = outcome.autoReleasedOwnKept;
+      console.log(
+        `${dim}Auto-released your own kept stack (${own.test}, held since ${own.startedAt}) and continuing.${reset}`,
+      );
+      console.log(
+        `${dim}Use \`cele2e run --reuse\` instead if you meant to run against it.${reset}`,
+      );
+    }
     // A --reuse run keeps using a kept stack that stays up afterwards — hold the
     // lock in kept state so it isn't freed out from under the reused network.
     if (flagReuse) markKept();
@@ -492,6 +521,25 @@ async function main() {
       process.exit(3);
     }
     throw err;
+  }
+
+  // Preflight the environment BEFORE touching Docker. Every check here failed
+  // silently once and surfaced later somewhere unrelated — a missing bake as an
+  // SSH error against a firewall IP, a pruned base image as a TLS timeout 16
+  // images into a build. Refusing now costs seconds; not refusing cost a full
+  // run plus a debugging cycle each time. Lock state is excluded: we already
+  // hold the lock, so checkRunLock would report ourselves as contention.
+  const health = diagnose({ pkgDir: PKG_DIR, skipLock: true });
+  if (!health.ok) {
+    console.error(
+      `\n${red}✗ cele2e preflight failed — not starting a run that cannot succeed.${reset}`,
+    );
+    for (const line of formatReport(health)) console.error(line);
+    console.error(`\n${dim}Full environment report: cele2e doctor${reset}\n`);
+    process.exit(1);
+  }
+  for (const c of health.checks) {
+    if (c.status === 'warn') console.log(`${dim}! ${c.name}: ${c.detail}${reset}`);
   }
 
   let testFiles: string[] = [];
@@ -656,6 +704,22 @@ async function main() {
   if (!process.env.CELE2E_RUN_ID) {
     console.log(`${dim}runId: ${runId}${reset}`);
   }
+  // Print the results dir HERE, not only at the end: a run that dies mid-way
+  // still wrote logs there, and `ls -t results | head -1` is not a safe way to
+  // find them — after a refused start it returns the PREVIOUS run's numbers,
+  // which look exactly like a clean pass. `cele2e last` reads the same record.
+  console.log(`${dim}results:  ${resultsDir}${reset}`);
+  writeLastRun({
+    runId,
+    resultsDir,
+    startedAt: new Date(suiteStart).toISOString(),
+    status: 'running',
+    total: testFiles.length,
+    passed: 0,
+    failed: 0,
+    skipped: 0,
+    durationMs: 0,
+  });
   emitRunStarted({
     runId,
     scenario: testFiles.length > 1 ? 'multi-test' : 'single-test',
@@ -784,7 +848,7 @@ async function main() {
       console.log(`  ${red}  └─ ${result.error}${reset}`);
       failed++;
     } else {
-      console.log(`  ${red}✗ failed (${result.duration}s)${reset}`);
+      console.log(`  ${red}✗ failed (${result.duration}s)${reset}${stageSuffix(result.stages)}`);
       if (result.error) {
         console.log(`  ${red}  └─ ${result.error}${reset}`);
       }
@@ -817,18 +881,28 @@ async function main() {
 
   const suiteDuration = Math.floor((Date.now() - suiteStart) / 1000);
 
+  // Stages a failing earlier stage blocked are reported separately from real
+  // failures. Counting them together turns one bad fixture line into "9 failed"
+  // and buries the single defect that actually exists.
+  const stageSkipped = results.reduce((sum, r) => sum + (r.stages?.skipped ?? 0), 0);
+
   console.log();
   console.log(`${bold}╔══════════════════════════════════════════════════════════════${reset}`);
   console.log(
     `${bold}║  Results: ${green}${passed} passed${reset}${bold}, ${red}${failed} failed${reset}${bold} — ${formatDuration(suiteDuration)} total${reset}`,
   );
+  if (stageSkipped > 0) {
+    console.log(
+      `${bold}║${reset}  ${dim}${stageSkipped} stage(s) skipped — blocked by an earlier stage, not separate defects${reset}`,
+    );
+  }
   console.log(`${bold}╠══════════════════════════════════════════════════════════════${reset}`);
 
   for (const r of results) {
     const icon = r.status === 'pass' ? '✓' : '✗';
     const color = r.status === 'pass' ? green : red;
     console.log(
-      `${bold}║${reset}  ${color}${icon}${reset} ${r.name.padEnd(28)} ${dim}${(`${r.duration}s`).padStart(6)}${reset}`,
+      `${bold}║${reset}  ${color}${icon}${reset} ${r.name.padEnd(28)} ${dim}${(`${r.duration}s`).padStart(6)}${reset}${stageSuffix(r.stages)}`,
     );
     if (r.error) {
       console.log(`${bold}║${reset}    ${red}└─ ${r.error}${reset}`);
@@ -838,15 +912,35 @@ async function main() {
   console.log(`${bold}╚══════════════════════════════════════════════════════════════${reset}`);
   console.log();
   console.log(`${dim}Full logs: ${resultsDir}${reset}`);
+  console.log(`${dim}Machine-readable: cele2e last --json${reset}`);
 
   writeFileSync(
     join(resultsDir, 'summary.json'),
     JSON.stringify(
-      { timestamp, total: testFiles.length, passed, failed, duration: suiteDuration },
+      {
+        timestamp,
+        total: testFiles.length,
+        passed,
+        failed,
+        stageSkipped,
+        duration: suiteDuration,
+      },
       null,
       2,
     ),
   );
+
+  writeLastRun({
+    runId,
+    resultsDir,
+    startedAt: new Date(suiteStart).toISOString(),
+    status: failed > 0 ? 'failed' : 'completed',
+    total: testFiles.length,
+    passed,
+    failed,
+    skipped: stageSkipped,
+    durationMs: suiteDuration * 1000,
+  });
 
   const gitignore = join(testDir, '.gitignore');
   const content = existsSync(gitignore) ? readFileSync(gitignore, 'utf-8') : '';

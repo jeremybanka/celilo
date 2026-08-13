@@ -35,13 +35,34 @@ Run all three from the **repo root** — every one covers the WHOLE repo, not ju
 the app you happen to be in (celilo#582: they used to cover two app directories,
 and `packages/*` + `modules/*/scripts` drifted for months unseen):
 
-1. **Tests** — `bun test`, 100% pass
+1. **Tests** — `bun run test`, 100% pass
 2. **Linting** — `bunx biome check .`, zero errors
 3. **Type checking** — `bun run check:typecheck` (every project with a tsconfig)
    **and** `bun run check:modules` (every `modules/<id>/scripts`), both zero
 
+**⚠️ `bun run test`, NEVER a bare `bun test` at the repo root.** They are
+different commands and only the first is the gate. `bun run test` is the
+package.json script — `bun run --filter '@celilo/*' test && bun test ./scripts/`
+— which runs each workspace package's own suite **with that package's cwd**.
+
+A bare `bun test` from the repo root instead does unscoped discovery of every
+`*.test.ts` in the tree, with the wrong cwd, and it is wrong in two ways that
+both look like something else:
+
+- **It reports hundreds of failures that are not real.** Helpers that resolve
+  paths relative to the cwd (e.g. `setupTestDatabase` → the drizzle migrations
+  folder) miss, throw before assigning `db`, and each suite then fails AGAIN in
+  its own `afterEach` on `db.$client`. Measured: 668 failures across 533 files,
+  every one an artifact of the invocation. Nothing in the output points at the
+  cause, and it reads exactly like "my change broke the world".
+- **It runs the Docker e2e suites WITHOUT taking the cele2e run-lock.**
+  `e2e/tests/**` and `modules/*/e2e/**` match the discovery glob, so a stray
+  `bun test` starts spinning up networks that can collide with a real `cele2e
+  run` and leaves orphaned `celilo-e2e-*` containers behind. Clean up with
+  `cele2e down` if this happens.
+
 **Local gates vs CI.** Every PR runs the full suite in CI (the Forgejo `ci.yml`
-validate workflow), so **do not block locally on the full `bun test`** — it's
+validate workflow), so **do not block locally on the full `bun run test`** — it's
 several minutes and CI re-runs it anyway. Before opening a PR run the fast gates
 (`bunx biome check .` + `bun run check:typecheck`, already in the pre-commit
 hook) plus the test files **directly affected**, then push. This does NOT relax
@@ -355,12 +376,15 @@ try {
 - Update output periodically so animation moves
 - Call `stop(true)` on success, `stop(false)` on error
 
-**Testing:**
-- Unit tests: `bun test` (from apps/celilo directory)
+**Testing:** (these are the per-app commands — the repo-root GATE is
+`bun run test`, and a bare `bun test` at the ROOT is not it; see "Validation
+gates" above)
+- Unit tests: `bun test` (from apps/celilo directory — correct HERE, because the
+  cwd is what makes it work)
 - Fast integration tests: `bun run test:integration` (from apps/celilo directory)
 - Slow integration tests: `bun run test:integration-slow` (includes Caddy build, 3-5 minutes)
 - Completion tests: `bun run test:completion` (from apps/celilo directory) - validates tab completion coverage
-- Before committing: Always run `bun test && bun run test:integration` (see Rule 7.4 and Rule 9.4)
+- Before committing: Always run `bun test && bun run test:integration` **from apps/celilo** (see Rule 7.4 and Rule 9.4)
 - Before major releases: Run `bun run test:integration-slow` for full coverage
 - E2E tests: drive directly with `cele2e run <test-name>` (requires Docker, ~5 min). **Full operator guide in `docs/RUNNING_CELE2E_TESTS.md` — read that before running anything.** Run it in the foreground, or use `Bash` with `run_in_background: true` for a long suite so you keep working (the harness notifies you on completion). Add `--notify` for a desktop banner when it finishes. (The old `cele2e-run.sh` wrapper is gone — it existed only to dodge a harness OOM bug that was retracted 2026-05-23; direct invocation is the path now.)
   - **Full regression (every test):** `cele2e run --all` runs every module suite + the top-level `e2e/tests/` in one invocation (`cele2e list` enumerates them first; `--all-modules` is modules-only). The whole 24-test suite is ~45-60 min. Use this after a cross-cutting change; use a single named test for targeted iteration.
@@ -368,6 +392,11 @@ try {
   - Do NOT need to run on every commit (slow, requires Docker)
   - Test timeouts must stay at 5 minutes (300_000ms) or less per test. Do NOT increase global timeouts.
   - **Concurrency is enforced — poll, don't collide.** cele2e holds a machine-global run-lock (`~/.cache/celilo-e2e/run.lock`) for the duration of a `run`/`build-infra`/`up`. A second invocation while one is active **fails fast with exit 3** naming the holder (session/test/age). Before firing, and to poll a busy machine, run `cele2e status` (human) or `cele2e status --json` (exit 0 = free, 3 = busy + `{free, holder}`); when busy, wait and re-poll rather than forcing. A crashed holder's lock self-heals (PID-liveness on the same host). This is what stops concurrent Claude sessions from clobbering each other's containers.
+    - `status` prints the holder's **heartbeat age** and flags a live-PID-but-silent holder as `SUSPECT` — the wedged-build case PID-liveness cannot see. It is surfaced, never auto-reclaimed; killing someone's build is the operator's call.
+    - Your **own** session's `kept` lock no longer blocks you: the next `run` auto-releases it with a notice. Another session's still refuses.
+  - **`cele2e doctor` answers "is my environment sane?"** — lock + heartbeat age, the baked management images (present AND still running `/startup.sh`), base images the next build must fetch, `celilo-e2e-*` debris, reclaimable disk. `run` calls it as an implicit preflight and refuses **before** starting rather than failing 30 seconds in with a cascading, unrelated-looking error. When a run refuses, read the named fix; don't re-diagnose it as a product bug.
+  - **`cele2e last --json` tells you which results directory was yours** (`{runId, resultsDir, total, passed, failed, skipped}`), and every run prints `results:` at start and end. **Never** infer it from `ls -t e2e/results | head -1` — when a run refuses to start, that returns the PREVIOUS run's numbers, which look exactly like a clean pass for a suite that never executed.
+  - **A staged suite's summary separates real failures from cascade-skips** (`1 failed, 8 skipped (blocked by an earlier stage)`). A `requireStage` cascade means one defect, not N — read the FIRST failure.
   - **Decide whether `cele2e build-infra` is needed before each run.** Given what's changed since the last build, decide whether to rebuild — reference the build-infra trigger list earlier in this file (search for "Changes that require `cele2e build-infra`"). Default to **rebuild-required** if uncertain — a wasted ~30s rebuild is cheaper than a misleading test failure or a wedged simulator (running a test against stale images is the classic trap). `cele2e build-infra && cele2e run <test>` chains fine (build-infra fails loudly and short-circuits the run).
   - **When a run finishes, report it.** Read the structured payload from `celilo events tail --limit 5 | sed 's/\x1b\[[0-9;]*m//g' | grep -A 8 "e2e.run.completed.<runid>"` (total/passed/failed/durationMs; the `sed` strips ANSI before it lands in context), and end your turn with user-facing text naming pass/fail counts and the next step. The runner also prints a `Full logs:` line pointing at `results/<timestamp>/`.
   - For diagnostics, run with `--keep` to keep the network up. The run-lock is held in a **`kept` state** afterwards, so a subsequent `cele2e run` refuses (exit 3, "held by a kept stack") rather than wiping your network — clear it with `cele2e release` (lock only) or `cele2e down` (tear down + release) when done. Iterate against the kept stack with `cele2e run --reuse`.
@@ -383,6 +412,71 @@ try {
     5. **Captured stdout strips trailing whitespace**: `dockerExec`'s `run()` strips trailing newlines from stdout. If you `cat` a file that ends with `\n` and re-encode the bytes in JS, you lose 1 byte. For binary-sensitive copies (SSH keys, certs), encode INSIDE the source container (`base64 -w 0 < /tmp/file`) so the captured payload is whitespace-tolerant.
     6. **Only re-fire when you have STRONG signal.** The SOCKS proxy from the run remains listening on `127.0.0.1:<port>` (find it with `docker ps | grep socks`), so you can attach Playwright to the same vantage the test used.
   - Failure investigation: the runner's `Full logs:` line points at `results/<timestamp>/` (per-test `output.log`); `tail -30` those (never `cat`).
+  - **⚠️ Foot-guns that present as code bugs. Every one below was hit while
+    landing `module-pause` (celilo#695); each cost a ~2-6 min run, and several
+    were initially diagnosed as product defects. Read before iterating.**
+
+    1. **`cele2e down` deletes the ssh-keys volume — you MUST `build-infra`
+       before the next run.** Skip it and EVERY stage fails, starting with
+       `machine add <ip>` → *"Cannot connect to root@… with provided SSH key"*.
+       That reads like a network or firewall bug and is neither. Safe sequence
+       is always `down && build-infra && run`.
+    2. **NEVER `docker image prune`/`system prune` to relieve Docker pressure.**
+       It removes the cached BASE images (`ubuntu:22.04`), so the next build
+       re-pulls from Docker Hub and can die on
+       `TLS handshake timeout … registry-1.docker.io` — and you pay a full
+       27-image rebuild on top. To clear celilo containers use the by-name form
+       already documented below (`docker ps -aq --filter name=celilo-e2e | xargs
+       -r docker rm -f`). If you have already pruned: `docker pull ubuntu:22.04`
+       before rebuilding.
+    3. **A `--keep`'d stack blocks your NEXT run with exit 3, and the failure is
+       easy to misread as a result.** `cele2e run` refuses with *"holds a kept
+       stack"*. The trap is what you do next: if you read pass/fail out of
+       `ls -t e2e/results | head -1`, you get the PREVIOUS run's numbers, which
+       look exactly like a clean pass for a suite that never executed. Always
+       confirm the run actually ran (check `exit=`, or read the
+       `e2e.run.completed` payload and match its `runId`). Release with
+       `cele2e release` (lock only) or `cele2e down` (teardown + release).
+    4. **Iterating against a keep'd stack: probing MUTATES it.** Pausing or
+       redeploying an infrastructure provider (firewall, DNS) in sequences the
+       test never performs can leave the stack unable to resolve anything, after
+       which every further observation is worthless. Fine for isolating a
+       hypothesis; the moment you have it, re-run clean. Do not report findings
+       from a stack you have hand-mutated.
+
+  - **⚠️ Writing a new e2e fixture — get the setup right in ONE run, not six.**
+    Deploy prerequisites fail **one field per run**, ~90s each, and each error
+    names only the field it stopped on. Before the first run:
+
+    1. **Copy the whole known-good config from the module's existing e2e test**
+       (`modules/<m>/e2e/*.test.ts`) rather than discovering fields
+       incrementally. Every `required: true` config value AND secret must be set
+       — none can be answered without a TTY, and the error
+       (*"No responder is listening and stdin isn't a TTY"*) looks like an
+       interview-plumbing bug rather than a missing fixture value.
+    2. **A module declaring a base-module aspect needs
+       `module import <path> --accept-aspects`** — its approval interview is
+       likewise unanswerable headlessly.
+    3. **EARMARK every machine.** Placement is first-fit by zone, so a module
+       whose `requires.system` merely *permits* a zone can take the box you
+       intended for something else — `technitium` claimed caddy's dmz machine,
+       and caddy then failed with *"No suitable infrastructure in zone 'dmz'"*,
+       which reads as a topology bug. `machine add <ip> --ssh-user root
+       --earmark <module>`.
+    4. **Stage your suite, and expect a stage-1 fixture error to report as N
+       failures.** With `requireStage`, one bad setup line fails every stage
+       after it; the counts overstate the problem. Read the FIRST failure only —
+       the rest are usually 0.1-0.5ms skips.
+
+  - **⚠️ Asserting on CLI output — it is clack-formatted.** Every line carries a
+    `│  ` prefix and ANSI colour, so `line.startsWith('<module> ')` silently
+    matches nothing and you get a "module not listed" that looks like a real
+    absence. Strip `\x1b[…m` and leading `[\s│|]+` first. Related: plan/summary
+    output repeats the subject in its HEADER, so a raw
+    `stdout.indexOf('a') < stdout.indexOf('b')` ordering assertion compares the
+    header against the list and is meaningless — parse the numbered lines.
+    Prefer `--json` where a command offers it.
+
   - **Running cele2e locally on macOS (two env rules — both operational, not code):**
     1. **Run from under `~`, never `/tmp` or `/private/tmp`.** Docker Desktop only bind-mounts shared host paths; `/private/tmp` is not shared by default, so a worktree there gets *empty* bind-mounts — Knot fails to load `/config/knot.conf` ("file error") → DNS never converges → build-infra dies. A worktree/checkout under `~/hobby/...` works. (Or add `/private/tmp` in Docker Desktop → Settings → Resources → File Sharing.)
     2. **Start from clean Docker state on a fresh checkout / after a crash.** The shared infra is a *global* compose project (`celilo-e2e-shared`), independent of which checkout started it. cele2e's start-of-run cleanup now removes **all** `celilo-e2e-*` containers/networks/volumes by name prefix (#212), so a botched-mount orphan from a crashed or different-path run self-heals on the next run. If you ever need to nuke by hand: `docker ps -aq --filter name=celilo-e2e | xargs -r docker rm -f; docker network ls --format '{{.Name}}' | grep '^celilo-e2e' | xargs -r docker network rm; docker volume prune -f`.

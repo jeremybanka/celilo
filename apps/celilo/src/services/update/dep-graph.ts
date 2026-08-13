@@ -45,15 +45,36 @@ export interface ModuleGraph {
   reverseEdges: Map<ModuleId, Set<ModuleId>>;
 }
 
-/** Internal: build an index of capability name → providing module id. */
-function indexProviders(modules: ModuleNode[]): Map<string, ModuleId> {
-  const index = new Map<string, ModuleId>();
+/**
+ * Internal: index capability name → EVERY module providing it.
+ *
+ * This used to keep only the first provider, on the reasoning that "one edge per
+ * capability is enough for graph-walking". It is not, and the discrepancy is
+ * not theoretical: `firewall` is provided by BOTH `iptables` and `greenwave`,
+ * and `capability-loader.ts` resolves a consumer's `requires: firewall` through
+ * `buildFirewallChain()`, which wires a chain across ALL providers — the edge
+ * device that owns egress plus the downstream layers. So a consumer genuinely
+ * depends on every one of them.
+ *
+ * With first-wins, whichever provider happened to be inserted first absorbed the
+ * edge and the others became invisible to the graph. `module pause --cascade
+ * greenwave` therefore omitted `caddy` entirely, even though caddy requires
+ * `firewall` and greenwave provides it — so the operator paused an incomplete
+ * set and `module remove` then refused, because the remove guard reads the
+ * capabilities table (all providers) and disagreed. That disagreement is exactly
+ * what openspec/changes/module-pause-lifecycle design D3 forbids.
+ *
+ * Keeping all providers makes the graph agree with how capabilities actually
+ * resolve. For `topologicalOrder` it means a consumer sorts after every provider
+ * of what it consumes, which is strictly more correct for `system update`.
+ */
+function indexProviders(modules: ModuleNode[]): Map<string, ModuleId[]> {
+  const index = new Map<string, ModuleId[]>();
   for (const m of modules) {
     for (const cap of m.provides) {
-      // First provider wins. The capability-loader's chain logic handles
-      // multi-provider scenarios at deploy time; for graph-walking
-      // purposes one edge per capability is enough.
-      if (!index.has(cap)) index.set(cap, m.id);
+      const existing = index.get(cap);
+      if (existing) existing.push(m.id);
+      else index.set(cap, [m.id]);
     }
   }
   return index;
@@ -82,16 +103,17 @@ export function buildModuleGraph(manifests: ModuleManifest[]): ModuleGraph {
     reverseEdges.set(node.id, reverseEdges.get(node.id) ?? new Set());
 
     for (const cap of node.consumes) {
-      const providerId = providerIndex.get(cap);
-      // Skip self-edges (a module that consumes its own capability —
-      // unusual but legal) and missing providers (deploy preflight
-      // handles those; graph just routes around them).
-      if (!providerId || providerId === node.id) continue;
+      for (const providerId of providerIndex.get(cap) ?? []) {
+        // Skip self-edges (a module that consumes its own capability —
+        // unusual but legal) and missing providers (deploy preflight
+        // handles those; graph just routes around them).
+        if (providerId === node.id) continue;
 
-      edges.get(node.id)?.add(providerId);
-      const rev = reverseEdges.get(providerId) ?? new Set();
-      rev.add(node.id);
-      reverseEdges.set(providerId, rev);
+        edges.get(node.id)?.add(providerId);
+        const rev = reverseEdges.get(providerId) ?? new Set();
+        rev.add(node.id);
+        reverseEdges.set(providerId, rev);
+      }
     }
   }
 

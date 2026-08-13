@@ -35,6 +35,7 @@ const TOPOLOGY: SuppressionTopology = {
 const noSuppression = {
   suppressible: true,
   modulesInDeployWindow: new Set<string>(),
+  pausedModules: new Set<string>(),
   topology: TOPOLOGY,
 };
 
@@ -185,6 +186,7 @@ describe('findSuppressor — guards', () => {
         firingKeys,
         suppressible: false,
         modulesInDeployWindow: new Set(),
+        pausedModules: new Set(),
         topology: TOPOLOGY,
       }),
     ).toBeNull();
@@ -197,6 +199,7 @@ describe('findSuppressor — guards', () => {
         firingKeys: new Set(),
         suppressible: true,
         modulesInDeployWindow: new Set(['forgejo']),
+        pausedModules: new Set(),
         topology: TOPOLOGY,
       }),
     ).toEqual({ kind: 'deploy_window', moduleId: 'forgejo' });
@@ -209,6 +212,7 @@ describe('findSuppressor — guards', () => {
         firingKeys: new Set(),
         suppressible: true,
         modulesInDeployWindow: new Set(['forgejo']),
+        pausedModules: new Set(),
         topology: TOPOLOGY,
       }),
     ).toBeNull();
@@ -221,6 +225,7 @@ describe('findSuppressor — guards', () => {
         firingKeys: new Set([machineAlertKey('iot')]),
         suppressible: true,
         modulesInDeployWindow: new Set(['homebridge']),
+        pausedModules: new Set(),
         topology: TOPOLOGY,
       }),
     ).toEqual({ kind: 'deploy_window', moduleId: 'homebridge' });

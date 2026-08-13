@@ -204,11 +204,47 @@ jobs:
           bun run publish --yes --allow-stale
           bunx changeset tag
 
+      # Decide which version the FLEET gets — .deb, apt upload, release tag —
+      # and refuse to ship one that cannot be installed.
+      #
+      # This MUST run after the publish step, because what the publish step put
+      # on npm is the whole answer. The version step above runs FIRST and
+      # rewrites apps/celilo/package.json, so the publish ships the BUMPED
+      # versions; a run that both versions and publishes therefore puts 0.22.0
+      # on npm. The old code pinned main's 0.21.0 at Detect-release-state time
+      # and delivered that — .deb 1:0.21.0, tag v0.21.0 carrying 0.22.0's
+      # release notes, the fleet one release behind on every such run, and the
+      # run green throughout (celilo#681, release run 2360).
+      #
+      # Do NOT "simplify" this back to re-reading package.json unconditionally.
+      # On a run that opens the version PR but publishes nothing, the tree holds
+      # a version that exists only on the unmerged changeset-release branch;
+      # delivering it built a .deb for 0.16.2 while npm had 0.16.1, whose
+      # postinst `bun add @celilo/cli@0.16.2` could not resolve. Both mistakes
+      # ship green. The invariant is neither "pre-bump" nor "post-bump": it is
+      # that the delivered version RESOLVES ON NPM when the postinst runs.
+      #
+      # should_publish is passed rather than steps.<publish>.outcome because it
+      # is the same expression that gates the publish step — one source of truth
+      # for "did we publish", not a second one that can disagree.
+      #
+      # The script also carries the recurrence gate (it fails the run if the
+      # version is absent from npm, or disagrees with the CHANGELOG entry the
+      # release body is generated from) and is unit-tested in
+      # scripts/delivery-version.test.ts. Inline YAML nobody can run is a large
+      # part of why every bug this file documents was never watched to fail.
+      - name: Resolve delivery version
+        id: delivery
+        env:
+          CELILO_MAIN_VERSION: ${{ steps.changesets.outputs.main_version }}
+          CELILO_PUBLISHED: ${{ steps.changesets.outputs.should_publish }}
+        run: bun scripts/delivery-version.ts
+
       # A MODULE-ONLY release has no workspace version bump: modules ship from
       # `manifest.yml` via the celilo registry, so such a PR correctly carries an
-      # EMPTY changeset. "No non-empty changesets" is how `should_publish` is
-      # decided above, so a module-only release lands here in publish mode with
-      # `apps/celilo/package.json` still at the version already released.
+      # EMPTY changeset. A module-only release therefore runs no version step at
+      # all, and reaches here with `apps/celilo/package.json` still at the
+      # version already released.
       #
       # The steps that follow are keyed to that workspace version, and re-running
       # them is not harmless: the apt publish and the release POST both use
@@ -230,13 +266,11 @@ jobs:
           FORGEJO_TOKEN: ${{ secrets.RELEASE_PAT }}
         run: |
           set -eu
-          # PINNED at Detect-release-state time, NOT re-read here. The version
-          # step above runs `changeset version`, which rewrites this file in the
-          # working tree — so re-reading it yields a version that exists only on
-          # the unmerged changeset-release branch. That shipped a .deb for 0.16.2
-          # while npm had 0.16.1; its postinst `bun add @celilo/cli@0.16.2` could
-          # not resolve, and the run went green. See scripts/release-state.ts.
-          VERSION="${{ steps.changesets.outputs.deliver_version }}"
+          # DECIDED once, in the Resolve-delivery-version step above, and never
+          # re-derived here. Do not substitute a read of apps/celilo/package.json
+          # (the version step mutates it) or of main_version (stale the moment a
+          # run both versions and publishes). See that step's comment.
+          VERSION="${{ steps.delivery.outputs.deliver_version }}"
           CODE=$(curl -s -o /dev/null -w '%{http_code}' \
             -H "Authorization: token ${FORGEJO_TOKEN}" \
             "${GITHUB_SERVER_URL}/api/v1/repos/${GITHUB_REPOSITORY}/tags/v${VERSION}")
@@ -276,13 +310,12 @@ jobs:
           export PATH="${HOME}/.local/bin:${PATH}"
           mise trust
           mise install nfpm
-          # PINNED at Detect-release-state time, NOT re-read here. The version
-          # step above runs `changeset version`, which rewrites this file in the
-          # working tree — so re-reading it yields a version that exists only on
-          # the unmerged changeset-release branch. That shipped a .deb for 0.16.2
-          # while npm had 0.16.1; its postinst `bun add @celilo/cli@0.16.2` could
-          # not resolve, and the run went green. See scripts/release-state.ts.
-          VERSION="${{ steps.changesets.outputs.deliver_version }}"
+          # DECIDED once, in the Resolve-delivery-version step above, and never
+          # re-derived here. The postinst runs `bun add @celilo/cli@${VERSION}`,
+          # so this value is the difference between an installable .deb and dpkg
+          # stuck in `iF` on celilo-mgr. That step has already verified it
+          # resolves on npm.
+          VERSION="${{ steps.delivery.outputs.deliver_version }}"
           CELILO_VERSION="${VERSION}" CELILO_EPOCH=1 \
             mise exec -- bash packaging/celilo/scripts/build-deb.sh arm64
           # build-deb.sh writes to <repo-root>/dist/ and names the file with the
@@ -326,13 +359,14 @@ jobs:
           FORGEJO_TOKEN: ${{ secrets.RELEASE_PAT }}
         run: |
           set -eu
-          # PINNED at Detect-release-state time, NOT re-read here. The version
-          # step above runs `changeset version`, which rewrites this file in the
-          # working tree — so re-reading it yields a version that exists only on
-          # the unmerged changeset-release branch. That shipped a .deb for 0.16.2
-          # while npm had 0.16.1; its postinst `bun add @celilo/cli@0.16.2` could
-          # not resolve, and the run went green. See scripts/release-state.ts.
-          VERSION="${{ steps.changesets.outputs.deliver_version }}"
+          # DECIDED once, in the Resolve-delivery-version step above. The BODY
+          # below is the top CHANGELOG entry, so the tag and the notes are two
+          # readings of the same release — and that step has already refused to
+          # proceed if they disagree. They did once: run 2360 cut `v0.21.0`
+          # carrying 0.22.0's changelog, listing capabilities@1.0.1 and
+          # event-bus@0.4.0 as the dependency bumps of a release that shipped
+          # neither (celilo#681).
+          VERSION="${{ steps.delivery.outputs.deliver_version }}"
           TAG="v${VERSION}"
           # Extract the top CHANGELOG entry for the release body.
           BODY=$(awk '/^## / { if (found) exit; found=1; next } found { print }' \

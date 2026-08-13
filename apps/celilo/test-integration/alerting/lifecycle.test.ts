@@ -77,6 +77,7 @@ describe('alerting lifecycle', () => {
       // unit coverage, and wiring a fake one here would test the fake.
       loadTopology: () => ({ moduleSystems: [], zoneProviders: [] }),
       loadDeployWindowModules: () => new Set(),
+      loadPausedModules: () => new Set(),
       isSuppressible: () => true,
       notifyDepsFor: (alert): NotifyDeps => ({
         steps: [{ stepIndex: 0, routeId: route.id, delayMinutes: 0 }],
