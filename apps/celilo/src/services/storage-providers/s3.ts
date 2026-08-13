@@ -3,7 +3,7 @@
  * Works with AWS S3, MinIO, Backblaze B2, Wasabi, and any S3-compatible service.
  */
 
-import { createWriteStream, readFileSync } from 'node:fs';
+import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { Readable } from 'node:stream';
@@ -15,9 +15,46 @@ import {
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
+import { Upload } from '@aws-sdk/lib-storage';
 import type { StorageProvider, StorageVerifyResult } from './types';
 
 const BACKUP_PREFIX = 'celilo-backups';
+
+/**
+ * Multipart upload sizing. Peak resident bytes for an upload is
+ * `UPLOAD_PART_SIZE * UPLOAD_QUEUE_SIZE` — 64 MB — and does NOT grow with the
+ * artifact. That bound is the whole point of these two constants.
+ *
+ * `upload` used to `readFileSync` the artifact into one Buffer and hand it to
+ * PutObject. The comment justifying that read:
+ *
+ *   > Upload a Buffer, NOT a read stream (ISS-0016). A streamed Body fails with
+ *   > "The request body terminated unexpectedly" [...] Backup envelopes are
+ *   > small (state + key, not provider binaries — ISS-0015), so buffering is
+ *   > fine.
+ *
+ * The first half is true and still is: a one-shot Node stream as a PutObject
+ * `Body` cannot be replayed across the retries and redirects S3 issues, and
+ * with no ContentLength the SDK falls back to aws-chunked encoding on top.
+ * Passing `createReadStream` straight to PutObject would reintroduce exactly
+ * that bug.
+ *
+ * The second half stopped being true without anyone revisiting it. It was
+ * written when this provider only carried SYSTEM backups (celilo state plus a
+ * key, a few MB). MODULE backups now use the same provider and are three orders
+ * of magnitude larger — forgejo's envelope reached 1.87 GB — so "buffering is
+ * fine" became a ~1.9 GB Buffer on a 3784 MB management server, and the OOM
+ * killer took the backup every hour for a day while the on_backup hook itself
+ * reported success (celilo#685).
+ *
+ * `Upload` resolves the two halves rather than trading one for the other: it
+ * reads the stream a part at a time and each PART is a replayable buffer, so
+ * retries work without the whole object ever being resident. 16 MB parts keep
+ * a 1.87 GB artifact at ~117 requests, well inside S3's 10,000-part limit,
+ * which leaves headroom to ~160 GB.
+ */
+export const UPLOAD_PART_SIZE = 16 * 1024 * 1024;
+export const UPLOAD_QUEUE_SIZE = 4;
 
 export interface S3StorageConfig {
   bucket: string;
@@ -49,22 +86,18 @@ export function createS3StorageProvider(config: S3StorageConfig): StorageProvide
 
   return {
     async upload(localPath: string, remotePath: string): Promise<void> {
-      // Upload a Buffer, NOT a read stream (ISS-0016). A streamed Body fails
-      // with "The request body terminated unexpectedly": the SDK can't replay a
-      // one-shot Node stream across the retries/redirects S3 issues (e.g. a
-      // region 301), and with no ContentLength it falls back to aws-chunked
-      // encoding on top. A Buffer is replayable and self-describing — the same
-      // reason the string-bodied verify write succeeds where the stream upload
-      // did not. Backup envelopes are small (state + key, not provider
-      // binaries — ISS-0015), so buffering is fine.
-      const body = readFileSync(localPath);
-      await client.send(
-        new PutObjectCommand({
+      // Multipart, so peak memory is UPLOAD_PART_SIZE * UPLOAD_QUEUE_SIZE
+      // regardless of how large the artifact is.
+      await new Upload({
+        client,
+        partSize: UPLOAD_PART_SIZE,
+        queueSize: UPLOAD_QUEUE_SIZE,
+        params: {
           Bucket: bucket,
           Key: prefixedKey(remotePath),
-          Body: body,
-        }),
-      );
+          Body: createReadStream(localPath),
+        },
+      }).done();
     },
 
     async download(remotePath: string, localPath: string): Promise<void> {
