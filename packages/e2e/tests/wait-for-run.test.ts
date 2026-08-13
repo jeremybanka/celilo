@@ -1,4 +1,18 @@
 /**
+
+// CI TIMING NOTE — these budgets are deliberately generous, do not trim them.
+//
+// `waitForRunCompletion` polls SQLite on an interval, so every test here is a
+// real wall-clock race. At the original 5s the round-trip case took 7335ms on a
+// loaded CI runner and failed the build (celilo#702), while passing 3/3 locally
+// — the worst kind of gate, since it goes red for reasons unrelated to the code
+// under test.
+//
+// @celilo/event-bus already runs its suite with `--timeout 30000` for exactly
+// this class of test; this package now matches. Raising the ceiling does not
+// weaken the assertions: each test still fails if the event never arrives, only
+// not if the machine is briefly busy.
+
  * Integration tests for the cele2e-wait flow. Designed to fail loud on:
  *   - env-var drift (EVENT_BUS_DB renamed and not propagated to bin/cele2e-wait)
  *   - emit-vs-poll path divergence (cele2e bus-events.ts and the wait
@@ -105,7 +119,7 @@ describe('waitForRunCompletion (unit)', () => {
       runId,
       busPath: dbPath,
       pollIntervalMs: 30,
-      timeoutMs: 5_000,
+      timeoutMs: 20_000,
     });
 
     expect(result.status).toBe('completed');
@@ -134,7 +148,7 @@ describe('waitForRunCompletion (unit)', () => {
       runId,
       busPath: dbPath,
       pollIntervalMs: 30,
-      timeoutMs: 5_000,
+      timeoutMs: 20_000,
     });
 
     expect(result.status).toBe('failed');
@@ -199,7 +213,7 @@ describe('waitForRunCompletion (unit)', () => {
         runId,
         busPath: dbPath,
         pollIntervalMs: 30,
-        timeoutMs: 5_000,
+        timeoutMs: 20_000,
       });
       expect(result.status).toBe('completed');
     } finally {
@@ -445,7 +459,7 @@ describe('emit ↔ wait round-trip via the package APIs', () => {
       runId,
       busPath: dbPath,
       pollIntervalMs: 30,
-      timeoutMs: 5_000,
+      timeoutMs: 20_000,
     });
     expect(result.status).toBe('completed');
     if (result.status !== 'completed') throw new Error('unreachable');
@@ -462,7 +476,7 @@ describe('emit ↔ wait round-trip via the package APIs', () => {
       runId,
       busPath: dbPath,
       pollIntervalMs: 30,
-      timeoutMs: 5_000,
+      timeoutMs: 20_000,
     });
     expect(result.status).toBe('failed');
     if (result.status !== 'failed') throw new Error('unreachable');

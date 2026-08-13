@@ -18,7 +18,7 @@
     "celilo-e2e-infra": "./bin/e2e-infra"
   },
   "scripts": {
-    "test": "bun test tests/",
+    "test": "bun test --timeout 30000 tests/",
     "test:completion": "bun test tests/completion",
     "test:integration": "bun test tests-integration/"
   },
