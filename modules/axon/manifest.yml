@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: axon
 name: Axon Networks Q1000K ISP Router
-version: 1.0.0
+version: 1.1.0
 description: Manages an Axon Networks Q1000K ISP router (Brightspeed) via its TR-181 CGI API — port forwarding, public IP discovery, and DHCP DNS. Use modules/greenwave instead for the older GreenWave C4000XG.
 
 provides:
