@@ -20,9 +20,10 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { skipIntegration } from '../../src/test-utils/integration-guard';
 import { type PublishHarness, setupHarness, writeFixturePackage } from './harness';
 
-describe('publish — alpha mode', () => {
+describe.skipIf(skipIntegration({ tools: ['npm'] }))('publish — alpha mode', () => {
   let harness: PublishHarness;
 
   beforeEach(async () => {

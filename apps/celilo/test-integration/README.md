@@ -2,6 +2,31 @@
 
 This directory contains integration tests for Celilo, run via `bun test` (Bun's built-in test runner). These tests validate end-to-end functionality including module lifecycle, system configuration, packaging, and CLI commands.
 
+## Where these run in CI
+
+Until celilo#703 the answer was **nowhere** — no workflow named `test-integration/`, so every gate here was decoration. Now:
+
+| workflow | when | what |
+|---|---|---|
+| `ci.yml`, step *Integration tests* | every PR | every directory **except** `slow/` (~4.5 min) |
+| `integration-nightly.yml` | 04:00 UTC nightly | the whole tree, `slow/` included |
+
+`slow/` holds the suites whose runtime would make the PR gate the thing people
+switch off — currently one file at 182s, as much as the other 42 combined.
+
+Two rules follow from that, both enforced by
+`packages/e2e/tests/gates-cover-every-integration-suite.test.ts`:
+
+- **A new directory must be added to `ci.yml`'s list.** The nightly sweeps
+  `test-integration/` wholesale, so a suite left off the PR gate still *runs* —
+  which is why the gate checks the PR list specifically. To keep one off it,
+  add an entry to that test's `NIGHTLY_ONLY` map naming the workflow that owns
+  it, so "we forgot" and "we decided" don't look the same.
+- **Needs a tool the runner may lack?** Guard it with
+  `skipIntegration({ tools: ['terraform'] })` from `src/test-utils/integration-guard.ts`
+  rather than dropping the directory from the list. A named skip says which tool
+  was missing; a path exclusion says nothing and is never revisited.
+
 ## Running Tests
 
 ### All Integration Tests

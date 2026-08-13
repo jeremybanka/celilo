@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { cp, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { compareDirectories, formatDifferences } from '../../src/test-utils/golden-diff';
+import { skipIntegration } from '../../src/test-utils/integration-guard';
 import { homebridgeModule } from '../../src/test-utils/module-fixtures';
 
 type HomebridgeModuleFixture = Awaited<ReturnType<typeof homebridgeModule>>;
@@ -55,40 +56,53 @@ describe('Golden File Comparison', () => {
       expect(comparison.pass).toBe(true);
     });
 
-    test('generated Terraform is valid', async () => {
-      const generatedDir = join(fixture.context.dataDir, 'modules', fixture.moduleId, 'generated');
-      const terraformDir = join(generatedDir, 'terraform');
+    // The `native` CI runner carries mise + build-essential and nothing else,
+    // so `terraform` is absent there. Skipping by NAMED tool keeps the rest of
+    // this file gating every PR (celilo#703) instead of the whole directory
+    // being excluded by path for the sake of one test.
+    test.skipIf(skipIntegration({ tools: ['terraform'] }))(
+      'generated Terraform is valid',
+      async () => {
+        const generatedDir = join(
+          fixture.context.dataDir,
+          'modules',
+          fixture.moduleId,
+          'generated',
+        );
+        const terraformDir = join(generatedDir, 'terraform');
 
-      if (!existsSync(terraformDir)) {
-        // Module doesn't use Terraform, skip test
-        return;
-      }
+        if (!existsSync(terraformDir)) {
+          // Module doesn't use Terraform, skip test
+          return;
+        }
 
-      // Run terraform init
-      const initProc = Bun.spawnSync(['terraform', 'init', '-backend=false'], {
-        cwd: terraformDir,
-        stdout: 'pipe',
-        stderr: 'pipe',
-      });
+        // Run terraform init
+        const initProc = Bun.spawnSync(['terraform', 'init', '-backend=false'], {
+          cwd: terraformDir,
+          stdout: 'pipe',
+          stderr: 'pipe',
+        });
 
-      if (!initProc.success) {
-        console.error('terraform init failed:');
-        console.error(initProc.stderr.toString());
-      }
-      expect(initProc.success).toBe(true);
+        if (!initProc.success) {
+          console.error('terraform init failed:');
+          console.error(initProc.stderr.toString());
+        }
+        expect(initProc.success).toBe(true);
 
-      // Run terraform validate
-      const validateProc = Bun.spawnSync(['terraform', 'validate'], {
-        cwd: terraformDir,
-        stdout: 'pipe',
-        stderr: 'pipe',
-      });
+        // Run terraform validate
+        const validateProc = Bun.spawnSync(['terraform', 'validate'], {
+          cwd: terraformDir,
+          stdout: 'pipe',
+          stderr: 'pipe',
+        });
 
-      if (!validateProc.success) {
-        console.error('terraform validate failed:');
-        console.error(validateProc.stderr.toString());
-      }
-      expect(validateProc.success).toBe(true);
-    }, 30_000);
+        if (!validateProc.success) {
+          console.error('terraform validate failed:');
+          console.error(validateProc.stderr.toString());
+        }
+        expect(validateProc.success).toBe(true);
+      },
+      30_000,
+    );
   });
 });

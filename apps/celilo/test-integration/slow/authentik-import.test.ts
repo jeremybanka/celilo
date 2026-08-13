@@ -5,12 +5,22 @@
  * - Module imports successfully with valid manifest
  * - Secret auto-generation via manifest `generate` field
  * - Module configuration and generation
+ *
+ * Lives in `test-integration/slow/` rather than `module/` because it is the
+ * scheduling outlier, not because it is a different kind of test: 182s for six
+ * tests, versus ~99s for the other eighteen files in `module/` combined. It is
+ * the whole reason the PR gate cannot simply run `test-integration/` — and its
+ * 30s hooks were already observed timing out under full-suite load (passing in
+ * isolation, failing inside the run), which is the fastest route to a new gate
+ * being called flaky and switched off again. `slow/` runs nightly, where it has
+ * the runner to itself; everything else gates every PR. See celilo#703.
  */
 
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from 'bun:test';
 
-// beforeEach does 14 CLI commands (system config + 3 module imports) — slow under full suite load
-setDefaultTimeout(30_000);
+// beforeEach does 14 CLI commands (system config + 3 module imports) — slow under full suite load.
+// 30s was not enough: these hooks passed in isolation and timed out inside the full run.
+setDefaultTimeout(90_000);
 import { CLIContext } from '../../src/test-utils/cli-context';
 import {
   type IntegrationTestContext,

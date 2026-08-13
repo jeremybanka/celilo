@@ -15,6 +15,13 @@
  * Each test runs against a fresh verdaccio + fresh temp workspace,
  * so tests don't poison each other. Verdaccio is spawned as a
  * subprocess and torn down in afterEach.
+ *
+ * `npm view` is how this harness introspects the registry, so the three
+ * suites using it are gated on `skipIntegration({ tools: ['npm'] })`
+ * (celilo#703). The `native` CI runner carries mise + build-essential and
+ * nothing else; skipping by NAMED tool keeps these on the every-PR gate
+ * wherever npm exists, and makes the skip say which tool was missing rather
+ * than excluding the directory by path and never noticing again.
  */
 
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process';

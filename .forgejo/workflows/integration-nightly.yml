@@ -1,0 +1,62 @@
+# The WHOLE of apps/celilo/test-integration/, nightly (celilo#703).
+#
+# ci.yml gates every PR on all of it except `test-integration/slow/`, which is a
+# single 182s file — as much as the other 42 combined. This workflow is where
+# that file runs, and it runs it as part of the entire tree rather than in
+# isolation, for two reasons:
+#
+#   1. Nothing can go unrun. `bun test test-integration/` is a directory sweep,
+#      so a suite added tomorrow is covered here the moment it lands, even if
+#      whoever adds it forgets ci.yml's list. The recurrence gate
+#      (`packages/e2e/tests/gates-cover-every-integration-suite.test.ts`) is
+#      then a check on where a suite runs, not on whether it runs at all.
+#   2. The PR gate runs the suites in 15 separate path arguments; this runs them
+#      as one sweep. Cross-suite interference — leaked env, a shared temp path,
+#      an ordering assumption — only shows up in the second shape. It is how the
+#      slow file's 30s hooks were found timing out in the first place: they
+#      passed alone and failed inside the full run.
+#
+# `native` (the light runner): no Docker, no e2e topology, nothing this suite
+# needs beyond bun. 04:00 UTC, an hour after cele2e-nightly, so the two do not
+# contend for the queue. No `pull_request` trigger — that is ci.yml's job, and
+# duplicating it here would run the fast suites twice per push.
+name: integration-nightly
+
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+jobs:
+  integration:
+    runs-on: native
+    steps:
+      - name: Checkout (git-native, token auth — no JS action / node)
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          host="${GITHUB_SERVER_URL#http*://}"
+          git init -q .
+          git remote add origin "https://token:${TOKEN}@${host}/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth 1 origin "${GITHUB_SHA}"
+          git checkout -q "${GITHUB_SHA}"
+
+      - name: Materialize toolchain (mise -> bun from .mise.toml)
+        run: mise install --yes
+
+      - name: Install dependencies
+        run: mise exec -- bun install --frozen-lockfile
+
+      # Not CELILO_UNIT_ONLY — that flag turns `skipIntegration()` on wholesale
+      # and would skip the point of this workflow. Suites needing an absent tool
+      # skip by name, so the log says which tool the runner lacks.
+      # The path is spelled out rather than hidden behind the `test:integration`
+      # script, so `gates-cover-every-integration-suite.test.ts` can see that
+      # this workflow is what covers `slow/`. A gate that has to guess what a
+      # package script expands to is a gate that stops working the day the
+      # script changes.
+      - name: Integration tests (whole tree, slow suite included)
+        run: |
+          cd apps/celilo
+          mise exec -- bun test --timeout 60000 test-integration/

@@ -202,6 +202,53 @@ jobs:
       - name: Unit tests
         run: mise exec -- bun run test:unit
 
+      # `apps/celilo/test-integration/` ran in NO workflow at all (celilo#703).
+      # `test:unit` is `CELILO_UNIT_ONLY=1 bun run --filter '@celilo/*' test`,
+      # and for @celilo/cli `test` is `bun test src/` — the integration tree was
+      # never named by any of the eight workflows, so every gate in it was
+      # decoration. Two that other documents lean on:
+      # `cli/headless-drivable.test.ts` (CLAUDE.md and design decision D7 cite it
+      # as what keeps the CLI headlessly drivable) and `completion/coverage.test.ts`
+      # (CLAUDE.md's "100% command coverage"). Neither had ever been able to fail
+      # a PR. It cost correctness too: a `module remove` guard regression passed
+      # every unit test — their fixture defaults `deployed: true` — and only
+      # `module/status-and-remove.test.ts` caught it, run by hand.
+      #
+      # Every directory is named EXCEPT `slow/`, which the nightly owns. The
+      # split is by measured runtime, not by kind: this list is ~185s, and the
+      # one file in `slow/` is 182s on its own. Naming the directories rather
+      # than passing `test-integration/` is what makes the exclusion visible —
+      # and `gates-cover-every-integration-suite.test.ts` (in the gates step
+      # below) fails if a directory here goes missing OR if a path named here
+      # resolves to no tests. That second half matters: `bun test` exits 0 when a
+      # bogus path sits alongside a good one, so a typo in this list would drop a
+      # whole directory silently.
+      #
+      # Deliberately NOT `CELILO_UNIT_ONLY=1` — that is the flag that switches
+      # `skipIntegration()` off wholesale, and switching it on here would re-skip
+      # the suites this step exists to run. Tests needing an absent tool skip by
+      # NAME instead (`skipIntegration({ tools: ['terraform'] })`), so a skip
+      # says which tool the runner lacks.
+      - name: Integration tests (every suite except the nightly-only slow one)
+        run: |
+          cd apps/celilo
+          mise exec -- bun test --timeout 60000 \
+            test-integration/alerting \
+            test-integration/ansible \
+            test-integration/api \
+            test-integration/cli \
+            test-integration/completion \
+            test-integration/deploy \
+            test-integration/golden \
+            test-integration/machine \
+            test-integration/module \
+            test-integration/publish \
+            test-integration/secrets \
+            test-integration/service \
+            test-integration/sizing \
+            test-integration/system \
+            test-integration/values
+
       # modules/*/scripts/ are standalone packages (own package.json, no
       # committed node_modules), so they need a per-module install before tsc
       # can see @celilo/capabilities — which is why they went unchecked until
@@ -225,4 +272,5 @@ jobs:
             packages/e2e/tests/published-packages-in-sync.test.ts \
             packages/e2e/tests/consumer-load-isolation.test.ts \
             packages/e2e/tests/root-biome-is-real.test.ts \
-            packages/e2e/tests/gates-cover-every-package.test.ts
+            packages/e2e/tests/gates-cover-every-package.test.ts \
+            packages/e2e/tests/gates-cover-every-integration-suite.test.ts
