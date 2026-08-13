@@ -71,8 +71,8 @@ export async function handleModuleDeploy(
   }
 
   // Success message is emitted by deployModule via the active ProgressDisplay,
-  // so we return an empty message to avoid the top-level clack outro printing
-  // a duplicate line in a different style.
+  // so we return an empty message — index.ts exits without writing anything
+  // more, rather than printing a duplicate line in a different style.
   return {
     success: true,
     message: '',

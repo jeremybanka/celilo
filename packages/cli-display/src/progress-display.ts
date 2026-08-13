@@ -1,4 +1,4 @@
-import { dim, green, red, reset } from './colors';
+import { colors } from './colors';
 
 export type DisplayMode = 'render' | 'protocol' | 'auto';
 
@@ -55,10 +55,10 @@ interface PendingStep {
 }
 
 function formatCountdown(elapsedSecs: number, expectedSecs: number | undefined): string {
-  if (!expectedSecs) return `${dim}${String(elapsedSecs).padStart(4)}s${reset}`;
+  if (!expectedSecs) return `${colors.dim}${String(elapsedSecs).padStart(4)}s${colors.reset}`;
   const remaining = expectedSecs - elapsedSecs;
-  if (remaining >= 0) return `${dim}${String(remaining).padStart(4)}s${reset}`;
-  return `${red}${String(remaining).padStart(4)}s${reset}`;
+  if (remaining >= 0) return `${colors.dim}${String(remaining).padStart(4)}s${colors.reset}`;
+  return `${colors.red}${String(remaining).padStart(4)}s${colors.reset}`;
 }
 
 export class ProgressDisplay {
@@ -185,7 +185,7 @@ export class ProgressDisplay {
     const glyph = SPINNER_FRAMES[this.spinnerFrame];
     const prefixCols = 9 + 2 * top.depth;
     const fit = this.fitToWidth(top.doingMsg, prefixCols);
-    const head = `  ${this.time()}  ${indent}${dim}${glyph}${reset} ${fit}`;
+    const head = `  ${this.time()}  ${indent}${colors.dim}${glyph}${colors.reset} ${fit}`;
     if (!top.latestSubEvent) return head;
     // Append the latest sub-event inline as a dim suffix so the user
     // gets a "what's happening right now" peek without it ending up in
@@ -198,7 +198,7 @@ export class ProgressDisplay {
     if (suffixBudget < 8) return head;
     const sub = top.latestSubEvent.replace(/\x1b\[[0-9;]*m/g, '');
     const trimmed = sub.length <= suffixBudget ? sub : `${sub.slice(0, suffixBudget - 1)}…`;
-    return `${head}  ${dim}— ${trimmed}${reset}`;
+    return `${head}  ${colors.dim}— ${trimmed}${colors.reset}`;
   }
 
   /**
@@ -504,7 +504,7 @@ export class ProgressDisplay {
     if (overrideMessage) top.doneMsg = overrideMessage;
 
     const indent = this.headerIndent(top.depth);
-    const doneLine = `  ${this.time()}  ${indent}${green}✔${reset} ${top.doneMsg}\n`;
+    const doneLine = `  ${this.time()}  ${indent}${colors.green}✔${colors.reset} ${top.doneMsg}\n`;
     if (this.interactive) {
       this.clearFooter();
       this.write(doneLine);
@@ -528,7 +528,7 @@ export class ProgressDisplay {
     if (!top) return;
     this.stopSpinner();
     const indent = this.headerIndent(top.depth);
-    const failLine = `  ${this.time()}  ${indent}${red}✗${reset} ${message}\n`;
+    const failLine = `  ${this.time()}  ${indent}${colors.red}✗${colors.reset} ${message}\n`;
     if (this.interactive) {
       this.clearFooter();
       for (const line of top.subEventBuffer) this.write(line);

@@ -5,8 +5,8 @@ import type { ProgressDisplay } from './progress-display';
  *
  * Long-running operations (e.g. `celilo module deploy`) construct a
  * ProgressDisplay, call setActiveDisplay() at entry, and clear it in a
- * finally{}. While set, every component along the call chain — clack
- * log shims, FuelGauge, hook loggers, capability functions, even module
+ * finally{}. While set, every component along the call chain — the
+ * log helpers, FuelGauge, hook loggers, capability functions, even module
  * code running in-process via `await import` — can route its output
  * through the same display by calling getActiveDisplay() and using
  * subEvent / instantEvent / startStep on the returned instance.

@@ -1,10 +1,32 @@
 /**
  * Prompt Utilities
- * Beautiful interactive prompts using @clack/prompts
+ *
+ * A thin celilo-facing wrapper over the prompt/message primitives in
+ * `@celilo/cli-display`. Roughly 160 `log.*` call sites and every legacy
+ * direct prompt route through this module, which is what made replacing
+ * `@clack/prompts` a one-file change rather than a 160-file one (celilo#699).
+ *
+ * NOTE: new interactive decisions must NOT be added here. They belong on the
+ * event-bus interview (`services/bus-interview`), which a headless responder
+ * can answer; `test-integration/cli/headless-drivable.test.ts` enforces that
+ * no command reaches for these directly. What remains is the terminal renderer
+ * for a bus question, plus the legacy prompts that predate the interview.
  */
 
-import { getActiveDisplay, setActiveDisplay } from '@celilo/cli-display';
-import * as p from '@clack/prompts';
+import {
+  CANCEL,
+  cancel,
+  getActiveDisplay,
+  intro,
+  isCancel,
+  log,
+  note,
+  outro,
+  password,
+  setActiveDisplay,
+  text,
+  confirm as uiConfirm,
+} from '@celilo/cli-display';
 
 // Re-export so existing imports from `../cli/prompts` keep working.
 // The singleton itself lives in @celilo/cli-display so module code
@@ -12,25 +34,26 @@ import * as p from '@clack/prompts';
 // it via @celilo/capabilities's re-export.
 export { getActiveDisplay, setActiveDisplay };
 
+export { log };
+
 /**
  * Interactive prompt wrapper with celilo branding
  */
 export async function celiloIntro(title: string): Promise<void> {
-  p.intro(title);
+  intro(title);
 }
 
 export async function celiloOutro(message: string): Promise<void> {
-  p.outro(message);
+  outro(message);
 }
 
 /**
- * Prompt for text input with validation and help text
+ * Prompt for text input with validation and help text.
  *
- * Displays:
- * - Question/prompt message
- * - Input field with placeholder
- * - Help text below (muted) - like @clack/prompts screenshot
- * - Validation errors inline
+ * Displays the question, an input field with the placeholder, and any
+ * validation error inline. A cancel (Ctrl-C / Escape) exits the process, which
+ * is the behaviour every existing caller is written against: they treat the
+ * return as an unconditional `string`.
  */
 export async function promptText(options: {
   message: string;
@@ -38,19 +61,14 @@ export async function promptText(options: {
   placeholder?: string;
   validate?: (value: string | undefined) => string | Error | undefined;
 }): Promise<string> {
-  const result = await p.text({
-    message: options.message,
-    defaultValue: options.defaultValue,
-    placeholder: options.placeholder,
-    validate: options.validate,
-  });
+  const result = await text(options);
 
-  if (p.isCancel(result)) {
-    p.cancel('Operation cancelled');
+  if (isCancel(result)) {
+    cancel('Operation cancelled');
     process.exit(0);
   }
 
-  return result as string;
+  return result;
 }
 
 /**
@@ -62,30 +80,25 @@ export async function promptPassword(options: {
   validate?: (value: string | undefined) => string | Error | undefined;
 }): Promise<string> {
   while (true) {
-    const result = await p.password({
-      message: options.message,
-      validate: options.validate,
-    });
+    const result = await password(options);
 
-    if (p.isCancel(result)) {
-      p.cancel('Operation cancelled');
+    if (isCancel(result)) {
+      cancel('Operation cancelled');
       process.exit(0);
     }
 
-    const confirm = await p.password({
-      message: `Confirm ${options.message}`,
-    });
+    const confirmation = await password({ message: `Confirm ${options.message}` });
 
-    if (p.isCancel(confirm)) {
-      p.cancel('Operation cancelled');
+    if (isCancel(confirmation)) {
+      cancel('Operation cancelled');
       process.exit(0);
     }
 
-    if (result === confirm) {
-      return result as string;
+    if (result === confirmation) {
+      return result;
     }
 
-    p.log.warning('Passwords do not match. Please try again.');
+    log.warn('Passwords do not match. Please try again.');
   }
 }
 
@@ -96,53 +109,19 @@ export async function promptConfirm(options: {
   message: string;
   initialValue?: boolean;
 }): Promise<boolean> {
-  const result = await p.confirm({
-    message: options.message,
-    initialValue: options.initialValue,
-  });
+  const result = await uiConfirm(options);
 
-  if (p.isCancel(result)) {
-    p.cancel('Operation cancelled');
+  if (result === CANCEL) {
+    cancel('Operation cancelled');
     process.exit(0);
   }
 
-  return result as boolean;
+  return result;
 }
 
 /**
  * Show note/information box
  */
 export function showNote(message: string, title?: string): void {
-  p.note(message, title);
+  note(message, title);
 }
-
-/**
- * Show log messages
- */
-export const log = {
-  success: (message: string) => {
-    const d = getActiveDisplay();
-    if (d) return d.subEvent(`\x1b[32m✔\x1b[0m ${message}`);
-    p.log.success(message);
-  },
-  error: (message: string) => {
-    const d = getActiveDisplay();
-    if (d) return d.subEvent(`\x1b[31m✗\x1b[0m ${message}`);
-    p.log.error(message);
-  },
-  warn: (message: string) => {
-    const d = getActiveDisplay();
-    if (d) return d.subEvent(`\x1b[33m⚠\x1b[0m ${message}`);
-    p.log.warn(message);
-  },
-  info: (message: string) => {
-    const d = getActiveDisplay();
-    if (d) return d.instantEvent(message);
-    p.log.info(message);
-  },
-  message: (message: string) => {
-    const d = getActiveDisplay();
-    if (d) return d.subEvent(message);
-    p.log.message(message);
-  },
-};

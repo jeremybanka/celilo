@@ -62,10 +62,9 @@ export async function handleModuleStatus(args: string[]): Promise<CommandResult>
     .where(eq(capabilities.moduleId, moduleId))
     .all();
 
-  // Build sections as multi-line blocks joined by \n\n.
-  // The display code in index.ts splits on \n\n and passes each section
-  // as a single multi-line string to p.log.message(), avoiding clack's
-  // per-line extra spacing.
+  // Build sections as multi-line blocks joined by \n\n. index.ts writes the
+  // whole message to stdout verbatim, so the blank line between sections is
+  // exactly what the operator sees.
   const sections: string[] = [];
 
   // Section 1: Module metadata

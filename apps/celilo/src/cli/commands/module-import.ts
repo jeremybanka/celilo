@@ -143,9 +143,9 @@ export async function handleAspectApprovalAfterImport(args: {
     `celilo will run the '${aspect.ansible_role}' Ansible role on every non-api_only system`,
     'in those zones.',
   ].join('\n');
-  // Use process.stderr.write rather than the prompt UI so the
-  // multi-line scope block is preserved verbatim — @clack/prompts
-  // mangles multi-line message arguments.
+  // Written straight to stderr rather than through the prompt UI so the
+  // multi-line scope block is preserved verbatim — a prompt renderer owns
+  // its frame and reflows a multi-line message argument.
   process.stderr.write(`\n${scopeMsg}\n\n`);
 
   const accepted = await withInterviewSession(() =>

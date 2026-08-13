@@ -10,7 +10,7 @@
  */
 
 import { stdout } from 'node:process';
-import * as p from '@clack/prompts';
+import { log } from '@celilo/cli-display';
 import { getActiveDisplay } from './prompts';
 
 /**
@@ -173,7 +173,7 @@ export class FuelGauge {
     if (!this.running) return;
 
     this.cleanup();
-    p.log.info(`${this.title} (backgrounded)`);
+    log.info(`${this.title} (backgrounded)`);
 
     if (this.onBackground) {
       this.onBackground();
@@ -208,9 +208,9 @@ export class FuelGauge {
     this.cleanup();
 
     if (success) {
-      p.log.success(this.title);
+      log.success(this.title);
     } else {
-      p.log.error(this.title);
+      log.error(this.title);
       console.log('');
       console.log(colors.dim('Last output:'));
       const errorLines = this.outputLines.slice(-this.errorDisplayLines);

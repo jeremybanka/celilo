@@ -3,7 +3,7 @@
  *
  * Drives `interviewForMissingSecrets` against a real sqlite bus + real
  * encrypted store + a programmatic test responder. No fixture modules,
- * no machines, no clack — the responder is just a `bus.watch` that
+ * no machines, no terminal — the responder is just a `bus.watch` that
  * mimics what `terminal-responder.ts` does.
  *
  * Covers what stage 3 introduced:

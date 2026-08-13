@@ -40,22 +40,19 @@ describe('module pause / unpause', () => {
   /**
    * `celilo module list` line for one module — state, age and reason.
    *
-   * The CLI renders through clack, so every line carries a box-drawing prefix
-   * (`│  caddy (v2.2.0) - PAUSED (just now)`) and may carry ANSI colour. Both
-   * are stripped before matching; anchoring on `startsWith(id)` silently found
-   * nothing and reported it as a missing module.
+   * Deliberately a plain `startsWith` over raw stdout, with no ANSI stripping
+   * and no prefix trimming: that is the assertion celilo#699 has to keep true.
+   * The CLI used to render this through clack, so every line arrived as
+   * `│  caddy (v2.2.0) - PAUSED (just now)` and this match found nothing —
+   * reported not as a parse failure but as a MISSING MODULE, at the cost of a
+   * full e2e run (celilo#695). If a decoration ever creeps back onto ordinary
+   * stdout, this fails again rather than lying about the fleet.
    */
   async function moduleLine(moduleId: string): Promise<string> {
     const listed = await net.celilo('module list');
-    const clean = (line: string) =>
-      line
-        .replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g'), '')
-        .replace(/^[\s│|]+/, '');
     return (
-      listed.stdout
-        .split('\n')
-        .map(clean)
-        .find((line) => line.startsWith(`${moduleId} (`)) ?? `<${moduleId} not listed>`
+      listed.stdout.split('\n').find((line) => line.startsWith(`${moduleId} (`)) ??
+      `<${moduleId} not listed>`
     );
   }
 

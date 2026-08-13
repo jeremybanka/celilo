@@ -160,9 +160,9 @@ describe('install.sh end-to-end', () => {
           `--- diagnostic:\n${diag.stdout}`,
       );
     }
-    // celilo's --version output is decorated (clack/prompts banner with
-    // unicode borders), so an exact-string match is wrong. We just need
-    // the version number to appear somewhere in stdout.
+    // Substring rather than equality: `--version` may print more than the
+    // bare number, and this only cares that the installed version is the
+    // one we asked for.
     expect(version.stdout).toContain(expectedVersion);
 
     progress('verifying celilo system init', 'celilo system init OK');

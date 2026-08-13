@@ -143,7 +143,7 @@ description: fixture
   });
 
   test('quiet=true suppresses the per-call log lines (caller renders its own)', async () => {
-    // We can't easily intercept @clack's log output without adding test
+    // We can't easily intercept the log helpers' output without adding test
     // hooks, so instead we exercise that the call simply succeeds and
     // returns the structured outcome — the sweep relies on this to
     // render its own output without duplicates. A non-quiet call

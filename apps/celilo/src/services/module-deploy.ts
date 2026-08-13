@@ -350,7 +350,7 @@ async function deployModuleImpl(
 
   // Terminal-responder: when running on a TTY, this subscribes to
   // `config.required.*` / `secret.required.*` / `ensure.required.*`
-  // events and prompts via clack. Other responder shapes (Claude
+  // events and prompts on the terminal. Other responder shapes (Claude
   // subagent, `celilo events respond` from another shell, autoresponder
   // daemon) compete on the bus; first reply wins. See
   // infra/openspec/changes/interactive-deploys-via-event-bus/proposal.md.

@@ -1,8 +1,8 @@
 /**
  * Terminal-responder: when a deploy runs on a TTY, this subscribes
  * to `config.required.*`, `secret.required.*`, and `ensure.required.*`
- * events and prompts the operator via clack for each one, replying
- * on the bus.
+ * events and prompts the operator on the terminal for each one,
+ * replying on the bus.
  *
  * Just one of several responder shapes — the bus query/reply path is
  * a race, and the terminal is one racer. Other racers (Claude
@@ -26,9 +26,9 @@
  */
 
 import { hostname } from 'node:os';
+import { confirm, isCancel, multiselect, select } from '@celilo/cli-display';
 import { type Bus, openBus } from '@celilo/event-bus';
 import { defineEvents } from '@celilo/event-bus';
-import * as p from '@clack/prompts';
 import { log, promptPassword, promptText } from '../cli/prompts';
 import { getEventBusPath } from '../config/paths';
 import { getDb } from '../db/client';
@@ -61,7 +61,7 @@ export interface TerminalResponderHandle {
 
 /**
  * Register transient subscriptions on the three interview event
- * families. For each event, prompt the operator via clack, optionally
+ * families. For each event, prompt the operator on the terminal, optionally
  * inject the secret value out-of-band, and reply on the bus.
  *
  * Returns a handle the caller can close() when the deploy completes.
@@ -103,9 +103,9 @@ export function startTerminalResponder(): TerminalResponderHandle {
 
     if (payload.options && payload.options.length > 0) {
       // Multi-select prompt for vars with options[] declared in the
-      // manifest. clack's multiselect returns an array of selected
-      // values directly — no JSON-typing to coerce.
-      const selected = await p.multiselect({
+      // manifest. multiselect returns an array of selected values
+      // directly — no JSON-typing to coerce.
+      const selected = await multiselect({
         message,
         options: payload.options.map((opt) => ({
           value: opt.value,
@@ -114,7 +114,7 @@ export function startTerminalResponder(): TerminalResponderHandle {
         })),
         required: payload.required,
       });
-      if (p.isCancel(selected)) {
+      if (isCancel(selected)) {
         log.warn(
           `Terminal responder: cancelled prompt for ${payload.module}.${payload.key}; no reply emitted`,
         );
@@ -308,11 +308,11 @@ export function startTerminalResponder(): TerminalResponderHandle {
     let value: unknown;
 
     if (payload.kind === 'confirm') {
-      const answer = await p.confirm({
+      const answer = await confirm({
         message,
         initialValue: payload.defaultValue === 'true',
       });
-      if (p.isCancel(answer)) {
+      if (isCancel(answer)) {
         log.warn(
           `Terminal responder: cancelled prompt for ${payload.scope}.${payload.key}; no reply emitted`,
         );
@@ -320,7 +320,7 @@ export function startTerminalResponder(): TerminalResponderHandle {
       }
       value = answer;
     } else if (payload.kind === 'select') {
-      const answer = await p.select({
+      const answer = await select({
         message,
         options: (payload.options ?? []).map((opt) => ({
           value: opt.value,
@@ -329,7 +329,7 @@ export function startTerminalResponder(): TerminalResponderHandle {
         })),
         initialValue: payload.defaultValue,
       });
-      if (p.isCancel(answer)) {
+      if (isCancel(answer)) {
         log.warn(
           `Terminal responder: cancelled prompt for ${payload.scope}.${payload.key}; no reply emitted`,
         );
@@ -337,7 +337,7 @@ export function startTerminalResponder(): TerminalResponderHandle {
       }
       value = answer;
     } else if (payload.kind === 'multiselect') {
-      const answer = await p.multiselect({
+      const answer = await multiselect({
         message,
         options: (payload.options ?? []).map((opt) => ({
           value: opt.value,
@@ -346,7 +346,7 @@ export function startTerminalResponder(): TerminalResponderHandle {
         })),
         required: payload.required,
       });
-      if (p.isCancel(answer)) {
+      if (isCancel(answer)) {
         log.warn(
           `Terminal responder: cancelled prompt for ${payload.scope}.${payload.key}; no reply emitted`,
         );
@@ -624,8 +624,8 @@ function describeTypeHint(type: ConfigRequiredPayload['type']): string | null {
 }
 
 function coerceValue(raw: string | undefined, type: ConfigRequiredPayload['type']): unknown {
-  // clack returns undefined when the user cancels (Ctrl+C). Bubble
-  // that up as an error so validate sees it and the responder can
+  // The prompt layer yields undefined when the user cancels (Ctrl+C).
+  // Bubble that up as an error so validate sees it and the responder can
   // skip the reply rather than emit a malformed one.
   if (raw === undefined) {
     throw new Error('Cancelled');

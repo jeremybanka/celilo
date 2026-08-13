@@ -5,10 +5,10 @@
  *
  *   - Modules without a base_module_aspect block: import is unchanged.
  *   - Modules with the block: `--accept-aspects` flag records an
- *     approval; absence of the flag in a non-TTY context causes
- *     the prompt to be cancelled (clack treats stdin EOF as a
- *     cancel) which exits the CLI process — covered as a separate
- *     test path via a direct CLI invocation.
+ *     approval; absence of the flag in a non-TTY context leaves the
+ *     question unanswerable, which ends the CLI process rather than
+ *     approving on nobody's authority — covered as a separate test
+ *     path via a direct CLI invocation.
  *   - Re-import of a previously-approved version is a no-op (no
  *     duplicate approval row, no re-prompt).
  *

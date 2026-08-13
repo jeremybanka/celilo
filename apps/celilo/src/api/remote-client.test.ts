@@ -93,11 +93,12 @@ test('renders a forwarded interview and sends the answer back', async () => {
 /**
  * Regression for the fabricated "operator declined".
  *
- * The default renderer prompts with clack, which reads keypresses off stdin
- * whether or not stdin is a terminal. Driven over the MCP (stdin = the JSON-RPC
- * stream) the next newline submitted the prompt at its `initialValue` — the
- * question's `defaultValue` — so a breaking update nobody saw came back as a
- * considered "no". With no terminal the client must say it cannot answer.
+ * The default renderer prompts on the terminal. The renderer it replaced read
+ * keypresses off stdin whether or not stdin was a terminal, so driven over the
+ * MCP (stdin = the JSON-RPC stream) the next newline submitted the prompt at
+ * its `initialValue` — the question's `defaultValue` — and a breaking update
+ * nobody saw came back as a considered "no". With no terminal the client must
+ * say it cannot answer.
  *
  * And it must say so as `unanswerable`, NOT as an `answer` of any shape: an
  * `answer` is what consumes the query and destroys a question nobody decided

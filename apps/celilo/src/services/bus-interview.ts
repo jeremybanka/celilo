@@ -314,7 +314,7 @@ export async function busInterviewGuarded<TReply>(
  * Ask a single generic interview question over the bus and return the
  * responder's answer (ISS-0127). The generic counterpart to the deploy's
  * config/secret/ensure interview: any operator command can call this to make
- * its prompts headlessly drivable instead of calling clack directly.
+ * its prompts headlessly drivable instead of prompting on stdin directly.
  *
  * The return type is `unknown` because the runtime shape depends on
  * `payload.kind`; prefer the typed wrappers (`askText`, `askSelect`,
@@ -345,7 +345,7 @@ export async function askInterview(
  *
  * This is the shared lifecycle every migrated command wraps its interview in,
  * so the start/close boilerplate lives in exactly one place. The dynamic
- * import keeps clack out of the non-TTY path's module graph.
+ * import keeps the terminal renderer out of the non-TTY path's module graph.
  */
 export async function withInterviewSession<T>(fn: () => Promise<T>): Promise<T> {
   const responder = process.stdin.isTTY

@@ -188,8 +188,9 @@ describe('Module Packaging and Integrity', () => {
       const result = await cli.run(`module audit ${moduleId}`);
       result.expectSuccess();
 
-      // clack/prompts writes log.success to stderr by default; combine
-      // both streams so the assertion is robust to formatter changes.
+      // Read both streams deliberately: `module audit` reports findings
+      // through the log helpers (stderr) as well as its result (stdout), and
+      // this asserts the finding text regardless of which carried it.
       const combined = `${result.stdout}\n${result.stderr}`;
       expect(combined).toContain('passed integrity check');
       expect(combined).toContain('No violations found');

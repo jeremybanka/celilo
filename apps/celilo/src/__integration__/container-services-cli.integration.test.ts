@@ -111,7 +111,11 @@ describe('Container Services and Machine Pool CLI Integration', () => {
       // Remove service with --force flag to skip confirmation
       const output = runCli(ctx.cli, 'service remove service-to-remove --force');
 
-      expect(output).toContain('removed');
+      // The command's RESULT, which is what stdout carries. This used to assert
+      // on the lowercase "removed" of the `celiloOutro` banner, which clack put
+      // on stdout while putting the result on stderr; celilo#699 swapped those
+      // so stdout is the data channel and the banner is chrome on stderr.
+      expect(output).toContain('Removed service: service-to-remove');
 
       // Verify deletion
       const services = await db.select().from(containerServices).all();
@@ -236,7 +240,9 @@ describe('Container Services and Machine Pool CLI Integration', () => {
       // Remove machine with --force flag to skip confirmation
       const output = runCli(ctx.cli, 'machine remove remove-me --force');
 
-      expect(output).toContain('removed');
+      // See the service-remove case above: stdout now carries the result, not
+      // the outro banner (celilo#699).
+      expect(output).toContain('Removed machine: remove-me');
 
       // Verify deletion
       const machinesList = await db.select().from(machines).all();
