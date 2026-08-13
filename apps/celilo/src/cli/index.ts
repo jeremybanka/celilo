@@ -68,7 +68,11 @@ import { moduleAudit } from './commands/module-audit';
 import { handleModuleBuild } from './commands/module-build';
 import { handleModuleChangeset } from './commands/module-changeset';
 import { handleModuleCheck } from './commands/module-check';
-import { handleModuleConfigGet, handleModuleConfigSet } from './commands/module-config';
+import {
+  handleModuleConfigGet,
+  handleModuleConfigSet,
+  handleModuleConfigUnset,
+} from './commands/module-config';
 import { handleModuleDeploy } from './commands/module-deploy';
 import { handleModuleGenerate } from './commands/module-generate';
 import { handleModuleHealth } from './commands/module-health';
@@ -598,6 +602,7 @@ Subcommands:
 
   config set <id> <key> <value>        Set module configuration value
   config get <id> [key]                Get module configuration value(s)
+  config unset <id> <key>              Remove an override; follow the manifest again
 
   secret set <id> <key> <value>        Set encrypted module secret
   secret list <id>                     List module secrets
@@ -675,6 +680,8 @@ Examples:
   celilo module config set homebridge container_ip "192.168.0.110/24"
   celilo module config get homebridge
   celilo module config get homebridge hostname
+  celilo module config set caddy backup_schedule 6h
+  celilo module config unset caddy backup_schedule
   celilo module show-config homebridge
   celilo module show-zone homebridge
   celilo module build caddy
@@ -1544,7 +1551,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         if (!configSubcommand) {
           return {
             success: false,
-            error: 'Config action required (set or get)\n\nRun "celilo help" for usage',
+            error: 'Config action required (set, get or unset)\n\nRun "celilo help" for usage',
           };
         }
         const configArgs = parsed.args.slice(1);
@@ -1553,6 +1560,9 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         }
         if (configSubcommand === 'get') {
           return handleModuleConfigGet(configArgs);
+        }
+        if (configSubcommand === 'unset') {
+          return handleModuleConfigUnset(configArgs);
         }
         return {
           success: false,

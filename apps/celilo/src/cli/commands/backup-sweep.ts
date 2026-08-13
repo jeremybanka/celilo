@@ -19,12 +19,14 @@ import {
 } from '../../services/backup-create';
 import { failBackup, getBackup, listInProgressBackups } from '../../services/backup-metadata';
 import { pruneBackupsForModule } from '../../services/backup-retention';
+import { BACKUP_SCHEDULE_CONFIG_KEY } from '../../services/backup-schedule';
 import {
   STAGING_PREFIX,
   reapOrphanedStaging,
   resolveAbandonedBackups,
 } from '../../services/backup-staging';
 import { type BackupSweepReport, runBackupSweep } from '../../services/backup-sweep';
+import { configOverride } from '../../services/module-config';
 import { isPidRunnable } from '../../services/module-operations';
 import type { CommandResult } from '../types';
 
@@ -83,7 +85,11 @@ export async function handleBackupSweep(): Promise<CommandResult> {
     reapStaging,
     resolveAbandonedRecords,
     listEligible: () =>
-      findBackupEligibleModules().map(({ module, manifest }) => ({ id: module.id, manifest })),
+      findBackupEligibleModules().map(({ module, manifest, configs }) => ({
+        id: module.id,
+        manifest,
+        scheduleOverride: configOverride(configs, BACKUP_SCHEDULE_CONFIG_KEY),
+      })),
     isDue: (moduleId, schedule) => isBackupDue(moduleId, schedule),
     backup: (moduleId) => createModuleBackup(moduleId),
     prune: async ({ id, manifest }) => {

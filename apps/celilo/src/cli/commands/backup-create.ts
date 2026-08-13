@@ -11,6 +11,12 @@ import {
 } from '../../services/backup-create';
 import { formatSize } from '../../services/backup-metadata';
 import { pruneBackupsForModule } from '../../services/backup-retention';
+import {
+  BACKUP_SCHEDULE_CONFIG_KEY,
+  effectiveBackupSchedule,
+} from '../../services/backup-schedule';
+import { formatCadence } from '../../services/cadence';
+import { configOverride } from '../../services/module-config';
 import { celiloIntro, celiloOutro } from '../prompts';
 import type { CommandResult } from '../types';
 
@@ -56,12 +62,20 @@ export async function handleBackupCreate(
       if (eligible.length > 0) {
         console.log('\nChecking module backup schedules...');
 
-        for (const { module: mod, manifest } of eligible) {
-          const schedule = manifest.backup?.schedule ?? 'manual';
+        for (const { module: mod, manifest, configs } of eligible) {
+          // Through the shared accessor, like every other reader. This site
+          // used to read the manifest directly AND default an absent cadence
+          // to `manual` — the opposite of what the accessor has always said —
+          // so `celilo backup create` quietly skipped modules the hourly sweep
+          // was backing up daily.
+          const schedule = effectiveBackupSchedule(
+            manifest,
+            configOverride(configs, BACKUP_SCHEDULE_CONFIG_KEY),
+          );
           const due = force || isBackupDue(mod.id, schedule);
 
           if (!due) {
-            console.log(`  ${mod.id}: skipping (not due, schedule: ${schedule})`);
+            console.log(`  ${mod.id}: skipping (not due, schedule: ${formatCadence(schedule)})`);
             moduleSkipCount++;
             continue;
           }

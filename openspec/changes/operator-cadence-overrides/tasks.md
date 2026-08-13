@@ -3,38 +3,38 @@ Task groups 1-5 are PR 1 (cadence), 6 is PR 2 (retention), 7-8 is PR 3
 
 ## 1. The shared cadence type
 
-- [ ] 1.1 Add a `Cadence` type and `parseCadence(value)` accepting named periods
+- [x] 1.1 Add a `Cadence` type and `parseCadence(value)` accepting named periods
       (`hourly`/`daily`/`weekly`/`monthly`), durations (`<int><m|h|d>`) and
       `manual`, normalising to minutes; reuse `parseIntervalMinutes`
       (`manifest/schema.ts:292`) for the duration half
-- [ ] 1.2 Add a `cadenceSchema({ floorMinutes })` Zod schema that rejects
+- [x] 1.2 Add a `cadenceSchema({ floorMinutes })` Zod schema that rejects
       unparseable values and values below the floor, with an error naming the
       permitted forms and the finest servable cadence
-- [ ] 1.3 Export the two sweep ticks as the floor sources (backup sweep 1h,
+- [x] 1.3 Export the two sweep ticks as the floor sources (backup sweep 1h,
       alerting sweep) and derive `MONITOR_INTERVAL_FLOOR_MINUTES` from the
       alerting tick rather than stating it
-- [ ] 1.4 Unit tests: every named period equals its duration equivalent; `manual`;
+- [x] 1.4 Unit tests: every named period equals its duration equivalent; `manual`;
       rejection of malformed values, zero/negative, and below-floor; a changed
       tick moves the floor
 
 ## 2. Framework config keys
 
-- [ ] 2.1 Widen `FRAMEWORK_CONFIG_KEYS` (`cli/commands/module-config.ts:37`) to
+- [x] 2.1 Widen `FRAMEWORK_CONFIG_KEYS` (`cli/commands/module-config.ts:37`) to
       `{ schema: ZodType, why: string }`, carrying the existing `auto_upgrade` and
       `upgrade_policy` rationale over verbatim
-- [ ] 2.2 Rewrite `validateFrameworkConfigValue` against the schema, preserving
+- [x] 2.2 Rewrite `validateFrameworkConfigValue` against the schema, preserving
       the "refused rather than coerced, because readers fail open" wording in the
       error
-- [ ] 2.3 Add `backup_schedule` and `health_check_interval` keys using
+- [x] 2.3 Add `backup_schedule` and `health_check_interval` keys using
       `cadenceSchema` with their respective floors
-- [ ] 2.4 Verify the existing `module-config.test.ts` framework-key tests pass
+- [x] 2.4 Verify the existing `module-config.test.ts` framework-key tests pass
       unchanged — they assert rejection of bad values for the two safety controls
-- [ ] 2.5 Add `celilo module config unset <module> <key>` wired to the existing
+- [x] 2.5 Add `celilo module config unset <module> <key>` wired to the existing
       `deleteModuleConfig` (`services/module-config.ts:115`); unsetting an absent
       key reports "no override set" and exits successfully
-- [ ] 2.6 Register `module config unset` in `packages/core/src/command-registry.ts`
+- [x] 2.6 Register `module config unset` in `packages/core/src/command-registry.ts`
       and confirm the MCP tool is generated from it
-- [ ] 2.7 Add framework config keys to `cli/completion.ts` config-key completion,
+- [x] 2.7 Add framework config keys to `cli/completion.ts` config-key completion,
       which today offers manifest-declared variables only (so `auto_upgrade` and
       `upgrade_policy` are not completable either); run `bun run test:completion`
 - [ ] 2.8 Regenerate and install the zsh completion via
@@ -42,36 +42,36 @@ Task groups 1-5 are PR 1 (cadence), 6 is PR 2 (retention), 7-8 is PR 3
 
 ## 3. Backup cadence resolves at read time
 
-- [ ] 3.1 Change `effectiveBackupSchedule` to `(manifest, override)` and **delete**
+- [x] 3.1 Change `effectiveBackupSchedule` to `(manifest, override)` and **delete**
       the one-argument form so the compiler enumerates all four readers (Rule 3.9)
-- [ ] 3.2 Resolve the override at the four deps-construction sites:
+- [x] 3.2 Resolve the override at the four deps-construction sites:
       `services/audit/backup-source.ts:41`, `cli/commands/system-update.ts:565`
       and `:794`, `cli/commands/backup-sweep.ts:85`
-- [ ] 3.3 Unit tests for the accessor: override wins; manifest fallback; documented
+- [x] 3.3 Unit tests for the accessor: override wins; manifest fallback; documented
       default when neither; `manual` from either source
-- [ ] 3.4 Integration test: set an override, confirm the sweep and the audit both
+- [x] 3.4 Integration test: set an override, confirm the sweep and the audit both
       resolve to it
 
 ## 4. Backup staleness
 
-- [ ] 4.1 Replace `SCHEDULE_THRESHOLDS` (`services/audit/backups.ts:60`) with
+- [x] 4.1 Replace `SCHEDULE_THRESHOLDS` (`services/audit/backups.ts:60`) with
       `threshold = cadence + max(1h, cadence × 0.1)`
-- [ ] 4.2 Move the `manual` short-circuit **before** the never-backed-up check so
+- [x] 4.2 Move the `manual` short-circuit **before** the never-backed-up check so
       an opted-out module raises no `backup_missing`
-- [ ] 4.3 Change `isBackupDue` (`services/backup-create.ts:224`) to measure from
+- [x] 4.3 Change `isBackupDue` (`services/backup-create.ts:224`) to measure from
       `completedAt`, matching `backup-source.ts:31`
-- [ ] 4.4 Unit tests: the four documented threshold values (2h / 26.4h / 7.7d /
+- [x] 4.4 Unit tests: the four documented threshold values (2h / 26.4h / 7.7d /
       33d); a custom duration gets a defined threshold; `manual` raises neither
       finding; a never-backed-up non-manual module still raises `backup_missing`
-- [ ] 4.5 Unit test asserting the run path and the audit path resolve the same
+- [x] 4.5 Unit test asserting the run path and the audit path resolve the same
       cadence and measure from the same column — the drift this change fixes
 
 ## 5. Display
 
-- [ ] 5.1 Show effective-vs-suggested for backup cadence in
+- [x] 5.1 Show effective-vs-suggested for backup cadence in
       `cli/commands/module-status.ts`, marking the source and naming the manifest's
       suggestion when overridden
-- [ ] 5.2 Integration test asserting both the overridden and un-overridden forms,
+- [x] 5.2 Integration test asserting both the overridden and un-overridden forms,
       stripping clack's `│  ` prefix and ANSI codes before matching
 
 ## 6. Retention

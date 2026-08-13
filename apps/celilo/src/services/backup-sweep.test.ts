@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 import type { ModuleManifest } from '../manifest/schema';
-import type { BackupSchedule } from './backup-schedule';
 import {
   BACKUP_SWEEP_MAX_ATTEMPTS,
   BACKUP_SWEEP_PATTERN,
@@ -13,13 +12,13 @@ import {
 } from './backup-sweep';
 import { InFlightError } from './module-operations';
 
-function moduleWith(id: string, schedule?: BackupSchedule): BackupSweepModule {
+function moduleWith(id: string, schedule?: string, scheduleOverride?: string): BackupSweepModule {
   const manifest = {
     id,
     hooks: { on_backup: { script: 'backup.ts' } },
     ...(schedule ? { backup: { schedule } } : {}),
   } as unknown as ModuleManifest;
-  return { id, manifest };
+  return { id, manifest, scheduleOverride };
 }
 
 function deps(
@@ -121,6 +120,26 @@ describe('runBackupSweep', () => {
 
     expect(report.backedUp).toEqual([]);
     expect(report.skippedManual).toEqual(['scratch']);
+  });
+
+  test("an operator's override decides the cadence, not the manifest", async () => {
+    const d = deps([moduleWith('caddy', 'daily', '6h')]);
+    const seen: Array<[string, unknown]> = [];
+    d.isDue = (moduleId, schedule) => {
+      seen.push([moduleId, schedule]);
+      return true;
+    };
+
+    await runBackupSweep(d);
+
+    expect(seen).toEqual([['caddy', { minutes: 360 }]]);
+  });
+
+  test('an override of manual stops a module the manifest wanted backed up', async () => {
+    const report = await runBackupSweep(deps([moduleWith('caddy', 'daily', 'manual')]));
+
+    expect(report.backedUp).toEqual([]);
+    expect(report.skippedManual).toEqual(['caddy']);
   });
 
   test('an undeclared schedule is backed up, not treated as manual', async () => {

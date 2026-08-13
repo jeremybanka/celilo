@@ -5,10 +5,52 @@
 import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
 import { capabilities, moduleConfigs, modules, secrets } from '../../db/schema';
+import type { ModuleManifest } from '../../manifest/schema';
+import {
+  BACKUP_SCHEDULE_CONFIG_KEY,
+  effectiveBackupSchedule,
+} from '../../services/backup-schedule';
+import { formatCadence } from '../../services/cadence';
 import { getModuleSystems } from '../../services/deployed-systems';
+import { configOverride, parseStoredConfigValue } from '../../services/module-config';
 import { formatPlacementLine, reconcilePlacement } from '../../services/placement-reconcile';
 import { getArg, validateRequiredArgs } from '../parser';
 import type { CommandResult } from '../types';
+
+/**
+ * PURE (Rule 10.1): the per-module policy block — what celilo will do to this
+ * module, and on whose authority.
+ *
+ * Both halves are shown deliberately. The stored override alone does not tell
+ * an operator what they changed it FROM, and the effective value alone does not
+ * tell them whether they set it or the module's author did.
+ */
+export function formatCadencePolicy(input: {
+  manifest: ModuleManifest;
+  configs: Record<string, unknown>;
+}): string {
+  const { manifest, configs } = input;
+  const lines = ['Policy:'];
+
+  if (manifest.hooks?.on_backup) {
+    const override = configOverride(configs, BACKUP_SCHEDULE_CONFIG_KEY);
+    const effective = formatCadence(effectiveBackupSchedule(manifest, override));
+    const suggested = manifest.backup?.schedule;
+    if (override !== undefined) {
+      lines.push(
+        `  backup cadence: ${effective} (operator override; manifest suggests ${suggested ?? 'nothing'})`,
+      );
+    } else if (suggested !== undefined) {
+      lines.push(`  backup cadence: ${effective} (from the manifest)`);
+    } else {
+      lines.push(`  backup cadence: ${effective} (celilo default; nothing declared or set)`);
+    }
+  } else {
+    lines.push('  backup cadence: not backed up (module declares no on_backup hook)');
+  }
+
+  return lines.join('\n');
+}
 
 /**
  * Handle module status command
@@ -113,6 +155,18 @@ export async function handleModuleStatus(args: string[]): Promise<CommandResult>
   } else {
     sections.push('Configuration: (none)');
   }
+
+  // Section 2b: Per-module policy — what celilo will DO to this module, and
+  // whether that came from the operator or from the module's author. A raw
+  // config key does not tell an operator what the manifest said, and an
+  // effective value alone does not tell them whether they are the one who set
+  // it. Both, always.
+  sections.push(
+    formatCadencePolicy({
+      manifest: module.manifestData as ModuleManifest,
+      configs: Object.fromEntries(configs.map((c) => [c.key, parseStoredConfigValue(c)])),
+    }),
+  );
 
   // Section 3: Secrets
   if (moduleSecrets.length > 0) {

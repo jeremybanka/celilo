@@ -3,9 +3,18 @@
  */
 
 import { eq } from 'drizzle-orm';
+import { z } from 'zod';
 import { getDb } from '../../db/client';
 import { modules } from '../../db/schema';
+import { HEALTH_CHECK_INTERVAL_CONFIG_KEY } from '../../services/alerting/monitors';
+import { BACKUP_SCHEDULE_CONFIG_KEY } from '../../services/backup-schedule';
 import {
+  BACKUP_CADENCE_FLOOR_MINUTES,
+  MONITOR_INTERVAL_FLOOR_MINUTES,
+  cadenceSchema,
+} from '../../services/cadence';
+import {
+  deleteModuleConfig,
   formatConfigValue,
   getAllModuleConfigValues,
   getModuleConfigValue,
@@ -17,6 +26,12 @@ import type { CommandResult } from '../types';
 /**
  * Operator keys that EVERY module accepts, whether or not its manifest declares
  * them, with their permitted values.
+ *
+ * This is also where a module's per-module POLICY lives: how often to back it
+ * up, how often to health-check it. A manifest states those as the author's
+ * suggestion about a fleet they have never seen; the row an operator writes
+ * here wins, and every reader resolves the two at read time so a corrected
+ * manifest still reaches installs that have not overridden it.
  *
  * These describe how celilo TREATS a module (its CD policy), not how the module
  * configures itself, so gating them on `variables.owns` had it backwards: it
@@ -34,9 +49,42 @@ import type { CommandResult } from '../types';
  * floor while nothing changed. A safety control that fails open on a typo is
  * worse than no control.
  */
-export const FRAMEWORK_CONFIG_KEYS: Record<string, readonly string[]> = {
-  auto_upgrade: ['true', 'false'],
-  upgrade_policy: ['by-semver', 'always-safe', 'always-fast'],
+export interface FrameworkConfigKey {
+  /** Accepts the value the operator typed, or explains what it should be. */
+  schema: z.ZodTypeAny;
+  /**
+   * Why this key is refused rather than coerced. Carried per key rather than
+   * derived from the schema's error: the substance is what a WRONG value would
+   * silently do, and no validator knows that.
+   */
+  why: string;
+}
+
+const REFUSED_NOT_COERCED_UPGRADE =
+  'Rejected rather than coerced: an unrecognized value silently falls back to the PERMISSIVE default (upgrade_policy → by-semver, which skips the pre-deploy backup on a patch), so a typo would look like it took effect.';
+
+const REFUSED_NOT_COERCED_CADENCE =
+  'Rejected rather than coerced: an unrecognized cadence falls back to the manifest\'s suggestion, so a typo would leave the module on the cadence you meant to change — visibly "set", and doing nothing.';
+
+/** An enum whose rejection message reads as an operator instruction, not a type error. */
+function oneOf(values: readonly [string, ...string[]]): z.ZodTypeAny {
+  return z.enum(values, { errorMap: () => ({ message: `Allowed: ${values.join(', ')}` }) });
+}
+
+export const FRAMEWORK_CONFIG_KEYS: Record<string, FrameworkConfigKey> = {
+  auto_upgrade: { schema: oneOf(['true', 'false']), why: REFUSED_NOT_COERCED_UPGRADE },
+  upgrade_policy: {
+    schema: oneOf(['by-semver', 'always-safe', 'always-fast']),
+    why: REFUSED_NOT_COERCED_UPGRADE,
+  },
+  [BACKUP_SCHEDULE_CONFIG_KEY]: {
+    schema: cadenceSchema({ floorMinutes: BACKUP_CADENCE_FLOOR_MINUTES }),
+    why: REFUSED_NOT_COERCED_CADENCE,
+  },
+  [HEALTH_CHECK_INTERVAL_CONFIG_KEY]: {
+    schema: cadenceSchema({ floorMinutes: MONITOR_INTERVAL_FLOOR_MINUTES }),
+    why: REFUSED_NOT_COERCED_CADENCE,
+  },
 };
 
 /**
@@ -44,10 +92,12 @@ export const FRAMEWORK_CONFIG_KEYS: Record<string, readonly string[]> = {
  * or null when the key is not a framework key or the value is permitted.
  */
 export function validateFrameworkConfigValue(key: string, value: string): string | null {
-  const allowed = FRAMEWORK_CONFIG_KEYS[key];
-  if (!allowed) return null;
-  if (allowed.includes(value)) return null;
-  return `Invalid value '${value}' for '${key}'.\n\nAllowed: ${allowed.join(', ')}\n\nRejected rather than coerced: an unrecognized value silently falls back to the PERMISSIVE default (upgrade_policy → by-semver, which skips the pre-deploy backup on a patch), so a typo would look like it took effect.`;
+  const framework = FRAMEWORK_CONFIG_KEYS[key];
+  if (!framework) return null;
+  const result = framework.schema.safeParse(value);
+  if (result.success) return null;
+  const explanation = result.error.issues.map((issue) => issue.message).join('\n');
+  return `Invalid value '${value}' for '${key}'.\n\n${explanation}\n\n${framework.why}`;
 }
 
 /**
@@ -142,6 +192,57 @@ export async function handleModuleConfigSet(args: string[]): Promise<CommandResu
       error: `Failed to set config: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
+}
+
+/**
+ * Handle module config unset command
+ *
+ * Usage: celilo module config unset <module-id> <key>
+ *
+ * Removing an override is what returns a module to following its manifest.
+ * Without it, an operator who once set a cadence could never go back to the
+ * author's suggestion, and every later correction would stop reaching them —
+ * the exact failure read-time resolution exists to prevent, aimed at the
+ * operators who engaged with the feature.
+ *
+ * @param args - Command arguments
+ * @returns Command result
+ */
+export async function handleModuleConfigUnset(args: string[]): Promise<CommandResult> {
+  const error = validateRequiredArgs(args, 2);
+  if (error) {
+    return {
+      success: false,
+      error: `${error}\n\nUsage: celilo module config unset <module-id> <key>`,
+    };
+  }
+
+  const moduleId = getArg(args, 0);
+  const key = getArg(args, 1);
+
+  if (!moduleId || !key) {
+    return { success: false, error: 'Module ID and key are required' };
+  }
+
+  const db = getDb();
+
+  const module = db.select().from(modules).where(eq(modules.id, moduleId)).get();
+  if (!module) {
+    return { success: false, error: `Module not found: ${moduleId}` };
+  }
+
+  // Unsetting a key that was never set SUCCEEDS. `unset` states a desired end
+  // state, and failing on an already-clean one makes it unusable from any
+  // script that cannot check first.
+  if (!getModuleConfigValue(moduleId, key, db)) {
+    return { success: true, message: `No override set for ${moduleId}: ${key}` };
+  }
+
+  deleteModuleConfig(db, moduleId, key);
+  return {
+    success: true,
+    message: `Unset config for ${moduleId}: ${key} (now follows the module's manifest)`,
+  };
 }
 
 /**

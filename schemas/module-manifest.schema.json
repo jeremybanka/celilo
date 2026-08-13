@@ -623,7 +623,8 @@
       "properties": {
         "schedule": {
           "type": "string",
-          "enum": ["hourly", "daily", "weekly", "monthly", "manual"],
+          "pattern": "^(hourly|daily|weekly|monthly|manual|\\d+(m|h|d))$",
+          "description": "Suggested backup cadence: a named period (hourly, daily, weekly, monthly), a duration like \"6h\", or \"manual\" to opt out. The backup sweep runs hourly, so nothing finer than 1h can be served.",
           "default": "daily"
         },
         "retention": {

@@ -715,6 +715,14 @@ export const COMMANDS: CommandDef[] = [
               { name: 'key', description: 'Config key', completion: 'config_keys' },
             ],
           },
+          {
+            name: 'unset',
+            description: "Remove an override so the key follows the module's manifest again",
+            args: [
+              { name: 'id', description: 'Module ID', completion: 'module_ids' },
+              { name: 'key', description: 'Config key', completion: 'config_keys' },
+            ],
+          },
         ],
       },
       {

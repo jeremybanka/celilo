@@ -15,6 +15,7 @@ import {
   effectiveBackupSchedule,
   isBackupDueFromHistory,
 } from './backup-schedule';
+import { type Cadence, parseCadence } from './cadence';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -24,19 +25,47 @@ function ago(ms: number): Date {
   return new Date(NOW - ms);
 }
 
+/** Parse a cadence in a test, failing loudly rather than passing null on (Rule 7.2). */
+function cadence(value: string): Cadence {
+  const parsed = parseCadence(value);
+  if (parsed === null) throw new Error(`test fixture is not a cadence: ${value}`);
+  return parsed;
+}
+
 function manifestWith(schedule?: string): ModuleManifest {
   return { backup: schedule ? { schedule } : undefined } as unknown as ModuleManifest;
 }
 
 describe('effectiveBackupSchedule', () => {
-  test('an absent cadence means daily, not manual', () => {
-    expect(effectiveBackupSchedule(manifestWith())).toBe('daily');
-    expect(DEFAULT_BACKUP_SCHEDULE).toBe('daily');
+  test('an absent cadence from both sources means daily, not manual', () => {
+    expect(effectiveBackupSchedule(manifestWith(), undefined)).toEqual(cadence('daily'));
+    expect(DEFAULT_BACKUP_SCHEDULE).toEqual(cadence('daily'));
   });
 
-  test('an explicit cadence is honoured', () => {
-    expect(effectiveBackupSchedule(manifestWith('manual'))).toBe('manual');
-    expect(effectiveBackupSchedule(manifestWith('weekly'))).toBe('weekly');
+  test("the manifest's suggestion is honoured when nobody has overridden", () => {
+    expect(effectiveBackupSchedule(manifestWith('manual'), undefined)).toBe('manual');
+    expect(effectiveBackupSchedule(manifestWith('weekly'), undefined)).toEqual(cadence('weekly'));
+  });
+
+  test('the operator override wins over the suggestion', () => {
+    expect(effectiveBackupSchedule(manifestWith('daily'), 'hourly')).toEqual(cadence('hourly'));
+    expect(effectiveBackupSchedule(manifestWith('daily'), '6h')).toEqual(cadence('6h'));
+  });
+
+  test('`manual` is reachable from either source', () => {
+    expect(effectiveBackupSchedule(manifestWith('daily'), 'manual')).toBe('manual');
+    expect(effectiveBackupSchedule(manifestWith('manual'), undefined)).toBe('manual');
+  });
+
+  test('an override applies to a module whose manifest suggests nothing', () => {
+    expect(effectiveBackupSchedule(manifestWith(), 'weekly')).toEqual(cadence('weekly'));
+  });
+
+  test('an unparseable override falls back to the manifest, never to manual', () => {
+    // Values are validated at SET time, so this is hand-edited state. Backing
+    // up MORE often than asked is the safe direction; silently never backing
+    // up is not.
+    expect(effectiveBackupSchedule(manifestWith('weekly'), 'dailyy')).toEqual(cadence('weekly'));
   });
 });
 
@@ -54,7 +83,7 @@ describe('isBackupDueFromHistory', () => {
   test('a module that has never been backed up is due', () => {
     expect(
       isBackupDueFromHistory(
-        'daily',
+        cadence('daily'),
         { lastSuccessAt: null, lastAttemptAt: null, consecutiveFailures: 0 },
         NOW,
       ),
@@ -67,8 +96,8 @@ describe('isBackupDueFromHistory', () => {
       lastAttemptAt: ago(2 * HOUR),
       consecutiveFailures: 0,
     };
-    expect(isBackupDueFromHistory('daily', history, NOW)).toBe(false);
-    expect(isBackupDueFromHistory('hourly', history, NOW)).toBe(true);
+    expect(isBackupDueFromHistory(cadence('daily'), history, NOW)).toBe(false);
+    expect(isBackupDueFromHistory(cadence('hourly'), history, NOW)).toBe(true);
   });
 
   test('a single failure retries on the next tick', () => {
@@ -76,7 +105,7 @@ describe('isBackupDueFromHistory', () => {
     // minute at the storage endpoint would cost more coverage than it saves.
     expect(
       isBackupDueFromHistory(
-        'daily',
+        cadence('daily'),
         {
           lastSuccessAt: ago(2 * DAY),
           lastAttemptAt: ago(5 * 60 * 1000),
@@ -95,12 +124,12 @@ describe('isBackupDueFromHistory', () => {
       lastAttemptAt: ago(1 * HOUR),
       consecutiveFailures: 20,
     };
-    expect(isBackupDueFromHistory('daily', forgejo, NOW)).toBe(false);
+    expect(isBackupDueFromHistory(cadence('daily'), forgejo, NOW)).toBe(false);
 
     // ...and still runs once its own interval has elapsed. Backing off is not
     // giving up.
     expect(
-      isBackupDueFromHistory('daily', { ...forgejo, lastAttemptAt: ago(25 * HOUR) }, NOW),
+      isBackupDueFromHistory(cadence('daily'), { ...forgejo, lastAttemptAt: ago(25 * HOUR) }, NOW),
     ).toBe(true);
   });
 
@@ -108,14 +137,14 @@ describe('isBackupDueFromHistory', () => {
     const justFailed = { lastSuccessAt: ago(7 * DAY), lastAttemptAt: ago(1 * HOUR) };
     expect(
       isBackupDueFromHistory(
-        'daily',
+        cadence('daily'),
         { ...justFailed, consecutiveFailures: MAX_RAPID_RETRIES - 1 },
         NOW,
       ),
     ).toBe(true);
     expect(
       isBackupDueFromHistory(
-        'daily',
+        cadence('daily'),
         { ...justFailed, consecutiveFailures: MAX_RAPID_RETRIES },
         NOW,
       ),
@@ -128,7 +157,7 @@ describe('isBackupDueFromHistory', () => {
     // attempt runs every tick.
     expect(
       isBackupDueFromHistory(
-        'daily',
+        cadence('daily'),
         { lastSuccessAt: null, lastAttemptAt: ago(1 * HOUR), consecutiveFailures: 8 },
         NOW,
       ),

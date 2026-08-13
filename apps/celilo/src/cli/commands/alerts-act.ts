@@ -7,7 +7,6 @@
  */
 
 import { getDb } from '../../db/client';
-import { parseIntervalMinutes } from '../../manifest/schema';
 import {
   acknowledgeAlert,
   findLiveAlertByKey,
@@ -15,6 +14,7 @@ import {
   silenceAlert,
 } from '../../services/alerting/ack';
 import { findPerson, listPeople } from '../../services/alerting/people';
+import { parseIntervalMinutes } from '../../services/cadence';
 import type { CommandResult } from '../types';
 
 function resolveKey(key: string | undefined) {

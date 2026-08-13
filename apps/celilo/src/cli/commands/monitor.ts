@@ -10,7 +10,6 @@ import { defineEvents, openBus } from '@celilo/event-bus';
 import { getEventBusPath } from '../../config/paths';
 import { getDb } from '../../db/client';
 import type { MonitorKind } from '../../db/schema';
-import { parseIntervalMinutes } from '../../manifest/schema';
 import {
   isSchedulableBuiltin,
   runBuiltinCheckForMonitor,
@@ -28,6 +27,7 @@ import { listPolicies } from '../../services/alerting/people';
 import { runOneMonitor } from '../../services/alerting/run-monitor';
 import { promoteReadyAlerts } from '../../services/alerting/store';
 import type { DriftCategory } from '../../services/audit/types';
+import { parseIntervalMinutes } from '../../services/cadence';
 import { runModuleHealthCheck } from '../../services/health-runner';
 import type { CommandResult } from '../types';
 

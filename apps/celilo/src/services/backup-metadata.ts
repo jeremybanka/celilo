@@ -4,7 +4,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, gt, like } from 'drizzle-orm';
+import { and, desc, eq, gt, isNotNull, like } from 'drizzle-orm';
 import { getDb } from '../db/client';
 import { type Backup, type BackupStatus, type BackupType, backups } from '../db/schema';
 import type { BackupHistory } from './backup-schedule';
@@ -170,11 +170,17 @@ export function loadBackupHistory(moduleId: string): BackupHistory {
   const db = getDb();
   const forThisModule = and(eq(backups.moduleId, moduleId), eq(backups.backupType, 'module_data'));
 
+  // Ordered and measured by `completedAt`, matching the freshness audit
+  // (services/audit/backup-source.ts). Measuring due-ness from `startedAt`
+  // while the audit measured from `completedAt` meant the two paths could
+  // disagree about a module's age by the duration of the backup itself —
+  // design.md D6. A `completed` row with no `completedAt` is not a backup
+  // either path will count.
   const [lastSuccess] = db
     .select()
     .from(backups)
-    .where(and(forThisModule, eq(backups.status, 'completed')))
-    .orderBy(desc(backups.startedAt))
+    .where(and(forThisModule, eq(backups.status, 'completed'), isNotNull(backups.completedAt)))
+    .orderBy(desc(backups.completedAt))
     .limit(1)
     .all();
 
@@ -195,7 +201,7 @@ export function loadBackupHistory(moduleId: string): BackupHistory {
     : forThisModule;
 
   return {
-    lastSuccessAt: lastSuccess?.startedAt ?? null,
+    lastSuccessAt: lastSuccess?.completedAt ?? null,
     lastAttemptAt: lastAttempt?.startedAt ?? null,
     consecutiveFailures: db.select({ id: backups.id }).from(backups).where(since).all().length,
   };

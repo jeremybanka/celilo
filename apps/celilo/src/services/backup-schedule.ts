@@ -6,42 +6,49 @@
  * one. If those two read the manifest differently, a module can be
  * alerted-on-but-never-backed-up — an alert no human action can clear.
  *
- * Absent means `daily`, not `manual`. Treating "the author didn't say"
+ * The manifest is the author's SUGGESTION about a fleet they have never
+ * seen; the operator's `backup_schedule` override wins. Resolution
+ * happens HERE, at read time, so a corrected manifest still reaches
+ * every install that has not overridden it.
+ *
+ * Absent from both means `daily`, not `manual`. Treating "nobody said"
  * as "never check and never run" is what let celilo-mgmt go 55 days
  * without a backup and forgejo and signal go without one entirely, all
  * silently. Opting out is a decision worth writing down, so it takes an
- * explicit `schedule: manual`.
+ * explicit `manual`.
  */
 
 import type { ModuleManifest } from '../manifest/schema';
+import { type Cadence, cadenceMs, parseCadence } from './cadence';
 
-export type BackupSchedule = 'hourly' | 'daily' | 'weekly' | 'monthly' | 'manual';
+/** The `module_configs` key an operator's backup cadence is stored under. */
+export const BACKUP_SCHEDULE_CONFIG_KEY = 'backup_schedule';
 
-/** Used when a manifest declares an `on_backup` hook but no cadence. */
-export const DEFAULT_BACKUP_SCHEDULE: BackupSchedule = 'daily';
+/** Used when neither the operator nor the manifest says anything. */
+export const DEFAULT_BACKUP_SCHEDULE: Cadence = { minutes: 24 * 60 };
 
-export function effectiveBackupSchedule(manifest: ModuleManifest): BackupSchedule {
-  const declared = manifest.backup?.schedule;
-  switch (declared) {
-    case 'hourly':
-    case 'daily':
-    case 'weekly':
-    case 'monthly':
-    case 'manual':
-      return declared;
-    default:
-      return DEFAULT_BACKUP_SCHEDULE;
+/**
+ * `override` is the raw stored value of `backup_schedule`, or undefined when
+ * the operator has set none. An unparseable override falls back to the
+ * manifest rather than to `manual`: values are validated at SET time, so a bad
+ * one here means hand-edited state, and the safe direction is backing up more
+ * often than asked, never less.
+ */
+export function effectiveBackupSchedule(
+  manifest: ModuleManifest,
+  override: string | undefined,
+): Cadence {
+  if (override !== undefined) {
+    const chosen = parseCadence(override);
+    if (chosen !== null) return chosen;
   }
+  const declared = manifest.backup?.schedule;
+  if (declared !== undefined) {
+    const suggested = parseCadence(declared);
+    if (suggested !== null) return suggested;
+  }
+  return DEFAULT_BACKUP_SCHEDULE;
 }
-
-/** How long a module's declared cadence says to wait between backups. */
-export const SCHEDULE_INTERVALS: Record<BackupSchedule, number> = {
-  hourly: 60 * 60 * 1000,
-  daily: 24 * 60 * 60 * 1000,
-  weekly: 7 * 24 * 60 * 60 * 1000,
-  monthly: 30 * 24 * 60 * 60 * 1000,
-  manual: Number.POSITIVE_INFINITY,
-};
 
 /**
  * Failures in a row after which retrying stops being worth the resources.
@@ -60,7 +67,12 @@ export const MAX_RAPID_RETRIES = 3;
 
 /** What the backup history says about one module, for the due-ness decision. */
 export interface BackupHistory {
-  /** Last COMPLETED backup, or null if there has never been one. */
+  /**
+   * When the last successful backup COMPLETED, or null if there has never
+   * been one. Completion, not start — the same instant the freshness audit
+   * measures from, so the run path and the alert path cannot disagree about
+   * how old a backup is (design.md D6).
+   */
   lastSuccessAt: Date | null;
   /** Last attempt of any outcome, or null if none has ever been made. */
   lastAttemptAt: Date | null;
@@ -92,13 +104,13 @@ export interface BackupHistory {
  * Pure, and time is a parameter, so the policy tests without a database.
  */
 export function isBackupDueFromHistory(
-  schedule: BackupSchedule,
+  schedule: Cadence,
   history: BackupHistory,
   now: number,
 ): boolean {
   if (schedule === 'manual') return false;
 
-  const interval = SCHEDULE_INTERVALS[schedule];
+  const interval = cadenceMs(schedule);
 
   if (history.consecutiveFailures >= MAX_RAPID_RETRIES) {
     // A run of failures with no attempt recorded is not a state the sweep can

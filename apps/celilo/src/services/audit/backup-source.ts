@@ -9,8 +9,10 @@
 
 import { eq } from 'drizzle-orm';
 import type { DbClient } from '../../db/client';
-import { backups, modules } from '../../db/schema';
+import { backups, moduleConfigs, modules } from '../../db/schema';
 import type { ModuleManifest } from '../../manifest/schema';
+import { BACKUP_SCHEDULE_CONFIG_KEY } from '../backup-schedule';
+import { parseStoredConfigValue } from '../module-config';
 import type { InstalledModuleBackupInfo } from './backups';
 
 const DEPLOYED_STATES = ['INSTALLED', 'VERIFIED'];
@@ -40,6 +42,7 @@ function latestSuccessfulBackupByModule(db: DbClient): Map<string, number> {
 
 export function loadBackupAuditInfo(db: DbClient): InstalledModuleBackupInfo[] {
   const latest = latestSuccessfulBackupByModule(db);
+  const overrides = backupScheduleOverrides(db);
   return db
     .select()
     .from(modules)
@@ -49,6 +52,26 @@ export function loadBackupAuditInfo(db: DbClient): InstalledModuleBackupInfo[] {
       id: module.id,
       state: module.state,
       manifest: module.manifestData as ModuleManifest,
+      scheduleOverride: overrides.get(module.id),
       lastSuccessfulBackupAt: latest.get(module.id) ?? null,
     }));
+}
+
+/**
+ * Every operator backup-cadence override, by module.
+ *
+ * Read here rather than resolved here: the audit resolves override-against-
+ * manifest through the same accessor the backup sweep uses, so the two cannot
+ * disagree about what a module's cadence is.
+ */
+export function backupScheduleOverrides(db: DbClient): Map<string, string> {
+  const overrides = new Map<string, string>();
+  for (const row of db
+    .select()
+    .from(moduleConfigs)
+    .where(eq(moduleConfigs.key, BACKUP_SCHEDULE_CONFIG_KEY))
+    .all()) {
+    overrides.set(row.moduleId, String(parseStoredConfigValue(row)));
+  }
+  return overrides;
 }

@@ -152,6 +152,23 @@ export function parseStoredConfigValue(
 }
 
 /**
+ * The raw string form of an operator override from an already-loaded config
+ * map, or undefined when the key is unset.
+ *
+ * Framework policy keys (cadences, retention, upgrade controls) are stored
+ * through the same typed path as any other config, so a cadence arrives as a
+ * string and a retention count as a number. Every resolver takes the string
+ * form and parses it itself, so this is the one place that flattening happens.
+ */
+export function configOverride(
+  configs: Record<string, unknown> | undefined,
+  key: string,
+): string | undefined {
+  const raw = configs?.[key];
+  return raw === undefined || raw === null ? undefined : String(raw);
+}
+
+/**
  * Get module configuration value
  * Returns parsed value (primitive or complex type)
  */
