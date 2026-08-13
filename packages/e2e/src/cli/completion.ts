@@ -3,7 +3,14 @@
  * All completions are static (no DB lookups needed).
  */
 
-import { BUILD_INFRA_FLAGS, COMMANDS, DOWN_FLAGS, RUN_FLAGS, UP_PRESETS } from './command-registry';
+import {
+  BUILD_INFRA_FLAGS,
+  COMMANDS,
+  DOWN_FLAGS,
+  JSON_FLAG_COMMANDS,
+  RUN_FLAGS,
+  UP_PRESETS,
+} from './command-registry';
 import { findAllTestNames } from './module-discovery';
 
 export function getCompletions(words: string[], current: number): string[] {
@@ -60,6 +67,14 @@ export function getCompletions(words: string[], current: number): string[] {
 
   if (command === 'completion' && currentIndex === 1) {
     return filterSuggestions(['zsh', 'bash'], args[1] || '');
+  }
+
+  if (JSON_FLAG_COMMANDS.includes(command) && currentIndex >= 1) {
+    const used = new Set(args.slice(1));
+    return filterSuggestions(
+      ['--json'].filter((f) => !used.has(f)),
+      args[currentIndex] || '',
+    );
   }
 
   return [];

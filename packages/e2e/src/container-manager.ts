@@ -9,6 +9,7 @@ import {
   generateTestComposeYaml,
   getAllMachines,
 } from './docker-compose-generator';
+import { explainBuildFailure } from './doctor';
 import { ensureSharedInfra } from './shared-infra';
 import { SIMULATOR_IPS } from './simulator-ips';
 import { startSocksProxy } from './socks-proxy';
@@ -505,7 +506,11 @@ async function streamingBuild(
         console.log('[progress:done] images built');
         resolve();
       } else {
-        reject(new Error(`docker compose build failed (exit ${code}):\n${stderr.slice(-500)}`));
+        reject(
+          new Error(
+            `docker compose build failed (exit ${code}):\n${stderr.slice(-500)}${explainBuildFailure(stderr)}`,
+          ),
+        );
       }
     });
   });

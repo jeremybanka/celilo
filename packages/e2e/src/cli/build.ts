@@ -24,7 +24,15 @@ import { basename, join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { stageAptRepo } from '../../scripts/stage-apt-repo';
 import { stageLibsignal } from '../../scripts/stage-libsignal';
+import { explainBuildFailure } from '../doctor';
 import { ensureRegistryServerBundle } from '../registry-bundle';
+
+/**
+ * Ceiling on a single `docker build`. The slowest image here is a few minutes
+ * cold; 15 leaves generous headroom while bounding a wedged build, which
+ * otherwise hangs the whole invocation with no signal at all.
+ */
+const PER_IMAGE_BUILD_TIMEOUT_MS = 15 * 60_000;
 
 /**
  * Walk up from pkgDir to find the celilo monorepo root.
@@ -533,12 +541,34 @@ function buildDockerImages(pkgDir: string): void {
     const result = spawnSync('docker', ['build', '-t', tag, '-f', join(dockerDir, file), context], {
       cwd: pkgDir,
       stdio: 'pipe',
+      timeout: PER_IMAGE_BUILD_TIMEOUT_MS,
     });
     const elapsed = Math.round((Date.now() - start) / 1000);
+
+    // A wedged `docker build` used to hang here forever: spawnSync blocks the
+    // event loop, so even the run-lock heartbeat stops — the holder looks alive
+    // (its PID is) while beating nothing, and the only way anyone noticed was
+    // comparing beatAt to wall-clock by hand. Twice in one evening, ~20 and ~32
+    // minutes. A bounded wait turns that into an immediate, nameable failure.
+    if (result.error && (result.error as NodeJS.ErrnoException).code === 'ETIMEDOUT') {
+      console.log(`${red}✗ TIMED OUT${reset}  ${dim}${elapsed}s${reset}`);
+      console.error(
+        `\n${red}Building ${name} exceeded ${Math.round(PER_IMAGE_BUILD_TIMEOUT_MS / 60_000)} minutes and was killed.${reset}`,
+      );
+      console.error(
+        `${dim}Docker itself is usually still responsive. Reproduce it alone with:${reset}`,
+      );
+      console.error(`${dim}  docker build -f docker/${file} -t ${tag} .${reset}`);
+      console.error(
+        `${dim}If that succeeds, the stall was transient — re-run \`cele2e build-infra\`.${reset}\n`,
+      );
+      process.exit(1);
+    }
 
     if (result.status !== 0) {
       console.log(`${red}✗${reset}  ${dim}${elapsed}s${reset}`);
       console.error(result.stderr?.toString());
+      console.error(explainBuildFailure(result.stderr?.toString() ?? ''));
       process.exit(1);
     }
 
