@@ -170,17 +170,49 @@ describe('createIspRouter DHCP methods', () => {
     const { fetch, calls } = createMockFetcher([
       loginOk,
       { match: 'cgi_set', body: { Result: 'OK' } },
+      { match: 'cgi_set', body: { Result: 'OK' } },
       loginOk,
     ]);
     const router = createIspRouter({ ...creds, fetchImpl: fetch });
 
     await router.setDhcpDns(['1.1.1.1', '8.8.8.8']);
 
-    const setCall = must(
-      calls.find((c) => c.url.includes('cgi_set')),
-      'a cgi_set call',
+    const poolCall = must(
+      calls.find((c) => {
+        const body = c.init?.body as URLSearchParams | undefined;
+        return c.url.includes('cgi_set') && body?.get('Object') === 'Device.DHCPv4.Server.Pool.1.';
+      }),
+      'a cgi_set against the DHCP pool',
     );
-    expect((setCall.init?.body as URLSearchParams).get('DNSServers')).toBe('1.1.1.1,8.8.8.8');
+    expect((poolCall.init?.body as URLSearchParams).get('DNSServers')).toBe('1.1.1.1,8.8.8.8');
+  });
+
+  // celilo#739: writing only the pool value is not enough — the router
+  // regenerates it from its own upstream resolver list. X_AXON_CustomServer is
+  // the input to that computation and is what makes the setting stick.
+  test('setDhcpDns also points the router own resolver at the same servers', async () => {
+    const { fetch, calls } = createMockFetcher([
+      loginOk,
+      { match: 'cgi_set', body: { Result: 'OK' } },
+      { match: 'cgi_set', body: { Result: 'OK' } },
+      loginOk,
+    ]);
+    const router = createIspRouter({ ...creds, fetchImpl: fetch });
+
+    await router.setDhcpDns(['192.168.0.151']);
+
+    const customCall = must(
+      calls.find((c) => {
+        const body = c.init?.body as URLSearchParams | undefined;
+        return (
+          c.url.includes('cgi_set') && body?.get('Object') === 'Device.DNS.X_AXON_CustomServer.'
+        );
+      }),
+      'a cgi_set against X_AXON_CustomServer',
+    );
+    const body = customCall.init?.body as URLSearchParams;
+    expect(body.get('Enable')).toBe('1');
+    expect(body.get('DNSServers')).toBe('192.168.0.151');
   });
 
   test('setDhcpDomainName issues a single cgi_set with DomainName param', async () => {

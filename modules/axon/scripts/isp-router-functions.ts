@@ -153,8 +153,39 @@ export function createIspRouter(deps: CreateIspRouterDeps) {
 
     async setDhcpDns(servers: string[]): Promise<void> {
       return withSession(async (session) => {
+        const value = servers.join(',');
+
         await routerSet(session, 'Device.DHCPv4.Server.Pool.1.', {
-          DNSServers: servers.join(','),
+          DNSServers: value,
+        });
+
+        // Also point the router's OWN resolver at these servers, because the
+        // pool value alone does not survive (celilo#739).
+        //
+        // The Q1000K regenerates Pool.1.DNSServers from its upstream resolver
+        // list — every ~15 minutes and again on any config commit — as
+        // `<router-ip>,<first upstream>`. Writing only the pool means the value
+        // above is correct when written, reads back correct, and is silently
+        // replaced later; whether a given client got the right resolver came
+        // down to when its lease happened to renew.
+        //
+        // X_AXON_CustomServer is the INPUT to that computation, and unlike the
+        // pool value it survives both kinds of recompute (verified on live
+        // hardware). Setting it does two things: the regenerated pool value
+        // becomes `<router-ip>,<our resolver>` instead of an ISP address, and
+        // the router itself resolves through `servers`, so a client that is
+        // handed the router still gets correct answers. The remaining drift
+        // becomes harmless rather than merely brief.
+        //
+        // The trade-off is real and deliberate: the router now depends on
+        // `servers` being reachable for its own name resolution (NTP, firmware
+        // checks), where it previously fell back to the ISP's resolvers.
+        // Routing, NAT and DHCP do not need DNS, so the degradation is bounded
+        // and self-healing. Anything consuming dhcp_server has already decided
+        // these servers are the ones this network should use.
+        await routerSet(session, 'Device.DNS.X_AXON_CustomServer.', {
+          Enable: '1',
+          DNSServers: value,
         });
       });
     },
