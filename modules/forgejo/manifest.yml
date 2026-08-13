@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: forgejo
 name: Forgejo
-version: 0.4.0
+version: 0.4.1
 description: >-
   Self-hosted Forgejo git forge. Phase 1.1 of openspec/specs/forgejo-runner/spec.md ships
   the bare deploy: Forgejo running on port 3000, accessible inside
@@ -230,24 +230,6 @@ secrets:
         forces a re-mint on the next deploy, which is the supported way to
         recover a token with the wrong scopes.
 
-# @psbanka - 2026-08: TEMPORARY, revert when celilo#685 is fixed.
-#
-# Absent, this defaults to `daily` (DEFAULT_BACKUP_SCHEDULE) — deliberately, so
-# that "the author didn't say" cannot mean "never back up". But the backup is
-# currently OOM-killed every time: the hook completes and hands off ~1.9 GB of
-# artifacts, then the envelope phase is SIGKILLed (exit 137) on a management
-# server with 3784 MB of RAM. See celilo#685.
-#
-# Because due-ness is computed from the last SUCCESSFUL backup, a permanently
-# failing one never advances that timestamp, so the hourly sweep retried this
-# daily schedule every hour — 20+ consecutive 0 B attempts, each buffering
-# ~1.9 GB on a box that cannot hold it.
-#
-# `manual` is the documented way to opt out, and opting out is meant to be
-# written down rather than inferred. This is NOT a judgement that forgejo does
-# not need backups — it is the module that hosts this repository. It must go
-# back to `daily` the moment celilo#685 lands, and celilo#724 tracks making
-# this an operator setting so a future outage does not need a module republish.
 build:
   # celilo#733 — fetch the pinned Forgejo release ONCE, here at publish time,
   # into the role's files/ dir. The role then installs from local disk, so a
@@ -310,9 +292,6 @@ build:
     - ansible/roles/forgejo/files/forgejo-linux-amd64.xz.sha256
     - ansible/roles/forgejo/files/forgejo-linux-arm64.xz
     - ansible/roles/forgejo/files/forgejo-linux-arm64.xz.sha256
-
-backup:
-  schedule: manual
 
 hooks:
   # Phase 1.1: on_install is a stub that just logs success. Phase 1.2

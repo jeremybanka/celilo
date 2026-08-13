@@ -307,9 +307,11 @@ async function runOne(bus: Bus, claim: ClaimRow): Promise<void> {
   }, claim.timeout_ms);
 
   let exitCode: number | null = null;
+  let signalCode: string | null = null;
   let output = '';
   try {
     exitCode = await proc.exited;
+    signalCode = proc.signalCode;
     // Fall back to stdout when stderr is empty: plenty of handlers report their
     // failure on stdout (the celilo CLI's own error rendering does), and an
     // empty tail turns a handler that fails identically every tick into one
@@ -351,7 +353,64 @@ async function runOne(bus: Bus, claim: ClaimRow): Promise<void> {
     bus.markSucceeded(id);
     return;
   }
-  handleFailure(bus, id, claim, new Error(`handler exited with code ${exitCode}`), log, output);
+  handleFailure(bus, id, claim, new Error(describeHandlerExit(exitCode, signalCode)), log, output);
+}
+
+/**
+ * Exit codes a handler killed by a signal comes back with.
+ *
+ * Only the ones that actually reach an operator. A signal outside this map
+ * still gets named by number, which is strictly better than nothing and better
+ * than an incomplete table pretending to be complete.
+ */
+const SIGNAL_EXITS: Record<number, string> = {
+  130: 'SIGINT',
+  134: 'SIGABRT',
+  137: 'SIGKILL',
+  139: 'SIGSEGV',
+  143: 'SIGTERM',
+};
+
+/**
+ * Extra context for signals whose usual cause is not guessable from the name.
+ *
+ * SIGKILL is the one that matters. It cannot be caught or handled, so a handler
+ * receiving it writes nothing about its own death — the record it leaves behind
+ * is whatever the observer says, and for a year the observer said "exited with
+ * code 137". That is a true statement carrying no information: an operator has
+ * to already know that 137 is 128+9 and that 9 is SIGKILL and that the usual
+ * sender on a Linux box under memory pressure is the OOM killer.
+ *
+ * Nothing else here sends SIGKILL. The dispatcher's own timeout kill is SIGTERM
+ * and is reported by the `timedOut` branch before this code is reached, so a
+ * SIGKILL arriving here came from outside celilo.
+ *
+ * Not hypothetical: celilo#685 was 20+ consecutive forgejo backups killed at
+ * ~1.9 GB on a 3784 MB management server, and the anonymous 137 is why it read
+ * as a mystery for a day rather than as "you ran out of memory".
+ */
+const SIGNAL_HINTS: Record<string, string> = {
+  SIGKILL:
+    'the process was killed outright and could not report anything itself; on a Linux host the usual sender is the OOM killer, so check free memory against what this handler needs',
+  SIGSEGV: 'the process crashed',
+};
+
+/**
+ * Say what actually happened to a handler process, not just its exit number.
+ *
+ * Bun reports a signal death two ways depending on how the process was
+ * spawned and what sat between: `signalCode` set with a null `exitCode`, or an
+ * `exitCode` of 128+signal with no `signalCode`. Both are handled — celilo#685
+ * was observed in the second shape, and trusting only the first would have
+ * translated nothing.
+ */
+export function describeHandlerExit(exitCode: number | null, signalCode: string | null): string {
+  const signal = signalCode ?? (exitCode === null ? null : SIGNAL_EXITS[exitCode]);
+  if (!signal) return `handler exited with code ${exitCode}`;
+
+  const code = exitCode === null ? '' : ` (exit code ${exitCode})`;
+  const hint = SIGNAL_HINTS[signal];
+  return `handler was killed by ${signal}${code}${hint ? ` — ${hint}` : ''}`;
 }
 
 function handleFailure(

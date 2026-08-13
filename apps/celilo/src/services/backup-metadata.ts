@@ -4,9 +4,10 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { desc, eq, like } from 'drizzle-orm';
+import { and, desc, eq, gt, like } from 'drizzle-orm';
 import { getDb } from '../db/client';
 import { type Backup, type BackupStatus, type BackupType, backups } from '../db/schema';
+import type { BackupHistory } from './backup-schedule';
 
 /** Short ID length used for display and lookup */
 export const SHORT_ID_LENGTH = 8;
@@ -154,6 +155,50 @@ export function listBackups(options?: {
   }
 
   return db.select().from(backups).orderBy(desc(backups.startedAt)).limit(limit).all();
+}
+
+/**
+ * What a module's backup history says, for the due-ness decision.
+ *
+ * Only `module_data` rows count. A module's cadence is about its own data; a
+ * system backup that happens to name it must not make it look covered.
+ *
+ * Split from the decision itself so the policy stays pure and testable
+ * (Rule 2.3) — see `isBackupDueFromHistory`.
+ */
+export function loadBackupHistory(moduleId: string): BackupHistory {
+  const db = getDb();
+  const forThisModule = and(eq(backups.moduleId, moduleId), eq(backups.backupType, 'module_data'));
+
+  const [lastSuccess] = db
+    .select()
+    .from(backups)
+    .where(and(forThisModule, eq(backups.status, 'completed')))
+    .orderBy(desc(backups.startedAt))
+    .limit(1)
+    .all();
+
+  const [lastAttempt] = db
+    .select()
+    .from(backups)
+    .where(forThisModule)
+    .orderBy(desc(backups.startedAt))
+    .limit(1)
+    .all();
+
+  // Attempts since the last success — every row newer than it, or every row at
+  // all when there has never been one. An `in_progress` row is included: the
+  // decision only ever uses this to back OFF, so counting a live attempt is
+  // the safe direction.
+  const since = lastSuccess
+    ? and(forThisModule, gt(backups.startedAt, lastSuccess.startedAt))
+    : forThisModule;
+
+  return {
+    lastSuccessAt: lastSuccess?.startedAt ?? null,
+    lastAttemptAt: lastAttempt?.startedAt ?? null,
+    consecutiveFailures: db.select({ id: backups.id }).from(backups).where(since).all().length,
+  };
 }
 
 /**

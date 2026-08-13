@@ -95,9 +95,22 @@ export interface ReapedStaging {
  * drift check can read a module as recently backed up when every attempt in
  * fact died. Nine such rows were live on celilo-mgr while forgejo had no usable
  * backup at all.
+ *
+ * It names no cause because this pass genuinely cannot know one: it runs later,
+ * in a different process, and infers the death from a pid that is no longer
+ * there. The observer that DOES know is the dispatcher, which holds the exit
+ * code and translates it (`describeHandlerExit` in packages/event-bus) — a
+ * SIGKILL, say, and the OOM killer that most likely sent it.
+ *
+ * The two facts existing in two places is fine; the operator having no way to
+ * learn that is not. In celilo#685 this string was the whole of what an
+ * operator saw for twenty consecutive OOM kills, so it now points at the record
+ * that has the answer rather than terminating the trail.
  */
 export const ABANDONED_BACKUP_MESSAGE =
-  'abandoned — the backup process ended without recording an outcome';
+  'abandoned — the backup process ended without recording an outcome. ' +
+  'Only the process that ran it saw how it died, so the cause is recorded ' +
+  'against the event delivery rather than here: run `celilo system doctor`.';
 
 /**
  * Whether reclaiming this directory also means its record was lying about

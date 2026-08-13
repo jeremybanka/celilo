@@ -17,8 +17,13 @@ import { getOrCreateMasterKey } from '../secrets/master-key';
 import { shellEscape } from '../utils/shell';
 import { encryptFileToFile } from './backup-cipher';
 import { buildManifest } from './backup-manifest';
-import { completeBackup, createBackupRecord, failBackup, listBackups } from './backup-metadata';
-import type { BackupSchedule } from './backup-schedule';
+import {
+  completeBackup,
+  createBackupRecord,
+  failBackup,
+  loadBackupHistory,
+} from './backup-metadata';
+import { type BackupSchedule, isBackupDueFromHistory } from './backup-schedule';
 import { stagingDirFor } from './backup-staging';
 import {
   createStorageProvider,
@@ -198,31 +203,19 @@ export async function createSystemStateBackup(
 }
 
 /**
- * Schedule intervals in milliseconds
- */
-const SCHEDULE_INTERVALS: Record<BackupSchedule, number> = {
-  hourly: 60 * 60 * 1000,
-  daily: 24 * 60 * 60 * 1000,
-  weekly: 7 * 24 * 60 * 60 * 1000,
-  monthly: 30 * 24 * 60 * 60 * 1000,
-  manual: Number.POSITIVE_INFINITY,
-};
-
-/**
- * Check if a module is due for backup based on its schedule
+ * Check if a module is due for backup based on its schedule.
+ *
+ * The policy lives in `isBackupDueFromHistory`; this reads the history it
+ * needs. Worth knowing what the previous version did, because its shape was
+ * the bug: it asked for `limit: 1` — the single most recent row, whatever its
+ * outcome — and then `.find()`-ed a *completed* one within that. Those two
+ * lines contradict each other. Once an attempt failed, the newest row was that
+ * failure, the find matched nothing, and "no successful backup exists" meant
+ * unconditionally due — at every hourly tick, forever, however the module's
+ * cadence read (celilo#685).
  */
 export function isBackupDue(moduleId: string, schedule: BackupSchedule): boolean {
-  if (schedule === 'manual') return false;
-
-  const existing = listBackups({ moduleId, limit: 1 });
-  const lastBackup = existing.find(
-    (b) => b.moduleId === moduleId && b.status === 'completed' && b.backupType === 'module_data',
-  );
-
-  if (!lastBackup) return true;
-
-  const elapsed = Date.now() - new Date(lastBackup.startedAt).getTime();
-  return elapsed >= SCHEDULE_INTERVALS[schedule];
+  return isBackupDueFromHistory(schedule, loadBackupHistory(moduleId), Date.now());
 }
 
 /**

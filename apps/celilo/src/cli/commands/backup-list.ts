@@ -3,7 +3,13 @@
  * Lists available backups with metadata.
  */
 
-import { formatSize, getBackup, listBackups } from '../../services/backup-metadata';
+import type { Backup } from '../../db/schema';
+import {
+  formatSize,
+  getBackup,
+  listBackups,
+  loadBackupHistory,
+} from '../../services/backup-metadata';
 import { getBackupStorage } from '../../services/backup-storage';
 import { celiloIntro } from '../prompts';
 import type { CommandResult } from '../types';
@@ -12,8 +18,7 @@ import type { CommandResult } from '../types';
  * Format a timestamp as a human-friendly relative string.
  * Uses relative terms for recent backups and dates for older ones.
  */
-function formatRelativeDate(date: Date): string {
-  const now = Date.now();
+function formatRelativeDate(date: Date, now: number = Date.now()): string {
   const diffMs = now - date.getTime();
   const diffMins = Math.floor(diffMs / 60_000);
   const diffHours = Math.floor(diffMs / 3_600_000);
@@ -73,6 +78,64 @@ function showBackupDetail(backupId: string): CommandResult {
   return { success: true, message: `Backup detail: ${backupId}` };
 }
 
+/**
+ * Say, per module, when its data was last actually captured.
+ *
+ * The listing above is a log of ATTEMPTS, and an attempt log is the one thing
+ * that cannot answer the question an operator is really asking. On celilo-mgr
+ * the forgejo rows read:
+ *
+ *   ✗ 17cedba4  forgejo      0 B        1h ago
+ *   ✗ 99a9f819  forgejo      0 B        2h ago
+ *   ✗ fbb4d355  forgejo      0 B        3h ago
+ *
+ * — a tidy hourly cadence, every row on time, and not one byte of backup
+ * anywhere in it. Regular failure and regular success have the same silhouette
+ * at a glance; the `✗` is one character wide and the rhythm is what the eye
+ * reads. That listing was true for a day while production had no forgejo
+ * backup at all (celilo#685).
+ *
+ * So the recovery question gets answered directly rather than left to be
+ * inferred from a column of marks. `never` and a failure count are the two
+ * facts a column of attempts structurally cannot show.
+ *
+ * System backups are skipped: they are not per-module and have no cadence.
+ */
+function printLastSuccessSummary(backupList: Backup[]): void {
+  const moduleIds = backedUpModuleIds(backupList);
+  if (moduleIds.length === 0) return;
+
+  const lines = lastSuccessSummaryLines(
+    moduleIds.map((moduleId) => ({ moduleId, ...loadBackupHistory(moduleId) })),
+    Date.now(),
+  );
+  console.log('\nLast successful backup:');
+  for (const line of lines) console.log(line);
+}
+
+/** The modules named by a listing, deduplicated. System rows have no module. */
+export function backedUpModuleIds(backupList: Backup[]): string[] {
+  const ids = backupList
+    .filter((b) => b.backupType === 'module_data' && b.moduleId)
+    .map((b) => b.moduleId as string);
+  return [...new Set(ids)].sort();
+}
+
+/** One line per module: when it was last captured, and what has failed since. */
+export function lastSuccessSummaryLines(
+  entries: Array<{ moduleId: string; lastSuccessAt: Date | null; consecutiveFailures: number }>,
+  now: number,
+): string[] {
+  return entries.map(({ moduleId, lastSuccessAt, consecutiveFailures }) => {
+    const when = lastSuccessAt ? formatRelativeDate(lastSuccessAt, now) : 'never';
+    const since =
+      consecutiveFailures > 0
+        ? `  (${consecutiveFailures} failed attempt${consecutiveFailures === 1 ? '' : 's'} since)`
+        : '';
+    return `  ${moduleId.padEnd(20)} ${when}${since}`;
+  });
+}
+
 export async function handleBackupList(
   args: string[],
   flags: Record<string, boolean | string> = {},
@@ -120,6 +183,7 @@ export async function handleBackupList(
     }
 
     console.log(`\n${backupList.length} backup${backupList.length === 1 ? '' : 's'} shown.`);
+    printLastSuccessSummary(backupList);
     console.log('Run "celilo backup list <id>" for details.\n');
 
     return { success: true, message: `Found ${backupList.length} backup(s)` };
