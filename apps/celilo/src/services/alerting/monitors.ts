@@ -1,10 +1,20 @@
 /**
  * Monitor CRUD.
  *
- * A monitor binds a thing to check to a cadence, a severity, and an escalation
- * policy. Operators address them by their target (`caddy`,
- * `machines_reachable`) rather than by id — per CLAUDE.md, a UUID never
- * reaches the operator.
+ * A monitor binds a thing to check to a severity and an escalation policy.
+ * Operators address them by their target (`caddy`, `machines_reachable`) rather
+ * than by id — per CLAUDE.md, a UUID never reaches the operator.
+ *
+ * ⚠️ `intervalMinutes` and `enabled` are meaningful for `builtin_check` rows
+ * ONLY. A built-in check targets a fleet-level audit category with no module
+ * and no manifest, so nothing suggests its cadence and the row legitimately IS
+ * the config. A `module_hook` row targets a module whose manifest MAY suggest
+ * one, so its cadence and whether it is watched at all resolve at read time
+ * from `health_check_interval` — see [[services/alerting/health-cadence.ts]].
+ * Two columns whose meaning depends on `kind` is a smell, named here rather
+ * than discovered in review (design.md D8); the alternatives are a resolved
+ * value cached on the row, which rots, or splitting the table, which needs a
+ * synthetic monitor identity for `alerts.monitorId` and friends.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -17,14 +27,12 @@ import {
   alerts,
   monitors,
 } from '../../db/schema';
-import { ALERTING_SWEEP_PATTERN, parseIntervalMinutes } from '../cadence';
-
-/** The `module_configs` key an operator's health-check cadence is stored under. */
-export const HEALTH_CHECK_INTERVAL_CONFIG_KEY = 'health_check_interval';
+import { ALERTING_SWEEP_PATTERN, MONITOR_INTERVAL_FLOOR_MINUTES, parseCadence } from '../cadence';
 
 export interface CreateMonitorInput {
   kind: MonitorKind;
   target: string;
+  /** `builtin_check` only. Not consulted for `module_hook` — see the file header. */
   intervalMinutes: number;
   severity?: AlertSeverity;
   suppressible?: boolean;
@@ -72,27 +80,48 @@ export function createMonitor(db: DbClient, input: CreateMonitorInput): Monitor 
 }
 
 /**
- * Ensure a monitor exists for a module that declares a suggested interval.
+ * Ensure a `module_hook` monitor row exists for a module that declares a
+ * `health_check` hook.
  *
- * Called on deploy. Never overwrites an existing monitor: the manifest's
- * interval is the author's SUGGESTION and the operator's setting must survive
- * module upgrades, so a second call is a no-op rather than a reset.
+ * The row is no longer where the cadence lives — it carries severity, the
+ * escalation policy and `lastRunAt`, and whether it runs at all is resolved
+ * from the module's effective cadence at sweep time. So it is created for any
+ * module with the hook, not only for one whose manifest happens to suggest an
+ * interval: an operator can now set a cadence on a module whose author never
+ * named one, and without a row there would be nothing to carry its last run.
  *
- * Returns the monitor when one was created, null when one already existed or
- * the manifest declares no interval.
+ * The stored `intervalMinutes` is the manifest's suggestion where there is one,
+ * and is NOT read back for this kind. It is written so that rolling back to a
+ * release which does read it behaves as it did before.
+ *
+ * Idempotent: a second call is a no-op, which is what keeps deploys from
+ * duplicating rows. It is no longer what protects an operator's setting — that
+ * lives in `module_configs` now and cannot be overwritten from here at all.
  */
 export function ensureMonitorForModule(
   db: DbClient,
   moduleId: string,
   suggestedInterval: string | undefined,
 ): Monitor | null {
-  if (!suggestedInterval) return null;
   if (findMonitor(db, 'module_hook', moduleId)) return null;
 
-  const intervalMinutes = parseIntervalMinutes(suggestedInterval);
-  if (intervalMinutes === null) return null;
+  const suggested = suggestedInterval ? parseCadence(suggestedInterval) : null;
+  const intervalMinutes =
+    suggested !== null && suggested !== 'manual'
+      ? suggested.minutes
+      : MONITOR_INTERVAL_FLOOR_MINUTES;
 
   return createMonitor(db, { kind: 'module_hook', target: moduleId, intervalMinutes });
+}
+
+/**
+ * Change a `builtin_check` monitor's cadence in place.
+ *
+ * In place, rather than remove-and-recreate, because the monitor id owns the
+ * alert history: recreating it would orphan every live alert it raised.
+ */
+export function updateMonitorInterval(db: DbClient, monitorId: string, minutes: number): void {
+  db.update(monitors).set({ intervalMinutes: minutes }).where(eq(monitors.id, monitorId)).run();
 }
 
 /**

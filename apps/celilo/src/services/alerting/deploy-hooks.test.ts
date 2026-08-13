@@ -101,21 +101,30 @@ describe('deploy hooks', () => {
       expect(monitor.intervalMinutes).toBe(15);
     });
 
-    test('a module without an interval gets nothing', () => {
+    // The row carries severity, escalation policy and lastRunAt; WHETHER it
+    // runs comes from the module's effective cadence. So a module with the hook
+    // and no suggested interval still gets a row — otherwise an operator who
+    // sets `health_check_interval` on it would have nothing to schedule against.
+    test('a module with the hook but no interval still gets a row to carry its state', () => {
       addModule('caddy', { hooks: { health_check: { script: 'x' } } });
-      expect(ensureMonitorOnDeploy(db, 'caddy')).toBe(false);
+      expect(ensureMonitorOnDeploy(db, 'caddy')).toBe(true);
+      expect(db.select().from(monitors).all()).toHaveLength(1);
+    });
+
+    test('a module with no health_check hook at all gets nothing', () => {
+      addModule('signal', { hooks: {} });
+      expect(ensureMonitorOnDeploy(db, 'signal')).toBe(false);
       expect(db.select().from(monitors).all()).toEqual([]);
     });
 
-    // The manifest interval is a SUGGESTION. An operator's setting has to
-    // survive module upgrades.
-    test('an existing monitor is never overwritten', () => {
+    // Not because the row protects an operator's setting any more — that lives
+    // in module_configs now — but because a redeploy must not duplicate rows.
+    test('a second deploy does not create a second row', () => {
       addModule('caddy', { hooks: { health_check: { script: 'x', interval: '15m' } } });
       ensureMonitorOnDeploy(db, 'caddy');
-      db.update(monitors).set({ intervalMinutes: 60 }).run();
 
       expect(ensureMonitorOnDeploy(db, 'caddy')).toBe(false);
-      expect(db.select().from(monitors).all()[0].intervalMinutes).toBe(60);
+      expect(db.select().from(monitors).all()).toHaveLength(1);
     });
 
     test('an unknown module does not throw', () => {

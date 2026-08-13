@@ -92,10 +92,14 @@ export function modulesInDeployWindow(db: DbClient): Set<string> {
 }
 
 /**
- * Create a monitor for a freshly deployed module that asks for one.
+ * Create the monitor row for a freshly deployed module that declares a
+ * `health_check` hook.
  *
- * Never overwrites: the manifest's interval is the author's suggestion, and an
- * operator's setting must survive module upgrades.
+ * A row for any such module, not only one whose manifest suggests an interval:
+ * the row carries severity, escalation policy and `lastRunAt`, while whether it
+ * runs comes from the module's effective cadence. Without a row, an operator
+ * setting `health_check_interval` on a module whose author named none would
+ * have nothing to schedule against.
  */
 export function ensureMonitorOnDeploy(db: DbClient, moduleId: string): boolean {
   try {
@@ -103,8 +107,10 @@ export function ensureMonitorOnDeploy(db: DbClient, moduleId: string): boolean {
     if (!module) return false;
 
     const manifest = module.manifestData as ModuleManifest;
-    const interval = manifest.hooks?.health_check?.interval;
-    return ensureMonitorForModule(db, moduleId, interval) !== null;
+    const healthCheck = manifest.hooks?.health_check;
+    if (!healthCheck) return false;
+
+    return ensureMonitorForModule(db, moduleId, healthCheck.interval) !== null;
   } catch {
     return false;
   }

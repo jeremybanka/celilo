@@ -2,10 +2,8 @@ import { z } from 'zod';
 import { NETWORK_ZONES } from '../db/schema';
 import {
   BACKUP_CADENCE_FLOOR_MINUTES,
-  DURATION_PATTERN,
   MONITOR_INTERVAL_FLOOR_MINUTES,
   cadenceSchema,
-  parseIntervalMinutes,
 } from '../services/cadence';
 import { SUPPORTED_CONTRACT_VERSIONS } from './contracts';
 
@@ -284,42 +282,22 @@ export const LifecycleHookSchema = z.object({
  * `health_check` accepts everything a lifecycle hook does, plus an optional
  * `interval` — the module author's SUGGESTED monitoring cadence.
  *
- * It is only a suggestion: the operator's `monitors` row is the effective
- * schedule and survives module upgrades (openspec/changes/add-alerting
- * design D3). A module that omits it is simply not monitored until an
- * operator creates a monitor by hand.
+ * It is only a suggestion: the operator's `health_check_interval` override
+ * decides, and resolution happens at read time so a corrected suggestion
+ * reaches every install that has not overridden
+ * ([[services/alerting/health-cadence.ts]]). A module that omits it is not
+ * monitored until someone names a cadence.
+ *
+ * The same spellings as every other cadence in celilo — a named period, a
+ * duration, or `manual` — with the floor derived from the alerting sweep's
+ * tick.
  */
 export const HealthCheckHookSchema = LifecycleHookSchema.extend({
-  // `.regex` duplicates the well-formedness half of the `superRefine` below on
-  // purpose: only `.regex` survives the export to JSON Schema, and that export is
-  // what validates `modules/*/manifest.yml` in the editor. The 5-minute floor
-  // cannot be expressed in JSON Schema at all, so it stays a refinement — which
-  // is why both exist rather than one. Keeping them in sync is the point of
-  // sharing DURATION_PATTERN.
-  interval: z
-    .string()
-    .regex(DURATION_PATTERN)
-    .optional()
-    .describe(
-      'Suggested monitoring cadence, e.g. "15m", "1h", "1d". Must be 5m or longer — the monitor sweep runs on a 5-minute grid.',
-    )
-    .superRefine((value, ctx) => {
-      if (value === undefined) return;
-      const minutes = parseIntervalMinutes(value);
-      if (minutes === null) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: `Invalid health_check interval "${value}". Use a duration like "15m", "1h", or "1d".`,
-        });
-        return;
-      }
-      if (minutes < MONITOR_INTERVAL_FLOOR_MINUTES) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: `health_check interval "${value}" is below the ${MONITOR_INTERVAL_FLOOR_MINUTES}m floor — the monitor sweep runs on a ${MONITOR_INTERVAL_FLOOR_MINUTES}-minute grid and cannot run it more often. Use "${MONITOR_INTERVAL_FLOOR_MINUTES}m" or longer.`,
-        });
-      }
-    }),
+  interval: cadenceSchema({
+    floorMinutes: MONITOR_INTERVAL_FLOOR_MINUTES,
+    description:
+      'Suggested monitoring cadence: a duration like "15m", "1h" or "1d", a named period (hourly, daily, weekly, monthly), or "manual". The monitor sweep runs on a 5-minute grid, so nothing finer than 5m can be served.',
+  }).optional(),
 });
 
 /**

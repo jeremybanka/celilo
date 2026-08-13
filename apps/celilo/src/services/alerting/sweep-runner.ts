@@ -21,6 +21,8 @@
 
 import type { DbClient } from '../../db/client';
 import type { Alert, Monitor } from '../../db/schema';
+import { MONITOR_INTERVAL_FLOOR_MINUTES } from '../cadence';
+import { isScheduled, loadModuleHealthCadences } from './health-cadence';
 import type { NotifyDeps, NotifyOutcome } from './notifier';
 import { deliverDeferred, notifyAlert } from './notifier';
 import { type MonitorRunDeps, runOneMonitor } from './run-monitor';
@@ -124,14 +126,35 @@ export async function runSweep(
   };
 
   // 1. Run due monitors.
+  //
+  // A `module_hook` monitor's cadence and whether it is watched at all come
+  // from the module's effective health-check cadence, NOT from its row: the row
+  // was seeded once at first deploy and never reconsulted, so a corrected
+  // manifest could never reach an existing install (design.md D2/D8). A
+  // `builtin_check` has no module and no manifest, so its row is the config.
+  const cadences = loadModuleHealthCadences(db);
   const due = selectDueMonitors(
-    monitors.map((m) => ({
-      id: m.id,
-      intervalMinutes: m.intervalMinutes,
-      enabled: m.enabled,
-      lastRunAt: m.lastRunAt,
-      monitor: m,
-    })),
+    monitors.map((m) => {
+      if (m.kind !== 'module_hook') {
+        return {
+          id: m.id,
+          intervalMinutes: m.intervalMinutes,
+          enabled: m.enabled,
+          lastRunAt: m.lastRunAt,
+          monitor: m,
+        };
+      }
+      const cadence = cadences.get(m.target)?.cadence ?? null;
+      return {
+        id: m.id,
+        // Unscheduled monitors are filtered out by `enabled` below, so this
+        // value is never used to decide due-ness for them.
+        intervalMinutes: isScheduled(cadence) ? cadence.minutes : MONITOR_INTERVAL_FLOOR_MINUTES,
+        enabled: isScheduled(cadence),
+        lastRunAt: m.lastRunAt,
+        monitor: m,
+      };
+    }),
     deps.now(),
   );
 

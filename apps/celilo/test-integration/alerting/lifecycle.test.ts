@@ -122,6 +122,20 @@ describe('alerting lifecycle', () => {
         sourcePath: '/tmp/signal',
       })
       .run();
+    // The monitored module itself: a `module_hook` monitor's cadence resolves
+    // from the module's manifest and config now, so the row has to exist.
+    db.insert(modules)
+      .values({
+        id: MODULE,
+        name: MODULE,
+        version: '1.0.0',
+        state: 'INSTALLED',
+        // 5m matches the monitor rows below — the cadence the sweep uses for a
+        // module now comes from HERE, not from the row.
+        manifestData: { id: MODULE, hooks: { health_check: { script: './h.ts', interval: '5m' } } },
+        sourcePath: `/tmp/${MODULE}`,
+      })
+      .run();
 
     const person = createPerson(db, { name: 'peter', timezone: 'UTC' });
     personId = person.id;

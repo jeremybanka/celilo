@@ -24,3 +24,6 @@ backup:
 hooks:
   on_backup:
     script: scripts/backup.ts
+  health_check:
+    script: scripts/health.ts
+    interval: 15m

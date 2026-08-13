@@ -6,21 +6,18 @@
  * lives here. See Rule 2.3.
  */
 
-import { eq } from 'drizzle-orm';
 import type { DbClient } from '../../db/client';
-import { modules, monitors } from '../../db/schema';
+import { modules } from '../../db/schema';
 import type { ModuleManifest } from '../../manifest/schema';
+import { loadModuleHealthCadences } from './health-cadence';
 import type { ModuleCoverageInput } from './health-coverage';
 
 export function loadModuleCoverage(db: DbClient): ModuleCoverageInput[] {
-  const monitored = new Set(
-    db
-      .select({ target: monitors.target })
-      .from(monitors)
-      .where(eq(monitors.enabled, true))
-      .all()
-      .map((row) => row.target),
-  );
+  // Coverage now asks the same question the sweep asks — "what is this module's
+  // effective cadence" — rather than "does an enabled monitor row exist". The
+  // row's `enabled` column is `builtin_check`-only, so reading it here would
+  // have reported a module as watched that the sweep had stopped scheduling.
+  const cadences = loadModuleHealthCadences(db);
 
   return db
     .select({ id: modules.id, state: modules.state, manifestData: modules.manifestData })
@@ -32,7 +29,7 @@ export function loadModuleCoverage(db: DbClient): ModuleCoverageInput[] {
         id: module.id,
         state: module.state,
         hasHealthCheckHook: Boolean(manifest.hooks?.health_check),
-        hasEnabledMonitor: monitored.has(module.id),
+        cadence: cadences.get(module.id)?.cadence ?? null,
       };
     });
 }

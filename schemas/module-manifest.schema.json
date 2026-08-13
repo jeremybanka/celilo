@@ -528,8 +528,8 @@
             },
             "interval": {
               "type": "string",
-              "pattern": "^(\\d+)(m|h|d)$",
-              "description": "Suggested monitoring cadence, e.g. \"15m\", \"1h\", \"1d\". Must be 5m or longer — the monitor sweep runs on a 5-minute grid."
+              "pattern": "^(hourly|daily|weekly|monthly|manual|\\d+(m|h|d))$",
+              "description": "Suggested monitoring cadence: a duration like \"15m\", \"1h\" or \"1d\", a named period (hourly, daily, weekly, monthly), or \"manual\". The monitor sweep runs on a 5-minute grid, so nothing finer than 5m can be served."
             }
           },
           "required": ["script"],
