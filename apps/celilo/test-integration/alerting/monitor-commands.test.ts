@@ -107,6 +107,32 @@ describe('monitor commands', () => {
     },
   );
 
+  // `monitor add` still creates the row for a module nothing has deployed —
+  // that is the only way `monitor run <module>` can work for a transport
+  // celilo never installed. Only the cadence flag is refused.
+  test('add creates a row for an undeployed module, but refuses --interval', async () => {
+    const withFlag = await handleMonitor('add', ['signal'], { interval: '15m' });
+    expect(withFlag.success).toBe(false);
+    if (!withFlag.success) {
+      expect(withFlag.error).toContain('module config set signal health_check_interval');
+    }
+
+    const created = await handleMonitor('add', ['signal']);
+    expect(created.success).toBe(true);
+    expect(db.select().from(monitors).where(eq(monitors.target, 'signal')).get()?.kind).toBe(
+      'module_hook',
+    );
+  });
+
+  test('add on a module that already has a row says where the cadence lives', async () => {
+    const result = await handleMonitor('add', ['caddy']);
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error).toContain('already exists');
+      expect(result.error).toContain('module config set caddy health_check_interval');
+    }
+  });
+
   test('disable still works on a built-in check', async () => {
     const result = await handleMonitor('disable', ['backups']);
     expect(result.success).toBe(true);

@@ -1,7 +1,7 @@
 /**
  * E2E test: alerting reports the truth about a deployed module.
  *
- * Everything is driven through the celilo CLI — `monitor add`, `monitor run`,
+ * Everything is driven through the celilo CLI — `module config set`, `monitor run`,
  * `alerts list --json`. Nothing seeds the alerts table directly, because a test
  * that pre-seeds the database proves only that the database accepts writes.
  *
@@ -90,8 +90,10 @@ describe('alerting reflects real module health', () => {
       progress('deploying caddy', 'caddy deployed');
       await net.celilo('module deploy caddy', 180_000);
 
-      progress('creating a monitor for caddy', 'monitor created');
-      await net.celilo('monitor add caddy --interval 15m');
+      // The deploy creates caddy's monitor row; its CADENCE is per-module
+      // policy, so this is where an operator starts (or re-cadences) watching.
+      progress('setting caddy health-check cadence', 'cadence set');
+      await net.celilo('module config set caddy health_check_interval 15m');
 
       const monitors = await net.celilo('monitor list');
       expect(monitors.stdout).toContain('caddy');

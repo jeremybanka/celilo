@@ -113,15 +113,6 @@ function handleAdd(args: string[], flags: Record<string, boolean | string>): Com
   }
 
   const db = getDb();
-  if (findMonitorByTarget(db, target)) {
-    return { success: false, error: `A monitor for "${target}" already exists.` };
-  }
-
-  const interval = typeof flags.interval === 'string' ? flags.interval : '15m';
-  const invalid = validateMonitorCadence(interval);
-  if (invalid) return { success: false, error: invalid };
-  const cadence = parseCadence(interval);
-  const intervalMinutes = cadence !== null && cadence !== 'manual' ? cadence.minutes : 0;
 
   // A target naming an audit category is a built-in check; anything else is a
   // module's health_check hook. `isSchedulableBuiltin` is checked explicitly
@@ -133,13 +124,29 @@ function handleAdd(args: string[], flags: Record<string, boolean | string>): Com
       ? 'builtin_check'
       : 'module_hook';
 
-  // A module's cadence does not live on its monitor row, so accepting
-  // `--interval` here would store a number nothing reads. Refuse rather than
-  // ignore: the whole point of this change is that a control which silently
-  // does nothing is worse than no control.
+  // Checked BEFORE the already-exists check, so an operator reaching for the
+  // cadence knob is told where it moved rather than told the row exists. A
+  // module's cadence does not live on its row, so accepting `--interval` here
+  // would store a number nothing reads — refuse rather than ignore.
   if (kind === 'module_hook' && typeof flags.interval === 'string') {
     return { success: false, error: moduleCadenceRedirect(target, '--interval') };
   }
+
+  if (findMonitorByTarget(db, target)) {
+    return {
+      success: false,
+      error:
+        kind === 'module_hook'
+          ? `A monitor for "${target}" already exists — a deploy creates one for every module with a health_check hook.\n\nTo change how often it runs:  celilo module config set ${target} health_check_interval <cadence>`
+          : `A monitor for "${target}" already exists.\n\nTo change how often it runs:  celilo monitor set-interval ${target} <cadence>`,
+    };
+  }
+
+  const interval = typeof flags.interval === 'string' ? flags.interval : '15m';
+  const invalid = validateMonitorCadence(interval);
+  if (invalid) return { success: false, error: invalid };
+  const cadence = parseCadence(interval);
+  const intervalMinutes = cadence !== null && cadence !== 'manual' ? cadence.minutes : 0;
 
   createMonitor(db, { kind, target, intervalMinutes });
 
@@ -155,7 +162,10 @@ function handleAdd(args: string[], flags: Record<string, boolean | string>): Com
 
   return {
     success: true,
-    message: `Monitoring ${target} every ${interval} (sweep runs on timer.tick.5m)`,
+    message:
+      kind === 'module_hook'
+        ? `Watching ${target}. How often is per-module policy:  celilo module config set ${target} health_check_interval <cadence>`
+        : `Monitoring ${target} every ${interval} (sweep runs on timer.tick.5m)`,
   };
 }
 
@@ -212,7 +222,7 @@ function handleToggle(args: string[], enabled: boolean): CommandResult {
  */
 function moduleCadenceRedirect(target: string, what: string): string {
   return (
-    `${what} does not apply to "${target}" — its cadence is per-module policy, not a monitor setting.\n\n` +
+    `${what} does not apply to "${target}" — it is a module, and a module's cadence is per-module policy rather than a monitor setting. Its monitor row is created by the deploy.\n\n` +
     `  celilo module config set ${target} health_check_interval 15m   # watch it every 15 minutes\n` +
     `  celilo module config set ${target} health_check_interval manual # stop watching it\n` +
     `  celilo module config unset ${target} health_check_interval      # follow the manifest again`
