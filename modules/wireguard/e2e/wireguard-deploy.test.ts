@@ -134,18 +134,23 @@ describe('wireguard admin VPN', () => {
     // grep hardcoded the old `100.100.` prefix and the renumber to TEST-NET-3
     // left it behind, so it matched nothing and the endpoint became empty.
     //
-    // No `$N` field references: `net.exec` wraps the command in a host shell,
-    // which expands `$4` to empty BEFORE the container sees it — an awk field
-    // reference silently becomes `{print }`. `grep -oE` needs no positional.
-    // `grep -oF`, not `-oE`: a fixed-string match needs no dot escaping at all.
-    // The escaped-regex version of this line is what the renumber broke, and the
-    // first repair got the escaping wrong a second time (`\\.` reaches the shell
-    // as a literal backslash, matching nothing). There is nothing here that
-    // needs a regex.
+    // The endpoint is the FLEET's public address, and on this topology that is
+    // greenwave's — not fw-main's. fw-main is downstream with only RFC1918 legs,
+    // so `exposeService` delegated the public half upstream and greenwave DNATs
+    // 51820/UDP down to fw-main's natIp. Looking for the WAN address on fw-main
+    // finds nothing, correctly, and the endpoint would come out empty.
+    //
+    // `grep -oF`, not `-oE`: a fixed-string match needs no dot escaping. The
+    // escaped-regex form of this line has been wrong twice — once left behind by
+    // the TEST-NET-3 renumber, once over-escaped in the repair (`\\.` reaches the
+    // shell as a literal backslash). Nothing here needs a regex.
+    //
+    // No `$N` field references either: `net.exec` wraps the command in a host
+    // shell, which expands `$4` to empty BEFORE the container sees it.
     const expectedWanIp = externalWanIp();
     const externalIp = (
       await net.exec(
-        'fw-main',
+        'fw-isp',
         `ip -4 -o addr show scope global | grep -oF '${expectedWanIp}' | head -1`,
       )
     ).stdout.trim();
