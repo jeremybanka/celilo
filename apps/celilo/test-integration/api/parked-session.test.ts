@@ -22,16 +22,21 @@
  * died holding the bus open. Replying `false` and seeing "operator declined"
  * come back proves the answer was actually used.
  *
- * Lives in `slow/` (nightly), NOT on the every-PR gate. On the `native` CI
- * runner all three tests hung to exactly their 60s cap — 180s of dead PR time
- * per run — while passing in well under a second locally. That is a hang, not
- * slowness, and it is not diagnosed: nothing here needs ssh or ansible, so the
- * cause is something about driving `api-serve` subprocesses on that host.
+ * QUARANTINED IN CI (celilo#713), still run locally.
  *
- * Quarantined rather than "fixed" on purpose, following the `cele2e-ci-unsafe`
- * precedent: the nightly is uncontended, so it tells us which it is — green
- * means load, red means a real hang — and it says so somewhere visible instead
- * of costing every PR three timeouts. See celilo#703.
+ * On the `native` runner all three hang to EXACTLY their 60s cap while passing
+ * in well under a second locally. The first nightly — uncontended, nothing else
+ * on the box — reproduced it identically, which rules out load and makes this a
+ * real hang. It is not diagnosed: nothing here needs ssh, ansible, terraform or
+ * sqlite3, so it is not the missing-tool class that explained the rest.
+ *
+ * Not skipped by tool, because "which tool" would be a diagnosis and we do not
+ * have one. Not left in, because 180s of timeouts would make both the PR gate
+ * and the nightly permanently red, which trains everyone to ignore them — the
+ * same disease as a gate that cannot fail. This follows the `cele2e-ci-unsafe`
+ * precedent: excluded from the CI run, tracked by an issue, visible in the log.
+ *
+ * Developers still run it. Drop the guard the moment celilo#713 is understood.
  */
 
 import { Database } from 'bun:sqlite';
@@ -44,6 +49,7 @@ import {
   handleEventsReply,
 } from '@/cli/commands/events';
 import { type IntegrationTestContext, setupIntegrationTest } from '@/test-utils/integration';
+import { quarantinedInCi } from '@/test-utils/integration-guard';
 import { type RemoteTransport, attachRemoteClient, runRemoteClient } from '@celilo/core';
 import { defineEvents, openBus } from '@celilo/event-bus';
 
@@ -191,87 +197,95 @@ afterEach(async () => {
   await ctx.cleanup();
 });
 
-test('a command parks, is visible to list-unanswered, survives its client, and resumes on attach', async () => {
-  grant('tester', '*');
+test.skipIf(quarantinedInCi('celilo#713'))(
+  'a command parks, is visible to list-unanswered, survives its client, and resumes on attach',
+  async () => {
+    grant('tester', '*');
 
-  const blocked = await runRemoteClient('ignored', ['module', 'update'], {
-    openTransport: localApiServe('tester'),
-    out: DISCARD,
-    onBlocked: 'return',
-  });
+    const blocked = await runRemoteClient('ignored', ['module', 'update'], {
+      openTransport: localApiServe('tester'),
+      out: DISCARD,
+      onBlocked: 'return',
+    });
 
-  // 1. Blocked — not failed, not declined.
-  expect(blocked.status).toBe('blocked');
-  if (blocked.status !== 'blocked') throw new Error('expected a blocked outcome');
-  expect(blocked.key).toBe('module-upgrade:iptables.apply_breaking');
+    // 1. Blocked — not failed, not declined.
+    expect(blocked.status).toBe('blocked');
+    if (blocked.status !== 'blocked') throw new Error('expected a blocked outcome');
+    expect(blocked.key).toBe('module-upgrade:iptables.apply_breaking');
 
-  // 2. The recurrence gate: the instrument can actually see it.
-  const listed = await handleEventsListUnanswered([], {});
-  if (!listed.success) throw new Error(`list-unanswered failed: ${listed.error}`);
-  const rows = listed.data as UnansweredInterview[];
-  const row = rows.find((r) => r.key === 'module-upgrade:iptables.apply_breaking');
-  expect(row).toBeDefined();
-  expect(String(row?.eventId)).toBe(blocked.eventId);
-  expect(row?.question).toContain('iptables');
-  expect(row?.sessionId).toBe(blocked.sessionId);
+    // 2. The recurrence gate: the instrument can actually see it.
+    const listed = await handleEventsListUnanswered([], {});
+    if (!listed.success) throw new Error(`list-unanswered failed: ${listed.error}`);
+    const rows = listed.data as UnansweredInterview[];
+    const row = rows.find((r) => r.key === 'module-upgrade:iptables.apply_breaking');
+    expect(row).toBeDefined();
+    expect(String(row?.eventId)).toBe(blocked.eventId);
+    expect(row?.question).toContain('iptables');
+    expect(row?.sessionId).toBe(blocked.sessionId);
 
-  // 3. Answer it out-of-band, exactly as `celilo events reply <id> false` does.
-  //    The client that asked is gone; this is a different responder entirely.
-  const reply = await handleEventsReply([blocked.eventId, 'false'], {});
-  expect(reply.success).toBe(true);
+    // 3. Answer it out-of-band, exactly as `celilo events reply <id> false` does.
+    //    The client that asked is gone; this is a different responder entirely.
+    const reply = await handleEventsReply([blocked.eventId, 'false'], {});
+    expect(reply.success).toBe(true);
 
-  // 4. Attach and collect what we missed plus the terminal result. `false` is a
-  //    genuine decline, so the summary must say declined — the answer was used.
-  const captured: string[] = [];
-  const outcome = await attachRemoteClient('ignored', blocked.sessionId, {
-    openTransport: localApiServe('tester'),
-    out: {
-      write(s: string) {
-        captured.push(s);
+    // 4. Attach and collect what we missed plus the terminal result. `false` is a
+    //    genuine decline, so the summary must say declined — the answer was used.
+    const captured: string[] = [];
+    const outcome = await attachRemoteClient('ignored', blocked.sessionId, {
+      openTransport: localApiServe('tester'),
+      out: {
+        write(s: string) {
+          captured.push(s);
+        },
+        isTTY: false,
       },
-      isTTY: false,
-    },
-    onBlocked: 'return',
-  });
+      onBlocked: 'return',
+    });
 
-  expect(outcome).toEqual({ status: 'result', exitCode: 0 });
-  const report = captured.join('');
-  expect(report).toContain('operator declined');
-  expect(report).not.toContain('NOT declined');
+    expect(outcome).toEqual({ status: 'result', exitCode: 0 });
+    const report = captured.join('');
+    expect(report).toContain('operator declined');
+    expect(report).not.toContain('NOT declined');
 
-  // And the question is no longer unanswered.
-  const after = openBus({ dbPath: join(ctx.dataDir, 'events.db'), events: NO_SCHEMAS });
-  try {
-    const still = after
-      .unansweredQueries({ limit: 100 })
-      .filter((e) => e.type.includes('apply_breaking'));
-    expect(still).toHaveLength(0);
-  } finally {
-    after.close();
-  }
-}, 60_000);
+    // And the question is no longer unanswered.
+    const after = openBus({ dbPath: join(ctx.dataDir, 'events.db'), events: NO_SCHEMAS });
+    try {
+      const still = after
+        .unansweredQueries({ limit: 100 })
+        .filter((e) => e.type.includes('apply_breaking'));
+      expect(still).toHaveLength(0);
+    } finally {
+      after.close();
+    }
+  },
+  60_000,
+);
 
-test('attach is denied to a principal that does not own the session', async () => {
-  grant('tester', '*');
-  grant('intruder', '*');
+test.skipIf(quarantinedInCi('celilo#713'))(
+  'attach is denied to a principal that does not own the session',
+  async () => {
+    grant('tester', '*');
+    grant('intruder', '*');
 
-  const blocked = await runRemoteClient('ignored', ['module', 'update'], {
-    openTransport: localApiServe('tester'),
-    out: DISCARD,
-    onBlocked: 'return',
-  });
-  if (blocked.status !== 'blocked') throw new Error('expected a blocked outcome');
+    const blocked = await runRemoteClient('ignored', ['module', 'update'], {
+      openTransport: localApiServe('tester'),
+      out: DISCARD,
+      onBlocked: 'return',
+    });
+    if (blocked.status !== 'blocked') throw new Error('expected a blocked outcome');
 
-  const outcome = await attachRemoteClient('ignored', blocked.sessionId, {
-    openTransport: localApiServe('intruder'),
-    out: DISCARD,
-    onBlocked: 'return',
-  });
-  expect(outcome).toEqual({ status: 'result', exitCode: 126 });
+    const outcome = await attachRemoteClient('ignored', blocked.sessionId, {
+      openTransport: localApiServe('intruder'),
+      out: DISCARD,
+      onBlocked: 'return',
+    });
+    expect(outcome).toEqual({ status: 'result', exitCode: 126 });
 
-  // Leave nothing parked behind.
-  await handleEventsReply([blocked.eventId, 'false'], {});
-}, 60_000);
+    // Leave nothing parked behind.
+    await handleEventsReply([blocked.eventId, 'false'], {});
+  },
+  60_000,
+);
 
 /**
  * The multi-question case, which is the common one and which a single-question
@@ -289,33 +303,37 @@ test('attach is denied to a principal that does not own the session', async () =
  * returning without parking (as it did), this fails at the `sessionId` assertion
  * below — the second question is real and listed, but orphaned, `sessionId: null`.
  */
-test('a detached command re-parks on its NEXT question, still correlated to its session', async () => {
-  grant('tester', '*');
+test.skipIf(quarantinedInCi('celilo#713'))(
+  'a detached command re-parks on its NEXT question, still correlated to its session',
+  async () => {
+    grant('tester', '*');
 
-  const blocked = await runRemoteClient('ignored', ['storage', 'add', 'local'], {
-    openTransport: localApiServe('tester'),
-    out: DISCARD,
-    onBlocked: 'return',
-  });
+    const blocked = await runRemoteClient('ignored', ['storage', 'add', 'local'], {
+      openTransport: localApiServe('tester'),
+      out: DISCARD,
+      onBlocked: 'return',
+    });
 
-  expect(blocked.status).toBe('blocked');
-  if (blocked.status !== 'blocked') throw new Error('expected a blocked outcome');
-  expect(blocked.key).toBe('storage-add:local.name');
+    expect(blocked.status).toBe('blocked');
+    if (blocked.status !== 'blocked') throw new Error('expected a blocked outcome');
+    expect(blocked.key).toBe('storage-add:local.name');
 
-  const first = await waitForUnanswered('storage-add:local.name');
-  expect(first.sessionId).toBe(blocked.sessionId);
+    const first = await waitForUnanswered('storage-add:local.name');
+    expect(first.sessionId).toBe(blocked.sessionId);
 
-  // Answer out-of-band. The client that asked is gone.
-  (await handleEventsReply([blocked.eventId, '"e2e-store"'], {})).success;
+    // Answer out-of-band. The client that asked is gone.
+    (await handleEventsReply([blocked.eventId, '"e2e-store"'], {})).success;
 
-  // It resumes with nobody attached and asks the next question — which must be
-  // attributed to the same session, not orphaned.
-  const second = await waitForUnanswered('storage-add:local.path');
-  expect(second.eventId).not.toBe(Number(blocked.eventId));
-  const correlated = await waitForCorrelation('storage-add:local.path', blocked.sessionId);
-  expect(correlated.sessionId).toBe(blocked.sessionId);
+    // It resumes with nobody attached and asks the next question — which must be
+    // attributed to the same session, not orphaned.
+    const second = await waitForUnanswered('storage-add:local.path');
+    expect(second.eventId).not.toBe(Number(blocked.eventId));
+    const correlated = await waitForCorrelation('storage-add:local.path', blocked.sessionId);
+    expect(correlated.sessionId).toBe(blocked.sessionId);
 
-  // And the session record now names the question actually being waited on, so
-  // the reaper would abandon the right thing.
-  expect(second.question).toBeTruthy();
-}, 60_000);
+    // And the session record now names the question actually being waited on, so
+    // the reaper would abandon the right thing.
+    expect(second.question).toBeTruthy();
+  },
+  60_000,
+);

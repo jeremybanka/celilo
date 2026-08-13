@@ -26,8 +26,12 @@ import {
   type IntegrationTestContext,
   setupIntegrationTest,
 } from '../../src/test-utils/integration';
+import { skipIntegration } from '../../src/test-utils/integration-guard';
 
-describe('Authentik Module', () => {
+// `module import` installs the manifest's Ansible collections via
+// `ansible-galaxy`, absent on the `native` runner — the first nightly failed all
+// six here on "Failed to install community.general" (celilo#703 / celilo#715).
+describe.skipIf(skipIntegration({ tools: ['ansible-galaxy'] }))('Authentik Module', () => {
   let ctx: IntegrationTestContext;
   let cli: CLIContext;
   const modulePath = '../../modules/authentik';
