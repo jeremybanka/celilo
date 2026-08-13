@@ -7,6 +7,7 @@ import type { MachineSpec, NetworkConfig, TopologyPreset, Zone } from './types';
 import {
   ZONE_GATEWAYS,
   ZONE_SUBNETS,
+  externalWanIp,
   greenwaveRouterIp,
   internalResolverIp,
   zoneIp,
@@ -146,16 +147,50 @@ const PROTECTED_SUBNETS = (['dmz', 'app', 'secure', 'secure-mgmt'] as const)
   .map((zone) => ZONE_SUBNETS[zone])
   .join(' ');
 
+/**
+ * The zone legs fw-main actually holds, per topology — the SINGLE source of truth
+ * for "which networks is the customer firewall wired to".
+ *
+ * This exists because `deployFirewall`'s `opts.zones` was doing two jobs at once:
+ * saying which zones get `provided_networks` written to system config, AND
+ * standing in as a claim about the box's hardware. It was only ever the first.
+ * The compose file below is what decides the second, and roughly twenty call
+ * sites passed `['dmz']` while the generator wired four legs regardless — so
+ * every one of them under-declared, silently.
+ *
+ * Both the compose services and `deployFirewall` read this, so a test cannot
+ * under-declare by omission and a new leg cannot be added in one place only.
+ * `packages/e2e/tests/firewall-zone-legs.test.ts` holds them to each other.
+ */
+export type FirewallLeg = Zone | 'external';
+
+export function firewallZoneLegs(topology: TopologyPreset): FirewallLeg[] {
+  const segmented: FirewallLeg[] = ['internal', 'dmz', 'app', 'secure'];
+  return topology === 'direct-internet' ? [...segmented, 'external'] : segmented;
+}
+
+/**
+ * The compose `networks:` block for fw-main, derived from {@link firewallZoneLegs}
+ * so the wiring and the declaration cannot drift. `external` is the public leg and
+ * lives on the `isp-external` docker network rather than a zone-named one.
+ */
+function firewallNetworks(topology: TopologyPreset): Record<string, { ipv4_address: string }> {
+  const nets: Record<string, { ipv4_address: string }> = {};
+  for (const zone of firewallZoneLegs(topology)) {
+    if (zone === 'external') {
+      nets['isp-external'] = { ipv4_address: externalWanIp() };
+    } else {
+      nets[zone] = { ipv4_address: ZONE_GATEWAYS[zone] };
+    }
+  }
+  return nets;
+}
+
 function defaultTopologyServices(config: NetworkConfig): Record<string, unknown> {
   return {
     'fw-main': baseService({
       build: { context: '.', dockerfile: 'docker/Dockerfile.firewall' },
-      networks: {
-        internal: { ipv4_address: ZONE_GATEWAYS.internal },
-        dmz: { ipv4_address: ZONE_GATEWAYS.dmz },
-        app: { ipv4_address: ZONE_GATEWAYS.app },
-        secure: { ipv4_address: ZONE_GATEWAYS.secure },
-      },
+      networks: firewallNetworks('default'),
       cap_add: ['NET_ADMIN', 'SYS_ADMIN'],
       // A firewall may also terminate a VPN (the admin tunnel the `wireguard`
       // module owns). wireguard-go needs the tun device; the kernel module is
@@ -194,13 +229,7 @@ function directInternetTopologyServices(): Record<string, unknown> {
   return {
     'fw-main': baseService({
       build: { context: '.', dockerfile: 'docker/Dockerfile.firewall' },
-      networks: {
-        internal: { ipv4_address: ZONE_GATEWAYS.internal },
-        dmz: { ipv4_address: ZONE_GATEWAYS.dmz },
-        app: { ipv4_address: ZONE_GATEWAYS.app },
-        secure: { ipv4_address: ZONE_GATEWAYS.secure },
-        'isp-external': { ipv4_address: '203.0.113.100' },
-      },
+      networks: firewallNetworks('direct-internet'),
       cap_add: ['NET_ADMIN', 'SYS_ADMIN'],
       // A firewall may also terminate a VPN (the admin tunnel the `wireguard`
       // module owns). wireguard-go needs the tun device; the kernel module is

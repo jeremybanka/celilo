@@ -363,7 +363,12 @@ export interface NetworkHandle {
    * Targets fw-main (the customer firewall) using the standard topology
    * subnets from ZONE_SUBNETS / ZONE_GATEWAYS.
    *
-   * @param opts.zones - zones to provide (default: dmz, app, secure)
+   * `opts.zones` says which zones get `provided_networks` written to system
+   * config. It does NOT declare which NICs the firewall has — the topology
+   * decides that, and `deployFirewall` derives the declared list from it, so a
+   * test cannot under-declare the box's hardware by omission.
+   *
+   * @param opts.zones - zones to PROVIDE (default: dmz, app, secure)
    * @param opts.natIp - NAT IP for port-forwarded traffic (default 10.226.1.253)
    */
   deployFirewall(opts?: {

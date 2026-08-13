@@ -26,10 +26,10 @@ This change owns the problem end to end, not just a guard against it. The suite 
 
 ## 3. e2e declares what it wires (D8)
 
-- [ ] 3.1 `deployFirewall` derives the declared zone list from the topology it builds, so `opts.zones` stops doubling as a claim about the box's NICs
-- [ ] 3.2 `opts.zones` keeps its real meaning: which zones get `provided_networks` written to system config
-- [ ] 3.3 Verify no call site needs editing after 3.1 — if any does, the derivation is incomplete
-- [ ] 3.4 A test asserting the declared zone list matches the compose topology, so under-declaring cannot return
+- [x] 3.1 `deployFirewall` derives the declared zone list from the topology it builds, so `opts.zones` stops doubling as a claim about the box's NICs
+- [x] 3.2 `opts.zones` keeps its real meaning: which zones get `provided_networks` written to system config
+- [x] 3.3 Verify no call site needs editing after 3.1 — if any does, the derivation is incomplete
+- [x] 3.4 A test asserting the declared zone list matches the compose topology, so under-declaring cannot return
 
 ## 4. The shared classifier
 
