@@ -640,6 +640,16 @@ export const ModuleManifestSchema = z
          */
         refresh_registrations: LifecycleHookSchema.optional(),
         /**
+         * Periodic re-assertion of the resolver a dns_internal provider
+         * hands out over DHCP. Some routers regenerate that value from
+         * their own upstream list on a timer, silently undoing what
+         * on_install set. The hook reads the device before writing, so a
+         * quiet minute costs one query. Subscribe it to `timer.tick.1m` —
+         * the tick interval IS the worst-case window in which a renewing
+         * client can be handed the wrong resolver. See celilo#739.
+         */
+        reassert_dhcp_dns: LifecycleHookSchema.optional(),
+        /**
          * Build-bus upstream publish hooks. Array (a module can react
          * to multiple upstream packages with different actions). See
          * [[openspec/changes/build-bus-poll-cd/proposal.md]] Phase 4.

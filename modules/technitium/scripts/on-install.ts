@@ -15,6 +15,26 @@ import type {
 } from '@celilo/capabilities';
 import type { TechnitiumConfig } from '../celilo/types';
 
+/**
+ * The address DHCP clients must be handed in order to reach this resolver.
+ *
+ * Hand out the DNS-ingress IP, not the dmz IP (ISS-0156): DHCP clients live in
+ * the `internal` LAN and cannot route into the protected 10-net, so they must
+ * reach this dmz-resident resolver via the firewall DNS-ingress DNAT. Falls
+ * back to the resolver's own IP when no ingress is configured (no firewall).
+ *
+ * Exported because `reassert_dhcp_dns` re-writes this value on a timer and MUST
+ * derive it identically. Two copies of this expression that drift apart give
+ * you a refresher that confidently re-asserts the wrong address once a minute,
+ * forever — the celilo#626 failure shape.
+ */
+export function dhcpDnsTarget(
+  config: Pick<TechnitiumConfig, 'dns_ingress_ip'>,
+  systems: DeployedSystem[],
+): string {
+  return config.dns_ingress_ip || (systems[0]?.ipv4_address ?? '');
+}
+
 export interface TechnitiumOnInstallDeps {
   config: TechnitiumConfig;
   systems: DeployedSystem[];
@@ -66,11 +86,7 @@ export async function technitiumOnInstall(deps: TechnitiumOnInstallDeps): Promis
     return;
   }
 
-  // Hand out the DNS-ingress IP, not the dmz IP (ISS-0156): DHCP clients live in
-  // the `internal` LAN and cannot route into the protected 10-net, so they must
-  // reach this dmz-resident resolver via the firewall DNS-ingress DNAT. Falls
-  // back to the resolver's own IP when no ingress is configured (no firewall).
-  const dhcpDnsServer = dnsIngressIp || containerIp;
+  const dhcpDnsServer = dhcpDnsTarget(config, systems);
   logger.info(`Configuring DHCP server to hand out ${dhcpDnsServer} as DNS...`);
 
   // dhcp_server is declared `optional`, and that has to mean optional on

@@ -17,7 +17,7 @@
  * e.g. `{ pattern: timer.tick.15m, hook: refresh_registrations }`.
  *
  * The menu is deliberately fixed: arbitrary per-subscriber intervals
- * would mean parsing periods out of the subscriber table; four named
+ * would mean parsing periods out of the subscriber table; five named
  * intervals keep the contract dumb and greppable.
  */
 
@@ -30,6 +30,14 @@ export interface TimerInterval {
 }
 
 export const TIMER_INTERVALS: readonly TimerInterval[] = [
+  // 1m exists for re-assertion against hardware that regenerates config on its
+  // own schedule, where the coarser intervals leave too wide a wrong-value
+  // window. Costs nothing until something subscribes (the loop skips any
+  // interval with no matching subscriber), and the dispatcher polls at 1s so a
+  // 1-minute tick is well inside its resolution. Reach for a coarser interval
+  // unless the drift being corrected is genuinely faster — every subscriber
+  // here runs 60x/hour forever.
+  { name: '1m', ms: 60_000 },
   { name: '5m', ms: 5 * 60_000 },
   { name: '15m', ms: 15 * 60_000 },
   { name: '1h', ms: 60 * 60_000 },
