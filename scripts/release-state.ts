@@ -202,7 +202,7 @@ export async function findStrandedModules(
 }
 
 /**
- * The version the fleet should be DELIVERED, read here and nowhere else.
+ * The @celilo/cli version `main` currently carries, read here and nowhere else.
  *
  * This step is the last point in a release run at which apps/celilo/package.json
  * still reflects what is actually on `main`. The version-PR step that may follow
@@ -216,11 +216,17 @@ export async function findStrandedModules(
  * nowhere; installing it would have left dpkg in `iF` on celilo-mgr. The run
  * reported success.
  *
- * Pinning it here makes the delivery version a decision, taken once against an
- * unmutated tree, rather than a re-read of state that something upstream is
- * allowed to change underneath.
+ * Pinning it here captures main's version against an unmutated tree, rather
+ * than leaving it a re-read of state something upstream is allowed to change.
+ *
+ * This is NOT, on its own, the version the fleet is delivered — it was, and
+ * that was celilo#681. Once the two release modes were decoupled, a run that
+ * both versions and publishes ships the BUMPED versions to npm (the publish
+ * step runs after `changeset version`), so pinning main's version here shipped
+ * the fleet one release behind on every such run. scripts/delivery-version.ts
+ * takes this as one of its two inputs and decides after the publish.
  */
-function deliveryVersion(): string {
+function versionOnMain(): string {
   const pkg = JSON.parse(readFileSync(join(REPO_ROOT, 'apps/celilo/package.json'), 'utf-8')) as {
     version?: string;
   };
@@ -239,7 +245,7 @@ async function main(): Promise<void> {
     strandedModules,
     countPendingChangesets(join(REPO_ROOT, '.changeset')),
   );
-  const deliverVersion = deliveryVersion();
+  const mainVersion = versionOnMain();
 
   if (state.stranded.length > 0) {
     process.stdout.write(`unpublished on npm (${state.stranded.length}): will PUBLISH\n`);
@@ -262,14 +268,14 @@ async function main(): Promise<void> {
       : 'no pending changesets — no version PR needed\n',
   );
 
-  process.stdout.write(`delivery version pinned at ${deliverVersion} (before any tree mutation)\n`);
+  process.stdout.write(`main carries ${mainVersion} (pinned before any tree mutation)\n`);
 
   const out = process.env.GITHUB_OUTPUT;
   if (out) {
     appendFileSync(out, `should_publish=${state.shouldPublish}\n`);
     appendFileSync(out, `stranded_modules=${state.strandedModules.length}\n`);
     appendFileSync(out, `should_version=${state.shouldVersion}\n`);
-    appendFileSync(out, `deliver_version=${deliverVersion}\n`);
+    appendFileSync(out, `main_version=${mainVersion}\n`);
   }
 }
 
