@@ -99,7 +99,15 @@
                   },
                   "zone": {
                     "type": "string",
-                    "enum": ["internal", "dmz", "app", "secure", "secure-mgmt", "external"],
+                    "enum": [
+                      "internal",
+                      "dmz",
+                      "app",
+                      "secure",
+                      "secure-mgmt",
+                      "external",
+                      "control-plane-vpn"
+                    ],
                     "description": "Required security zone for this module"
                   }
                 },
@@ -548,6 +556,9 @@
         "refresh_registrations": {
           "$ref": "#/properties/hooks/properties/container_created"
         },
+        "reassert_dhcp_dns": {
+          "$ref": "#/properties/hooks/properties/container_created"
+        },
         "on_upstream_publish": {
           "type": "array",
           "items": {
@@ -613,7 +624,7 @@
         "schedule": {
           "type": "string",
           "enum": ["hourly", "daily", "weekly", "monthly", "manual"],
-          "default": "manual"
+          "default": "daily"
         },
         "retention": {
           "type": "object",

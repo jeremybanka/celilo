@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: technitium
 name: Technitium DNS Server
-version: 1.0.4
+version: 1.1.0
 description: Internal DNS resolver and authoritative server for split-horizon DNS. Provides recursive resolution and internal zone management via web UI and HTTP API.
 
 requires:
@@ -253,6 +253,14 @@ hooks:
   on_system_event:
     script: ./scripts/on-system-event.ts
     timeout: 30000
+  # Periodic re-assertion of the DHCP-advertised resolver (celilo#739). Some
+  # routers regenerate that value on their own schedule and silently undo what
+  # on_install set; the write succeeds and reads back correct, so only a client
+  # renewing later ever sees the wrong resolver. Reads first, writes only on
+  # drift. Driven by the timer.tick.1m subscription below.
+  reassert_dhcp_dns:
+    script: ./scripts/reassert-dhcp-dns.ts
+    timeout: 30000
 
 ansible:
   collections: []
@@ -297,6 +305,18 @@ subscriptions:
     hook: on_system_event
     hook_inputs: { op: deregister }
     max_attempts: 3
+    timeout_ms: 30000
+  # Every minute, not every 5 or 15: the drift this corrects is ~15 minutes on
+  # an Axon Q1000K, and the tick interval IS the worst-case window in which a
+  # renewing client can be handed the router instead of this resolver. Leases
+  # are typically an hour, so that client keeps the wrong resolver long after
+  # the value is repaired. max_attempts 1 — the next tick is the retry, and
+  # backoff retries would overlap it (same reasoning as namecheap's
+  # ddns-refresh).
+  - name: dhcp-dns-reassert
+    pattern: timer.tick.1m
+    hook: reassert_dhcp_dns
+    max_attempts: 1
     timeout_ms: 30000
 
 e2e:

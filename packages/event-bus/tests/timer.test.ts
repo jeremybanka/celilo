@@ -76,8 +76,16 @@ describe('emitDueTimerTicks', () => {
       'timer.tick.15m',
       'timer.tick.1d',
       'timer.tick.1h',
+      'timer.tick.1m',
       'timer.tick.5m',
     ]);
+  });
+
+  it('1m is due a minute later, while 5m is not', () => {
+    bus.subscribe({ name: 'one', pattern: 'timer.tick.1m', handler: 'true' });
+    bus.subscribe({ name: 'five', pattern: 'timer.tick.5m', handler: 'true' });
+    emitDueTimerTicks(bus, T0);
+    expect(emitDueTimerTicks(bus, T0 + MIN)).toEqual(['timer.tick.1m']);
   });
 
   it('materializes a pending delivery for the tick', () => {

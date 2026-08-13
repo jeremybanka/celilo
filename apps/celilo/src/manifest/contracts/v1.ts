@@ -195,6 +195,22 @@ export const V1_HOOKS: ContractHooks = {
     outputs: {},
   },
   /**
+   * Periodic re-assertion of the resolver a dns_internal provider hands
+   * out over DHCP (celilo#739). Some routers regenerate that value from
+   * their own upstream list on a timer and silently undo what on_install
+   * set — the write succeeds and reads back correct, so only a client
+   * renewing later ever sees the wrong resolver. No framework-injected
+   * inputs: the hook derives the address it wants from its own config and
+   * systems, and reads the device before writing. Typically driven by a
+   * `timer.tick.1m` subscription, because the tick interval is the
+   * worst-case window in which a renewing client can be handed the wrong
+   * resolver for a full lease.
+   */
+  reassert_dhcp_dns: {
+    inputs: {},
+    outputs: {},
+  },
+  /**
    * Build-bus upstream publish hook. The executor passes the
    * PublishEvent fields as env vars (CELILO_EVENT_PAYLOAD,
    * CELILO_EVENT_PACKAGE_NAME, etc.) rather than as named inputs

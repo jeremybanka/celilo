@@ -120,7 +120,8 @@ export type HookName =
   | 'on_backup_analyze'
   | 'on_restore'
   | 'on_system_event'
-  | 'refresh_registrations';
+  | 'refresh_registrations'
+  | 'reassert_dhcp_dns';
 
 /**
  * Hook manifest section - maps hook names to definitions
