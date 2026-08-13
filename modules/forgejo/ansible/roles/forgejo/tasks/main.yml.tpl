@@ -80,19 +80,46 @@
     owner: root
     group: forgejo
     timeout: 120
+  register: forgejo_binary_download
   notify: Restart forgejo
 
+# @psbanka - 2026-08: fetch and verify the checksum ONLY when we actually
+# downloaded the binary (celilo#733).
+#
+# Before this, both tasks ran unconditionally, so EVERY deploy — including a
+# no-op redeploy that installs nothing — required codeberg.org to be reachable.
+# `get_url` defaults to `force: no`, so an already-present binary is skipped
+# without touching the network; the .sha256 was then fetched anyway, and if it
+# was absent from disk that fetch was the only thing standing between us and a
+# successful deploy. A codeberg asset-delivery outage therefore made this module
+# undeployable while its binary was already installed and serving. That happened
+# in production: forgejo could not be unpaused during the greenwave → axon
+# migration, blocked on re-fetching 93 bytes to verify software that was running.
+#
+# Gating on `is changed` is also the correct security model, not merely the
+# convenient one. Verifying an on-disk binary against a checksum file on the SAME
+# disk proves nothing against anyone able to write there — they can replace both.
+# The verification has real value at exactly one moment: against a freshly
+# fetched vendor checksum, for bytes we just pulled over the network. That is
+# what this now does, and nothing is installed unverified: the binary is only
+# ever written by the task above, which triggers the check.
+#
+# celilo#733 tracks the stronger fix — bundling the binary in the module package
+# so a FRESH install needs no third-party host either. This change only removes
+# the dependency for a host that already has it.
 - name: Download Forgejo SHA256SUM
   ansible.builtin.get_url:
     url: "https://codeberg.org/forgejo/forgejo/releases/download/v{{ forgejo_version }}/forgejo-{{ forgejo_version }}-linux-{{ forgejo_arch }}.sha256"
     dest: "/opt/forgejo/forgejo-{{ forgejo_version }}-linux-{{ forgejo_arch }}.sha256"
     mode: "0644"
     timeout: 30
+  when: forgejo_binary_download is changed
 
 - name: Verify Forgejo binary checksum
   ansible.builtin.shell:
     cmd: "cd /opt/forgejo && sha256sum -c forgejo-{{ forgejo_version }}-linux-{{ forgejo_arch }}.sha256"
   changed_when: false  # verification is read-only
+  when: forgejo_binary_download is changed
 
 - name: Symlink active Forgejo binary
   ansible.builtin.file:
