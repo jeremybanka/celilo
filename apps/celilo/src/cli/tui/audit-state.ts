@@ -88,9 +88,11 @@ export const ALL_CATEGORIES: readonly DriftCategory[] = [
   'disk_space',
   'transport_reads',
   'trusted_sources',
+  'interface_classification',
 ];
 
 export const CATEGORY_LABELS: Record<DriftCategory, string> = {
+  interface_classification: 'Firewall interfaces',
   cli_version: 'CLI version',
   schema: 'Schema migrations',
   capability_abi: 'Capability ABI',
