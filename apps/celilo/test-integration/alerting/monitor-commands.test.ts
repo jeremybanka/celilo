@@ -22,10 +22,17 @@ import { setupTestDatabase } from '../../src/test-utils/setup-test-db';
 describe('monitor commands', () => {
   let dir: string;
   let db: DbClient;
+  let previousEventBusDb: string | undefined;
 
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'monitor-commands-'));
     process.env.CELILO_DB_PATH = join(dir, 'celilo.db');
+    // `monitor add` arms the alerting sweep subscriber, which opens the event
+    // bus at `getEventBusPath()`. Without this the test writes to the REAL bus
+    // — the operator's own `events.db` on a workstation, and an unwritable
+    // path in CI.
+    previousEventBusDb = process.env.EVENT_BUS_DB;
+    process.env.EVENT_BUS_DB = join(dir, 'events.db');
     db = await setupTestDatabase(process.env.CELILO_DB_PATH);
 
     db.insert(modules)
@@ -52,6 +59,11 @@ describe('monitor commands', () => {
   afterEach(() => {
     db.$client.close();
     process.env.CELILO_DB_PATH = undefined;
+    if (previousEventBusDb === undefined) {
+      Reflect.deleteProperty(process.env, 'EVENT_BUS_DB');
+    } else {
+      process.env.EVENT_BUS_DB = previousEventBusDb;
+    }
     rmSync(dir, { recursive: true, force: true });
   });
 
