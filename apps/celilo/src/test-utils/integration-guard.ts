@@ -31,3 +31,29 @@ export function skipIntegration(
   if (req.platform && process.platform !== req.platform) return true;
   return false;
 }
+
+/**
+ * Quarantine a test that FAILS ON THE CI RUNNER for a reason we have not yet
+ * explained, while keeping it running for developers locally.
+ *
+ * This is the `cele2e-ci-unsafe` device (see `--ci-safe` in the cele2e runner)
+ * applied to the integration suite, and it is deliberately uncomfortable to
+ * use: the caller must pass the tracking issue, and the whole point is that the
+ * skip is legible in the log rather than silent.
+ *
+ * Use this ONLY when the failure is not explained by a missing tool — reach for
+ * `skipIntegration({ tools: [...] })` first, because "which tool" is a real
+ * diagnosis and "quarantined" is an admission that we do not have one yet.
+ *
+ * The alternative is worse in both directions: leaving the test in makes a gate
+ * permanently red, which trains everyone to ignore it — the same disease as a
+ * gate that cannot fail. Deleting it loses the coverage and the evidence.
+ *
+ * Keyed on `GITHUB_ACTIONS`, which the Forgejo runner sets (it is what makes
+ * `bun test` emit `::error` annotations there).
+ *
+ * Usage:  test.skipIf(quarantinedInCi('celilo#713'))('...', ...)
+ */
+export function quarantinedInCi(_trackingIssue: string): boolean {
+  return process.env.GITHUB_ACTIONS === 'true';
+}

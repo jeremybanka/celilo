@@ -1,5 +1,5 @@
+import { Database } from 'bun:sqlite';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { execSync } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { CLIContext } from '../../src/test-utils/cli-context';
 import {
@@ -12,6 +12,28 @@ describe('Path Handling with Spaces', () => {
   let cli: CLIContext;
   const modulePath = 'test-fixtures/paths-with-spaces/test module';
   const moduleId = 'test-module';
+
+  /**
+   * The module's stored source_path, read straight from the test DB.
+   *
+   * Was `execSync("sqlite3 ...")`, which meant seven tests here silently
+   * required the sqlite3 CLI — absent on the `native` CI runner, so they all
+   * failed the moment this suite started gating PRs (celilo#703). bun:sqlite is
+   * already a dependency and needs no external binary.
+   */
+  const storedSourcePath = (): string => {
+    const db = new Database(ctx.dbPath, { readonly: true });
+    try {
+      const row = db.prepare('SELECT source_path FROM modules WHERE id = ?').get(moduleId) as
+        | { source_path: string }
+        | undefined;
+      if (!row) throw new Error(`no modules row for '${moduleId}'`);
+      return row.source_path;
+    } finally {
+      db.close();
+    }
+  };
+
   const packagePath = '/tmp/celilo/test-module-spaces.netapp';
 
   beforeEach(async () => {
@@ -117,10 +139,7 @@ describe('Path Handling with Spaces', () => {
 
     test('packages module from stored path', async () => {
       // Get stored module path
-      const storedPath = execSync(
-        `sqlite3 ${ctx.dbPath} "SELECT source_path FROM modules WHERE id='${moduleId}';"`,
-        { encoding: 'utf-8', stdio: 'pipe' },
-      ).trim();
+      const storedPath = storedSourcePath();
 
       (await cli.run(`package "${storedPath}" --output "${packagePath}"`)).expectSuccess();
 

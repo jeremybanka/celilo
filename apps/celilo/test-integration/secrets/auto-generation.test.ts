@@ -12,6 +12,7 @@ import {
   interviewForMissingSecrets,
   validateModuleSecrets,
 } from '../../src/services/config-interview';
+import { skipIntegration } from '../../src/test-utils/integration-guard';
 
 /**
  * Write a minimal manifest.yml at the module root declaring the given
@@ -122,105 +123,111 @@ describe('Secret Auto-Generation Integration', () => {
     expect(decrypted.length).toBeGreaterThan(40);
   });
 
-  test('derives secrets from source secrets', async () => {
-    // Create test module
-    const moduleDir = join(tempDir, 'test-module');
-    mkdirSync(moduleDir, { recursive: true });
+  // Derivation runs `wg pubkey` (src/secrets/generators.ts). WireGuard tools
+  // are not on the `native` CI runner, so this skips by NAME there rather than
+  // failing, and still runs wherever wg exists (celilo#703).
+  test.skipIf(skipIntegration({ tools: ['wg'] }))(
+    'derives secrets from source secrets',
+    async () => {
+      // Create test module
+      const moduleDir = join(tempDir, 'test-module');
+      mkdirSync(moduleDir, { recursive: true });
 
-    testDb
-      .insert(modules)
-      .values({
-        id: 'test-module',
-        name: 'Test Module',
-        sourcePath: moduleDir,
-        version: '1.0.0',
-        manifestData: {},
-      })
-      .run();
+      testDb
+        .insert(modules)
+        .values({
+          id: 'test-module',
+          name: 'Test Module',
+          sourcePath: moduleDir,
+          version: '1.0.0',
+          manifestData: {},
+        })
+        .run();
 
-    // Create secrets schema with derived secret
-    const schemaDir = join(moduleDir, 'schema');
-    mkdirSync(schemaDir, { recursive: true });
+      // Create secrets schema with derived secret
+      const schemaDir = join(moduleDir, 'schema');
+      mkdirSync(schemaDir, { recursive: true });
 
-    const schema = {
-      type: 'object',
-      properties: {
-        private_key: {
-          type: 'string',
-          source: 'generated',
-          format: 'wireguard-key',
-          length: 32,
+      const schema = {
+        type: 'object',
+        properties: {
+          private_key: {
+            type: 'string',
+            source: 'generated',
+            format: 'wireguard-key',
+            length: 32,
+          },
+          public_key: {
+            type: 'string',
+            source: 'generated',
+            derive_from: 'private_key',
+            derive_method: 'wireguard-pubkey',
+          },
         },
-        public_key: {
-          type: 'string',
-          source: 'generated',
-          derive_from: 'private_key',
-          derive_method: 'wireguard-pubkey',
+      };
+
+      writeFileSync(join(schemaDir, 'secrets.json'), JSON.stringify(schema, null, 2));
+      writeManifest(moduleDir, ['private_key', 'public_key']);
+
+      // Validate - should find two missing secrets
+      const missingSecrets = await validateModuleSecrets('test-module', testDb);
+      expect(missingSecrets).toHaveLength(2);
+
+      // Interview (auto-generates both)
+      const result = await interviewForMissingSecrets('test-module', missingSecrets, testDb);
+
+      expect(result.success).toBe(true);
+      expect(result.configured).toContain('private_key (secret)');
+      expect(result.configured).toContain('public_key (secret)');
+
+      // Verify both secrets were stored
+      const privateSecret = testDb
+        .select()
+        .from(secrets)
+        .where(and(eq(secrets.moduleId, 'test-module'), eq(secrets.name, 'private_key')))
+        .get();
+
+      const publicSecret = testDb
+        .select()
+        .from(secrets)
+        .where(and(eq(secrets.moduleId, 'test-module'), eq(secrets.name, 'public_key')))
+        .get();
+
+      if (!privateSecret) {
+        throw new Error('Expected private_key secret to be stored');
+      }
+      if (!publicSecret) {
+        throw new Error('Expected public_key secret to be stored');
+      }
+
+      // Decrypt both
+      const masterKey = await getOrCreateMasterKey();
+      const decryptedPrivate = decryptSecret(
+        {
+          encryptedValue: privateSecret.encryptedValue,
+          iv: privateSecret.iv,
+          authTag: privateSecret.authTag,
         },
-      },
-    };
+        masterKey,
+      );
 
-    writeFileSync(join(schemaDir, 'secrets.json'), JSON.stringify(schema, null, 2));
-    writeManifest(moduleDir, ['private_key', 'public_key']);
+      const decryptedPublic = decryptSecret(
+        {
+          encryptedValue: publicSecret.encryptedValue,
+          iv: publicSecret.iv,
+          authTag: publicSecret.authTag,
+        },
+        masterKey,
+      );
 
-    // Validate - should find two missing secrets
-    const missingSecrets = await validateModuleSecrets('test-module', testDb);
-    expect(missingSecrets).toHaveLength(2);
+      // Both should be base64 encoded WireGuard keys
+      expect(decryptedPrivate).toMatch(/^[A-Za-z0-9+/]+=*$/);
+      expect(decryptedPublic).toMatch(/^[A-Za-z0-9+/]+=*$/);
 
-    // Interview (auto-generates both)
-    const result = await interviewForMissingSecrets('test-module', missingSecrets, testDb);
-
-    expect(result.success).toBe(true);
-    expect(result.configured).toContain('private_key (secret)');
-    expect(result.configured).toContain('public_key (secret)');
-
-    // Verify both secrets were stored
-    const privateSecret = testDb
-      .select()
-      .from(secrets)
-      .where(and(eq(secrets.moduleId, 'test-module'), eq(secrets.name, 'private_key')))
-      .get();
-
-    const publicSecret = testDb
-      .select()
-      .from(secrets)
-      .where(and(eq(secrets.moduleId, 'test-module'), eq(secrets.name, 'public_key')))
-      .get();
-
-    if (!privateSecret) {
-      throw new Error('Expected private_key secret to be stored');
-    }
-    if (!publicSecret) {
-      throw new Error('Expected public_key secret to be stored');
-    }
-
-    // Decrypt both
-    const masterKey = await getOrCreateMasterKey();
-    const decryptedPrivate = decryptSecret(
-      {
-        encryptedValue: privateSecret.encryptedValue,
-        iv: privateSecret.iv,
-        authTag: privateSecret.authTag,
-      },
-      masterKey,
-    );
-
-    const decryptedPublic = decryptSecret(
-      {
-        encryptedValue: publicSecret.encryptedValue,
-        iv: publicSecret.iv,
-        authTag: publicSecret.authTag,
-      },
-      masterKey,
-    );
-
-    // Both should be base64 encoded WireGuard keys
-    expect(decryptedPrivate).toMatch(/^[A-Za-z0-9+/]+=*$/);
-    expect(decryptedPublic).toMatch(/^[A-Za-z0-9+/]+=*$/);
-
-    // Public key should be different from private key
-    expect(decryptedPublic).not.toBe(decryptedPrivate);
-  });
+      // Public key should be different from private key
+      expect(decryptedPublic).not.toBe(decryptedPrivate);
+    },
+  );
 
   test('validates schema without secrets returns empty array', async () => {
     // Create test module with no secrets schema
