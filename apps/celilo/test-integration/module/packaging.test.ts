@@ -24,6 +24,28 @@ describe('Module Packaging and Integrity', () => {
   let cli: CLIContext;
   const modulePath = './test-fixtures/modules/artifact-test';
   const moduleId = 'artifact-test';
+
+  /**
+   * The module's stored source_path, read straight from the test DB.
+   *
+   * Was `execSync("sqlite3 ...")`, which meant seven tests here silently
+   * required the sqlite3 CLI — absent on the `native` CI runner, so they all
+   * failed the moment this suite started gating PRs (celilo#703). bun:sqlite is
+   * already a dependency and needs no external binary.
+   */
+  const storedSourcePath = (): string => {
+    const db = new Database(ctx.dbPath, { readonly: true });
+    try {
+      const row = db.prepare('SELECT source_path FROM modules WHERE id = ?').get(moduleId) as
+        | { source_path: string }
+        | undefined;
+      if (!row) throw new Error(`no modules row for '${moduleId}'`);
+      return row.source_path;
+    } finally {
+      db.close();
+    }
+  };
+
   const packagePath = '/tmp/celilo/artifact-test-packaging.netapp';
 
   beforeEach(async () => {
@@ -174,10 +196,7 @@ describe('Module Packaging and Integrity', () => {
     });
 
     test('audit detects modified files', async () => {
-      const sourcePath = execSync(
-        `sqlite3 ${ctx.dbPath} "SELECT source_path FROM modules WHERE id='${moduleId}';"`,
-        { encoding: 'utf-8', stdio: 'pipe' },
-      ).trim();
+      const sourcePath = storedSourcePath();
 
       execSync(`echo "# TAMPERED" >> "${sourcePath}/manifest.yml"`, { stdio: 'pipe' });
 
@@ -191,10 +210,7 @@ describe('Module Packaging and Integrity', () => {
     });
 
     test('audit detects missing files', async () => {
-      const sourcePath = execSync(
-        `sqlite3 ${ctx.dbPath} "SELECT source_path FROM modules WHERE id='${moduleId}';"`,
-        { encoding: 'utf-8', stdio: 'pipe' },
-      ).trim();
+      const sourcePath = storedSourcePath();
 
       execSync(`rm "${sourcePath}/manifest.yml"`, { stdio: 'pipe' });
 
@@ -208,10 +224,7 @@ describe('Module Packaging and Integrity', () => {
     });
 
     test('audit detects extra files', async () => {
-      const sourcePath = execSync(
-        `sqlite3 ${ctx.dbPath} "SELECT source_path FROM modules WHERE id='${moduleId}';"`,
-        { encoding: 'utf-8', stdio: 'pipe' },
-      ).trim();
+      const sourcePath = storedSourcePath();
 
       execSync(`echo "malicious" > "${sourcePath}/backdoor.sh"`, { stdio: 'pipe' });
 
@@ -281,10 +294,7 @@ describe('Module Packaging and Integrity', () => {
     });
 
     test('artifacts are extracted on import', () => {
-      const sourcePath = execSync(
-        `sqlite3 ${ctx.dbPath} "SELECT source_path FROM modules WHERE id='${moduleId}';"`,
-        { encoding: 'utf-8', stdio: 'pipe' },
-      ).trim();
+      const sourcePath = storedSourcePath();
 
       expect(existsSync(`${sourcePath}/build/test-binary`)).toBe(true);
       expect(existsSync(`${sourcePath}/build/test-config.json`)).toBe(true);
@@ -300,10 +310,7 @@ describe('Module Packaging and Integrity', () => {
     });
 
     test('audit detects tampered artifacts', async () => {
-      const sourcePath = execSync(
-        `sqlite3 ${ctx.dbPath} "SELECT source_path FROM modules WHERE id='${moduleId}';"`,
-        { encoding: 'utf-8', stdio: 'pipe' },
-      ).trim();
+      const sourcePath = storedSourcePath();
 
       execSync(`echo "TAMPERED" >> ${sourcePath}/build/test-binary`, { stdio: 'pipe' });
 
@@ -317,10 +324,7 @@ describe('Module Packaging and Integrity', () => {
     });
 
     test('audit detects missing artifacts', async () => {
-      const sourcePath = execSync(
-        `sqlite3 ${ctx.dbPath} "SELECT source_path FROM modules WHERE id='${moduleId}';"`,
-        { encoding: 'utf-8', stdio: 'pipe' },
-      ).trim();
+      const sourcePath = storedSourcePath();
 
       execSync(`rm ${sourcePath}/build/test-binary`, { stdio: 'pipe' });
 

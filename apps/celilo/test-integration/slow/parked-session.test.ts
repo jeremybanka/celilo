@@ -21,6 +21,17 @@
  * not evidence of parking — it passes just as happily against a command that
  * died holding the bus open. Replying `false` and seeing "operator declined"
  * come back proves the answer was actually used.
+ *
+ * Lives in `slow/` (nightly), NOT on the every-PR gate. On the `native` CI
+ * runner all three tests hung to exactly their 60s cap — 180s of dead PR time
+ * per run — while passing in well under a second locally. That is a hang, not
+ * slowness, and it is not diagnosed: nothing here needs ssh or ansible, so the
+ * cause is something about driving `api-serve` subprocesses on that host.
+ *
+ * Quarantined rather than "fixed" on purpose, following the `cele2e-ci-unsafe`
+ * precedent: the nightly is uncontended, so it tells us which it is — green
+ * means load, red means a real hang — and it says so somewhere visible instead
+ * of costing every PR three timeouts. See celilo#703.
  */
 
 import { Database } from 'bun:sqlite';

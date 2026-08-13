@@ -139,6 +139,35 @@ export async function setupHarness(): Promise<PublishHarness> {
   const workspaceRoot = mkdtempSync(join(tmpdir(), 'celilo-publish-test-ws-'));
 
   const registryUrl = `http://127.0.0.1:${port}/`;
+
+  /**
+   * The `.npmrc` every publish needs, written into the publishing package's own
+   * directory.
+   *
+   * `bun publish` refuses with "missing authentication (run `bunx npm login`)"
+   * BEFORE it contacts the registry, so verdaccio's `publish: $anonymous` does
+   * not help — bun wants to find a credential first. On a developer box it
+   * finds the real npmjs token in `~/.npmrc` and these tests pass by accident;
+   * CI has no `~/.npmrc`, so all nine failed the moment this suite started
+   * gating PRs (celilo#703).
+   *
+   * Two properties of bun 1.3.3 this had to be measured against, because both
+   * are easy to get wrong and fail identically:
+   *   - the token is only honoured when the registry is declared IN the
+   *     `.npmrc`; a `--registry` flag on the command line does not bind it;
+   *   - only the invocation directory is consulted — a `.npmrc` in a parent
+   *     directory is ignored, so this cannot live at the workspace root.
+   *
+   * The token value is meaningless; verdaccio accepts anonymous publishes and
+   * never checks it. The point is that the harness now supplies its own
+   * credential instead of borrowing the developer's.
+   */
+  function writeRegistryNpmrc(dir: string): void {
+    writeFileSync(
+      join(dir, '.npmrc'),
+      `registry=${registryUrl}\n//127.0.0.1:${port}/:_authToken=celilo-integration-test-token\n`,
+    );
+  }
   try {
     await waitForUrl(registryUrl, 15000);
   } catch (err) {
@@ -182,6 +211,7 @@ export async function setupHarness(): Promise<PublishHarness> {
     let publishStatus: number | null = null;
     let publishError: unknown = null;
     try {
+      writeRegistryNpmrc(join(workspaceRoot, pkg));
       const r = spawnSync('bun', publishArgs, {
         cwd: join(workspaceRoot, pkg),
         stdio: ['ignore', 'pipe', 'pipe'],
