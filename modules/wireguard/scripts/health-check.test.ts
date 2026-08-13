@@ -32,6 +32,19 @@ function statusOf(out: { checks: Array<{ name: string; status: string }> }, name
   return out.checks.find((c) => c.name === name)?.status ?? 'missing';
 }
 
+/**
+ * The declaration lookup, stubbed.
+ *
+ * Injected in EVERY test on purpose. The production default shells out to
+ * `celilo system config get`, so a test that omits it runs against whatever
+ * celilo is installed on the machine running the suite — the operator's real
+ * fleet state. Defaulting to the declared subnet keeps the pre-existing tests
+ * asserting what they were written to assert.
+ */
+function declaredSubnet(value: string | null = config.client_subnet) {
+  return () => value;
+}
+
 describe('wireguard health_check', () => {
   test('healthy when the interface is up, peers are loaded, and reach is rendered', async () => {
     const { run } = createMockRunner([
@@ -46,7 +59,12 @@ describe('wireguard health_check', () => {
       },
     ]);
 
-    const out = await wireguardHealthCheck({ config, logger: silentLogger(), run });
+    const out = await wireguardHealthCheck({
+      config,
+      logger: silentLogger(),
+      run,
+      readSystemConfig: declaredSubnet(),
+    });
     expect(out.status).toBe('healthy');
   });
 
@@ -58,7 +76,12 @@ describe('wireguard health_check', () => {
       { match: 'iptables-save', result: { ok: false, stdout: '', stderr: '' } },
     ]);
 
-    const out = await wireguardHealthCheck({ config, logger: silentLogger(), run });
+    const out = await wireguardHealthCheck({
+      config,
+      logger: silentLogger(),
+      run,
+      readSystemConfig: declaredSubnet(),
+    });
     expect(out.status).toBe('unhealthy');
     expect(statusOf(out, 'interface_up')).toBe('pass');
     expect(statusOf(out, 'zone_reach_granted')).toBe('fail');
@@ -111,8 +134,96 @@ describe('wireguard health_check', () => {
       { match: 'wg show wg0', result: { ok: false, stdout: '', stderr: 'No such device' } },
     ]);
 
-    const out = await wireguardHealthCheck({ config, logger: silentLogger(), run });
+    const out = await wireguardHealthCheck({
+      config,
+      logger: silentLogger(),
+      run,
+      readSystemConfig: declaredSubnet(),
+    });
     expect(out.status).toBe('unhealthy');
     expect(out.checks).toHaveLength(1);
+  });
+});
+
+/**
+ * §9.4 — the declaration is what keeps the tunnel attributable.
+ *
+ * `wg0` classifies by subnet containment like every other leg, so
+ * `network.control-plane-vpn.subnet` is the single thing standing between the
+ * admin VPN and an `alien` classification. The other three checks can all pass
+ * while it is missing — the interface is up, peers are loaded, reach is
+ * rendered — right until something re-baselines the firewall.
+ */
+describe('wireguard health_check — the network declaration (§9.4)', () => {
+  function healthyRunner() {
+    return createMockRunner([
+      { match: 'wg show wg0', result: { ok: true, stdout: WG_SHOW, stderr: '' } },
+      {
+        match: 'iptables-save',
+        result: {
+          ok: true,
+          stdout: '-A FORWARD -s 10.255.255.0/24 -d 10.0.10.0/24 -j ACCEPT',
+          stderr: '',
+        },
+      },
+    ]);
+  }
+
+  test('passes when the declared subnet matches what this module serves', async () => {
+    const { run } = healthyRunner();
+    const out = await wireguardHealthCheck({
+      config,
+      logger: silentLogger(),
+      run,
+      readSystemConfig: declaredSubnet('10.255.255.0/24'),
+    });
+    expect(statusOf(out, 'network_declared')).toBe('pass');
+    expect(out.status).toBe('healthy');
+  });
+
+  test('FAILS when the declaration is missing, even though everything else is green', async () => {
+    // The whole point: (1)-(3) all pass here. Without this check the tunnel
+    // reports healthy while being one converge away from being disabled.
+    const { run } = healthyRunner();
+    const out = await wireguardHealthCheck({
+      config,
+      logger: silentLogger(),
+      run,
+      readSystemConfig: declaredSubnet(null),
+    });
+    expect(statusOf(out, 'interface_up')).toBe('pass');
+    expect(statusOf(out, 'peers_configured')).toBe('pass');
+    expect(statusOf(out, 'zone_reach_granted')).toBe('pass');
+    expect(statusOf(out, 'network_declared')).toBe('fail');
+    expect(out.status).toBe('unhealthy');
+  });
+
+  test('the failure says how to restore it', async () => {
+    const { run } = healthyRunner();
+    const out = await wireguardHealthCheck({
+      config,
+      logger: silentLogger(),
+      run,
+      readSystemConfig: declaredSubnet(null),
+    });
+    const check = out.checks.find((c) => c.name === 'network_declared');
+    expect(check?.message).toContain('alien');
+    expect(check?.message).toContain('on_install');
+  });
+
+  test('FAILS when the declaration covers a DIFFERENT subnet', async () => {
+    // A stale declaration from an earlier client_subnet leaves the current
+    // interface uncovered, which is the same hazard wearing a plausible value.
+    const { run } = healthyRunner();
+    const out = await wireguardHealthCheck({
+      config,
+      logger: silentLogger(),
+      run,
+      readSystemConfig: declaredSubnet('10.99.99.0/24'),
+    });
+    expect(statusOf(out, 'network_declared')).toBe('fail');
+    expect(out.checks.find((c) => c.name === 'network_declared')?.message).toContain(
+      '10.99.99.0/24',
+    );
   });
 });

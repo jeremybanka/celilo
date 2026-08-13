@@ -6,13 +6,23 @@
  *
  *   1. the interface is up;
  *   2. the peers config declares are actually loaded;
- *   3. the firewall's RENDERED ruleset still grants the client subnet reach.
+ *   3. the firewall's RENDERED ruleset still grants the client subnet reach;
+ *   4. the VPN's network is still DECLARED, so the interface stays accounted for.
  *
- * (3) is the one worth having. Reach used to be maintained out of band, so the
- * tunnel could be perfectly healthy while every converge silently removed the
- * rules that made it reach anything. A green interface proved nothing.
+ * (3) is the one that used to be missing. Reach was maintained out of band, so
+ * the tunnel could be perfectly healthy while every converge silently removed
+ * the rules that made it reach anything. A green interface proved nothing.
+ *
+ * (4) guards the newer hazard. The firewall classifies every interface on its
+ * host, and one that no declaration accounts for is ALIEN — on a firewall with
+ * a recorded baseline, a NEW alien interface is disabled outright (design
+ * D5/D12). `network.control-plane-vpn.subnet` is the single declaration that
+ * keeps `wg0` attributable. If it goes missing the tunnel still looks healthy
+ * by (1)-(3) right up until something re-baselines the box, so the declaration
+ * is worth checking on its own.
  */
 
+import { execFileSync } from 'node:child_process';
 import { defineHook, execRunner, runAppCommand } from '@celilo/capabilities';
 import type { HealthCheckItem, HealthCheckOutput, HookLogger, Runner } from '@celilo/capabilities';
 import type { WireguardConfig } from '../celilo/types';
@@ -24,10 +34,27 @@ export interface WireguardHealthDeps {
   config: WireguardConfig;
   logger: HookLogger;
   run?: Runner;
+  /** Reads a system-config key. Injected so the hook is testable. */
+  readSystemConfig?: (key: string) => string | null;
+}
+
+/** The one declaration that keeps the VPN interface attributable (design D3). */
+const VPN_SUBNET_KEY = 'network.control-plane-vpn.subnet';
+
+function realReadSystemConfig(key: string): string | null {
+  try {
+    const out = execFileSync('celilo', ['system', 'config', 'get', key], { encoding: 'utf-8' });
+    const value = out.trim();
+    return value.length > 0 ? value : null;
+  } catch {
+    // An unset key exits non-zero. That is the case this check exists to catch,
+    // so it is a null result rather than a thrown error.
+    return null;
+  }
 }
 
 export async function wireguardHealthCheck(deps: WireguardHealthDeps): Promise<HealthCheckOutput> {
-  const { config, logger, run = execRunner } = deps;
+  const { config, logger, run = execRunner, readSystemConfig = realReadSystemConfig } = deps;
   const target = { ipv4_address: config.host_ip };
   const opts = { timeoutMs: SSH_TIMEOUT_MS };
   const checks: HealthCheckItem[] = [];
@@ -74,6 +101,19 @@ export async function wireguardHealthCheck(deps: WireguardHealthDeps): Promise<H
     message: reach.ok
       ? `${config.client_subnet} reaches the managed zones`
       : `${config.client_subnet} has NO reach into the managed zones — the firewall is not rendering it. Re-run \`celilo module run-hook wireguard on_install\` to re-register the trusted source.`,
+  });
+
+  // §9.4 — the declaration that keeps `wg0` from classifying alien.
+  const declaredSubnet = readSystemConfig(VPN_SUBNET_KEY);
+  const declarationHolds = declaredSubnet === config.client_subnet;
+  checks.push({
+    name: 'network_declared',
+    status: declarationHolds ? 'pass' : 'fail',
+    message: declarationHolds
+      ? `${VPN_SUBNET_KEY} = ${config.client_subnet} — ${config.interface} is accounted for`
+      : declaredSubnet === null
+        ? `${VPN_SUBNET_KEY} is NOT set, so ${config.interface} is unaccounted for and would classify as alien. Re-run \`celilo module run-hook wireguard on_install\` to restore the declaration.`
+        : `${VPN_SUBNET_KEY} is ${declaredSubnet} but this module serves ${config.client_subnet} — ${config.interface} is not covered by the declaration and would classify as alien.`,
   });
 
   const failed = checks.filter((c) => c.status === 'fail').length;
