@@ -199,8 +199,33 @@ jobs:
             console.log(`ws produced a report: ${r.rungsEvaluated.length} rungs, ${r.findings.length} findings`);
           '
 
+      # The `| cat` is load-bearing — it is what keeps this log openable.
+      #
+      # `bun run --filter` draws a LIVE, redrawing progress tree whenever it is
+      # attached to a terminal, and the runner gives every step a pty. Into a
+      # log capture there is no cursor movement, so all ~2,200 frames are
+      # APPENDED instead of overwriting each other: 286,566 of run 2476's
+      # 288,033 lines were this one step's redraw. 22MB, which stalls the web
+      # UI. The tests were never the problem (~810 real result lines), and the
+      # tree was also LOSSY — it elides each package's output past 10 lines.
+      #
+      # Piping denies bun a terminal on both fds, which is the universal CLI
+      # contract ("not a terminal -> no animated UI") rather than anything
+      # specific to bun: it keeps working even if a future bun changes how it
+      # decides to draw. bun has no flag for this (--silent only hides the
+      # command header, --elide-lines makes it larger), and the env vars do
+      # nothing (TERM=dumb, CI, GITHUB_ACTIONS all still draw). Redirecting
+      # only one fd is NOT enough — bun draws if EITHER is a terminal.
+      #
+      # pipefail is what makes the pipe safe: without it the pipeline reports
+      # cat's status and a failing test would exit 0, turning the gate green on
+      # broken code. That is a worse bug than the one being fixed here, so it
+      # is proven rather than assumed — a deliberately broken test was pushed
+      # and CI observed to fail (run 2520, celilo#710).
       - name: Unit tests
-        run: mise exec -- bun run test:unit
+        run: |
+          set -o pipefail
+          mise exec -- bun run test:unit 2>&1 | cat
 
       # modules/*/scripts/ are standalone packages (own package.json, no
       # committed node_modules), so they need a per-module install before tsc
