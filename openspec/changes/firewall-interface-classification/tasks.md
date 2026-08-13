@@ -41,13 +41,13 @@ default-route interface is constrained by D11 instead of self-acknowledged.
 
 - [x] 4.1 In `@celilo/capabilities`: `isPubliclyRoutable(ip)` — false for RFC 1918, RFC 6598 (`100.64.0.0/10`), loopback, link-local, multicast and reserved; true for everything else that parses (design D1)
 - [x] 4.2 One `subnetContains(cidr, ip)` beside it, handling `/0` correctly, and **delete** `zone-detector.ipInSubnet` and `e2e/zone-classifier.inCidr` outright — no alias, no re-export from the old paths (D10, Rule 3.9)
-- [ ] 4.3 `classifyInterfaces(table, declaration) → InterfaceClassification[]` resolving `zone → external → alien`, first match winning (D1). `external` is the RESIDUAL — routable and claimed by no declared zone — and is never subnet-matched; there is no `network.external.subnet`
+- [x] 4.3 `classifyInterfaces(table, declaration) → InterfaceClassification[]` resolving `zone → external → alien`, first match winning (D1). `external` is the RESIDUAL — routable and claimed by no declared zone — and is never subnet-matched; there is no `network.external.subnet`
 - [ ] 4.4 **DELETED.** Self-acknowledgement is replaced by D11: the default-route interface must classify `internal` or `external`, so it cannot be `alien` and there is nothing to rescue it from. Anything else is a blocking finding — see 4.8
-- [ ] 4.5 `externalEdge(classifications)` returning the single `external` interface, `null` when there is none, and a distinguishable **ambiguous** result when there is more than one and none is designated
+- [x] 4.5 `externalEdge(classifications)` returning the single `external` interface, `null` when there is none, and a distinguishable **ambiguous** result when there is more than one and none is designated
 - [x] 4.6 Unit-test the boundaries: `100.63.255.255` / `100.64.0.0` / `100.127.255.255` / `100.128.0.0`, and `203.0.113.1` must be publicly routable
-- [ ] 4.7 Unit-test the case that motivated this: five RFC1918 legs, three declared → three `zone`, two `alien`, zero `external`. (Amended: the management leg is no longer self-acknowledged. If it is undeclared it IS alien, which is what onboarding refuses on)
-- [ ] 4.8 `defaultRouteFinding(classifications, defaultRouteIface)` — a blocking finding unless that interface classifies `internal` or `external` (D11), naming the interface and what it did classify as
-- [ ] 4.9 Unit-test D11 both ways: default route on the internal leg and on the external leg both pass; on a dmz leg, an undeclared leg, or an absent interface, each produces the finding
+- [x] 4.7 Unit-test the case that motivated this: five RFC1918 legs, three declared → three `zone`, two `alien`, zero `external`. (Amended: the management leg is no longer self-acknowledged. If it is undeclared it IS alien, which is what onboarding refuses on)
+- [x] 4.8 `defaultRouteFinding(classifications, defaultRouteIface)` — a blocking finding unless that interface classifies `internal` or `external` (D11), naming the interface and what it did classify as
+- [x] 4.9 Unit-test D11 both ways: default route on the internal leg and on the external leg both pass; on a dmz leg, an undeclared leg, or an absent interface, each produces the finding
 
 ## 5. Retire the two disagreeing classifiers
 

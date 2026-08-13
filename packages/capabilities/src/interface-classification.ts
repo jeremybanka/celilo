@@ -113,3 +113,167 @@ export function isPubliclyRoutable(ip: string): boolean {
   if (parseIpv4(ip) === null) return false;
   return !NON_ROUTABLE.some((cidr) => subnetContains(cidr, ip));
 }
+
+/**
+ * What an interface turned out to be.
+ *
+ * There is no `acknowledged` role. An earlier design had one, meaning "leave
+ * this interface alone" — and it could not work, because the converge renders
+ * the COMPLETE ruleset. An interface with no rules is not left alone; it is left
+ * with no FORWARD reach and `:INPUT ACCEPT`, which is exposure rather than
+ * protection. See design D1 (amended).
+ */
+export type InterfaceRole = 'zone' | 'external' | 'alien';
+
+/** One address on the box, as read from `ip -o addr show scope global`. */
+export interface InterfaceAddress {
+  name: string;
+  ip: string;
+}
+
+/**
+ * A zone the firewall declares, and the subnet that defines it.
+ *
+ * `external` never appears here. It has no subnet and must not be given one —
+ * it is not a segment celilo manages, it is whatever the ISP handed you.
+ */
+export interface ZoneDeclaration {
+  zone: string;
+  subnet: string;
+}
+
+export interface InterfaceClassification {
+  name: string;
+  ip: string;
+  role: InterfaceRole;
+  /** The matched zone. Present only when `role === 'zone'`. */
+  zone?: string;
+}
+
+/**
+ * Loopback is not a classifiable interface. `ip -o addr show scope global`
+ * already excludes it, but a caller passing the full table must not have every
+ * firewall in the fleet fail onboarding on `lo`.
+ */
+function isLoopback(ip: string): boolean {
+  return subnetContains('127.0.0.0/8', ip);
+}
+
+/**
+ * Assign each interface exactly one role: `zone → external → alien`, first match
+ * winning.
+ *
+ * `zone` is a subnet match against what the operator declared. `external` is the
+ * RESIDUAL — publicly routable and claimed by no declared zone — and is never
+ * subnet-matched, because there is no `network.external.subnet` to match against.
+ * `alien` is everything left: unaccounted for.
+ *
+ * What celilo DOES about an alien interface is not decided here. It depends on
+ * whether this firewall has a recorded baseline (design D5/D12): at onboarding
+ * an alien interface refuses the converge and nothing is applied to the box;
+ * after a baseline a NEW one is disabled.
+ */
+export function classifyInterfaces(
+  interfaces: readonly InterfaceAddress[],
+  zones: readonly ZoneDeclaration[],
+): InterfaceClassification[] {
+  const classified: InterfaceClassification[] = [];
+  for (const iface of interfaces) {
+    if (isLoopback(iface.ip)) continue;
+
+    const zone = zones.find((z) => subnetContains(z.subnet, iface.ip));
+    if (zone) {
+      classified.push({ name: iface.name, ip: iface.ip, role: 'zone', zone: zone.zone });
+      continue;
+    }
+    if (isPubliclyRoutable(iface.ip)) {
+      classified.push({ name: iface.name, ip: iface.ip, role: 'external' });
+      continue;
+    }
+    classified.push({ name: iface.name, ip: iface.ip, role: 'alien' });
+  }
+  return classified;
+}
+
+/**
+ * Which interface is the firewall's edge.
+ *
+ * `ambiguous` is a distinct result rather than a silent pick. Before this, the
+ * first non-private address in interface order won — so a box with two public
+ * addresses had its edge chosen by enumeration order, with no warning and no way
+ * to override.
+ */
+export type ExternalEdge =
+  | { kind: 'none' }
+  | { kind: 'single'; name: string; ip: string }
+  | { kind: 'ambiguous'; candidates: InterfaceClassification[] };
+
+/**
+ * The single `external` interface, if there is exactly one — or if the operator
+ * designated one among several via the firewall's existing `zone.external.ip`
+ * config (no new setting).
+ */
+export function externalEdge(
+  classifications: readonly InterfaceClassification[],
+  designatedIp?: string | null,
+): ExternalEdge {
+  const candidates = classifications.filter((c) => c.role === 'external');
+  if (candidates.length === 0) return { kind: 'none' };
+  if (candidates.length === 1) {
+    return { kind: 'single', name: candidates[0].name, ip: candidates[0].ip };
+  }
+  const designated = designatedIp ? candidates.find((c) => c.ip === designatedIp) : undefined;
+  if (designated) return { kind: 'single', name: designated.name, ip: designated.ip };
+  return { kind: 'ambiguous', candidates };
+}
+
+/** A reason the converge must refuse. Every one names what it found. */
+export interface ClassificationFinding {
+  code: 'default-route-off-edge';
+  message: string;
+}
+
+/**
+ * The default route must leave through `internal` or `external` (design D11).
+ *
+ * Those are the only two shapes: a firewall that owns its WAN egresses through
+ * its own public leg; a downstream firewall egresses via an upstream router on
+ * the internal segment. A default route anywhere else means the fleet's egress
+ * leaves through a segment celilo cannot describe.
+ *
+ * This is what replaced self-acknowledging whatever interface happened to carry
+ * the default route. Stating the invariant is stronger than working around its
+ * absence: under it the default-route interface is in a declared zone by
+ * definition, so it can never be `alien`, so enforcement has nothing to sever.
+ */
+export function defaultRouteFinding(
+  classifications: readonly InterfaceClassification[],
+  defaultRouteInterface: string | null,
+): ClassificationFinding | null {
+  if (!defaultRouteInterface) {
+    return {
+      code: 'default-route-off-edge',
+      message:
+        'No default route found on this firewall. celilo expects egress through the internal or external leg.',
+    };
+  }
+  const iface = classifications.find((c) => c.name === defaultRouteInterface);
+  if (!iface) {
+    return {
+      code: 'default-route-off-edge',
+      message: `The default route is on ${defaultRouteInterface}, which holds no address celilo could classify.`,
+    };
+  }
+  if (iface.role === 'external' || (iface.role === 'zone' && iface.zone === 'internal')) {
+    return null;
+  }
+  const described = iface.role === 'zone' ? `zone:${iface.zone}` : iface.role;
+  return {
+    code: 'default-route-off-edge',
+    message:
+      `The default route is on ${iface.name} (${iface.ip}), which classified as ${described}. ` +
+      'celilo supports egress only through the external leg (a firewall that owns its WAN) or the ' +
+      'internal leg (a downstream firewall routing out via an upstream router). Egress anywhere ' +
+      'else leaves through a segment celilo cannot describe.',
+  };
+}
