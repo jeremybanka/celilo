@@ -341,11 +341,7 @@ export function formatPausedDuration(pausedAt: Date | null, now: Date = new Date
  * truth is that this host is not celilo's to stop.
  */
 export function describeMachineStopInfra(hostname: string, moduleId: string): string {
-  return (
-    `${hostname}: machine-hosted — not applicable. --stop-infra acts only on ` +
-    `infrastructure celilo provisioned; this machine is operator-managed and may ` +
-    `run more than '${moduleId}'.`
-  );
+  return `${hostname}: machine-hosted — not applicable. --stop-infra acts only on infrastructure celilo provisioned; this machine is operator-managed and may run more than '${moduleId}'.`;
 }
 
 /** `caddy (3d, "swapping the edge router")` — the shared one-line rendering. */
