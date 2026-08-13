@@ -208,8 +208,17 @@ describe('greenwave → axon provider swap', () => {
 
       // 3. The same removal that was refused a moment ago now succeeds. This is
       //    the load-bearing change; everything else is ergonomics.
+      // NO --force. greenwave declares no `on_uninstall` (only validate_config
+      // and health_check) and no `requires.system`, so there is neither a
+      // teardown that can fail nor a destroy confirmation to skip — the flag was
+      // doing nothing, and passing it would hide a real teardown failure if the
+      // module ever gained one.
+      //
+      // This also asserts the removal is CLEAN. A failed on_uninstall now stops
+      // the removal and marks the module ERROR rather than orphaning its state,
+      // so a green run here means the guard let it through on the merits.
       progress('removing the old provider', 'greenwave removed');
-      const removed = await net.celilo('module remove greenwave --force', 180_000);
+      const removed = await net.celilo('module remove greenwave', 180_000);
       expect(removed.exitCode).toBe(0);
       expect(await moduleState('greenwave')).toBe('<absent>');
 

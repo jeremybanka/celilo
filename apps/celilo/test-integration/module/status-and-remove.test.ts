@@ -278,4 +278,83 @@ describe('Module Status and Remove Commands', () => {
       (await cli.run(`module remove ${moduleId}`)).expectSuccess();
     });
   });
+  describe('a failed on_uninstall stops the removal and errors the module', () => {
+    // The module must NOT be deleted, must be left readable as broken, and must
+    // NOT be preceded by a question. Previously this asked "continue removing
+    // anyway?" in a TTY and silently continued when not one — so a scripted
+    // removal orphaned whatever the hook half-did, and `module list` still
+    // showed the module as healthy because nothing ever wrote its state.
+    test('without --force: refuses, marks ERROR, and leaves the module in place', async () => {
+      process.env.CELILO_DB_PATH = ctx.dbPath;
+      const { getDb } = await import('../../src/db/client');
+      const { eq } = await import('drizzle-orm');
+      const { modules: modulesTable } = await import('../../src/db/schema');
+      const db = getDb();
+
+      (await cli.run(`module import ${modulePath}`)).expectSuccess();
+
+      // Point on_uninstall at a script that does not exist, so the hook fails
+      // for a real reason rather than a mocked one.
+      const row = db.select().from(modulesTable).where(eq(modulesTable.id, moduleId)).get();
+      const manifest = (row?.manifestData ?? {}) as Record<string, unknown>;
+      db.update(modulesTable)
+        .set({
+          state: 'INSTALLED',
+          manifestData: {
+            ...manifest,
+            hooks: {
+              ...((manifest.hooks as Record<string, unknown>) ?? {}),
+              on_uninstall: { script: './scripts/does-not-exist.ts', timeout: 5000 },
+            },
+          },
+        })
+        .where(eq(modulesTable.id, moduleId))
+        .run();
+
+      const result = await cli.run(`module remove ${moduleId}`);
+      result.expectFailure();
+
+      // Still there, and now readable as broken rather than healthy.
+      const after = db.select().from(modulesTable).where(eq(modulesTable.id, moduleId)).get();
+      expect(after).toBeDefined();
+      expect(after?.state).toBe('ERROR');
+      expect(after?.errorMessage).toContain('on_uninstall failed');
+
+      // And it must say what to do next, naming --force as the deliberate
+      // after-remediation path rather than a retry.
+      expect(result.stderr).toContain('--force');
+      expect(result.stderr).toContain('has NOT been removed');
+    });
+
+    test('with --force: removes it anyway, for use after manual remediation', async () => {
+      process.env.CELILO_DB_PATH = ctx.dbPath;
+      const { getDb } = await import('../../src/db/client');
+      const { eq } = await import('drizzle-orm');
+      const { modules: modulesTable } = await import('../../src/db/schema');
+      const db = getDb();
+
+      (await cli.run(`module import ${modulePath}`)).expectSuccess();
+      const row = db.select().from(modulesTable).where(eq(modulesTable.id, moduleId)).get();
+      const manifest = (row?.manifestData ?? {}) as Record<string, unknown>;
+      db.update(modulesTable)
+        .set({
+          state: 'INSTALLED',
+          manifestData: {
+            ...manifest,
+            hooks: {
+              ...((manifest.hooks as Record<string, unknown>) ?? {}),
+              on_uninstall: { script: './scripts/does-not-exist.ts', timeout: 5000 },
+            },
+          },
+        })
+        .where(eq(modulesTable.id, moduleId))
+        .run();
+
+      (await cli.run(`module remove ${moduleId} --force`)).expectSuccess();
+
+      expect(
+        db.select().from(modulesTable).where(eq(modulesTable.id, moduleId)).get(),
+      ).toBeUndefined();
+    });
+  });
 });
