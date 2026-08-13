@@ -197,7 +197,18 @@ iterating over re-firing.
 
 - [x] 8.1 Regenerate and review golden files if any generated output shifted (`UPDATE_GOLDEN=true bun test test-integration/golden/comparison.test.ts`) — a lifecycle/deploy change is exactly the class that has silently moved host_vars before.
 - [x] 8.2 From the repo root: `bun test`, `bunx biome check .`, `bun run check:typecheck`, `bun run check:modules` — all zero. No "pre-existing" exemptions.
-- [ ] 8.3 `bun run test:integration`.
+- [x] 8.3 `bun run test:integration` — 363 pass, 0 fail.
+
+  > First run was 5 fail. One was MINE and the integration suite caught what the
+  > unit tests could not: the remove-guard's installed-only rule broke
+  > `blocks removal when another module requires a provided capability`, which
+  > imports `homebridge` (state IMPORTED) and expected it to block. The unit
+  > tests missed it because their candidate helper defaults `deployed: true`.
+  > Fixed by promoting the dependent to INSTALLED, plus a new inverse test so
+  > both directions of the rule are pinned.
+  >
+  > The other 4 were the Authentik suite timing out its 30s hooks under load —
+  > it passes 6/6 in isolation at ~25s per test. Green on the clean re-run.
 
 ## 9. Documentation and the replace stand-in
 
