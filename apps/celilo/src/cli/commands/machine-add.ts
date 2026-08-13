@@ -6,6 +6,7 @@
 import { existsSync } from 'node:fs';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isPubliclyRoutable } from '@celilo/capabilities';
 import { getDb } from '../../db/client';
 import type { NetworkZone } from '../../db/schema';
 import { askText, withInterviewSession } from '../../services/bus-interview';
@@ -16,6 +17,7 @@ import {
   detectNetworkInterfacesLocal,
   testSshConnection,
 } from '../../services/machine-detector';
+import { describeInterfaceZone } from '../../services/machine-detector';
 import { addMachine, getMachineByIp } from '../../services/machine-pool';
 import { loadExistingConfiguration } from '../../services/system-init';
 import { detectZoneFromIp } from '../../services/zone-detector';
@@ -242,8 +244,34 @@ export async function handleMachineAdd(
         console.log(`  Disk: ${detectedInfo.hardware.disk_gb} GB\n`);
 
         // Zone: explicit override, else infer from IP.
+        //
+        // `detectZoneFromIp` answers containment only, and now says `'unknown'`
+        // rather than claiming `external` when nothing matches. Resolving that
+        // is a SECOND question — is this address one the internet can route to?
+        // — and the two were conflated before, which is how a private address in
+        // no declared subnet got labelled as facing the internet.
         console.log('Detecting network zone...');
-        zone = zoneOverride ?? (await detectZoneFromIp(ipAddress));
+        if (zoneOverride) {
+          zone = zoneOverride;
+        } else {
+          const detected = await detectZoneFromIp(ipAddress);
+          if (detected !== 'unknown') {
+            zone = detected;
+          } else if (isPubliclyRoutable(ipAddress)) {
+            // No declared subnet contains it and the internet can route to it:
+            // that is what `external` means — a cloud/VPS box.
+            zone = 'external';
+          } else {
+            // A private address in no declared subnet is UN-ZONEABLE, not
+            // external. Guessing here is the original defect; ask instead.
+            const fix =
+              'Fix: pass --zone <zone>, or declare the subnet with `celilo system config set network.<zone>.subnet <cidr>` and retry.';
+            return {
+              success: false,
+              error: `Cannot infer a zone for ${ipAddress}: it is not publicly routable and no declared network.<zone>.subnet contains it.\n${fix}`,
+            };
+          }
+        }
         console.log(`✓ Zone: ${zone}\n`);
 
         // Detect network interfaces and classify machine
@@ -254,7 +282,7 @@ export async function handleMachineAdd(
 
         console.log(`✓ Role: ${role}`);
         for (const iface of interfaces) {
-          console.log(`  ${iface.name}: ${iface.ipAddress} (${iface.zone})`);
+          console.log(`  ${iface.name}: ${iface.ipAddress} (${describeInterfaceZone(iface)})`);
         }
         console.log('');
       }

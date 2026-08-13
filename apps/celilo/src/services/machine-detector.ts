@@ -298,7 +298,15 @@ async function detectNetworkInterfacesWith(
     interfaces.push({ name: iface.name, ipAddress: iface.ipAddress, zone });
   }
 
-  // Classify: router if interfaces span multiple distinct zones
+  // Classify: router if interfaces span multiple distinct zones.
+  //
+  // The `!== 'unknown'` filter was dead code until now — `detectZoneFromIp`
+  // could not produce `'unknown'`, it claimed `external` instead, so every
+  // unmatched leg counted as a distinct zone and inflated this set. On the e2e
+  // firewall that meant four legs reported as `external`, collapsing to ONE
+  // zone here rather than the three real ones. The filter is live now, and it
+  // is the right rule: an interface celilo cannot attribute is not evidence of
+  // spanning anything.
   const uniqueZones = new Set(interfaces.map((i) => i.zone).filter((z) => z !== 'unknown'));
   const role: MachineRole = uniqueZones.size > 1 ? 'router' : 'host';
 
@@ -403,4 +411,18 @@ export async function testSshConnection(
   } catch {
     return false;
   }
+}
+
+/**
+ * How an interface's zone reads to an operator.
+ *
+ * `machine add` used to print the raw zone for every leg, which meant a firewall
+ * with five RFC1918 interfaces printed four of them as `(external)` — because
+ * `detectZoneFromIp` answered `external` when it meant "no idea". The vocabulary
+ * now distinguishes the two: a zone name when celilo matched one, and
+ * `unaccounted for` when it did not, which is the honest answer and the one that
+ * tells an operator there is something to declare.
+ */
+export function describeInterfaceZone(iface: NetworkInterface): string {
+  return iface.zone === 'unknown' ? 'unaccounted for — no declared subnet contains it' : iface.zone;
 }
