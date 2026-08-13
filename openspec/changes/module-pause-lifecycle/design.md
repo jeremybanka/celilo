@@ -62,13 +62,37 @@ Chosen:
 
 No `prePauseState` column.
 
-The argument I originally made *against* the enum turns out to be the strongest argument
-*for* it. I claimed a new member would make every existing `state === 'VERIFIED'` check a
-potential bug. That is backwards: adding a member to a TypeScript union makes the
-**type-checker enumerate every site that must now consider it**, which is exactly the Rule 3.9
-mechanism — delete the assumption from the type and let the compiler find the work. A separate
-`pausedAt` flag is invisible to the type checker, so every existing state comparison would
-silently ignore paused-ness and keep compiling. The enum surfaces the work; the flag hides it.
+**Why the enum — corrected after implementation.** An earlier draft of this decision claimed
+that adding a member to the `ModuleState` union would make the type-checker enumerate every
+site that must now consider paused-ness, and that a `pausedAt` flag would leave them all
+silently compiling. **That was wrong, and it was tested: `bun run check:typecheck` came back
+clean across all 17 projects, surfacing zero sites.**
+
+Widening a union only produces errors in three shapes — an exhaustive `switch` guarded by a
+`never` assertion, a `Record<ModuleState, X>` that would now be missing a key, and an
+assignment *into* the narrower type. celilo has none of those over `ModuleState`. Every state
+check is a membership test (`['INSTALLED','VERIFIED'].includes(m.state)`), which stays
+well-typed as the union grows. Widening a union is **not** a Rule 3.9 lever unless something
+already forces exhaustiveness; there the lever is *removing* a member or a field, not adding
+one.
+
+The decision is still right, for a better reason that the hand sweep found: **all 19 state
+checks are allow-lists, and allow-lists are fail-safe.** Putting `PAUSED` in `state` excludes a
+paused module for free from the health runner, alerting's health-coverage,
+`resyncAllSubscriptions`, fleet-checks, backup-create, system-audit, and system-update's
+upgrade-eligible set; `deploy-validation.ts:327` ("is this provider deployed?") correctly
+answers false. There is no deny-list check anywhere that would read a paused module as live.
+
+A `pausedAt`-only flag would have been fail-**dangerous** by that same mechanism: `state` would
+still read `INSTALLED`/`VERIFIED`, so all 19 allow-lists would have *included* a paused module,
+and every exclusion would have had to be added by hand and could be forgotten one at a time.
+The argument for the enum is about what an allow-list does with an unfamiliar value, not about
+what the compiler notices.
+
+⚠️ **This fail-safe property is load-bearing for the whole design.** A future deny-list check
+over `state` — anything shaped "treat everything except X as live" — would silently break the
+pause guarantee, because `PAUSED` would fall into the live bucket. Any new state check should
+be written as an allow-list.
 
 **Pause is only legal from a settled state.** `INSTALLED` and `VERIFIED` are pausable. The
 in-flight states (`VALIDATED`, `CONFIGURED`, `GENERATING`, `DEPLOYING`, `UNINSTALLING`) and
@@ -81,7 +105,9 @@ alerts by some less visible route — which is the failure mode this whole desig
 avoid.
 
 *Alternative considered:* `pausedAt` as the sole source of truth with `state` untouched.
-Rejected per the above — it keeps `state` honest-looking while making it quietly incomplete.
+Rejected per the fail-safe argument above — it leaves `state` reading `INSTALLED`/`VERIFIED`
+for a module that is not participating, so every allow-list in the tree would have counted a
+paused module as live until someone amended it by hand.
 
 ### D2. Pause quiesces the control plane only; infra shutdown is opt-in
 
