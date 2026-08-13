@@ -207,6 +207,7 @@
         "celilo-e2e-infra": "./bin/e2e-infra",
       },
       "dependencies": {
+        "@celilo/capabilities": "^1.0.1",
         "@celilo/cli-display": "^0.1.10",
         "@celilo/event-bus": "^0.4.0",
         "yaml": "^2.8.0",

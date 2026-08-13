@@ -1,11 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import {
-  classifyIp,
-  inCidr,
-  isPublicLeakSafe,
-  isSegmentedZoneIp,
-  parseIpv4,
-} from './zone-classifier';
+import { parseIpv4, subnetContains } from '@celilo/capabilities';
+import { classifyIp, isPublicLeakSafe, isSegmentedZoneIp } from './zone-classifier';
 
 describe('parseIpv4', () => {
   test('parses dotted-quad to unsigned 32-bit', () => {
@@ -25,17 +20,17 @@ describe('parseIpv4', () => {
   });
 });
 
-describe('inCidr', () => {
+describe('subnetContains (shared, @celilo/capabilities)', () => {
   test('membership within /24', () => {
-    expect(inCidr('10.226.10.5', '10.226.10.0/24')).toBe(true);
-    expect(inCidr('10.226.10.255', '10.226.10.0/24')).toBe(true);
-    expect(inCidr('10.226.11.1', '10.226.10.0/24')).toBe(false);
+    expect(subnetContains('10.226.10.0/24', '10.226.10.5')).toBe(true);
+    expect(subnetContains('10.226.10.0/24', '10.226.10.255')).toBe(true);
+    expect(subnetContains('10.226.10.0/24', '10.226.11.1')).toBe(false);
   });
   test('high-octet subnet — no sign-bit bug', () => {
     // Arithmetic fixture, not a sim address: a first octet >= 128 is what trips
     // the sign bit, and no address in the sim plan has one any more.
-    expect(inCidr('200.100.50.253', '200.100.50.0/24')).toBe(true);
-    expect(inCidr('200.100.51.1', '200.100.50.0/24')).toBe(false);
+    expect(subnetContains('200.100.50.0/24', '200.100.50.253')).toBe(true);
+    expect(subnetContains('200.100.50.0/24', '200.100.51.1')).toBe(false);
   });
 });
 

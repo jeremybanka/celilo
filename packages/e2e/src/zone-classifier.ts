@@ -16,6 +16,7 @@
  * `@celilo/capabilities`.
  */
 
+import { parseIpv4, subnetContains } from '@celilo/capabilities';
 import { ZONE_SUBNETS, type Zone } from './types';
 
 export type ZoneClass =
@@ -49,35 +50,14 @@ const RESERVED: ReadonlyArray<{ cidr: string; label: string }> = [
   { cidr: '240.0.0.0/4', label: 'reserved (RFC 1112)' },
 ];
 
-/** Parse a dotted-quad IPv4 to an unsigned 32-bit int, or null if malformed. */
-export function parseIpv4(ip: string): number | null {
-  const m = ip.trim().match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (!m) return null;
-  const octets = m.slice(1, 5).map(Number);
-  if (octets.some((o) => o > 255)) return null;
-  return ((octets[0] << 24) | (octets[1] << 16) | (octets[2] << 8) | octets[3]) >>> 0;
-}
-
-/** True if `ip` falls within `cidr` (e.g. "10.226.10.0/24"). */
-export function inCidr(ip: string, cidr: string): boolean {
-  const [base, bitsStr] = cidr.split('/');
-  const bits = Number(bitsStr);
-  const ipN = parseIpv4(ip);
-  const baseN = parseIpv4(base);
-  if (ipN === null || baseN === null || Number.isNaN(bits) || bits < 0 || bits > 32) return false;
-  if (bits === 0) return true;
-  const mask = (0xffffffff << (32 - bits)) >>> 0;
-  return (ipN & mask) >>> 0 === (baseN & mask) >>> 0;
-}
-
 /** Classify a resolved IPv4 against the e2e topology. */
 export function classifyIp(ip: string): ZoneClass {
   if (parseIpv4(ip) === null) return { kind: 'invalid' };
   for (const r of RESERVED) {
-    if (inCidr(ip, r.cidr)) return { kind: 'reserved', label: r.label };
+    if (subnetContains(r.cidr, ip)) return { kind: 'reserved', label: r.label };
   }
   for (const zone of Object.keys(ZONE_SUBNETS) as Zone[]) {
-    if (inCidr(ip, ZONE_SUBNETS[zone])) return { kind: 'zone', zone };
+    if (subnetContains(ZONE_SUBNETS[zone], ip)) return { kind: 'zone', zone };
   }
   return { kind: 'public' };
 }

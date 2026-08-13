@@ -243,3 +243,12 @@ export {
   type UploadStaticAssetsRequest,
   type UploadStaticAssetsResult,
 } from './public-web';
+
+// The one interface/address classifier, shared by the backend and every
+// firewall provider module (openspec: firewall-interface-classification §4).
+export {
+  isPubliclyRoutable,
+  nonRoutableReason,
+  parseIpv4,
+  subnetContains,
+} from './interface-classification';

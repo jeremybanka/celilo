@@ -17,8 +17,8 @@
 
 import { describe, expect, test } from 'bun:test';
 import { execSync } from 'node:child_process';
+import { subnetContains } from '@celilo/capabilities';
 import { SIM_PRIVATE_SUPERNET, ZONE_GATEWAYS, ZONE_SUBNETS, type Zone } from './types';
-import { inCidr } from './zone-classifier';
 
 const REPO_ROOT = execSync('git rev-parse --show-toplevel', {
   cwd: import.meta.dir,
@@ -73,9 +73,9 @@ describe('simulated address plan (#539)', () => {
   test('every zone lives inside the sim supernet', () => {
     for (const zone of Object.keys(ZONE_SUBNETS) as Zone[]) {
       const base = ZONE_SUBNETS[zone].split('/')[0];
-      expect(inCidr(base, SIM_PRIVATE_SUPERNET)).toBe(true);
-      expect(inCidr(ZONE_GATEWAYS[zone], SIM_PRIVATE_SUPERNET)).toBe(true);
-      expect(inCidr(ZONE_GATEWAYS[zone], ZONE_SUBNETS[zone])).toBe(true);
+      expect(subnetContains(SIM_PRIVATE_SUPERNET, base)).toBe(true);
+      expect(subnetContains(SIM_PRIVATE_SUPERNET, ZONE_GATEWAYS[zone])).toBe(true);
+      expect(subnetContains(ZONE_SUBNETS[zone], ZONE_GATEWAYS[zone])).toBe(true);
     }
   });
 

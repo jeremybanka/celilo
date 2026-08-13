@@ -35,12 +35,12 @@ This change owns the problem end to end, not just a guard against it. The suite 
 
 Pure, no I/O, no DB — so every rule below is unit-testable without a firewall.
 
-- [ ] 4.1 In `@celilo/capabilities`: `isPubliclyRoutable(ip)` — false for RFC 1918, RFC 6598 (`100.64.0.0/10`), loopback, link-local, multicast and reserved; true for everything else that parses (design D1)
-- [ ] 4.2 One `subnetContains(cidr, ip)` beside it, handling `/0` correctly, and **delete** `zone-detector.ipInSubnet` and `e2e/zone-classifier.inCidr` outright — no alias, no re-export from the old paths (D10, Rule 3.9)
+- [x] 4.1 In `@celilo/capabilities`: `isPubliclyRoutable(ip)` — false for RFC 1918, RFC 6598 (`100.64.0.0/10`), loopback, link-local, multicast and reserved; true for everything else that parses (design D1)
+- [x] 4.2 One `subnetContains(cidr, ip)` beside it, handling `/0` correctly, and **delete** `zone-detector.ipInSubnet` and `e2e/zone-classifier.inCidr` outright — no alias, no re-export from the old paths (D10, Rule 3.9)
 - [ ] 4.3 `classifyInterfaces(table, declaration) → InterfaceClassification[]` resolving `zone → acknowledged → external → alien`, first match winning (D1)
 - [ ] 4.4 Self-acknowledge the interface carrying the default route and the one holding `firewall_ip`; emit a **warning** when either is otherwise undeclared, never a refusal (D1)
 - [ ] 4.5 `externalEdge(classifications)` returning the single `external` interface, `null` when there is none, and a distinguishable **ambiguous** result when there is more than one and none is designated
-- [ ] 4.6 Unit-test the boundaries: `100.63.255.255` / `100.64.0.0` / `100.127.255.255` / `100.128.0.0`, and `203.0.113.1` must be publicly routable
+- [x] 4.6 Unit-test the boundaries: `100.63.255.255` / `100.64.0.0` / `100.127.255.255` / `100.128.0.0`, and `203.0.113.1` must be publicly routable
 - [ ] 4.7 Unit-test the case that motivated this: five RFC1918 legs, three declared → three `zone`, one self-`acknowledged` (the management leg), one `alien`, zero `external`
 
 ## 5. Retire the two disagreeing classifiers
