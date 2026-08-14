@@ -14,6 +14,7 @@ import { createDbClient, findMigrationsFolder, getDb } from '../../db/client';
 import { runMigrationsOn } from '../../db/migrate';
 import { getMigrationStatus } from '../../db/migration-status';
 import { findSchemaDrift } from '../../db/schema-introspection';
+import { migrateMonitorCadences } from '../../services/alerting/cadence-migration';
 import { ensureBackupSweepSubscriber } from '../../services/backup-sweep';
 import { ensureOperationsSweepSubscriber } from '../../services/module-operations';
 import type { CommandResult } from '../types';
@@ -141,6 +142,13 @@ export async function handleSystemMigrate(
 
   ensureCoreSubscribers();
 
+  // A health-check cadence used to live on the monitor row and now resolves
+  // from `module_configs`. Without carrying the existing rows over, this very
+  // upgrade would silently revert every operator's cadence to the manifest's
+  // suggestion and resume watching modules they deliberately stopped watching.
+  // Idempotent: writes only where no override exists.
+  const cadences = migrateMonitorCadences(db);
+
   // Name the latest migration, not just a table count: "35 tables" reads the
   // same whether a column migration applied or silently did nothing (celilo#604).
   const status = getMigrationStatus(sqlite, findMigrationsFolder());
@@ -148,6 +156,12 @@ export async function handleSystemMigrate(
     applied > 0 ? `Applied ${applied} migration(s).` : 'Schema already up to date.',
     `Applied migrations: ${status.appliedCount} (latest: ${status.latestApplied ?? 'none'})`,
     `Schema current: ${drift.tableCount} tables, ${drift.columnCount} columns.`,
+    ...(cadences.written.size > 0
+      ? [
+          `Carried ${cadences.written.size} health-check cadence(s) into module config:`,
+          ...[...cadences.written].map(([moduleId, value]) => `  ${moduleId}: ${value}`),
+        ]
+      : []),
   ];
   return { success: true, message: lines.join('\n'), data: status };
 }

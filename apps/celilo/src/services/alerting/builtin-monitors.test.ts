@@ -116,7 +116,7 @@ describe('failingKeysFromFindings', () => {
 });
 
 describe('healthCoverageFailingKeys', () => {
-  const base = { hasHealthCheckHook: true, hasEnabledMonitor: true } as const;
+  const base = { hasHealthCheckHook: true, cadence: { minutes: 15 } } as const;
 
   test('a monitored module produces no finding', () => {
     expect(healthCoverageFailingKeys([{ id: 'caddy', state: 'VERIFIED', ...base }])).toEqual([]);
@@ -124,16 +124,26 @@ describe('healthCoverageFailingKeys', () => {
 
   test('a module with no health_check hook is surfaced', () => {
     const keys = healthCoverageFailingKeys([
-      { id: 'signal', state: 'INSTALLED', hasHealthCheckHook: false, hasEnabledMonitor: false },
+      { id: 'signal', state: 'INSTALLED', hasHealthCheckHook: false, cadence: null },
     ]);
     expect(keys).toHaveLength(1);
     expect(keys[0].key).toBe('builtin:health_coverage/module:signal');
     expect(keys[0].message).toContain('no health_check hook');
   });
 
-  test('a module with a hook but no monitor is surfaced differently', () => {
+  test('an operator opt-out raises no finding — it is a decision, not a gap', () => {
+    // The finding would ask for the action they just declined, so nothing they
+    // could do would ever clear it.
+    expect(
+      healthCoverageFailingKeys([
+        { id: 'lunacycle', state: 'VERIFIED', hasHealthCheckHook: true, cadence: 'manual' },
+      ]),
+    ).toEqual([]);
+  });
+
+  test('a module with a hook but no cadence is surfaced differently', () => {
     const keys = healthCoverageFailingKeys([
-      { id: 'caddy', state: 'VERIFIED', hasHealthCheckHook: true, hasEnabledMonitor: false },
+      { id: 'caddy', state: 'VERIFIED', hasHealthCheckHook: true, cadence: null },
     ]);
     expect(keys).toHaveLength(1);
     expect(keys[0].message).toContain('nothing schedules it');
@@ -142,7 +152,7 @@ describe('healthCoverageFailingKeys', () => {
   // A coverage gap is real but is not an outage — it must never page.
   test('findings are warning severity', () => {
     const keys = healthCoverageFailingKeys([
-      { id: 'caddy', state: 'VERIFIED', hasHealthCheckHook: false, hasEnabledMonitor: false },
+      { id: 'caddy', state: 'VERIFIED', hasHealthCheckHook: false, cadence: null },
     ]);
     expect(keys[0].severity).toBe('warning');
   });
@@ -153,9 +163,7 @@ describe('healthCoverageFailingKeys', () => {
     'ignores a module in state %s',
     (state) => {
       expect(
-        healthCoverageFailingKeys([
-          { id: 'x', state, hasHealthCheckHook: false, hasEnabledMonitor: false },
-        ]),
+        healthCoverageFailingKeys([{ id: 'x', state, hasHealthCheckHook: false, cadence: null }]),
       ).toEqual([]);
     },
   );
@@ -163,8 +171,8 @@ describe('healthCoverageFailingKeys', () => {
   test('reports only the modules that are actually uncovered', () => {
     const keys = healthCoverageFailingKeys([
       { id: 'caddy', state: 'VERIFIED', ...base },
-      { id: 'signal', state: 'INSTALLED', hasHealthCheckHook: false, hasEnabledMonitor: false },
-      { id: 'forgejo', state: 'INSTALLED', hasHealthCheckHook: true, hasEnabledMonitor: false },
+      { id: 'signal', state: 'INSTALLED', hasHealthCheckHook: false, cadence: null },
+      { id: 'forgejo', state: 'INSTALLED', hasHealthCheckHook: true, cadence: null },
     ]);
     expect(keys.map((k) => k.key)).toEqual([
       'builtin:health_coverage/module:signal',

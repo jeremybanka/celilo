@@ -131,6 +131,35 @@ describe('Module Status and Remove Commands', () => {
       expect(line).toContain('unbounded days');
     });
 
+    test('health-check cadence shows its source, and an override replaces it', async () => {
+      await cli.run(`module import ${backupModulePath}`);
+      expect(
+        policyLine((await cli.run(`module status ${backupModuleId}`)).stdout, 'health check'),
+      ).toBe('health check: 15m (from the manifest)');
+
+      (
+        await cli.run(`module config set ${backupModuleId} health_check_interval 1h`)
+      ).expectSuccess();
+
+      expect(
+        policyLine((await cli.run(`module status ${backupModuleId}`)).stdout, 'health check'),
+      ).toBe('health check: hourly (operator override; manifest suggests 15m)');
+    });
+
+    test('manual reads as not watched, and unsetting resumes the manifest cadence', async () => {
+      await cli.run(`module import ${backupModulePath}`);
+      await cli.run(`module config set ${backupModuleId} health_check_interval manual`);
+
+      expect(
+        policyLine((await cli.run(`module status ${backupModuleId}`)).stdout, 'health check'),
+      ).toContain('manual');
+
+      await cli.run(`module config unset ${backupModuleId} health_check_interval`);
+      expect(
+        policyLine((await cli.run(`module status ${backupModuleId}`)).stdout, 'health check'),
+      ).toBe('health check: 15m (from the manifest)');
+    });
+
     test('a module with no on_backup hook says so rather than promising a cadence', async () => {
       await cli.run(`module import ${modulePath}`);
 

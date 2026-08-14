@@ -492,7 +492,10 @@ export async function getCompletions(words: string[], current: number): Promise<
 
   // Monitor subcommands
   if (command === 'monitor' && currentIndex === 1) {
-    return filterSuggestions(['list', 'add', 'run', 'enable', 'disable'], args[1] || '');
+    return filterSuggestions(
+      ['list', 'add', 'run', 'set-interval', 'enable', 'disable'],
+      args[1] || '',
+    );
   }
 
   // Monitor targets - a module ID or one of celilo's own schedulable checks.
@@ -500,7 +503,11 @@ export async function getCompletions(words: string[], current: number): Promise<
   // a new built-in check is completable the moment it is schedulable.
   if (
     command === 'monitor' &&
-    (args[1] === 'add' || args[1] === 'run' || args[1] === 'enable' || args[1] === 'disable') &&
+    (args[1] === 'add' ||
+      args[1] === 'run' ||
+      args[1] === 'set-interval' ||
+      args[1] === 'enable' ||
+      args[1] === 'disable') &&
     currentIndex === 2
   ) {
     const db = getDb();

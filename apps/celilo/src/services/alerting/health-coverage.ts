@@ -10,7 +10,13 @@
  *
  * Two ways that happens, and both are worth saying out loud:
  *   - the module ships no `health_check` hook, so it can never be verified;
- *   - it has one, but no enabled monitor schedules it.
+ *   - it has one, but nothing gives it a cadence, so nothing schedules it.
+ *
+ * An effective cadence of `manual` raises NOTHING. The check exists to catch
+ * blindness nobody chose; `manual` is a recorded decision, visible in `module
+ * status` and removable with one command. A finding raised by an operator's
+ * explicit opt-out asks for the action they just declined, so no action of
+ * theirs could ever clear it.
  *
  * Deliberately cheap: this reads the module roster against the monitor set and
  * contacts nothing. It is safe to run on every sweep.
@@ -19,6 +25,8 @@
  */
 
 import type { ModuleState } from '../../db/schema';
+import type { Cadence } from '../cadence';
+import { isScheduled } from './health-cadence';
 import { type FailingKey, builtinAlertKey } from './keys';
 
 export const HEALTH_COVERAGE_CHECK = 'health_coverage';
@@ -35,8 +43,11 @@ export interface ModuleCoverageInput {
   state: ModuleState;
   /** Whether the manifest declares a `health_check` hook at all. */
   hasHealthCheckHook: boolean;
-  /** Whether an ENABLED monitor schedules that hook. */
-  hasEnabledMonitor: boolean;
+  /**
+   * The module's effective health-check cadence: `null` when nobody has named
+   * one (a gap), `'manual'` when the operator opted out (a decision).
+   */
+  cadence: Cadence | null;
 }
 
 /**
@@ -65,15 +76,14 @@ export function healthCoverageFailingKeys(modules: ModuleCoverageInput[]): Faili
       continue;
     }
 
-    if (!module.hasEnabledMonitor) {
+    if (module.cadence === 'manual') continue;
+
+    if (!isScheduled(module.cadence)) {
       failing.push({
         key,
         severity: 'warning',
         message: `${module.id} has a health_check hook but nothing schedules it`,
-        details:
-          'The module can be verified on demand but is not being watched.\n' +
-          'Create a monitor for it, or set hooks.health_check.interval in the\n' +
-          'module manifest so one is created on deploy.',
+        details: `The module can be verified on demand but is not being watched.\nGive it a cadence:  celilo module config set ${module.id} health_check_interval 15m\nor set hooks.health_check.interval in the module manifest.`,
       });
     }
   }

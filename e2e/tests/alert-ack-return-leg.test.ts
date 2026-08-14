@@ -264,7 +264,11 @@ describe('acknowledging an alert from a phone', () => {
       await net.celilo(`module secret set signal account_number ${ACCOUNT}`);
 
       progress('health-checking the un-deployed transport', 'transport healthy');
-      await net.celilo('monitor add signal --interval 60m');
+      // `signal` is never deployed here (the transport is an address, not an
+      // install), so nothing has created its monitor row — `monitor add` still
+      // does that. The CADENCE is per-module policy and irrelevant to an
+      // on-demand `monitor run`, so it is not set at all.
+      await net.celilo('monitor add signal');
       const health = await net.celilo('monitor run signal', 120_000);
       // Reaching a daemon on a box celilo has never touched, and finding the
       // account linked. Without `rpc_endpoint` the hook throws before it makes

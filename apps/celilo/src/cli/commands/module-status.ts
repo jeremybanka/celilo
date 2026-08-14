@@ -7,6 +7,10 @@ import { getDb } from '../../db/client';
 import { capabilities, moduleConfigs, modules, secrets } from '../../db/schema';
 import type { ModuleManifest } from '../../manifest/schema';
 import {
+  HEALTH_CHECK_INTERVAL_CONFIG_KEY,
+  effectiveHealthCheckCadence,
+} from '../../services/alerting/health-cadence';
+import {
   BACKUP_RETENTION_COUNT_CONFIG_KEY,
   BACKUP_RETENTION_MAX_AGE_DAYS_CONFIG_KEY,
   effectiveBackupRetention,
@@ -54,6 +58,24 @@ export function formatCadencePolicy(input: {
     lines.push(`  backup retention: ${describeRetention(manifest, configs)}`);
   } else {
     lines.push('  backup cadence: not backed up (module declares no on_backup hook)');
+  }
+
+  if (manifest.hooks?.health_check) {
+    const override = configOverride(configs, HEALTH_CHECK_INTERVAL_CONFIG_KEY);
+    const effective = effectiveHealthCheckCadence(manifest, override);
+    const suggested = manifest.hooks.health_check.interval;
+    const value = effective === null ? 'not watched (no cadence set)' : formatCadence(effective);
+    if (override !== undefined) {
+      lines.push(
+        `  health check: ${value} (operator override; manifest suggests ${suggested ?? 'nothing'})`,
+      );
+    } else if (suggested !== undefined) {
+      lines.push(`  health check: ${value} (from the manifest)`);
+    } else {
+      lines.push(`  health check: ${value}`);
+    }
+  } else {
+    lines.push('  health check: not watched (module declares no health_check hook)');
   }
 
   return lines.join('\n');

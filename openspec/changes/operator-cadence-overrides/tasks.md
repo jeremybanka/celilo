@@ -91,53 +91,53 @@ Task groups 1-5 are PR 1 (cadence), 6 is PR 2 (retention), 7-8 is PR 3
 
 ## 7. Health-check cadence
 
-- [ ] 7.1 Add `effectiveHealthCheckCadence(manifest, override)`
-- [ ] 7.2 Change the alerting sweep (`services/alerting/sweep.ts:37`) to resolve a
+- [x] 7.1 Add `effectiveHealthCheckCadence(manifest, override)`
+- [x] 7.2 Change the alerting sweep (`services/alerting/sweep.ts:37`) to resolve a
       `module_hook` monitor's cadence through the accessor instead of reading
       `monitors.intervalMinutes`
-- [ ] 7.3 Treat an effective cadence of `manual` as not-watched, and resolve live
+- [x] 7.3 Treat an effective cadence of `manual` as not-watched, and resolve live
       alerts on transition to `manual` the way `setMonitorEnabled` does
       (`services/alerting/monitors.ts:102-127`)
-- [ ] 7.4 Remove the write-time seeding guard at `services/alerting/monitors.ts:81`
+- [x] 7.4 Remove the write-time seeding guard at `services/alerting/monitors.ts:81`
       so a corrected manifest reaches un-overridden installs; a `module_hook` row
       still exists to carry severity, escalation policy and `lastRunAt`
-- [ ] 7.5 Exclude `manual` modules from the health-coverage finding
-- [ ] 7.6 Document on the schema that `monitors.intervalMinutes` and
+- [x] 7.5 Exclude `manual` modules from the health-coverage finding
+- [x] 7.6 Document on the schema that `monitors.intervalMinutes` and
       `monitors.enabled` are `builtin_check`-only, and add a test asserting a
       `module_hook` row's stored values are not consulted
-- [ ] 7.7 Extend the `module status` display to health-check cadence
-- [ ] 7.8 Unit tests: override wins; corrected manifest reaches an un-overridden
+- [x] 7.7 Extend the `module status` display to health-check cadence
+- [x] 7.8 Unit tests: override wins; corrected manifest reaches an un-overridden
       module; `manual` stops scheduling and resolves alerts; unsetting resumes
 
 ## 8. Monitor commands and migration
 
-- [ ] 8.1 Add `celilo monitor set-interval <check> <cadence>` with an
+- [x] 8.1 Add `celilo monitor set-interval <check> <cadence>` with an
       `updateMonitorInterval` alongside `setMonitorEnabled`, registered in the
       command registry
-- [ ] 8.2 Refuse `module_hook` targets from `set-interval`, `enable` and `disable`,
+- [x] 8.2 Refuse `module_hook` targets from `set-interval`, `enable` and `disable`,
       naming `module config set <m> health_check_interval`
-- [ ] 8.3 Apply the derived floor to `monitor add`, which validates only
+- [x] 8.3 Apply the derived floor to `monitor add`, which validates only
       well-formedness today
-- [ ] 8.4 Add the idempotent `celilo system migrate` step: write
+- [x] 8.4 Add the idempotent `celilo system migrate` step: write
       `health_check_interval` for `module_hook` monitors whose cadence differs from
       their manifest's suggestion, and `manual` for disabled ones; write only where
       no override exists
-- [ ] 8.5 Test the migrate step: a diverging cadence is carried over, a disabled
+- [x] 8.5 Test the migrate step: a diverging cadence is carried over, a disabled
       monitor becomes `manual`, a matching cadence writes nothing, and a second run
       changes nothing
-- [ ] 8.6 Integration test for the refusals and for `monitor set-interval` on a
+- [x] 8.6 Integration test for the refusals and for `monitor set-interval` on a
       built-in check preserving its alert history
 
 ## 9. Documentation and gates
 
-- [ ] 9.1 Update `apps/celilo/CELILO_SUBSYSTEMS.md`: the cadence accessors, the
+- [x] 9.1 Update `apps/celilo/CELILO_SUBSYSTEMS.md`: the cadence accessors, the
       framework config keys, `module config unset`, `monitor set-interval`, and the
       `builtin_check`-only meaning of `monitors.intervalMinutes`/`enabled`
-- [ ] 9.2 Note the four staleness threshold changes in the changeset so the
+- [x] 9.2 Note the four staleness threshold changes in the changeset so the
       behaviour shift appears in the release notes
-- [ ] 9.3 Add a changeset for `@celilo/cli` (minor — new operator surface,
+- [x] 9.3 Add a changeset for `@celilo/cli` (minor — new operator surface,
       backward compatible) after reading `.changeset/config.json`'s `ignore` list
-- [ ] 9.4 Run the full gates from the repo root: `bun run test`,
+- [x] 9.4 Run the full gates from the repo root: `bun run test`,
       `bunx biome check .`, `bun run check:typecheck`, `bun run check:modules`
 - [ ] 9.5 Run `cele2e run --all` — this touches the deploy flow, the capability
       system and module lifecycle

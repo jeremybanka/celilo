@@ -4,9 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import type { DbClient } from '../../db/client';
-import { type Alert, type Monitor, alerts, monitors } from '../../db/schema';
+import { type Alert, type Monitor, alerts, modules, monitors } from '../../db/schema';
 import { setupTestDatabase } from '../../test-utils/setup-test-db';
 import type { HealthCheckResult } from '../health-runner';
+import { deleteModuleConfig, upsertModuleConfig } from '../module-config';
+import { HEALTH_CHECK_INTERVAL_CONFIG_KEY, reconcileModuleWatchState } from './health-cadence';
 import { moduleCheckAlertKey } from './keys';
 import type { MonitorRunDeps } from './run-monitor';
 import { type SuppressionTopology, machineAlertKey } from './suppression';
@@ -67,6 +69,21 @@ describe('runSweep', () => {
     const dbPath = join(dir, 'celilo.db');
     process.env.CELILO_DB_PATH = dbPath;
     db = await setupTestDatabase(dbPath);
+    // The module row is load-bearing now: a `module_hook` monitor's cadence
+    // resolves from the module's manifest and config, not from its own row.
+    db.insert(modules)
+      .values({
+        id: MODULE,
+        name: MODULE,
+        sourcePath: dir,
+        version: '1.0.0',
+        state: 'INSTALLED',
+        manifestData: {
+          id: MODULE,
+          hooks: { health_check: { script: './h.ts', interval: '15m' } },
+        },
+      })
+      .run();
     db.insert(monitors)
       .values({
         id: 'mon-1',
@@ -117,11 +134,42 @@ describe('runSweep', () => {
     expect(report.monitorsRun).toBe(0);
   });
 
-  test('a disabled monitor is never run', async () => {
+  // `enabled` and `intervalMinutes` are builtin_check-only now (design.md D8).
+  // A future reader that reintroduces the dependency on the row fails here
+  // rather than silently regressing to write-time resolution.
+  test("a module monitor's stored enabled flag is not consulted", async () => {
     db.update(monitors).set({ enabled: false }).where(eq(monitors.id, 'mon-1')).run();
     const report = await runSweep(db, currentMonitors(), deps());
+    expect(report.monitorsRun).toBe(1);
+  });
+
+  test("a module monitor's stored interval is not consulted", async () => {
+    // The row says a full day; the manifest says 15m, which is what wins.
+    db.update(monitors).set({ intervalMinutes: 1440 }).where(eq(monitors.id, 'mon-1')).run();
+    await runSweep(db, currentMonitors(), deps());
+    const report = await runSweep(db, currentMonitors(), deps({}, failing, later(20)));
+    expect(report.monitorsRun).toBe(1);
+  });
+
+  test('a module whose effective cadence is manual is never run, and its alerts resolve', async () => {
+    await runSweep(db, currentMonitors(), deps());
+    expect(liveAlerts()).not.toEqual([]);
+
+    upsertModuleConfig(db, MODULE, HEALTH_CHECK_INTERVAL_CONFIG_KEY, 'manual');
+    reconcileModuleWatchState(db, MODULE, later(20));
+
+    const report = await runSweep(db, currentMonitors(), deps({}, failing, later(20)));
     expect(report.monitorsRun).toBe(0);
-    expect(liveAlerts()).toEqual([]);
+    expect(liveAlerts().every((a) => a.state === 'resolved')).toBe(true);
+  });
+
+  test('unsetting the override resumes watching', async () => {
+    upsertModuleConfig(db, MODULE, HEALTH_CHECK_INTERVAL_CONFIG_KEY, 'manual');
+    expect((await runSweep(db, currentMonitors(), deps())).monitorsRun).toBe(0);
+
+    deleteModuleConfig(db, MODULE, HEALTH_CHECK_INTERVAL_CONFIG_KEY);
+    const report = await runSweep(db, currentMonitors(), deps({}, failing, later(20)));
+    expect(report.monitorsRun).toBe(1);
   });
 
   test('recovery resolves the alert on a later sweep', async () => {

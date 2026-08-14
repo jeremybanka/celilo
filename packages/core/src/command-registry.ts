@@ -1681,14 +1681,23 @@ export const COMMANDS: CommandDef[] = [
         args: [{ name: 'target', description: 'Module id or built-in check name' }],
       },
       {
+        name: 'set-interval',
+        description:
+          "Change a built-in check's cadence (a module's comes from `module config set <m> health_check_interval`)",
+        args: [
+          { name: 'check', description: 'Built-in check name' },
+          { name: 'cadence', description: 'Cadence, e.g. 15m, 1h, daily' },
+        ],
+      },
+      {
         name: 'enable',
-        description: 'Enable a monitor',
-        args: [{ name: 'target', description: 'Module id or built-in check name' }],
+        description: 'Enable a built-in check monitor',
+        args: [{ name: 'target', description: 'Built-in check name' }],
       },
       {
         name: 'disable',
-        description: 'Disable a monitor and resolve its alerts',
-        args: [{ name: 'target', description: 'Module id or built-in check name' }],
+        description: 'Disable a built-in check monitor and resolve its alerts',
+        args: [{ name: 'target', description: 'Built-in check name' }],
       },
     ],
   },

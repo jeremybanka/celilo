@@ -6,7 +6,10 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb } from '../../db/client';
 import { modules } from '../../db/schema';
-import { HEALTH_CHECK_INTERVAL_CONFIG_KEY } from '../../services/alerting/monitors';
+import {
+  HEALTH_CHECK_INTERVAL_CONFIG_KEY,
+  reconcileModuleWatchState,
+} from '../../services/alerting/health-cadence';
 import {
   BACKUP_RETENTION_COUNT_CONFIG_KEY,
   BACKUP_RETENTION_MAX_AGE_DAYS_CONFIG_KEY,
@@ -212,10 +215,14 @@ export async function handleModuleConfigSet(args: string[]): Promise<CommandResu
   // Set config value using service (handles primitive and complex types)
   try {
     await setModuleConfigValue(moduleId, key, value);
+    const resolved = settlingWatchState(db, moduleId, key);
 
     return {
       success: true,
-      message: `Set config for ${moduleId}: ${key}`,
+      message:
+        resolved > 0
+          ? `Set config for ${moduleId}: ${key} (resolved ${resolved} alert(s) — nothing will report on this module again until it is watched)`
+          : `Set config for ${moduleId}: ${key}`,
     };
   } catch (error) {
     return {
@@ -270,10 +277,22 @@ export async function handleModuleConfigUnset(args: string[]): Promise<CommandRe
   }
 
   deleteModuleConfig(db, moduleId, key);
+  settlingWatchState(db, moduleId, key);
   return {
     success: true,
     message: `Unset config for ${moduleId}: ${key} (now follows the module's manifest)`,
   };
+}
+
+/**
+ * A module that has just stopped being watched may still own live alerts from
+ * its last scheduled runs, and nothing will ever report on them again. Resolve
+ * them here rather than leaving them firing with no action able to clear them.
+ * No-op for every other key.
+ */
+function settlingWatchState(db: ReturnType<typeof getDb>, moduleId: string, key: string): number {
+  if (key !== HEALTH_CHECK_INTERVAL_CONFIG_KEY) return 0;
+  return reconcileModuleWatchState(db, moduleId, new Date());
 }
 
 /**
