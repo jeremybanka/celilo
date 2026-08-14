@@ -17,7 +17,10 @@ import {
   alerts,
   monitors,
 } from '../../db/schema';
-import { parseIntervalMinutes } from '../../manifest/schema';
+import { ALERTING_SWEEP_PATTERN, parseIntervalMinutes } from '../cadence';
+
+/** The `module_configs` key an operator's health-check cadence is stored under. */
+export const HEALTH_CHECK_INTERVAL_CONFIG_KEY = 'health_check_interval';
 
 export interface CreateMonitorInput {
   kind: MonitorKind;
@@ -139,7 +142,10 @@ export function resolveMonitorAlerts(db: DbClient, monitorId: string, now: Date)
  * what switches on the sweep.
  */
 export const ALERTING_SWEEP_SUBSCRIBER = 'celilo-alerting-sweep';
-export const ALERTING_SWEEP_PATTERN = 'timer.tick.5m';
+// The tick itself lives in services/cadence.ts, next to the floor derived from
+// it — a sweep whose tick and whose finest servable cadence are stated in two
+// files is the pair that drifts.
+export { ALERTING_SWEEP_PATTERN };
 
 export interface SubscriberRegistrar {
   subscribe(options: {

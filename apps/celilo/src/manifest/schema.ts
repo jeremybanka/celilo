@@ -1,5 +1,12 @@
 import { z } from 'zod';
 import { NETWORK_ZONES } from '../db/schema';
+import {
+  BACKUP_CADENCE_FLOOR_MINUTES,
+  DURATION_PATTERN,
+  MONITOR_INTERVAL_FLOOR_MINUTES,
+  cadenceSchema,
+  parseIntervalMinutes,
+} from '../services/cadence';
 import { SUPPORTED_CONTRACT_VERSIONS } from './contracts';
 
 /**
@@ -272,33 +279,6 @@ export const LifecycleHookSchema = z.object({
   script: z.string().min(1),
   timeout: z.number().positive().optional(),
 });
-
-/**
- * Floor for a module's suggested `health_check` interval.
- *
- * The monitor sweep rides the event bus's fixed `timer.tick.5m`
- * (packages/event-bus/src/timer.ts), so an interval below five minutes
- * cannot be honoured — it would silently round up. Rejecting it at manifest
- * validation is better than accepting a promise celilo can't keep.
- */
-export const MONITOR_INTERVAL_FLOOR_MINUTES = 5;
-
-const DURATION_PATTERN = /^(\d+)(m|h|d)$/;
-
-/**
- * Parse a duration string (`15m`, `1h`, `1d`) to whole minutes.
- * Returns null when the string is not a well-formed duration.
- */
-export function parseIntervalMinutes(value: string): number | null {
-  const match = DURATION_PATTERN.exec(value);
-  if (!match) return null;
-  const amount = Number.parseInt(match[1], 10);
-  if (!Number.isFinite(amount) || amount <= 0) return null;
-  const unit = match[2];
-  if (unit === 'm') return amount;
-  if (unit === 'h') return amount * 60;
-  return amount * 60 * 24;
-}
 
 /**
  * `health_check` accepts everything a lifecycle hook does, plus an optional
@@ -704,10 +684,17 @@ export const ModuleManifestSchema = z
 
     backup: z
       .object({
-        // Absent means `daily`. Opting out of backups entirely is a real
-        // decision and takes an explicit `manual` — see
-        // [[services/backup-schedule.ts]].
-        schedule: z.enum(['hourly', 'daily', 'weekly', 'monthly', 'manual']).default('daily'),
+        // The author's SUGGESTED cadence. The operator's `backup_schedule`
+        // override wins and is resolved at read time — see
+        // [[services/backup-schedule.ts]]. Absent from both means `daily`;
+        // opting out of backups entirely is a real decision and takes an
+        // explicit `manual`.
+        //
+        schedule: cadenceSchema({
+          floorMinutes: BACKUP_CADENCE_FLOOR_MINUTES,
+          description:
+            'Suggested backup cadence: a named period (hourly, daily, weekly, monthly), a duration like "6h", or "manual" to opt out. The backup sweep runs hourly, so nothing finer than 1h can be served.',
+        }).default('daily'),
         retention: z
           .object({
             count: z.number().int().positive().default(7),

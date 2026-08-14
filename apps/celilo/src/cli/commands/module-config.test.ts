@@ -14,7 +14,9 @@ import { modules } from '../../db/schema';
 import { resolveDeployPosture } from '../../services/deploy-posture';
 import {
   FRAMEWORK_CONFIG_KEYS,
+  handleModuleConfigGet,
   handleModuleConfigSet,
+  handleModuleConfigUnset,
   validateFrameworkConfigValue,
 } from './module-config';
 import { pickUpgradePolicy } from './module-upgrade';
@@ -112,6 +114,30 @@ describe('handleModuleConfigSet — infra-key contract (ISS-0069)', () => {
     expect(result.success).toBe(false);
   });
 
+  test('a per-module policy key is settable on a module whose manifest never mentions it', async () => {
+    expect((await handleModuleConfigSet(['testmod', 'backup_schedule', '6h'])).success).toBe(true);
+    const read = await handleModuleConfigGet(['testmod', 'backup_schedule']);
+    expect(read.success).toBe(true);
+    if (read.success) expect(read.message).toContain('6h');
+  });
+
+  test('unset removes the override so the module follows its manifest again', async () => {
+    await handleModuleConfigSet(['testmod', 'backup_schedule', 'weekly']);
+
+    const unset = await handleModuleConfigUnset(['testmod', 'backup_schedule']);
+    expect(unset.success).toBe(true);
+
+    expect((await handleModuleConfigGet(['testmod', 'backup_schedule'])).success).toBe(false);
+  });
+
+  test('unsetting a key that was never set reports it and still succeeds', async () => {
+    // `unset` states a desired end state. Failing on an already-clean one makes
+    // it unusable from any script that cannot check first.
+    const result = await handleModuleConfigUnset(['testmod', 'backup_schedule']);
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.message).toContain('No override set');
+  });
+
   test('the valid-keys hint advertises the celilo-managed keys', async () => {
     const result = await handleModuleConfigSet(['testmod', 'nope', 'x']);
     expect(result.success).toBe(false);
@@ -127,14 +153,38 @@ describe('validateFrameworkConfigValue (pure)', () => {
     expect(validateFrameworkConfigValue('app_port', 'anything')).toBeNull();
   });
 
-  test('accepts every documented value', () => {
-    for (const [key, values] of Object.entries(FRAMEWORK_CONFIG_KEYS)) {
+  test('every framework key accepts at least its documented values', () => {
+    const documented: Record<string, string[]> = {
+      auto_upgrade: ['true', 'false'],
+      upgrade_policy: ['by-semver', 'always-safe', 'always-fast'],
+      backup_schedule: ['hourly', 'daily', 'weekly', 'monthly', 'manual', '6h'],
+      health_check_interval: ['15m', '1h', 'daily', 'manual'],
+    };
+    // Every key must be covered, so adding one without deciding what it accepts
+    // fails here rather than shipping unvalidated.
+    expect(Object.keys(documented).sort()).toEqual(Object.keys(FRAMEWORK_CONFIG_KEYS).sort());
+    for (const [key, values] of Object.entries(documented)) {
       for (const v of values) expect(validateFrameworkConfigValue(key, v)).toBeNull();
     }
   });
 
   test('rejects an unlisted value', () => {
     expect(validateFrameworkConfigValue('upgrade_policy', 'always_safe')).toContain('Allowed');
+  });
+
+  test('rejects a cadence the sweep that would serve it cannot run', () => {
+    // The backup sweep rides an hourly tick; accepting `5m` would leave the
+    // operator believing they configured something that can never happen.
+    expect(validateFrameworkConfigValue('backup_schedule', '5m')).toContain('hourly');
+    // The alerting sweep ticks every five minutes, so the same value is fine there.
+    expect(validateFrameworkConfigValue('health_check_interval', '5m')).toBeNull();
+    expect(validateFrameworkConfigValue('health_check_interval', '1m')).toContain('Allowed');
+  });
+
+  test('a misspelled cadence is refused, and says it was not coerced', () => {
+    const error = validateFrameworkConfigValue('backup_schedule', 'dailyy');
+    expect(error).toContain('named period');
+    expect(error).toContain('Rejected rather than coerced');
   });
 });
 

@@ -23,7 +23,7 @@ import {
   failBackup,
   loadBackupHistory,
 } from './backup-metadata';
-import { type BackupSchedule, isBackupDueFromHistory } from './backup-schedule';
+import { isBackupDueFromHistory } from './backup-schedule';
 import { stagingDirFor } from './backup-staging';
 import {
   createStorageProvider,
@@ -31,8 +31,10 @@ import {
   getBackupStorageByStorageId,
   getDefaultBackupStorage,
 } from './backup-storage';
+import type { Cadence } from './cadence';
 import { materializeCrossModuleRoot, moduleHasCrossModuleRead } from './cross-module-read';
 import { getModuleSystems } from './deployed-systems';
+import { parseStoredConfigValue } from './module-config';
 import {
   completeOperation,
   failOperation,
@@ -53,8 +55,6 @@ export interface BackupCreateResult {
   schemaVersion?: string;
   error?: string;
 }
-
-export type { BackupSchedule } from './backup-schedule';
 
 /**
  * Resolve the target storage destination
@@ -214,23 +214,36 @@ export async function createSystemStateBackup(
  * unconditionally due — at every hourly tick, forever, however the module's
  * cadence read (celilo#685).
  */
-export function isBackupDue(moduleId: string, schedule: BackupSchedule): boolean {
+export function isBackupDue(moduleId: string, schedule: Cadence): boolean {
   return isBackupDueFromHistory(schedule, loadBackupHistory(moduleId), Date.now());
 }
 
 /**
- * Find all installed modules that have an on_backup hook
+ * Find all installed modules that have an on_backup hook.
+ *
+ * Each carries its operator config alongside its manifest, because every
+ * caller then has to resolve a cadence or a retention policy out of the two
+ * together — and a caller that got the manifest alone would silently ignore
+ * the operator's override.
  */
 export function findBackupEligibleModules(): Array<{
   module: typeof modules.$inferSelect;
   manifest: ModuleManifest;
+  configs: Record<string, unknown>;
 }> {
   const db = getDb();
   const allModules = db.select().from(modules).all();
+  const configsByModule = new Map<string, Record<string, unknown>>();
+  for (const row of db.select().from(moduleConfigs).all()) {
+    const forModule = configsByModule.get(row.moduleId) ?? {};
+    forModule[row.key] = parseStoredConfigValue(row);
+    configsByModule.set(row.moduleId, forModule);
+  }
 
   const eligible: Array<{
     module: typeof modules.$inferSelect;
     manifest: ModuleManifest;
+    configs: Record<string, unknown>;
   }> = [];
 
   for (const mod of allModules) {
@@ -239,7 +252,7 @@ export function findBackupEligibleModules(): Array<{
     const manifest = mod.manifestData as unknown as ModuleManifest;
     if (!manifest.hooks?.on_backup) continue;
 
-    eligible.push({ module: mod, manifest });
+    eligible.push({ module: mod, manifest, configs: configsByModule.get(mod.id) ?? {} });
   }
 
   return eligible;

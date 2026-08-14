@@ -1,0 +1,26 @@
+celilo_contract: "1.0"
+id: backup-policy-test
+name: Backup Policy Test
+version: 1.0.0
+description: Minimal fixture for per-module backup policy. Declares an on_backup hook and a suggested cadence, so `module status` has both a suggestion and something to override.
+
+requires:
+  capabilities: []
+
+variables:
+  owns:
+    - name: hostname
+      type: string
+      required: true
+      description: Container hostname
+      source: user
+
+secrets:
+  declares: []
+
+backup:
+  schedule: daily
+
+hooks:
+  on_backup:
+    script: scripts/backup.ts

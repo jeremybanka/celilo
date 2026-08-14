@@ -17,12 +17,16 @@
  */
 
 import type { ModuleManifest } from '../manifest/schema';
-import { type BackupSchedule, effectiveBackupSchedule } from './backup-schedule';
+import { effectiveBackupSchedule } from './backup-schedule';
 import type { ReapStagingReport, ResolveAbandonedReport } from './backup-staging';
+import { BACKUP_SWEEP_PATTERN, type Cadence } from './cadence';
 import { InFlightError } from './module-operations';
 
 export const BACKUP_SWEEP_SUBSCRIBER = 'celilo-backup-sweep';
-export const BACKUP_SWEEP_PATTERN = 'timer.tick.1h';
+// The tick itself lives in services/cadence.ts, next to the floor derived from
+// it — a sweep whose tick and whose finest servable cadence are stated in two
+// files is the pair that drifts.
+export { BACKUP_SWEEP_PATTERN };
 
 /**
  * How long the sweep may run before the dispatcher kills it.
@@ -99,12 +103,18 @@ export function ensureBackupSweepSubscriber(bus: SubscriberRegistrar): void {
 export interface BackupSweepModule {
   id: string;
   manifest: ModuleManifest;
+  /**
+   * The operator's `backup_schedule` override, or undefined when they have set
+   * none. Carried rather than pre-resolved so the cadence is resolved through
+   * the one shared accessor here, the same way the freshness audit resolves it.
+   */
+  scheduleOverride: string | undefined;
 }
 
 export interface BackupSweepDeps {
   /** Installed modules that declare an `on_backup` hook. */
   listEligible(): BackupSweepModule[];
-  isDue(moduleId: string, schedule: BackupSchedule): boolean;
+  isDue(moduleId: string, schedule: Cadence): boolean;
   backup(moduleId: string): Promise<{ success: boolean; error?: string }>;
   /** Apply the module's declared retention. No-op when it declares none. */
   prune(module: BackupSweepModule): Promise<void>;
@@ -126,7 +136,7 @@ export interface BackupSweepReport {
   /** Records corrected from a stale `in_progress`. */
   records: ResolveAbandonedReport;
   backedUp: string[];
-  /** Explicit `schedule: manual` — the author opted out. */
+  /** Effective cadence `manual` — the operator or the author opted out. */
   skippedManual: string[];
   skippedNotDue: string[];
   /** Another module operation held the lock. Not a failure; retried next tick. */
@@ -157,7 +167,7 @@ export async function runBackupSweep(deps: BackupSweepDeps): Promise<BackupSweep
   };
 
   for (const module of deps.listEligible()) {
-    const schedule = effectiveBackupSchedule(module.manifest);
+    const schedule = effectiveBackupSchedule(module.manifest, module.scheduleOverride);
     if (schedule === 'manual') {
       report.skippedManual.push(module.id);
       continue;

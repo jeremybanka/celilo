@@ -1,19 +1,19 @@
 import { describe, expect, test } from 'bun:test';
 import type { ModuleManifest } from '../../manifest/schema';
-import { type InstalledModuleBackupInfo, auditBackups } from './backups';
+import { parseCadence } from '../cadence';
+import { type InstalledModuleBackupInfo, auditBackups, backupStaleThresholdMs } from './backups';
 
 const NOW = new Date('2026-04-25T00:00:00Z').getTime();
 const HOUR = 60 * 60 * 1000;
 const ONE_DAY = 24 * HOUR;
-
-type Schedule = 'hourly' | 'daily' | 'weekly' | 'monthly' | 'manual';
 
 function makeModule(
   id: string,
   opts: {
     hasBackupHook: boolean;
     lastSuccessfulBackupAt: number | null;
-    schedule?: Schedule;
+    schedule?: string;
+    scheduleOverride?: string;
   },
 ): InstalledModuleBackupInfo {
   const manifest = {
@@ -27,8 +27,41 @@ function makeModule(
   // Default to INSTALLED — existing tests assert backup findings
   // fire, which is the deployed-module behavior. Tests for the
   // non-deployed-skip behavior override this explicitly.
-  return { id, state: 'INSTALLED', manifest, lastSuccessfulBackupAt: opts.lastSuccessfulBackupAt };
+  return {
+    id,
+    state: 'INSTALLED',
+    manifest,
+    scheduleOverride: opts.scheduleOverride,
+    lastSuccessfulBackupAt: opts.lastSuccessfulBackupAt,
+  };
 }
+
+describe('backupStaleThresholdMs', () => {
+  function cadence(value: string) {
+    const parsed = parseCadence(value);
+    if (parsed === null) throw new Error(`test fixture is not a cadence: ${value}`);
+    return parsed;
+  }
+
+  // The four values the change's release note promises. A table could not
+  // answer for `6h`, so these come out of `cadence + max(1h, cadence × 0.1)`;
+  // `weekly` is the only one that now alerts EARLIER than it used to (8d).
+  test('the four documented thresholds', () => {
+    expect(backupStaleThresholdMs(cadence('hourly'))).toBe(2 * HOUR);
+    expect(backupStaleThresholdMs(cadence('daily'))).toBe(26.4 * HOUR);
+    expect(backupStaleThresholdMs(cadence('weekly'))).toBe(7.7 * ONE_DAY);
+    expect(backupStaleThresholdMs(cadence('monthly'))).toBe(33 * ONE_DAY);
+  });
+
+  test('a custom duration has a defined threshold', () => {
+    expect(backupStaleThresholdMs(cadence('6h'))).toBe(7 * HOUR);
+    expect(backupStaleThresholdMs(cadence('90m'))).toBe(90 * 60_000 + HOUR);
+  });
+
+  test('manual has none — an opted-out module is never stale', () => {
+    expect(backupStaleThresholdMs('manual')).toBeNull();
+  });
+});
 
 describe('auditBackups', () => {
   test('skips modules without an on_backup hook', async () => {
@@ -39,7 +72,10 @@ describe('auditBackups', () => {
     expect(result).toEqual([]);
   });
 
-  test('reports missing backup regardless of schedule (still want at least one)', async () => {
+  // A module opted out of scheduled backups used to be reported as missing one
+  // forever: the never-backed-up check fired BEFORE the manual check, and the
+  // only remediation offered was the very thing the operator declined.
+  test('a module opted out is not reported as missing a backup', async () => {
     const result = await auditBackups({
       modules: [
         makeModule('lunacycle', {
@@ -51,14 +87,63 @@ describe('auditBackups', () => {
       now: () => NOW,
     });
 
+    expect(result).toEqual([]);
+  });
+
+  test('a module that has NOT opted out is still reported as missing a backup', async () => {
+    const result = await auditBackups({
+      modules: [
+        makeModule('authentik', {
+          hasBackupHook: true,
+          lastSuccessfulBackupAt: null,
+          schedule: 'daily',
+        }),
+      ],
+      now: () => NOW,
+    });
+
     expect(result).toHaveLength(1);
     expect(result[0]).toMatchObject({
       category: 'backups',
       severity: 'drift',
       code: 'backup_missing',
-      subject: 'lunacycle',
+      subject: 'authentik',
     });
-    expect(result[0].message).toContain('manual');
+  });
+
+  test("an operator's manual override silences a module the manifest wanted backed up", async () => {
+    const result = await auditBackups({
+      modules: [
+        makeModule('authentik', {
+          hasBackupHook: true,
+          lastSuccessfulBackupAt: null,
+          schedule: 'daily',
+          scheduleOverride: 'manual',
+        }),
+      ],
+      now: () => NOW,
+    });
+
+    expect(result).toEqual([]);
+  });
+
+  test('staleness is judged against the override, not the suggestion', async () => {
+    // Manifest says weekly (fresh at 2 days); the operator asked for hourly.
+    const result = await auditBackups({
+      modules: [
+        makeModule('caddy', {
+          hasBackupHook: true,
+          lastSuccessfulBackupAt: NOW - 2 * ONE_DAY,
+          schedule: 'weekly',
+          scheduleOverride: 'hourly',
+        }),
+      ],
+      now: () => NOW,
+    });
+
+    expect(result).toHaveLength(1);
+    expect(result[0].code).toBe('backup_stale');
+    expect(result[0].message).toContain('hourly');
   });
 
   test('manual schedule: never flags stale (user-driven cadence)', async () => {
@@ -93,12 +178,12 @@ describe('auditBackups', () => {
     expect(result[0].message).toContain('daily');
   });
 
-  test('daily schedule: 26h-old is stale', async () => {
+  test('daily schedule: 27h-old is stale', async () => {
     const result = await auditBackups({
       modules: [
         makeModule('authentik', {
           hasBackupHook: true,
-          lastSuccessfulBackupAt: NOW - 26 * HOUR,
+          lastSuccessfulBackupAt: NOW - 27 * HOUR,
           schedule: 'daily',
         }),
       ],

@@ -13,6 +13,7 @@ import { listBackups } from '../services/backup-metadata';
 import { listBackupStorages } from '../services/backup-storage';
 import { listContainerServices } from '../services/container-service';
 import { listMachines } from '../services/machine-pool';
+import { FRAMEWORK_CONFIG_KEYS } from './commands/module-config';
 
 /**
  * Get completion suggestions based on current command context
@@ -200,9 +201,9 @@ export async function getCompletions(words: string[], current: number): Promise<
     return filterSuggestions(subcommands, args[1] || '');
   }
 
-  // Module config subcommands (celilo module config set/get)
+  // Module config subcommands (celilo module config set/get/unset)
   if (command === 'module' && args[1] === 'config' && currentIndex === 2) {
-    const subcommands = ['set', 'get'];
+    const subcommands = ['set', 'get', 'unset'];
     return filterSuggestions(subcommands, args[2] || '');
   }
 
@@ -218,11 +219,11 @@ export async function getCompletions(words: string[], current: number): Promise<
     return filterSuggestions(subcommands, args[2] || '');
   }
 
-  // Module config set/get - complete with module IDs
+  // Module config set/get/unset - complete with module IDs
   if (
     command === 'module' &&
     args[1] === 'config' &&
-    (args[2] === 'set' || args[2] === 'get') &&
+    (args[2] === 'set' || args[2] === 'get' || args[2] === 'unset') &&
     currentIndex === 3
   ) {
     const db = getDb();
@@ -231,11 +232,16 @@ export async function getCompletions(words: string[], current: number): Promise<
     return filterSuggestions(moduleIds, args[3] || '');
   }
 
-  // Module config set/get <module-id> - complete with config variable names
+  // Module config set/get/unset <module-id> - complete with config key names.
+  // Framework keys (backup cadence, upgrade policy…) are offered on EVERY
+  // module: they describe how celilo treats a module, so a module never
+  // declares them and completion built from the manifest alone could not see
+  // them — which is why `auto_upgrade` and `upgrade_policy` were uncompletable
+  // for as long as they have existed.
   if (
     command === 'module' &&
     args[1] === 'config' &&
-    (args[2] === 'set' || args[2] === 'get') &&
+    (args[2] === 'set' || args[2] === 'get' || args[2] === 'unset') &&
     currentIndex === 4
   ) {
     const db = getDb();
@@ -244,13 +250,15 @@ export async function getCompletions(words: string[], current: number): Promise<
       .from(modules)
       .where(eq(modules.id, args[3] || ''))
       .get();
+    const frameworkKeys = Object.keys(FRAMEWORK_CONFIG_KEYS);
     if (module?.manifestData) {
       const manifest = module.manifestData as ModuleManifest;
       const varNames = (manifest.variables?.owns || [])
         .filter((v) => v.source === 'user' || !v.source)
         .map((v) => v.name);
-      return filterSuggestions(varNames, args[4] || '');
+      return filterSuggestions([...varNames, ...frameworkKeys], args[4] || '');
     }
+    return filterSuggestions(frameworkKeys, args[4] || '');
   }
 
   // Module secret subcommands (celilo module secret set/list)

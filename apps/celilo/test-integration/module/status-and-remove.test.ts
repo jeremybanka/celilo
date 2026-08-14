@@ -9,11 +9,25 @@ import {
   setupIntegrationTest,
 } from '../../src/test-utils/integration';
 
+/**
+ * One line of `module status`, with clack's `│  ` gutter and ANSI colour
+ * stripped. Matching the raw line silently matches nothing (CLAUDE.md), which
+ * reads as "the section is missing" rather than "the assertion is wrong".
+ */
+function policyLine(stdout: string, label: string): string | undefined {
+  return stdout
+    .split('\n')
+    .map((line) => line.replace(/\x1b\[[0-9;]*m/g, '').replace(/^[\s│|]+/, ''))
+    .find((line) => line.startsWith(`${label}:`));
+}
+
 describe('Module Status and Remove Commands', () => {
   let ctx: IntegrationTestContext;
   let cli: CLIContext;
   const modulePath = './test-fixtures/modules/artifact-test';
   const moduleId = 'artifact-test';
+  const backupModulePath = './test-fixtures/modules/backup-policy-test';
+  const backupModuleId = 'backup-policy-test';
 
   beforeEach(async () => {
     ctx = await setupIntegrationTest();
@@ -58,6 +72,47 @@ describe('Module Status and Remove Commands', () => {
       statusResult.expectSuccess();
       expect(statusResult.stdout).toContain('hostname: test-host');
       expect(statusResult.stdout).toContain('target_ip: 192.168.1.100');
+    });
+
+    test('shows the manifest as the source when nobody has overridden', async () => {
+      await cli.run(`module import ${backupModulePath}`);
+
+      const statusResult = await cli.run(`module status ${backupModuleId}`);
+      statusResult.expectSuccess();
+
+      const policy = policyLine(statusResult.stdout, 'backup cadence');
+      expect(policy).toBe('backup cadence: daily (from the manifest)');
+    });
+
+    test("shows the operator's override alongside what the manifest suggested", async () => {
+      await cli.run(`module import ${backupModulePath}`);
+      (await cli.run(`module config set ${backupModuleId} backup_schedule 6h`)).expectSuccess();
+
+      const statusResult = await cli.run(`module status ${backupModuleId}`);
+      statusResult.expectSuccess();
+
+      // Both halves: the stored value alone would not say what it was changed
+      // FROM, and the effective value alone would not say who chose it.
+      const policy = policyLine(statusResult.stdout, 'backup cadence');
+      expect(policy).toBe('backup cadence: 6h (operator override; manifest suggests daily)');
+    });
+
+    test('unsetting the override returns the module to its manifest', async () => {
+      await cli.run(`module import ${backupModulePath}`);
+      await cli.run(`module config set ${backupModuleId} backup_schedule 6h`);
+      (await cli.run(`module config unset ${backupModuleId} backup_schedule`)).expectSuccess();
+
+      const statusResult = await cli.run(`module status ${backupModuleId}`);
+      expect(policyLine(statusResult.stdout, 'backup cadence')).toBe(
+        'backup cadence: daily (from the manifest)',
+      );
+    });
+
+    test('a module with no on_backup hook says so rather than promising a cadence', async () => {
+      await cli.run(`module import ${modulePath}`);
+
+      const statusResult = await cli.run(`module status ${moduleId}`);
+      expect(policyLine(statusResult.stdout, 'backup cadence')).toContain('not backed up');
     });
 
     test('fails for non-existent module', async () => {

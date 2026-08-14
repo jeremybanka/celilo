@@ -31,8 +31,9 @@ import { fetchLatestCliVersion } from '../../services/audit/cli-version';
 import { unusedPublicDnsProbe } from '../../services/audit/public-dns';
 import { makeJournalReader, readAppliedMigrations } from '../../services/audit/schema';
 import { createModuleBackup, createSystemStateBackup } from '../../services/backup-create';
+import { BACKUP_SCHEDULE_CONFIG_KEY } from '../../services/backup-schedule';
 import { runAllHealthChecks, runModuleHealthCheck } from '../../services/health-runner';
-import { parseStoredConfigValue } from '../../services/module-config';
+import { configOverride, parseStoredConfigValue } from '../../services/module-config';
 import { deployModule } from '../../services/module-deploy';
 import { buildModuleGraph } from '../../services/update/dep-graph';
 import {
@@ -566,6 +567,7 @@ export async function handleSystemUpdate(
         id: m.id,
         state: m.state,
         manifest: m.manifestData as ModuleManifest,
+        scheduleOverride: configOverride(configsByModule.get(m.id), BACKUP_SCHEDULE_CONFIG_KEY),
         lastSuccessfulBackupAt: latestBackupByModule.get(m.id) ?? null,
       })),
     },
@@ -794,6 +796,7 @@ export function rebuildAuditDepsForRerun(
         id: m.id,
         state: m.state,
         manifest: m.manifestData as ModuleManifest,
+        scheduleOverride: configOverride(configsByModule.get(m.id), BACKUP_SCHEDULE_CONFIG_KEY),
         lastSuccessfulBackupAt: priorBackupByModule.get(m.id) ?? null,
       })),
     },
