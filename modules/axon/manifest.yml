@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: axon
 name: Axon Networks Q1000K ISP Router
-version: 1.1.0
+version: 1.2.0
 description: Manages an Axon Networks Q1000K ISP router (Brightspeed) via its TR-181 CGI API — port forwarding, public IP discovery, and DHCP DNS. Use modules/greenwave instead for the older GreenWave C4000XG.
 
 provides:
@@ -24,6 +24,13 @@ provides:
       functions:
         - set_dns_servers
         - get_dns_servers
+        # Declared late: dhcp-server-functions.ts has implemented these since
+        # the module was written and technitium has been calling set_domain_name
+        # in production, but the manifest never listed them. The declaration is
+        # not enforced at call time, so the omission was invisible — it made the
+        # manifest describe a smaller surface than the module actually offers.
+        - set_domain_name
+        - get_domain_name
 
 requires:
   capabilities: []
@@ -44,6 +51,35 @@ variables:
       source: user
       default: []
 
+    # Bounds for the addresses the router leases over DHCP. Both optional and
+    # applied only when BOTH are set, so importing this module never silently
+    # re-ranges a working network's DHCP server.
+    #
+    # Why the operator should set them: the Q1000K ships leasing the whole
+    # subnet (.2-.254 as found on live hardware), and celilo's IPAM allocates on
+    # that same subnet without any knowledge that the router's DHCP server
+    # exists. Nothing stops the router leasing an address IPAM already gave to
+    # infrastructure — and when that address is the DNS ingress, internal name
+    # resolution stops for the whole network. Bounding the pool below the range
+    # IPAM draws from removes the overlap by construction.
+    #
+    # Config rather than derived because where the line sits depends on the
+    # operator's subnet and device count. No default for the same reason:
+    # guessing a ceiling for someone else's network is how you strand devices.
+    - name: dhcp_pool_start
+      type: string
+      required: false
+      description: First address the router leases over DHCP (e.g. 192.168.0.2). Set together with dhcp_pool_end; leave both unset to keep the router's existing pool.
+      source: user
+      pattern: "^([0-9]{1,3}\\.){3}[0-9]{1,3}$"
+
+    - name: dhcp_pool_end
+      type: string
+      required: false
+      description: Last address the router leases over DHCP (e.g. 192.168.0.150). Keep it below the range celilo's IPAM allocates from, or the router can lease an address IPAM has already assigned.
+      source: user
+      pattern: "^([0-9]{1,3}\\.){3}[0-9]{1,3}$"
+
   imports: []
 
 secrets:
@@ -61,6 +97,11 @@ secrets:
       sensitive: true
 
 hooks:
+  # Applies the configured DHCP pool bounds to the router. A no-op when the
+  # operator has not set them.
+  on_install:
+    script: ./scripts/on-install.ts
+    timeout: 30000
   validate_config:
     script: ./scripts/validate-config.ts
     timeout: 15000

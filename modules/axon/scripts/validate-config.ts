@@ -8,6 +8,7 @@
 import { defineHook } from '@celilo/capabilities';
 import type { Fetcher, HookLogger } from '@celilo/capabilities';
 import type { AxonConfig } from '../celilo/types';
+import { resolveDhcpPool } from './dhcp-pool';
 import { getPublicIp, routerLogin, routerLogout } from './router-api';
 
 interface AxonSecrets {
@@ -25,6 +26,14 @@ export interface ValidateConfigDeps {
 
 export async function axonValidateConfig(deps: ValidateConfigDeps): Promise<{ public_ip: string }> {
   const { fetchImpl, config, secrets, logger } = deps;
+
+  // Check the pool BEFORE dialling the router. An incoherent range is the
+  // operator's typo, not a connectivity problem, and reporting it as one after
+  // a login timeout sends them looking in the wrong place.
+  const pool = resolveDhcpPool(config.dhcp_pool_start, config.dhcp_pool_end, config.router_ip);
+  if (pool) {
+    logger.info(`DHCP pool bounds look sane: ${pool.start}-${pool.end}`);
+  }
 
   logger.info(`Connecting to router at ${config.router_ip}...`);
 

@@ -190,6 +190,25 @@ export function createIspRouter(deps: CreateIspRouterDeps) {
       });
     },
 
+    async getDhcpPool(): Promise<{ start: string; end: string }> {
+      return withSession(async (session) => {
+        const data = await routerGet(session, 'Device.DHCPv4.Server.Pool.1.');
+        return {
+          start: extractParam(data, 'MinAddress'),
+          end: extractParam(data, 'MaxAddress'),
+        };
+      });
+    },
+
+    async setDhcpPool(start: string, end: string): Promise<void> {
+      return withSession(async (session) => {
+        await routerSet(session, 'Device.DHCPv4.Server.Pool.1.', {
+          MinAddress: start,
+          MaxAddress: end,
+        });
+      });
+    },
+
     async getDhcpDomainName(): Promise<string> {
       return withSession(async (session) => {
         const data = await routerGet(session, 'Device.DHCPv4.Server.Pool.1.');
