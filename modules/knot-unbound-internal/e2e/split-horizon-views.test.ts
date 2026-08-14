@@ -75,7 +75,7 @@ describe('split-horizon views: per-zone resolution of a caddy-fronted hostname',
       // Firewall provides dmz + app (writes network.<zone>.subnet + nat_ip), and
       // is what DNATs the resolver's dedicated DNS-ingress IP for `internal`.
       progress('deploying firewall (provides dmz + app + natIp)', 'firewall deployed');
-      await net.deployFirewall({ zones: ['dmz', 'app'] });
+      await net.deployFirewall();
 
       // The UPSTREAM firewall. On the `default` topology fw-main holds only RFC1918
       // legs and owns no external edge, so `exposeService` delegates the public half

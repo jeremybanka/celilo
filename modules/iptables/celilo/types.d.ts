@@ -22,6 +22,8 @@ export type IptablesConfig = {
   firewall_ip: string;
   /** NAT IP for port-forwarded traffic on the internal network (e.g., 192.168.0.253) */
   nat_ip: string;
+  /** Interfaces celilo understood at the last clean converge (comma-separated). Written by celilo, not the operator. */
+  interface_baseline?: string;
   /** Zones this firewall has interfaces on */
   zones: unknown[];
   /** Current NAT port mappings (managed by capability functions) */

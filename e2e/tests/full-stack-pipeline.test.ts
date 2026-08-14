@@ -92,7 +92,7 @@ describe('full stack pipeline', () => {
     // Honest model: the firewall provides the dmz + app zones before any
     // service is placed in them.
     progress('deploying firewall (provides dmz, app)', 'firewall deployed');
-    await net.deployFirewall({ zones: ['dmz', 'app'] });
+    await net.deployFirewall();
 
     progress('adding machines', 'machines added');
     await net.celilo(`machine add ${greenwaveRouterIp()} --ssh-user root --earmark greenwave`);

@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: iptables
 name: iptables Firewall
-version: 2.3.0
+version: 2.3.1
 description: Manages iptables firewall rules and NAT. Provides firewall capability for cross-VLAN port exposure with recursive upstream delegation.
 
 provides:
@@ -36,6 +36,11 @@ variables:
       description: "NAT IP for port-forwarded traffic on the internal network (e.g., 192.168.0.253)"
       source: user
 
+    - name: interface_baseline
+      type: string
+      required: false
+      description: "Interfaces celilo understood at the last clean converge (comma-separated). Written by celilo, not the operator."
+      source: user
     - name: zones
       type: array
       required: true

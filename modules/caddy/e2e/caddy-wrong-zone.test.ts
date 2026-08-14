@@ -17,7 +17,7 @@ describe('caddy wrong zone', () => {
     // requires dmz, which is deliberately NOT provided — so the deploy
     // must still fail for lack of dmz infrastructure.
     progress('deploying firewall (provides app only)', 'firewall deployed');
-    await net.deployFirewall({ zones: ['app'] });
+    await net.deployFirewall();
 
     // Add machines — caddy machine is on app zone, not dmz
     progress('adding machines (caddy on wrong zone)', 'machines added');

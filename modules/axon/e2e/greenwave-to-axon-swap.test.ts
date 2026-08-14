@@ -73,7 +73,7 @@ describe('greenwave → axon provider swap', () => {
       .dmz({ caddy: '10.226.10.10' })
       .start();
 
-    await net.deployFirewall({ zones: ['dmz'] });
+    await net.deployFirewall();
 
     progress('adding machines', 'machines added');
     await net.celilo(`machine add ${greenwaveRouterIp()} --ssh-user root --earmark greenwave`);

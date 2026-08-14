@@ -34,6 +34,11 @@
       "title": "Upstream Zone",
       "description": "Zone this firewall connects to upstream",
       "default": "internal"
+    },
+    "interface_baseline": {
+      "type": "string",
+      "title": "Interface baseline",
+      "description": "Interface names celilo understood at the last clean converge, comma-separated. Written by celilo itself (D12), not set by hand: it records that an operator brought this firewall to a fully-understood state, which is what lets a NEW undeclared interface be isolated rather than merely refused."
     }
   }
 }

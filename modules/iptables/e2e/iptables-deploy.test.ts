@@ -19,7 +19,7 @@ describe('iptables firewall deployment', () => {
     // machine add fw-main, import, config, and deploy — and provides the
     // dmz + app zones.
     progress('deploying firewall (provides dmz, app)', 'firewall deployed');
-    await net.deployFirewall({ zones: ['dmz', 'app'] });
+    await net.deployFirewall();
 
     // Verify fw-main has iptables rules applied
     progress('verifying iptables rules on fw-main', 'rules verified');

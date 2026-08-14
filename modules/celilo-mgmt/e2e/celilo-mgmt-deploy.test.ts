@@ -86,7 +86,7 @@ describe('celilo-mgmt self-deploy (local connection)', () => {
 
     // Deploy the firewall → dmz comes into existence (progressive disclosure).
     progress('deploying firewall to provide dmz', 'dmz unlocked');
-    await net.deployFirewall({ zones: ['dmz'] });
+    await net.deployFirewall();
     const dmzAfterFw = await net.celilo('system config get network.dmz.subnet');
     expect(dmzAfterFw.stdout).toContain('10.226.10.0/24');
 

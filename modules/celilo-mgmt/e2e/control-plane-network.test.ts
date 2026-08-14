@@ -81,7 +81,7 @@ describe('control plane on its own network', () => {
     await net.celilo('module deploy celilo-mgmt', 240_000);
 
     progress('deploying firewall (provides dmz)', 'firewall deployed');
-    await net.deployFirewall({ zones: ['dmz'] });
+    await net.deployFirewall();
 
     // The UPSTREAM firewall. On the `default` topology fw-main holds only RFC1918
     // legs and owns no external edge, so `exposeService` delegates the public half

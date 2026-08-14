@@ -79,7 +79,7 @@ describe('downstream firewall keeps its zones on the internet across a converge'
       await net.publishModule(KNOT_MODULE_DIR);
 
       progress('deploying firewall (provides dmz)', 'firewall deployed');
-      await net.deployFirewall({ zones: ['dmz'] });
+      await net.deployFirewall();
 
       // Model a real upstream. See the header: without this the simulator
       // answers un-SNAT'd zone traffic and the regression cannot show.

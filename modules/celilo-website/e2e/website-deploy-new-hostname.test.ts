@@ -162,7 +162,7 @@ describe('celilo-website deploy on a NEW public hostname', () => {
       await net.publishModule(MODULE_DIR);
 
       progress('deploying firewall (provides dmz)', 'firewall deployed');
-      await net.deployFirewall({ zones: ['dmz'] });
+      await net.deployFirewall();
 
       // The UPSTREAM firewall. On the `default` topology fw-main holds only RFC1918
       // legs and owns no external edge, so `exposeService` delegates the public half

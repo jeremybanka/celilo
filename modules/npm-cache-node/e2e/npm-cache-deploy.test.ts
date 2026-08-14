@@ -132,7 +132,7 @@ describe('npm-cache-node deploy', () => {
       // Honest model: the firewall provides the dmz + app zones before any
       // service is placed in them. (internal is pre-seeded.)
       progress('deploying firewall (provides dmz, app)', 'firewall deployed');
-      await net.deployFirewall({ zones: ['dmz', 'app'] });
+      await net.deployFirewall();
 
       // The UPSTREAM firewall. On the `default` topology fw-main holds only RFC1918
       // legs and owns no external edge, so `exposeService` delegates the public half

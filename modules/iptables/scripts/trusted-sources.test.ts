@@ -114,6 +114,7 @@ describe('trusted-source registration renders zone reach', () => {
   test('a registered subnet reaches every managed tier', async () => {
     const { run, calls } = fwMock();
     const fw = createFirewallWithDeps({
+      hooks: {},
       run,
       config: baseConfig,
       store: { list: () => [], add: () => {}, remove: () => {} },
@@ -144,6 +145,7 @@ describe('trusted-source registration renders zone reach', () => {
       description: string;
     }> = [];
     const fw = createFirewallWithDeps({
+      hooks: {},
       run,
       config: baseConfig,
       store: {
@@ -166,6 +168,7 @@ describe('trusted-source registration renders zone reach', () => {
   test('registering twice is idempotent — the subnet renders once per tier', async () => {
     const { run, calls } = fwMock();
     const fw = createFirewallWithDeps({
+      hooks: {},
       run,
       config: baseConfig,
       store: { list: () => [], add: () => {}, remove: () => {} },
@@ -185,6 +188,7 @@ describe('trusted-source registration renders zone reach', () => {
   test('withdrawal removes the reach from the rendered set', async () => {
     const { run, calls } = fwMock();
     const fw = createFirewallWithDeps({
+      hooks: {},
       run,
       config: baseConfig,
       store: { list: () => [], add: () => {}, remove: () => {} },
@@ -209,6 +213,7 @@ describe('trusted-source registration renders zone reach', () => {
   test('an operator-supplied subnet survives a module withdrawing the same CIDR', async () => {
     const { run, calls } = fwMock();
     const fw = createFirewallWithDeps({
+      hooks: {},
       run,
       config: { ...baseConfig, trustedSubnets: ['192.168.0.0/24', VPN_SUBNET] },
       store: { list: () => [], add: () => {}, remove: () => {} },
@@ -225,6 +230,7 @@ describe('trusted-source registration renders zone reach', () => {
   test('a subnet already in the derived set renders once, not twice', async () => {
     const { run, calls } = fwMock();
     const fw = createFirewallWithDeps({
+      hooks: {},
       run,
       config: baseConfig,
       store: { list: () => [], add: () => {}, remove: () => {} },
@@ -242,6 +248,7 @@ describe('absence of trusted-source support is detectable and loud', () => {
   test('a provider built without the store leaves the methods undefined', () => {
     const { run } = fwMock();
     const fw = createFirewallWithDeps({
+      hooks: {},
       run,
       config: baseConfig,
       store: { list: () => [], add: () => {}, remove: () => {} },
