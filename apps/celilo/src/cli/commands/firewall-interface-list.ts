@@ -15,32 +15,25 @@
  */
 
 import { classifyInterfaces, isPubliclyRoutable } from '@celilo/capabilities';
-import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
-import { NETWORK_ZONES, type NetworkZone, systemConfig } from '../../db/schema';
+import { listFirewallIps, readDeclaredNetworks } from '../../hooks/capability-loader';
 import { listMachines } from '../../services/machine-pool';
 import { celiloIntro } from '../prompts';
 import type { CommandResult } from '../types';
 
-/** Zones a subnet can be declared for — `external` is a residual, never matched. */
-function subnetBackedZones(): NetworkZone[] {
-  return NETWORK_ZONES.filter((z) => z !== 'external');
-}
-
-/** Every `network.<zone>.subnet` that is set, with its zone name. */
+/**
+ * Every network a subnet is declared for — THE same reader the converge uses.
+ *
+ * This command's whole value is telling an operator what the next converge will
+ * do, so reading declarations a second way is not a duplication smell, it is a
+ * correctness bug: this file walked `NETWORK_ZONES` and so could not see
+ * `network.control-plane-vpn.subnet`. It would have reported `wg0` as ALIEN —
+ * "this will be isolated" — about an interface the converge attributes and
+ * leaves alone. The operator's most likely response to that reading is to go
+ * and remove their own admin VPN.
+ */
 async function declaredZones(): Promise<Array<{ zone: string; subnet: string }>> {
-  const db = getDb();
-  const declared: Array<{ zone: string; subnet: string }> = [];
-  for (const zone of subnetBackedZones()) {
-    const rows = await db
-      .select()
-      .from(systemConfig)
-      .where(eq(systemConfig.key, `network.${zone}.subnet`))
-      .limit(1);
-    const subnet = rows[0]?.value;
-    if (subnet) declared.push({ zone, subnet });
-  }
-  return declared;
+  return readDeclaredNetworks(getDb());
 }
 
 /** One line per interface, explaining the role rather than just naming it. */
@@ -60,19 +53,26 @@ export async function handleFirewallInterfaceList(
 
   const wanted = args[0];
   const machines = await listMachines();
-  // A firewall is a machine celilo classified as a router — it spans zones.
-  // Named explicitly, the hostname wins, so an operator can inspect a box celilo
-  // has not (yet) decided is a router.
+  // A firewall is a machine a firewall provider MANAGES. `role === 'router'` is
+  // kept as a second way in, but it cannot be the only one: the role is decided
+  // by `machine add` from the zones declared at that moment, and the normal
+  // order is to add the machine and THEN deploy iptables, whose `on_install`
+  // writes the zone subnets. So a working firewall is recorded as a plain host,
+  // and this command — whose entire purpose is to report on firewalls — answered
+  // "No firewalls in the machine pool" on a fleet that had one.
+  //
+  // Named explicitly, the hostname wins, so an operator can inspect any box.
+  const firewallIps = new Set(await listFirewallIps(getDb()));
   const targets = wanted
     ? machines.filter((m) => m.hostname === wanted)
-    : machines.filter((m) => m.role === 'router');
+    : machines.filter((m) => firewallIps.has(m.ipAddress) || m.role === 'router');
 
   if (targets.length === 0) {
     return {
       success: false,
       error: wanted
         ? `No machine named "${wanted}". Run \`celilo machine list\` to see the pool.`
-        : 'No firewalls in the machine pool. celilo classifies a machine as a router when its interfaces span more than one declared zone.',
+        : 'No firewalls in the machine pool. celilo looks for a machine managed by a firewall provider, or one it classified as a router.',
     };
   }
 

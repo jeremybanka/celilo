@@ -249,6 +249,53 @@ describe('wireguard admin VPN', () => {
     expect(ping.exitCode).toBe(0);
   }, 300_000);
 
+  /**
+   * §11.5 of firewall-interface-classification.
+   *
+   * The test above proves the tunnel survives a converge. This one proves WHY,
+   * and the distinction is now load-bearing rather than pedantic.
+   *
+   * `wg0` holds 10.255.255.1 — an address no zone declares. That is precisely
+   * the shape of an alien interface, and once the firewall has a recorded
+   * baseline, an interface celilo cannot attribute is ISOLATED: DROP rules and
+   * the link taken down. Applied to `wg0` that shuts down the admin VPN, which
+   * for a remote operator is the way back in.
+   *
+   * What stops it is ordering: the module declares the VPN subnet as system
+   * config BEFORE it creates the interface (§9.1), so by the time any converge
+   * reads the interface table there is a declaration covering `wg0`. Move that
+   * write after the interface — the obvious refactor, since it reads like
+   * bookkeeping — and celilo shuts the tunnel down on the next converge a
+   * completely unrelated module happens to trigger.
+   *
+   * So: assert `wg0` is IN the baseline and carries no isolation rules. Reach
+   * surviving is the symptom; attribution is the cause, and only the cause can
+   * regress silently.
+   */
+  test('wg0 is attributed, not isolated, on a firewall with a baseline', async () => {
+    const baseline = await net.celilo('module config get iptables interface_baseline');
+    const names = (baseline.stdout.split('=')[1] ?? '')
+      .trim()
+      .split(',')
+      .map((n) => n.trim())
+      .filter(Boolean);
+
+    // A baseline must EXIST — otherwise the firewall is still in onboarding,
+    // where an unattributable interface refuses rather than isolates, and this
+    // test would be passing over the wrong regime entirely.
+    expect(names.length).toBeGreaterThan(0);
+    expect(names).toContain('wg0');
+
+    const filter = await net.exec('fw-main', 'iptables-save -t filter');
+    expect(filter.stdout).not.toContain('-A INPUT -i wg0 -j DROP');
+    expect(filter.stdout).not.toContain('-A FORWARD -i wg0 -j DROP');
+    expect(filter.stdout).not.toContain('-A FORWARD -o wg0 -j DROP');
+
+    // And the link is still up, which is the other half of isolation.
+    const link = await net.exec('fw-main', 'ip -o link show wg0');
+    expect(link.stdout).toContain('UP');
+  }, 60_000);
+
   // 7.4 — withdrawal removes the reach, and the converge stops emitting it.
   test('uninstalling withdraws the reach and restores the no-op baseline', async () => {
     progress('removing wireguard', 'reach withdrawn');

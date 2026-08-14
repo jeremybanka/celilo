@@ -533,6 +533,11 @@ export function ensureEgressNat(run: Runner, firewallIp: string, log: (m: string
   else log(`Warning: could not ensure egress NAT: ${r.stderr || r.stdout}`);
 }
 
+/** A live read of `network.<name>.subnet` declarations. */
+export interface DeclaredNetworkReader {
+  list(): Array<{ zone: string; subnet: string }>;
+}
+
 export interface CreateFirewallDeps {
   run: Runner;
   config: FirewallConfig;
@@ -545,6 +550,22 @@ export interface CreateFirewallDeps {
    * (`supportsTrustedSources`) instead of registering into a void.
    */
   trustedSourceStore?: TrustedSourceStore;
+  /**
+   * A LIVE read of the networks celilo can attribute an interface to.
+   *
+   * `config.declaredZones` is a snapshot taken when the capability was built,
+   * which is before any hook has run — so a declaration written DURING this run
+   * is invisible to it. That is not a corner case: `wireguard`'s `on_install`
+   * declares `network.control-plane-vpn.subnet` and then brings `wg0` up, in
+   * that order and deliberately (D3, §9.1), and the converge that follows in the
+   * same hook still could not see the declaration. It refused on `wg0` — and on
+   * a firewall with a baseline it would have ISOLATED it, taking down the admin
+   * VPN, which for a remote operator is the way back in.
+   *
+   * Same shape and same reason as `trustedSourceStore`: the set can change
+   * within a run, so it is read at converge time rather than carried in.
+   */
+  declaredNetworks?: DeclaredNetworkReader;
   upstreamFirewall?: UpstreamFirewall;
   /**
    * Out-of-host side effects (baseline write, disable announcement). Injected in
@@ -627,9 +648,16 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
 
   const convergeNow = (): void => {
     const registered = trustedSourceStore?.list(fwIp).map((s) => s.subnet) ?? [];
+    // Both overrides exist for the same reason: the snapshot in `config` was
+    // taken before any hook ran, and both sets can change during the run.
+    const declaredZones = deps.declaredNetworks?.list() ?? config.declaredZones ?? [];
     converge(
       run,
-      { ...config, trustedSubnets: [...(config.trustedSubnets ?? []), ...registered] },
+      {
+        ...config,
+        declaredZones,
+        trustedSubnets: [...(config.trustedSubnets ?? []), ...registered],
+      },
       store.list(fwIp),
       log,
       deps.hooks ?? sessionHooks,
@@ -760,12 +788,14 @@ export function createFirewall(
   upstreamFirewall?: UpstreamFirewall,
   logger?: HookLogger,
   trustedSourceStore?: TrustedSourceStore,
+  declaredNetworks?: DeclaredNetworkReader,
 ) {
   return createFirewallWithDeps({
     run: execRunner,
     config,
     store,
     trustedSourceStore,
+    declaredNetworks,
     upstreamFirewall,
     logger,
   });

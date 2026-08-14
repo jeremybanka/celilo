@@ -155,6 +155,32 @@ export async function resolveFirewallNatIp(db: DbClient): Promise<string | undef
 }
 
 /**
+ * The addresses of every machine a `firewall` capability provider manages.
+ *
+ * This is the authoritative answer to "which machines are firewalls", and it has
+ * to be: a machine's stored `role` is decided by `machine add`, from the zones
+ * declared AT THAT MOMENT. The normal order is `machine add` and THEN deploy
+ * iptables, whose `on_install` writes the zone subnets — so the firewall is
+ * recorded as a plain host and stays that way. A firewall provider naming an IP
+ * is a statement, not an inference from a snapshot.
+ */
+export async function listFirewallIps(db: DbClient): Promise<string[]> {
+  const providers = db
+    .select()
+    .from(capabilities)
+    .where(eq(capabilities.capabilityName, 'firewall'))
+    .all();
+  const ips: string[] = [];
+  for (const provider of providers) {
+    const config = await loadModuleConfig(provider.moduleId, db);
+    if (typeof config.firewall_ip === 'string' && config.firewall_ip) {
+      ips.push(config.firewall_ip);
+    }
+  }
+  return ips;
+}
+
+/**
  * Caddy's zone-routable IP — its own DMZ ingress address (`target_ip`, the same
  * value public_web exposes as `dmz_ip`). This is the in-zone split-horizon
  * answer (ISS-0156): clients INSIDE the segmented zones reach caddy here, since
@@ -601,12 +627,14 @@ function buildCapabilityInterface(
           trustedSubnets: zones?.trustedSubnets ?? [],
           controlPlaneSubnet: zones?.controlPlaneSubnet,
           frontedSubnets: zones?.frontedSubnets ?? [],
-          declaredZones: zones?.declaredZones ?? [],
         },
         store,
         undefined, // no upstream — the chain path handles that
         undefined, // logger is applied by wrapWithLogging at the loader site
         trustedSourceStore,
+        // LIVE, for the same reason as the chain path: a declaration written
+        // during this hook run must be visible to the converge that follows it.
+        zones ? { list: zones.declaredNetworks } : undefined,
       );
       return stampProvider(iface, providerModuleId);
     }
@@ -713,7 +741,13 @@ interface FirewallZones {
    * classification. Excludes `external`, which is a residual rather than a
    * subnet (design D1, amended).
    */
-  declaredZones: Array<{ zone: string; subnet: string }>;
+  /**
+   * A LIVE read, not a snapshot. Everything else here is captured when the
+   * capability is built — before any hook runs — and for declarations that is
+   * wrong: `wireguard` declares its VPN subnet and brings `wg0` up inside one
+   * hook run, and the converge that follows has to see the declaration.
+   */
+  declaredNetworks: () => Array<{ zone: string; subnet: string }>;
   /**
    * Every declared zone subnet — read from
    * `network.<zone>.subnet` across all of `NETWORK_ZONES`, not just the three
@@ -813,6 +847,35 @@ export function loadTrustedSubnets(db: DbClient, firewallIp?: string): TrustedSu
  * of them. Zones with no configured subnet are omitted — their traffic stays
  * denied (fail-closed).
  */
+/**
+ * Every network celilo can attribute an interface to: one entry per
+ * `network.<name>.subnet` in system config.
+ *
+ * Read from the config rather than from `NETWORK_ZONES`, because celilo declares
+ * networks that are not placement zones. `wireguard`'s `on_install` writes
+ * `network.control-plane-vpn.subnet` before it brings `wg0` up, exactly as the
+ * design requires (D3), and the firewall is supposed to classify `wg0` "by the
+ * same subnet containment it uses for every other leg". Reading only
+ * `NETWORK_ZONES` left that declaration invisible: the converge could not
+ * attribute `wg0` and refused — and on a firewall with a baseline it would have
+ * ISOLATED it, shutting down the admin VPN.
+ *
+ * `external` is deliberately absent even when something has set
+ * `network.external.subnet`: it is the RESIDUAL, decided by `isPubliclyRoutable`
+ * and never by containment (design D1, amended). Matching an interface to
+ * `external` by subnet would reintroduce the overload this change removes.
+ */
+export function readDeclaredNetworks(db: DbClient): Array<{ zone: string; subnet: string }> {
+  return db
+    .select()
+    .from(systemConfig)
+    .all()
+    .flatMap((row) => {
+      const zone = /^network\.(.+)\.subnet$/.exec(row.key)?.[1];
+      return zone && zone !== 'external' && row.value ? [{ zone, subnet: row.value }] : [];
+    });
+}
+
 function loadFirewallZones(db: DbClient): FirewallZones {
   const zoneTiers: Array<{ name: string; subnet: string }> = [];
   for (const zone of ZONE_TIER_ORDER) {
@@ -839,18 +902,34 @@ function loadFirewallZones(db: DbClient): FirewallZones {
   // `isPubliclyRoutable`, never by containment (design D1, amended). Matching an
   // interface to `external` by subnet would reintroduce the overload this change
   // removes.
-  const declaredZones = NETWORK_ZONES.filter((zone) => zone !== 'external')
-    .map((zone) => ({ zone, subnet: readZoneSubnet(db, zone) }))
-    .flatMap((z) => (z.subnet ? [{ zone: z.zone as string, subnet: z.subnet }] : []));
+  //
+  // EVERY declared network, not just the six `NETWORK_ZONES`. celilo declares
+  // networks that are not placement zones — `network.control-plane-vpn.subnet`,
+  // written by `wireguard`'s `on_install` — and the design is explicit that the
+  // firewall "classifies `wg0` by the same subnet containment it uses for every
+  // other leg". Reading only `NETWORK_ZONES` left that declaration invisible:
+  // the module declared the subnet before bringing the interface up, exactly as
+  // designed, and the converge still could not attribute `wg0` and refused. On a
+  // firewall that already had a baseline it would have gone further and ISOLATED
+  // the interface — celilo shutting down the admin VPN, which for a remote
+  // operator is the way back in.
+  //
+  // So the source is the config itself. A hardcoded list here could only ever
+  // describe the networks celilo knew about when this line was written.
 
   return {
     zoneTiers,
     trustedSubnets: loadTrustedSubnets(db).map((e) => e.subnet),
     controlPlaneSubnet: loadControlPlaneSubnet(db) ?? readZoneSubnet(db, 'internal'),
-    declaredZones,
-    // Derived from the same traversal rather than repeating it, so the two
-    // cannot disagree. `external` is excluded above and has no subnet to front.
-    frontedSubnets: declaredZones.map((z) => z.subnet),
+    declaredNetworks: () => readDeclaredNetworks(db),
+    // Placement ZONES only — deliberately NOT `declaredNetworks`, which is wider.
+    // Fronting a subnet renders translation for it; the control-plane VPN
+    // reaches the fleet as a trusted source instead, and giving it a second
+    // mechanism would change the rendered ruleset for every existing fleet.
+    frontedSubnets: NETWORK_ZONES.filter((zone) => zone !== 'external').flatMap((zone) => {
+      const subnet = readZoneSubnet(db, zone);
+      return subnet ? [subnet] : [];
+    }),
   };
 }
 
@@ -1021,7 +1100,6 @@ async function buildFirewallChain(
         trustedSubnets: zones.trustedSubnets,
         controlPlaneSubnet: zones.controlPlaneSubnet,
         frontedSubnets: zones.frontedSubnets,
-        declaredZones: zones.declaredZones,
         // The recorded baseline (D12), from this firewall's own module config.
         // Absent means the box has never converged cleanly, so an interface
         // celilo cannot attribute refuses rather than being disabled.
@@ -1031,6 +1109,10 @@ async function buildFirewallChain(
       currentUpstream,
       logger,
       trustedSourceStore,
+      // LIVE, not a snapshot: a declaration written during this hook run —
+      // `wireguard` declaring its VPN subnet before creating `wg0` — must be
+      // visible to the converge that follows it in the same run.
+      { list: zones.declaredNetworks },
     );
 
     debugLog(`firewall chain: wired ${provider.moduleId} → ${hasExternal.moduleId}`);

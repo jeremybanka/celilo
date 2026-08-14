@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { createMockRunner } from '@celilo/capabilities';
 import type { HookLogger } from '@celilo/capabilities';
 import type { WireguardConfig } from '../celilo/types';
-import { wireguardHealthCheck } from './health-check';
+import { parseSystemConfigValue, wireguardHealthCheck } from './health-check';
 
 const PEER_A = 'AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=';
 const PEER_B = 'AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=';
@@ -225,5 +225,23 @@ describe('wireguard health_check — the network declaration (§9.4)', () => {
     expect(out.checks.find((c) => c.name === 'network_declared')?.message).toContain(
       '10.99.99.0/24',
     );
+  });
+});
+
+describe('parseSystemConfigValue', () => {
+  // The exact shape `celilo system config get` prints, copied from a real run.
+  const KEY = 'network.control-plane-vpn.subnet';
+
+  test('takes the value out of the assignment the CLI prints', () => {
+    expect(parseSystemConfigValue(KEY, `${KEY} = 10.255.255.0/24\n`)).toBe('10.255.255.0/24');
+  });
+
+  test('an unset key reads as null rather than as an empty declaration', () => {
+    expect(parseSystemConfigValue(KEY, '')).toBeNull();
+    expect(parseSystemConfigValue(KEY, '   \n')).toBeNull();
+  });
+
+  test('a bare value still parses, so the shape is not load-bearing', () => {
+    expect(parseSystemConfigValue(KEY, '10.255.255.0/24')).toBe('10.255.255.0/24');
   });
 });

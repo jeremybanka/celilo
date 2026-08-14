@@ -129,7 +129,19 @@ describe('interface classification on a firewall that owns the external edge', (
     expect(new Set(names).size).toBe(names.length);
 
     // And the interface that actually holds the public address is one of them.
-    expect(names).toContain(await ifaceHolding(net, externalWanIp()));
+    const wanIface = await ifaceHolding(net, externalWanIp());
+    expect(names).toContain(wanIface);
+
+    // The operator-facing surface says the same thing: that leg is the WAN
+    // edge, not something alien. Strip ANSI and clack's `│  ` gutter first.
+    const listed = await net.celilo('firewall interface list');
+    const lines = listed.stdout
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping ANSI is the point
+      .replace(/\x1b\[[0-9;]*m/g, '')
+      .split('\n')
+      .map((l) => l.replace(/^[\s│|]+/, ''));
+    expect(lines.some((l) => l.startsWith(wanIface) && l.includes('the WAN edge'))).toBe(true);
+    expect(lines.some((l) => l.includes('ALIEN'))).toBe(false);
   }, 60_000);
 
   test('owning the edge means translating out of it', async () => {
