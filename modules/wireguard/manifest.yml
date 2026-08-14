@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: wireguard
 name: WireGuard Admin VPN
-version: 0.2.1
+version: 0.3.0
 description: >-
   Owns the admin WireGuard tunnel — interface, listen port, peers, and client
   subnet become module config instead of hand-maintained state on the firewall.
@@ -24,6 +24,11 @@ requires:
 
 variables:
   owns:
+    - name: hostname
+      type: string
+      required: false
+      description: "Public FQDN for the tunnel endpoint (e.g. vpn.example.org). When set and a dns_registrar is available, celilo publishes and keeps this name current, so client configs survive a change of public address. Leave unset to use the literal address."
+      source: user
     - name: host_ip
       type: string
       required: true
