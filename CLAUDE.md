@@ -1213,13 +1213,26 @@ The global file covers consulting before implementing under-specified design,
 and the ✅ / `RDR` / "review my comments" inline-comment workflow. celilo's
 locations and template:
 
-- Feature designs: `apps/celilo/designs/FEATURE_NAME.md` — REQUIRED 100% of the
-  time when planning a feature, and written for user review before implementing
-- High-level architecture: `design/TECHNICAL_DESIGN_*.md` (root-level)
+**Design docs live in `openspec/`.** A design belongs to a change
+(`openspec/changes/<change>/design.md`, plus any supporting doc alongside it) or,
+once it is settled behaviour rather than a proposal, to a capability spec
+(`openspec/specs/<capability>/spec.md`).
+
+- Feature designs: `openspec/changes/<change>/` — REQUIRED 100% of the time when
+  planning a feature, and written for user review before implementing
 - Module guides: `reference/MODULE_DEVELOPMENT_GUIDE.md`
 
 Sections: Context / User's Vision / Design Decisions / Implementation Plan /
 Testing Strategy / Critical Files.
+
+**⚠️ NOT `apps/celilo/designs/` — that path is gitignored.** It is the retired
+location and it is a trap rather than merely stale: the docs already in it are
+TRACKED (git ignores nothing it already tracks), so the directory looks perfectly
+live. A NEW file written there is silently untracked — `git add -A` skips it,
+`git status` never mentions it, and the design doc an operator asked for is gone
+with the worktree. This instruction used to name that path as required, which is
+how the trap got sprung. Same for `design/TECHNICAL_DESIGN_*.md`: superseded by
+`openspec/specs/`.
 
 ## Issue Filing Protocol
 
