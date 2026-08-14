@@ -372,7 +372,7 @@ export interface NetworkHandle {
    *
    * @param opts.natIp - NAT IP for port-forwarded traffic (default 10.226.1.253)
    */
-  deployFirewall(opts?: { natIp?: string }): Promise<void>;
+  deployFirewall(opts?: { natIp?: string; check?: boolean }): Promise<ExecResult>;
 
   /**
    * Deploy the `greenwave` module against the ISP router (`fw-isp`) — the box
@@ -388,6 +388,27 @@ export interface NetworkHandle {
    *
    * Not needed under `direct-internet`, where fw-main owns the edge itself.
    */
+  /**
+   * Plug the named containers into a NEW network celilo has no subnet for, and
+   * return the address each was given.
+   *
+   * For interface-classification tests: the firewall gains a real interface
+   * with a real global address that matches no declared zone, and a peer on the
+   * same segment gives the isolation assertion a real signal to measure — can
+   * that segment still reach a service on the firewall — rather than a rule
+   * string in `iptables-save`.
+   *
+   * `subnet` must NOT be one of `ZONE_SUBNETS`; an attributable segment defeats
+   * the purpose.
+   */
+  attachAlienSegment(opts: {
+    subnet: string;
+    containers: string[];
+  }): Promise<Record<string, string>>;
+
+  /** Unplug and remove the segment `attachAlienSegment` created. */
+  detachAlienSegment(): Promise<void>;
+
   deployGreenwave(): Promise<void>;
 
   /** Tear down the entire network */
