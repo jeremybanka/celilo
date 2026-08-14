@@ -15,7 +15,7 @@
     },
     "apps/celilo": {
       "name": "@celilo/cli",
-      "version": "0.23.0",
+      "version": "0.24.0",
       "bin": {
         "celilo": "./bin/celilo",
       },
@@ -176,7 +176,7 @@
     },
     "packages/capabilities": {
       "name": "@celilo/capabilities",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "dependencies": {
         "drizzle-orm": "^0.40.1",
         "tldts": "^7.4.2",
@@ -188,7 +188,7 @@
     },
     "packages/core": {
       "name": "@celilo/core",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "dependencies": {
         "@celilo/cli-display": "^0.1.10",
         "zod": "^3.24.1",
@@ -196,7 +196,7 @@
     },
     "packages/e2e": {
       "name": "@celilo/e2e",
-      "version": "0.13.0",
+      "version": "0.13.1",
       "bin": {
         "cele2e": "./bin/cele2e",
         "cele2e-wait": "./bin/cele2e-wait",
@@ -206,9 +206,9 @@
         "celilo-e2e-infra": "./bin/e2e-infra",
       },
       "dependencies": {
-        "@celilo/capabilities": "^1.1.0",
+        "@celilo/capabilities": "^1.2.0",
         "@celilo/cli-display": "^0.2.0",
-        "@celilo/event-bus": "^0.4.0",
+        "@celilo/event-bus": "^0.5.0",
         "yaml": "^2.8.0",
         "zod": "^3.24.1",
       },
@@ -218,7 +218,7 @@
     },
     "packages/event-bus": {
       "name": "@celilo/event-bus",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "bin": {
         "event-bus": "./bin/event-bus",
       },
@@ -261,7 +261,7 @@
     },
     "packages/mcp-server": {
       "name": "@celilo/mcp-server",
-      "version": "0.1.3",
+      "version": "0.1.4",
       "bin": {
         "celilo-mcp": "./bin/celilo-mcp",
       },

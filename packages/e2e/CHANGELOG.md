@@ -1,5 +1,62 @@
 # @celilo/e2e
 
+## 0.13.1
+
+### Patch Changes
+
+- 963b1d5: e2e: derive the firewall's zone legs from the topology, not a hand-passed list
+
+  `deployFirewall({ zones })` let a test declare which zones the firewall serves
+  independently of the legs the topology actually gives it. Every caller passed a
+  subset, so `provided_networks` — which is what writes `network.<zone>.subnet` —
+  covered fewer zones than the firewall had interfaces on. Two legs therefore had
+  no declared subnet, and interface classification correctly refused to converge
+  over interfaces celilo could not attribute.
+
+  Both the declared zones and the provided networks now come from
+  `firewallZoneLegs(topology)`, so they cannot disagree. `opts.zones` is deleted
+  rather than defaulted (Rule 3.9).
+
+  Also adds a gate asserting that a module hook writing its own config through
+  `celilo module config set` writes a key its manifest declares.
+
+- 1a7cd16: e2e: a real undeclared network segment, for interface-classification tests
+
+  `attachAlienSegment` / `detachAlienSegment` create an actual docker network
+  celilo has no subnet for and plug real containers into it. Classification is
+  about what celilo finds on the box, so a dummy link or a stubbed interface table
+  would test the fixture rather than the feature — and a live peer on the far side
+  is what lets an isolation test assert by reachability instead of by grepping
+  `iptables-save`.
+
+  Both verify state rather than exit codes: `docker network connect` exits nonzero
+  on a container that already has a default route ("failed to set gateway") while
+  attaching the interface perfectly well, and `docker network inspect` lists no
+  containers either way. A half-completed attach really does leave an address
+  behind with no working wire — the exact state that would make a classification
+  test pass for the wrong reason — so the address is checked on the box, and a
+  lingering one is removed on detach.
+
+  `deployFirewall` also gains `check: false`, mirroring `celilo()`, so a test can
+  assert on what a refusal SAID rather than merely that it threw.
+
+- 4737764: e2e: stop baking `wireguard-tools` into the firewall image
+
+  The wireguard module is responsible for putting its own software on the host.
+  Pre-installing it meant the rig proved the tunnel worked on the one kind of host
+  that could never exercise that step, and the module's real behaviour — refuse
+  and tell the operator to install it by hand — was invisible for as long as the
+  suite had existed.
+
+  `wireguard-go` stays. A container cannot load a kernel module, so wg-quick needs
+  a userspace implementation to fall back to; that is the simulator standing in for
+  hardware it does not have, not a step celilo should be performing.
+
+- Updated dependencies [e95a08b]
+- Updated dependencies [d4e6434]
+  - @celilo/event-bus@0.5.0
+  - @celilo/capabilities@1.2.0
+
 ## 0.13.0
 
 ### Minor Changes
