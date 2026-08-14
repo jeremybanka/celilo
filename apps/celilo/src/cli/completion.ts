@@ -42,6 +42,7 @@ export async function getCompletions(words: string[], current: number): Promise<
       'alerts',
       'escalation-policy',
       'events',
+      'firewall',
       'help',
       'hook',
       'ipam',
@@ -403,6 +404,16 @@ export async function getCompletions(words: string[], current: number): Promise<
   }
 
   // Machine subcommands
+  if (command === 'firewall' && currentIndex === 1) {
+    // `interface` is the only group. `acknowledge` and `enforce` were deleted in
+    // the design amendments — there is no policy toggle to complete.
+    return filterSuggestions(['interface'], args[1] || '');
+  }
+
+  if (command === 'firewall' && args[1] === 'interface' && currentIndex === 2) {
+    return filterSuggestions(['list'], args[2] || '');
+  }
+
   if (command === 'machine' && currentIndex === 1) {
     const subcommands = ['add', 'list', 'status', 'remove', 'earmark', 'detect'];
     return filterSuggestions(subcommands, args[1] || '');

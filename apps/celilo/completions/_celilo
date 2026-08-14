@@ -61,6 +61,9 @@ _celilo() {
         service)
           _celilo_service
           ;;
+        firewall)
+          _celilo_firewall
+          ;;
         machine)
           _celilo_machine
           ;;
@@ -138,6 +141,7 @@ _celilo_commands() {
     'token:Manage contributor identity tokens (idp-issued per-user publish tokens)'
     'module:Manage modules (import, generate, configure)'
     'service:Manage container services (Proxmox, DigitalOcean)'
+    'firewall:Inspect a firewall'\''s interfaces'
     'machine:Manage existing machines (Raspberry Pi, VPS, bare metal)'
     'system:System configuration and initialization'
     'package:Create module packages (.netapp files)'
@@ -261,6 +265,14 @@ _celilo_events() {
             '--subscriber[Restrict to a subscriber by name]:subscriber:' \
             '--limit[Max rows to return]:limit:'
           ;;
+        list-failed)
+          _arguments \
+            '--subscriber[Restrict to a subscriber by name]:subscriber:' \
+            '--limit[Max rows to return]:limit:'
+          ;;
+        list-unanswered)
+          _arguments '--limit[Max rows to return]:limit:'
+          ;;
         drain)
           _arguments '--concurrency[Max parallel handlers]:concurrency:'
           ;;
@@ -319,6 +331,9 @@ _celilo_events() {
         uninstall-daemon)
           _arguments '--system[Target the system-scope unit]'
           ;;
+        restart-daemon)
+          _arguments '--system[Target the system-scope unit]'
+          ;;
         show-daemon)
           _arguments '--system[Target the system-scope unit]'
           ;;
@@ -334,6 +349,8 @@ _celilo_events_commands() {
     'list-subscribers:List persistent bus subscribers'
     'resync-subscriptions:Rebuild subscribers from deployed modules'\'' manifests (after a restore/migration)'
     'list-pending:List pending deliveries'
+    'list-failed:List failed/abandoned deliveries with a true total'
+    'list-unanswered:List interview questions nobody has answered yet'
     'drain:Process pending deliveries once and return'
     'run:Run the long-running dispatcher in the foreground'
     'emit:Emit an event (operator/test path; bypasses schema)'
@@ -345,6 +362,7 @@ _celilo_events_commands() {
     'respond:Answer config/secret/ensure prompts for a deploy running in another shell'
     'install-daemon:Write a systemd/launchd unit for the dispatcher'
     'uninstall-daemon:Remove the installed supervisor unit'
+    'restart-daemon:Restart the dispatcher through its supervisor, stopping any unsupervised one, and verify the new process reports the installed code version'
     'show-daemon:Print the currently installed unit file'
   )
   _describe 'command' commands
@@ -575,6 +593,22 @@ _celilo_module() {
             '--force[Skip confirmation for infrastructure destruction]' \
             '1:Module ID:_celilo_module_ids'
           ;;
+        pause)
+          _arguments \
+            '--cascade[Also pause every module that depends on it, consumers first]' \
+            '--stop-infra[Also stop the module'\''s container or service]' \
+            '--reason[Why the pause was taken, recorded on the module]:reason:' \
+            '--dry-run[Print the ordered plan and change nothing]' \
+            '--yes[Skip the cascade confirmation]' \
+            '1:Module ID:_celilo_module_ids'
+          ;;
+        unpause)
+          _arguments \
+            '--cascade[Also unpause everything that depends on it, providers first]' \
+            '--dry-run[Print the ordered plan and change nothing]' \
+            '--yes[Skip the cascade confirmation]' \
+            '1:Module ID:_celilo_module_ids'
+          ;;
         update)
           _arguments \
             '--skip-verify[Skip package signature verification]' \
@@ -582,6 +616,7 @@ _celilo_module() {
           ;;
         upgrade)
           _arguments \
+            '--poll[Run the CD poll regardless of positional args — required when wired as an event-bus handler (the dispatcher appends the event id)]' \
             '--registry[Registry URL (defaults to configured registry)]:registry:' \
             '1:Module ID (omit to poll all auto_upgrade modules):_celilo_module_ids'
           ;;
@@ -630,10 +665,22 @@ _celilo_module() {
             '--json[Output host discovery as stable JSON]' \
             '1:Module ID:_celilo_module_ids'
           ;;
+        operations)
+          _celilo_module_operations
+          ;;
         logs)
           _arguments \
             '--tail[Show last N lines]:tail:' \
             '--last[Show only the most recent deploy run]' \
+            '1:Module ID:_celilo_module_ids'
+          ;;
+        journal)
+          _arguments \
+            '--unit[systemd unit or glob (default\: <module-id>*)]:unit:' \
+            '--lines[Lines to return (default 100)]:lines:' \
+            '--since[Time window, e.g. '\''30 min ago'\'']:since:' \
+            '--grep[Only lines containing this fixed string]:grep:' \
+            '--json[Machine-readable JSON output]' \
             '1:Module ID:_celilo_module_ids'
           ;;
         health)
@@ -682,8 +729,10 @@ _celilo_module_commands() {
     'import:Import a module from the registry (bare name) or from a local path (./, /, ~, or *.netapp)'
     'list:List all installed modules'
     'remove:Remove a module and its data'
+    'pause:Take a module out of celilo'\''s control plane without uninstalling it (keeps running unless --stop-infra)'
+    'unpause:Return a paused module to service by redeploying it, rebinding it to the providers present now'
     'update:Update modules. No args = sweep registry (auto-apply non-breaking, prompt for breaking). With args = update from local path(s).'
-    'upgrade:Upgrade a module to its latest registry version\: update → backup (posture-gated) → deploy → verify. No id = the CD poll\: upgrade every auto_upgrade module with a newer version.'
+    'upgrade:Upgrade a module to its latest registry version\: update → backup (posture-gated) → deploy → verify. No id (or --poll) = the CD poll\: upgrade every auto_upgrade module with a newer version.'
     'verify:Verify module integrity (signature + checksums)'
     'audit:DEPRECATED — use `module verify` instead'
     'config:Get or set module configuration'
@@ -696,7 +745,9 @@ _celilo_module_commands() {
     'validate:Pre-flight check\: validate module is ready for deployment'
     'status:Show detailed module status'
     'where:Show which host(s) serve a module (host discovery)'
+    'operations:Show or release in-flight module operations (the backup/restore lock)'
     'logs:Show deploy logs for a module'
+    'journal:Read-only\: tail a deployed module'\''s runtime daemon journal on its host (no SSH)'
     'health:Run health checks on deployed modules'
     'run-hook:Run a module hook (e.g., retry on_install after fixing an issue)'
     'search:Search the module registry'
@@ -728,6 +779,11 @@ _celilo_module_config() {
             '1:Module ID:_celilo_module_ids' \
             '2:Config key:_celilo_config_keys'
           ;;
+        unset)
+          _arguments \
+            '1:Module ID:_celilo_module_ids' \
+            '2:Config key:_celilo_config_keys'
+          ;;
       esac
       ;;
   esac
@@ -737,6 +793,7 @@ _celilo_module_config_commands() {
   local commands=(
     'set:Set configuration value'
     'get:Get configuration value'
+    'unset:Remove an override so the key follows the module'\''s manifest again'
   )
   _describe 'command' commands
 }
@@ -770,6 +827,38 @@ _celilo_module_secret_commands() {
   local commands=(
     'set:Set encrypted secret'
     'list:List module secrets'
+  )
+  _describe 'command' commands
+}
+
+_celilo_module_operations() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '--all[With clear\: also release operations that still look alive]' \
+    '--abandoned[With list\: also show abandoned rows (hidden by default)]' \
+    '1: :_celilo_module_operations_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        list)
+          _arguments '--abandoned[Also show abandoned rows the hourly sweep will clear]'
+          ;;
+        clear)
+          _arguments '--all[Also release operations that still look alive]'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_celilo_module_operations_commands() {
+  local commands=(
+    'list:Show operations currently holding the lock'
+    'clear:Release abandoned operations so backups can run again'
   )
   _describe 'command' commands
 }
@@ -899,6 +988,58 @@ _celilo_service_config_commands() {
   _describe 'command' commands
 }
 
+_celilo_firewall() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_celilo_firewall_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        interface)
+          _celilo_firewall_interface
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_celilo_firewall_commands() {
+  local commands=(
+    'interface:Interface classification for a firewall'
+  )
+  _describe 'command' commands
+}
+
+_celilo_firewall_interface() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :_celilo_firewall_interface_commands' \
+    '*::arg:->args'
+
+  case $state in
+    args)
+      case $line[1] in
+        list)
+          _arguments '1:Firewall hostname (default\: every machine celilo calls a router):_files'
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_celilo_firewall_interface_commands() {
+  local commands=(
+    'list:Show how celilo classifies each interface (zone, external, or unaccounted for)'
+  )
+  _describe 'command' commands
+}
+
 _celilo_machine() {
   local curcontext="$curcontext" state line
   typeset -A opt_args
@@ -997,7 +1138,7 @@ _celilo_system() {
             '--json[Output a stable JSON schema instead of the human-readable summary]'
           ;;
         migrate)
-          # No additional arguments
+          _arguments '--status[Report applied count, latest applied migration and pending ones by name without applying anything]'
           ;;
         doctor)
           _arguments \
@@ -1538,11 +1679,16 @@ _celilo_monitor() {
         run)
           _arguments '1:Module id or built-in check name:_files'
           ;;
+        set-interval)
+          _arguments \
+            '1:Built-in check name:_files' \
+            '2:Cadence, e.g. 15m, 1h, daily:_files'
+          ;;
         enable)
-          _arguments '1:Module id or built-in check name:_files'
+          _arguments '1:Built-in check name:_files'
           ;;
         disable)
-          _arguments '1:Module id or built-in check name:_files'
+          _arguments '1:Built-in check name:_files'
           ;;
       esac
       ;;
@@ -1554,8 +1700,9 @@ _celilo_monitor_commands() {
     'list:List configured monitors'
     'add:Watch a module or built-in check'
     'run:Run a monitor now'
-    'enable:Enable a monitor'
-    'disable:Disable a monitor and resolve its alerts'
+    'set-interval:Change a built-in check'\''s cadence (a module'\''s comes from `module config set <m> health_check_interval`)'
+    'enable:Enable a built-in check monitor'
+    'disable:Disable a built-in check monitor and resolve its alerts'
   )
   _describe 'command' commands
 }
@@ -1591,7 +1738,7 @@ _celilo_alerts() {
           # No additional arguments
           ;;
         poll)
-          # No additional arguments
+          _arguments '--ask-after[Seconds a deploy question must go unanswered before it is sent to a phone (default 90). A responder attached to the deploy answers in seconds; this grace stops the two racing.]:ask-after:'
           ;;
       esac
       ;;
@@ -1638,6 +1785,12 @@ _celilo_storage() {
         set-default)
           _arguments '1:Storage ID:_celilo_storage_ids'
           ;;
+        set-path)
+          _arguments \
+            '--no-migrate[Change the path without moving existing archives]' \
+            '1:Storage ID:_celilo_storage_ids' \
+            '2:New storage directory path:_files'
+          ;;
       esac
       ;;
   esac
@@ -1650,6 +1803,7 @@ _celilo_storage_commands() {
     'remove:Remove a storage destination'
     'verify:Verify storage destination connectivity'
     'set-default:Set the default storage destination'
+    'set-path:Relocate a local storage destination to a new directory'
   )
   _describe 'command' commands
 }
@@ -1711,6 +1865,9 @@ _celilo_backup() {
             '--no-interactive[Non-interactive mode (for cron)]' \
             '1:Module ID (optional, backs up all if omitted):_celilo_module_ids'
           ;;
+        sweep)
+          # No additional arguments
+          ;;
         list)
           _arguments \
             '--limit[Number of backups to show]:limit:' \
@@ -1760,6 +1917,7 @@ _celilo_backup() {
 _celilo_backup_commands() {
   local commands=(
     'create:Create a backup'
+    'sweep:Back up every module whose declared schedule is due (run by the event bus on timer.tick.1h)'
     'list:List available backups'
     'restore:Restore from a backup'
     'delete:Delete a specific backup'
@@ -1885,6 +2043,10 @@ _celilo_config_keys() {
         fi
         config_keys+=("$key:$desc_text")
       done < <(echo "$manifest_json" | jq -r '.variables.owns[]? | "\(.name)|\(.description // "No description")|\(.required // false)"' 2>/dev/null)
+      # Celilo-managed keys apply to EVERY module regardless of its manifest
+      # (#515), so offer them even when the manifest declares none.
+      config_keys+=("auto_upgrade:Let the registry poll upgrade this module unattended (true|false)")
+      config_keys+=("upgrade_policy:Deploy posture floor for upgrades (by-semver|always-safe|always-fast)")
       if [[ ${#config_keys[@]} -gt 0 ]]; then
         _describe 'config key' config_keys
         return 0
@@ -1915,6 +2077,8 @@ _celilo_system_config_keys() {
     'network.internal.gateway:Internal gateway IP'
     'network.secure-mgmt.subnet:Control-plane subnet (celilo-mgr own network)'
     'network.secure-mgmt.gateway:Control-plane gateway IP'
+    'network.control-plane-vpn.subnet:Administrative VPN client subnet (WireGuard remote access)'
+    'firewall.trusted_subnets:Extra subnets that reach every managed zone (comma-separated CIDRs)'
     'dns.primary:Primary DNS server'
     'dns.fallback:Fallback DNS servers'
     'routing.internal_gateway:Internal gateway IP'
