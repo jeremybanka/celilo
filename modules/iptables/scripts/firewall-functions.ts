@@ -472,7 +472,20 @@ export function converge(
   // can only ever describe a state an operator brought about deliberately,
   // because onboarding refuses until nothing is alien. An attacker's interface
   // cannot be captured into it.
-  if (assessment?.clean && !config.interfaceBaseline) {
+  // Record only when the set has actually CHANGED.
+  //
+  // `config.interfaceBaseline` is a snapshot taken when the capability was
+  // built, so a second converge in the same hook run still sees the pre-write
+  // value. Guarding on "no baseline yet" therefore re-recorded on every
+  // converge — three identical writes in one deploy on a real box, which is
+  // noise that also hides whether the box was already signed off. Comparing the
+  // VALUE is idempotent regardless of how stale the snapshot is.
+  const recordedBaseline = [...(config.interfaceBaseline ?? [])].sort();
+  const baselineChanged =
+    assessment?.clean === true &&
+    (recordedBaseline.length !== assessment.interfaceNames.length ||
+      recordedBaseline.some((name, i) => name !== assessment.interfaceNames[i]));
+  if (baselineChanged && assessment) {
     recordBaseline?.(assessment.interfaceNames);
     log(
       `Recorded the interface baseline for ${config.firewallIp}: ${assessment.interfaceNames.join(', ')}. A NEW interface that matches no declaration will be isolated from now on.`,
@@ -551,25 +564,28 @@ export interface CreateFirewallDeps {
  *
  * escape-hatch: both reach celilo itself, and no capability models "persist my
  * own module config" or "emit an event". Shelling out to the CLI is the same
- * route `wireguard` takes for `system apply-config`. Failures are logged rather
- * than thrown: the ruleset is already applied and the interface already
- * isolated, so failing here would turn a completed action into a failed
- * converge without undoing anything.
+ * route `wireguard` takes for `system apply-config`.
+ *
+ * The two differ in how they treat failure, and deliberately so.
+ * `emitInterfaceDisabled` warns: the interface is already isolated in the
+ * rendered ruleset, so only the announcement is missing, and failing the
+ * converge would not un-isolate anything. `recordBaseline` THROWS: persisting
+ * the baseline is not bookkeeping about work already done, it IS the deliverable
+ * of a clean converge (D12). Without it every later converge sees an
+ * un-onboarded firewall and refuses instead of isolating, so the whole
+ * classification feature is inert. It was written as a warning first, and that
+ * hid a live defect for the entire implementation — `interface_baseline` was not
+ * a declared config key, every write failed, and every converge and every e2e
+ * test stayed green over a feature that never once armed.
  */
 export function realConvergeHooks(log: (m: string) => void): ConvergeHooks {
   return {
     recordBaseline(interfaceNames) {
-      try {
-        execFileSync(
-          'celilo',
-          ['module', 'config', 'set', 'iptables', 'interface_baseline', interfaceNames.join(',')],
-          { stdio: 'pipe' },
-        );
-      } catch (err) {
-        log(
-          `Warning: could not record the interface baseline (${err instanceof Error ? err.message : String(err)}). The next converge will treat this firewall as un-onboarded and refuse on any interface it cannot attribute.`,
-        );
-      }
+      execFileSync(
+        'celilo',
+        ['module', 'config', 'set', 'iptables', 'interface_baseline', interfaceNames.join(',')],
+        { stdio: 'pipe' },
+      );
     },
     emitInterfaceDisabled(event) {
       try {
@@ -598,6 +614,17 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
    * capability was built; a source registered since (the same hook run that
    * registers then converges) would otherwise not be rendered until next load.
    */
+  // `config.interfaceBaseline` is a snapshot from when the capability was built,
+  // so it never reflects a write made later in the same run. The guard in
+  // `converge` compares the VALUE rather than "is there a baseline yet", which
+  // makes the write idempotent from the next hook run onward — verified on the
+  // rig: with a baseline already recorded, a converging hook writes nothing.
+  // Within the ONE run that first records it, a second converge whose config
+  // was read before that write records the identical value again. That is a
+  // duplicate log line on initial onboarding only, and an in-process memo does
+  // NOT remove it (tried; the writes are not in one module scope).
+  const sessionHooks = realConvergeHooks(log);
+
   const convergeNow = (): void => {
     const registered = trustedSourceStore?.list(fwIp).map((s) => s.subnet) ?? [];
     converge(
@@ -605,7 +632,7 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
       { ...config, trustedSubnets: [...(config.trustedSubnets ?? []), ...registered] },
       store.list(fwIp),
       log,
-      deps.hooks ?? realConvergeHooks(log),
+      deps.hooks ?? sessionHooks,
     );
   };
 

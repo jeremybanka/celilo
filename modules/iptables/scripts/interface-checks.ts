@@ -245,16 +245,33 @@ export function assessInterfaces(input: InterfaceCheckInput): InterfaceAssessmen
   // baseline stays up even if a declaration change would now make it alien:
   // the baseline is what "known good" means, and a config edit is not evidence
   // that a physical leg became hostile.
+  // DEDUPE BY INTERFACE NAME. `ip -o addr show scope global` prints one line per
+  // ADDRESS, and a firewall leg routinely holds several: on a real box eth2 came
+  // back three times, carrying its own address plus the natIp and a dedicated
+  // service ingress that `ensureIpAssigned` had added. A baseline recorded from
+  // the raw list read `eth3, eth0, eth1, eth2, eth2, eth2`, and an interface
+  // with two unattributable addresses would have been reported for disabling
+  // twice.
   const baseline = new Set(input.baseline ?? []);
-  const toDisable = hasBaseline
-    ? alien.filter((c) => !baseline.has(c.name)).map((c) => ({ name: c.name, ip: c.ip }))
-    : [];
+  const byName = new Map<string, { name: string; ip: string }>();
+  if (hasBaseline) {
+    for (const c of alien) {
+      if (!baseline.has(c.name) && !byName.has(c.name)) {
+        byName.set(c.name, { name: c.name, ip: c.ip });
+      }
+    }
+  }
+  const toDisable = [...byName.values()];
 
   return {
     findings,
     toDisable,
     clean: findings.length === 0 && alien.length === 0,
-    interfaceNames: interfaces.map((i) => i.name),
+    // SORTED, so the recorded value is stable. `ip -o addr show` does not
+    // guarantee an order — two runs on the same box returned
+    // `eth3, eth0, eth1, eth2` and `eth1, eth2, eth3, eth0` — so an unsorted
+    // list would compare as "changed" every converge and be rewritten forever.
+    interfaceNames: [...new Set(interfaces.map((i) => i.name))].sort(),
   };
 }
 

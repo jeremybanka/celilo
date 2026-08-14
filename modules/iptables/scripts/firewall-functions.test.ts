@@ -144,7 +144,12 @@ function convergedRuleset(calls: { cmd: string; input?: string }[]): string {
 describe('firewall converge — exposeService (direct external)', () => {
   test('rejects when no external interface exists and no upstream is wired', async () => {
     const { run } = fwMock(ipAddrShowNoExternal);
-    const fw = createFirewallWithDeps({ run, config: baseConfig, store: memStore() });
+    const fw = createFirewallWithDeps({
+      hooks: {},
+      run,
+      config: baseConfig,
+      store: memStore(),
+    });
     await expect(
       fw.exposeService({ internalIp: '10.0.10.10', ports: [80], description: 'test' }),
     ).rejects.toThrow(/has no external interface/);
@@ -153,7 +158,12 @@ describe('firewall converge — exposeService (direct external)', () => {
   test('registers the forward and converges the rendered ruleset via iptables-restore', async () => {
     const { run, calls } = fwMock();
     const store = memStore();
-    const fw = createFirewallWithDeps({ run, config: baseConfig, store });
+    const fw = createFirewallWithDeps({
+      hooks: {},
+      run,
+      config: baseConfig,
+      store,
+    });
 
     const result = await fw.exposeService({
       internalIp: '10.0.10.10',
@@ -208,7 +218,13 @@ describe('firewall converge — upstream delegation', () => {
         return { externalIp: '203.0.113.99', natIp: '192.168.0.253' };
       },
     };
-    const fw = createFirewallWithDeps({ run, config, store, upstreamFirewall });
+    const fw = createFirewallWithDeps({
+      hooks: {},
+      run,
+      config,
+      store,
+      upstreamFirewall,
+    });
 
     const result = await fw.exposeService({
       internalIp: '10.0.20.42',
@@ -250,7 +266,12 @@ describe('firewall converge — unexposeService', () => {
       description: 'b',
     });
     const { run, calls } = fwMock();
-    const fw = createFirewallWithDeps({ run, config: baseConfig, store });
+    const fw = createFirewallWithDeps({
+      hooks: {},
+      run,
+      config: baseConfig,
+      store,
+    });
 
     await fw.unexposeService({ internalIp: '10.0.10.10', ports: [80] });
 
@@ -271,7 +292,12 @@ describe('firewall converge — listExposedServices + dry run', () => {
       description: 'caddy',
     });
     const { run } = fwMock();
-    const fw = createFirewallWithDeps({ run, config: baseConfig, store });
+    const fw = createFirewallWithDeps({
+      hooks: {},
+      run,
+      config: baseConfig,
+      store,
+    });
     const services = await fw.listExposedServices();
     expect(services).toHaveLength(1);
     expect(services[0]).toMatchObject({

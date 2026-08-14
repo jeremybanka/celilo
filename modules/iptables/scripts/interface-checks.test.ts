@@ -379,3 +379,43 @@ describe('D11 — the default route must leave through internal or external', ()
     expect(codes(a.findings)).not.toContain('default-route-off-edge');
   });
 });
+
+/**
+ * Regressions from the first run against a REAL firewall.
+ *
+ * Both of these were invisible to every unit test before them, because the
+ * fixtures gave each interface exactly one address. A real leg does not: eth2
+ * came back three times, holding its own address plus the natIp and a service
+ * ingress that `ensureIpAssigned` had added.
+ */
+describe('an interface with several addresses is still ONE interface', () => {
+  const multiAddressed = [
+    '1: eth0  inet 192.168.0.254/24 scope global eth0',
+    '2: eth1  inet 10.0.10.1/24 scope global eth1',
+    '3: eth1  inet 10.0.10.253/24 scope global eth1', // the natIp
+    '4: eth1  inet 10.0.10.9/24 scope global eth1', // a dedicated ingress
+  ].join('\n');
+
+  test('the baseline records each name once', () => {
+    // Recorded raw, this read `eth0, eth1, eth1, eth1`.
+    const a = assessInterfaces({
+      interfaceTable: multiAddressed,
+      declaredZones: DECLARED,
+      baseline: null,
+    });
+    expect(a.interfaceNames).toEqual(['eth0', 'eth1']);
+  });
+
+  test('an interface with two unattributable addresses is disabled once', () => {
+    const a = assessInterfaces({
+      interfaceTable: [
+        '1: eth0  inet 192.168.0.254/24 scope global eth0',
+        '2: wg0   inet 10.255.255.1/24 scope global wg0',
+        '3: wg0   inet 10.255.255.2/24 scope global wg0',
+      ].join('\n'),
+      declaredZones: DECLARED,
+      baseline: ['eth0'],
+    });
+    expect(a.toDisable).toEqual([{ name: 'wg0', ip: '10.255.255.1' }]);
+  });
+});
