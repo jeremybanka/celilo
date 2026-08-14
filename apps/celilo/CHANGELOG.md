@@ -1,5 +1,207 @@
 # @celilo/cli
 
+## 0.24.0
+
+### Minor Changes
+
+- ff979d6: `celilo audit` reports firewall interface classification: every interface celilo
+  cannot attribute, by name and address, plus the blocking conditions a converge
+  refuses on — a carrier-grade NAT leg, an ambiguous external edge, and a default
+  route leaving through neither the internal nor the external leg.
+- 1c1be3b: Add `celilo firewall interface list [<hostname>]` — how celilo classifies each
+  interface on a firewall (zone, external, or unaccounted for), and what the next
+  converge will do about anything it cannot attribute. Read-only: it classifies
+  from recorded state and never touches the box, so it is safe to run against a
+  firewall whose converge is refusing.
+- 609bc24: `detectZoneFromIp` returns `'unknown'` instead of claiming `'external'` when no
+  declared subnet contains an address. `machine add` resolves that honestly: a
+  publicly routable address becomes `external`, and a private address in no
+  declared subnet fails asking for `--zone` rather than being labelled as facing
+  the internet. Its per-interface listing now says "unaccounted for" instead of
+  `(external)`.
+- 234ffec: Per-module backup cadence is now the operator's to set. `celilo module config set
+<module> backup_schedule <cadence>` overrides whatever the module's manifest suggests,
+  `celilo module config unset <module> backup_schedule` returns it to following the
+  manifest, and `celilo module status` shows both the value in effect and where it came
+  from. A cadence is a named period (`hourly`, `daily`, `weekly`, `monthly`), a duration
+  (`6h`, `90m`, `3d`), or `manual` to opt out; anything finer than the hourly backup sweep
+  is refused rather than accepted and silently never served. Both commands are reachable
+  over MCP with no new tools.
+
+  Resolution happens at read time, so a corrected manifest now reaches every install that
+  has not overridden it.
+
+  **Behaviour change — backup staleness alerts shift.** The threshold table is replaced by
+  `cadence + max(1h, cadence × 0.1)`, because a table cannot answer for a custom duration.
+  On modules nobody has overridden: `hourly` unchanged at 2h, `daily` 25h → 26.4h (later),
+  `weekly` 8d → 7.7d (**earlier** — the only direction that can page sooner, by ~7h), and
+  `monthly` 32d → 33d (later).
+
+  Two fixes ride along. A module whose cadence is `manual` no longer raises a
+  `backup_missing` finding forever — the only remediation offered was the very thing the
+  operator declined. And the run path and the alert path now measure backup age from the
+  same column (`backups.completedAt`); the run path measured from `startedAt`, so the two
+  disagreed by however long the backup itself took.
+
+- d52ff85: A module's health-check cadence is now operator-settable and resolved at read time:
+  `celilo module config set <module> health_check_interval <cadence>`, `manual` to stop
+  watching it, `module config unset` to follow the manifest again. `celilo module status`
+  shows the effective cadence and its source.
+
+  This closes a failure that was silent in both directions. The cadence used to be seeded
+  onto the `monitors` row at first deploy and never reconsulted, so an author who corrected
+  a bad interval never reached an existing install — and since nothing ever wrote
+  `monitors.intervalMinutes` after that insert, an operator's only way to re-cadence a
+  module was raw SQL against `celilo.db`.
+
+  `monitors.intervalMinutes` and `monitors.enabled` are now meaningful for `builtin_check`
+  rows only. New `celilo monitor set-interval <check> <cadence>` re-cadences a built-in
+  check in place, keeping its alert history. `monitor set-interval`, `monitor enable` and
+  `monitor disable` refuse a module target and name the per-module command instead.
+
+  **A module whose effective cadence is `manual` raises no health-coverage finding.** The
+  check exists to catch blindness nobody chose; an opt-out is a recorded decision, and a
+  finding asking for the action the operator just declined can never be cleared.
+
+  `celilo system migrate` — which the `.deb` postinst runs on every apt upgrade — carries
+  existing monitor rows into `module_configs`: a cadence that diverges from its manifest is
+  written as an override, and a disabled monitor becomes `manual`. Without that step this
+  upgrade would silently revert every operator's cadence and resume watching modules they
+  had stopped watching. It is idempotent and writes only where no override exists.
+
+- 1c2a59e: Backup retention is now the operator's to set, per dimension:
+  `celilo module config set <module> backup_retention_count <n>` and
+  `backup_retention_max_age_days <n>`, each overriding whatever the module's manifest
+  suggests and each removable with `module config unset`. `celilo module status` shows
+  both dimensions with their source.
+
+  An unset dimension is **unbounded**, never a default bound. `backup.retention` is an
+  optional manifest block, so a module that omits it prunes nothing today — its inner
+  `count: 7` / `max_age_days: 30` defaults never apply. Had setting one dimension let the
+  other fall back to those defaults, an operator asking to keep 3 copies would have
+  silently armed a 30-day deletion on a module that had been keeping everything.
+
+  The four sites that read `manifest.backup.retention` directly — the backup sweep,
+  `backup create`, and `backup prune` twice — now resolve through one accessor. That
+  duplication is the same shape that let the schedule readers drift apart.
+
+- d4e6434: Add a `timer.tick.1m` interval and a `reassert_dhcp_dns` hook, so a dns_internal
+  provider can hold the DHCP-advertised resolver against a router that regenerates it.
+
+  An Axon Q1000K recomputes `Device.DHCPv4.Server.Pool.1.DNSServers` from its own
+  upstream resolver list roughly every 15 minutes, and again on any config commit,
+  replacing the resolver technitium set with `<router-ip>,<ISP resolver>`. The
+  original write succeeds and reads back correct, so nothing on the celilo side
+  noticed: only clients renewing a lease later were handed the wrong resolver, and
+  which clients those were came down to timing. Measured on the live fleet in
+  celilo#739.
+
+  `TIMER_INTERVALS` gains `1m`. Ticks are only emitted for intervals with a
+  matching subscriber, so this is inert until something opts in, and the
+  dispatcher's 1s poll is well inside the resolution it needs. One minute rather
+  than the existing 5m or 15m because the tick interval IS the worst-case window
+  in which a renewing client can pick up a bad resolver and keep it for a full
+  lease.
+
+  `reassert_dhcp_dns` joins the hook contract registry, the Zod manifest schema
+  and the exported JSON Schema. It takes no framework-injected inputs: the hook
+  derives the address it wants from its own config and reads the device before
+  writing, so an undrifted minute costs one query and no mutation. That restraint
+  is load-bearing rather than merely polite, because on this hardware a config
+  commit is itself a recompute trigger, so an unconditional writer would provoke
+  the drift it exists to repair.
+
+### Patch Changes
+
+- d509cac: fix: classify interfaces against every declared network, not just the six zones
+
+  The classifier was fed `network.<zone>.subnet` for each entry of `NETWORK_ZONES`.
+  celilo also declares networks that are not placement zones — `wireguard`'s
+  `on_install` writes `network.control-plane-vpn.subnet` — so that declaration was
+  invisible and `wg0` could not be attributed. The converge refused on it, and on a
+  firewall that already had a baseline it would have gone further and ISOLATED the
+  interface: celilo shutting down the admin VPN, which for a remote operator is the
+  way back in.
+
+  Two separate faults had to be fixed for the design's stated behaviour ("the
+  firewall classifies `wg0` by the same subnet containment it uses for every other
+  leg") to actually happen:
+
+  - The source is now the config itself — every `network.*.subnet` row — so a
+    hardcoded list cannot fall behind the networks celilo declares.
+  - It is read LIVE at converge time rather than snapshotted when the capability is
+    built. `wireguard` declares the subnet and brings `wg0` up inside ONE hook run,
+    deliberately and in that order, and a snapshot taken before any hook ran cannot
+    contain a declaration written during it. Injected the same way, and for the same
+    reason, as the trusted-source store.
+
+  `celilo firewall interface list` had its own copy of the zones-only walk, and
+  would have reported `wg0` as ALIEN — "this will be isolated" — about an interface
+  the converge leaves alone. It now uses the same reader, so the report and the
+  converge cannot disagree.
+
+  Also fixes `wireguard`'s `network_declared` health check, which compared the whole
+  `key = value` line printed by `celilo system config get` against a bare subnet and
+  so could only ever fail. It had never passed against the real CLI; every unit test
+  injected a stub returning the bare value.
+
+- 963b1d5: e2e: derive the firewall's zone legs from the topology, not a hand-passed list
+
+  `deployFirewall({ zones })` let a test declare which zones the firewall serves
+  independently of the legs the topology actually gives it. Every caller passed a
+  subset, so `provided_networks` — which is what writes `network.<zone>.subnet` —
+  covered fewer zones than the firewall had interfaces on. Two legs therefore had
+  no declared subnet, and interface classification correctly refused to converge
+  over interfaces celilo could not attribute.
+
+  Both the declared zones and the provided networks now come from
+  `firewallZoneLegs(topology)`, so they cannot disagree. `opts.zones` is deleted
+  rather than defaulted (Rule 3.9).
+
+  Also adds a gate asserting that a module hook writing its own config through
+  `celilo module config set` writes a key its manifest declares.
+
+- e2fa220: Record axon's DHCP behaviour in the module inventory: the Q1000K's pool-value
+  regeneration and the two mechanisms that hold against it, plus the new optional
+  `dhcp_pool_start`/`dhcp_pool_end` bounds and why they matter — celilo's IPAM
+  allocates on the same subnet the router leases from and has no knowledge the
+  DHCP pool exists, so nothing otherwise stops the router handing out an address
+  celilo already assigned.
+
+  Docs only; `CELILO_CORE_MODULES.md` ships inside the `@celilo/cli` tarball.
+
+- e95a08b: Bound the memory a backup upload needs, so large modules can be backed up at all
+
+  The S3 storage provider read the whole encrypted artifact into one Buffer before
+  handing it to PutObject. That was fine when this provider only carried system
+  envelopes of a few MB, and it stopped being fine when module backups started
+  using it: forgejo's envelope reached 1.87 GB, and on a 3784 MB management server
+  the OOM killer took it every hour for a day while the `on_backup` hook itself
+  reported success. Uploads now go through multipart, so peak resident bytes is
+  16 MB per part times a queue depth of 4 — 64 MB measured, constant, whatever the
+  artifact weighs.
+
+  Three things that let that run for a day unnoticed are fixed with it:
+
+  - A handler killed by a signal was reported as `handler exited with code 137`.
+    It now says it was killed by SIGKILL and that the OOM killer is the usual
+    sender, which is the difference between a day of diagnosis and a minute of it.
+  - Due-ness was measured only from the last SUCCESSFUL backup, so a module that
+    could not succeed was due at every hourly tick forever — a _daily_ module was
+    retried 24 times a day. After three consecutive failures the interval is now
+    measured from the last attempt instead. Staleness alerting is unaffected: it
+    still measures from the last success, so backing off does not go quiet.
+  - `celilo backup list` showed a tidy column of `✗ 0 B` rows that reads as a
+    working hourly cadence. It now states, per module, when that module's data was
+    last actually captured, and how many attempts have failed since.
+
+- Updated dependencies [1c1be3b]
+- Updated dependencies [e95a08b]
+- Updated dependencies [d4e6434]
+  - @celilo/core@0.8.0
+  - @celilo/event-bus@0.5.0
+  - @celilo/capabilities@1.2.0
+
 ## 0.23.0
 
 ### Minor Changes
