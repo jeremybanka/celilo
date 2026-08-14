@@ -48,6 +48,7 @@ import {
   handleEventsTail,
   handleEventsUninstallDaemon,
 } from './commands/events';
+import { handleFirewallInterfaceList } from './commands/firewall-interface-list';
 import { handleHookRun } from './commands/hook-run';
 import {
   handleIpamIpListReservations,
@@ -208,6 +209,7 @@ Commands:
   storage                  Manage backup storage destinations
   backup                   Create and manage backups
   restore                  Restore a celilo-mgmt backup from a local file (fresh-bootstrap path)
+  firewall                 Inspect a firewall's interfaces (classification, on demand)
   machine                  Manage machine pool (bring-your-own-hardware)
   system                   Manage system configuration
   apt-upgrade              Upgrade the deb-installed celilo packages + apply migrations
@@ -924,6 +926,28 @@ Related Commands:
 /**
  * Display machine command help
  */
+function displayFirewallHelp(): CommandResult {
+  console.log(`
+celilo firewall — inspect a firewall's interfaces
+
+Usage:
+  celilo firewall interface list [<hostname>]
+
+  Shows how celilo classifies every interface on a firewall: the zone it
+  matched, the external edge, or ALIEN when nothing accounts for it.
+
+  Read-only. It reads the recorded interface table and the declared zone
+  subnets and classifies in memory — it never touches the box, so it is safe
+  to run against a firewall whose converge is currently refusing.
+
+  With no hostname, every machine celilo classifies as a router is shown.
+
+  An interface celilo cannot attribute is resolved by DECLARING it:
+    celilo system config set network.<zone>.subnet <cidr>
+`);
+  return { success: true, message: 'firewall help' };
+}
+
 function displayMachineHelp(): CommandResult {
   const helpText = `
 Celilo - Machine Pool Management
@@ -2057,6 +2081,29 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
     return {
       success: false,
       error: `Unknown api subcommand: ${parsed.subcommand}\n\nRun "celilo api --help" for usage`,
+    };
+  }
+
+  if (parsed.command === 'firewall') {
+    if (parsed.flags.help || parsed.flags.h || !parsed.subcommand) {
+      return displayFirewallHelp();
+    }
+    if (parsed.subcommand === 'interface') {
+      // `interface` is a group, not a leaf: `list` is its only verb today.
+      // `acknowledge` and `enforce` were both deleted in the design amendments —
+      // there is no policy toggle and no per-interface escape hatch.
+      const verb = parsed.args[0];
+      if (!verb || verb === 'list') {
+        return handleFirewallInterfaceList(parsed.args.slice(1), parsed.flags);
+      }
+      return {
+        success: false,
+        error: `Unknown firewall interface subcommand: ${verb}\n\nRun "celilo firewall --help" for usage`,
+      };
+    }
+    return {
+      success: false,
+      error: `Unknown firewall subcommand: ${parsed.subcommand}\n\nRun "celilo firewall --help" for usage`,
     };
   }
 

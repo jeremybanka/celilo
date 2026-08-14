@@ -1095,6 +1095,29 @@ export const COMMANDS: CommandDef[] = [
     ],
   },
   {
+    name: 'firewall',
+    description: "Inspect a firewall's interfaces",
+    subcommands: [
+      {
+        name: 'interface',
+        description: 'Interface classification for a firewall',
+        subcommands: [
+          {
+            name: 'list',
+            description:
+              'Show how celilo classifies each interface (zone, external, or unaccounted for)',
+            args: [
+              {
+                name: 'hostname',
+                description: 'Firewall hostname (default: every machine celilo calls a router)',
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
     name: 'machine',
     description: 'Manage existing machines (Raspberry Pi, VPS, bare metal)',
     subcommands: [
