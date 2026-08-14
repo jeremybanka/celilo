@@ -108,6 +108,29 @@ describe('Module Status and Remove Commands', () => {
       );
     });
 
+    test('retention with no policy from either source says every backup is kept', async () => {
+      await cli.run(`module import ${backupModulePath}`);
+
+      const statusResult = await cli.run(`module status ${backupModuleId}`);
+      expect(policyLine(statusResult.stdout, 'backup retention')).toBe(
+        'backup retention: none — every backup is kept',
+      );
+    });
+
+    test('setting one retention dimension leaves the other unbounded', async () => {
+      // The data-loss trap: this module's manifest declares no retention, so
+      // arming a copy count must not also arm an age bound nobody asked for.
+      await cli.run(`module import ${backupModulePath}`);
+      (
+        await cli.run(`module config set ${backupModuleId} backup_retention_count 3`)
+      ).expectSuccess();
+
+      const statusResult = await cli.run(`module status ${backupModuleId}`);
+      const line = policyLine(statusResult.stdout, 'backup retention');
+      expect(line).toContain('3 copies (operator override');
+      expect(line).toContain('unbounded days');
+    });
+
     test('a module with no on_backup hook says so rather than promising a cadence', async () => {
       await cli.run(`module import ${modulePath}`);
 

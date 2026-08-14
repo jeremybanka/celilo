@@ -7,6 +7,12 @@ import { getDb } from '../../db/client';
 import { capabilities, moduleConfigs, modules, secrets } from '../../db/schema';
 import type { ModuleManifest } from '../../manifest/schema';
 import {
+  BACKUP_RETENTION_COUNT_CONFIG_KEY,
+  BACKUP_RETENTION_MAX_AGE_DAYS_CONFIG_KEY,
+  effectiveBackupRetention,
+  prunesNothing,
+} from '../../services/backup-retention';
+import {
   BACKUP_SCHEDULE_CONFIG_KEY,
   effectiveBackupSchedule,
 } from '../../services/backup-schedule';
@@ -45,11 +51,53 @@ export function formatCadencePolicy(input: {
     } else {
       lines.push(`  backup cadence: ${effective} (celilo default; nothing declared or set)`);
     }
+    lines.push(`  backup retention: ${describeRetention(manifest, configs)}`);
   } else {
     lines.push('  backup cadence: not backed up (module declares no on_backup hook)');
   }
 
   return lines.join('\n');
+}
+
+/**
+ * Retention in one line, per dimension, saying "unbounded" rather than a number
+ * wherever nothing bounds it. An operator reading a bound they never set would
+ * reasonably assume backups are being deleted — and the reverse assumption,
+ * that something is pruning when nothing is, is how a disk fills.
+ */
+function describeRetention(manifest: ModuleManifest, configs: Record<string, unknown>): string {
+  const policy = effectiveBackupRetention(manifest, configs);
+  if (prunesNothing(policy)) return 'none — every backup is kept';
+
+  const declared = manifest.backup?.retention;
+  const dimension = (
+    effective: number,
+    override: string | undefined,
+    suggested: number | undefined,
+    unit: string,
+  ): string => {
+    if (effective === Number.POSITIVE_INFINITY) return `unbounded ${unit}`;
+    const source =
+      override !== undefined
+        ? `operator override; manifest suggests ${suggested ?? 'nothing'}`
+        : 'from the manifest';
+    return `${effective} ${unit} (${source})`;
+  };
+
+  return [
+    dimension(
+      policy.count,
+      configOverride(configs, BACKUP_RETENTION_COUNT_CONFIG_KEY),
+      declared?.count,
+      'copies',
+    ),
+    dimension(
+      policy.maxAgeDays,
+      configOverride(configs, BACKUP_RETENTION_MAX_AGE_DAYS_CONFIG_KEY),
+      declared?.max_age_days,
+      'days',
+    ),
+  ].join(', ');
 }
 
 /**

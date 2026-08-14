@@ -8,7 +8,12 @@ import { getDb } from '../../db/client';
 import { modules } from '../../db/schema';
 import type { ModuleManifest } from '../../manifest/schema';
 import { findBackupEligibleModules } from '../../services/backup-create';
-import { pruneBackupsForModule } from '../../services/backup-retention';
+import {
+  effectiveBackupRetention,
+  pruneBackupsForModule,
+  prunesNothing,
+} from '../../services/backup-retention';
+import { loadModuleConfigs } from '../../services/module-config';
 import { celiloIntro, celiloOutro } from '../prompts';
 import type { CommandResult } from '../types';
 
@@ -37,17 +42,16 @@ export async function handleBackupPrune(
       }
 
       const manifest = mod.manifestData as unknown as ModuleManifest;
-      const retention = manifest.backup?.retention;
-      if (!retention) {
-        console.log(`Module '${specificModule}' has no retention policy defined.`);
+      const policy = effectiveBackupRetention(manifest, loadModuleConfigs(db, specificModule));
+      if (prunesNothing(policy)) {
+        console.log(
+          `Module '${specificModule}' has no retention policy — every backup is kept.\n` +
+            `Set one with: celilo module config set ${specificModule} backup_retention_count <n>`,
+        );
         return { success: true, message: 'No retention policy' };
       }
 
-      const result = await pruneBackupsForModule(
-        specificModule,
-        { count: retention.count, maxAgeDays: retention.max_age_days },
-        dryRun,
-      );
+      const result = await pruneBackupsForModule(specificModule, policy, dryRun);
 
       if (result.deleted > 0) {
         const verb = dryRun ? 'Would delete' : 'Deleted';
@@ -63,15 +67,11 @@ export async function handleBackupPrune(
       // Prune all modules with retention policies
       const eligible = findBackupEligibleModules();
 
-      for (const { module: mod, manifest } of eligible) {
-        const retention = manifest.backup?.retention;
-        if (!retention) continue;
+      for (const { module: mod, manifest, configs } of eligible) {
+        const policy = effectiveBackupRetention(manifest, configs);
+        if (prunesNothing(policy)) continue;
 
-        const result = await pruneBackupsForModule(
-          mod.id,
-          { count: retention.count, maxAgeDays: retention.max_age_days },
-          dryRun,
-        );
+        const result = await pruneBackupsForModule(mod.id, policy, dryRun);
 
         if (result.deleted > 0) {
           const verb = dryRun ? 'Would delete' : 'Deleted';

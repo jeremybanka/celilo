@@ -7,6 +7,10 @@ import { z } from 'zod';
 import { getDb } from '../../db/client';
 import { modules } from '../../db/schema';
 import { HEALTH_CHECK_INTERVAL_CONFIG_KEY } from '../../services/alerting/monitors';
+import {
+  BACKUP_RETENTION_COUNT_CONFIG_KEY,
+  BACKUP_RETENTION_MAX_AGE_DAYS_CONFIG_KEY,
+} from '../../services/backup-retention';
 import { BACKUP_SCHEDULE_CONFIG_KEY } from '../../services/backup-schedule';
 import {
   BACKUP_CADENCE_FLOOR_MINUTES,
@@ -66,9 +70,28 @@ const REFUSED_NOT_COERCED_UPGRADE =
 const REFUSED_NOT_COERCED_CADENCE =
   'Rejected rather than coerced: an unrecognized cadence falls back to the manifest\'s suggestion, so a typo would leave the module on the cadence you meant to change — visibly "set", and doing nothing.';
 
+const REFUSED_NOT_COERCED_RETENTION =
+  'Rejected rather than coerced: an unrecognized retention value falls back to the manifest, so a typo would leave the module keeping a different number of backups than you asked for — and the direction that goes wrong deletes data.';
+
 /** An enum whose rejection message reads as an operator instruction, not a type error. */
 function oneOf(values: readonly [string, ...string[]]): z.ZodTypeAny {
   return z.enum(values, { errorMap: () => ({ message: `Allowed: ${values.join(', ')}` }) });
+}
+
+/**
+ * A whole number of things, at least one. Zero is refused rather than read as
+ * "keep nothing": a retention of 0 would delete every backup the module has.
+ */
+function positiveInteger(what: string): z.ZodTypeAny {
+  return z.string().superRefine((value, ctx) => {
+    const parsed = Number(value);
+    if (!Number.isInteger(parsed) || parsed < 1) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Allowed: a whole number of ${what}, 1 or greater. Unset the key to keep everything.`,
+      });
+    }
+  });
 }
 
 export const FRAMEWORK_CONFIG_KEYS: Record<string, FrameworkConfigKey> = {
@@ -84,6 +107,14 @@ export const FRAMEWORK_CONFIG_KEYS: Record<string, FrameworkConfigKey> = {
   [HEALTH_CHECK_INTERVAL_CONFIG_KEY]: {
     schema: cadenceSchema({ floorMinutes: MONITOR_INTERVAL_FLOOR_MINUTES }),
     why: REFUSED_NOT_COERCED_CADENCE,
+  },
+  [BACKUP_RETENTION_COUNT_CONFIG_KEY]: {
+    schema: positiveInteger('copies to keep'),
+    why: REFUSED_NOT_COERCED_RETENTION,
+  },
+  [BACKUP_RETENTION_MAX_AGE_DAYS_CONFIG_KEY]: {
+    schema: positiveInteger('days to keep a backup'),
+    why: REFUSED_NOT_COERCED_RETENTION,
   },
 };
 
