@@ -155,6 +155,32 @@ export async function resolveFirewallNatIp(db: DbClient): Promise<string | undef
 }
 
 /**
+ * The addresses of every machine a `firewall` capability provider manages.
+ *
+ * This is the authoritative answer to "which machines are firewalls", and it has
+ * to be: a machine's stored `role` is decided by `machine add`, from the zones
+ * declared AT THAT MOMENT. The normal order is `machine add` and THEN deploy
+ * iptables, whose `on_install` writes the zone subnets — so the firewall is
+ * recorded as a plain host and stays that way. A firewall provider naming an IP
+ * is a statement, not an inference from a snapshot.
+ */
+export async function listFirewallIps(db: DbClient): Promise<string[]> {
+  const providers = db
+    .select()
+    .from(capabilities)
+    .where(eq(capabilities.capabilityName, 'firewall'))
+    .all();
+  const ips: string[] = [];
+  for (const provider of providers) {
+    const config = await loadModuleConfig(provider.moduleId, db);
+    if (typeof config.firewall_ip === 'string' && config.firewall_ip) {
+      ips.push(config.firewall_ip);
+    }
+  }
+  return ips;
+}
+
+/**
  * Caddy's zone-routable IP — its own DMZ ingress address (`target_ip`, the same
  * value public_web exposes as `dmz_ip`). This is the in-zone split-horizon
  * answer (ISS-0156): clients INSIDE the segmented zones reach caddy here, since
