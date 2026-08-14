@@ -40,7 +40,7 @@ describe('caddy with direct internet (fw-main on isp-external)', () => {
     // Honest model: the firewall provides the dmz zone before any dmz
     // service is placed.
     progress('deploying firewall (provides dmz)', 'firewall deployed');
-    await net.deployFirewall({ zones: ['dmz'] });
+    await net.deployFirewall();
 
     progress('adding machines', 'machines added');
     await net.celilo('machine add 10.226.10.10 --ssh-user root');

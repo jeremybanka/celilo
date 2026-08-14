@@ -363,18 +363,16 @@ export interface NetworkHandle {
    * Targets fw-main (the customer firewall) using the standard topology
    * subnets from ZONE_SUBNETS / ZONE_GATEWAYS.
    *
-   * `opts.zones` says which zones get `provided_networks` written to system
-   * config. It does NOT declare which NICs the firewall has — the topology
-   * decides that, and `deployFirewall` derives the declared list from it, so a
-   * test cannot under-declare the box's hardware by omission.
+   * Both the declared zone list AND `provided_networks` are derived from the
+   * topology this network was built with. There is no `zones` option: a firewall
+   * holding an address on a segment celilo has no subnet for classifies `alien`
+   * and the converge refuses, so the wired legs and the declared zones must be
+   * the same list. A test that wants a firewall with fewer legs changes the
+   * topology, which is the honest way to say it (design D8).
    *
-   * @param opts.zones - zones to PROVIDE (default: dmz, app, secure)
    * @param opts.natIp - NAT IP for port-forwarded traffic (default 10.226.1.253)
    */
-  deployFirewall(opts?: {
-    zones?: Array<'dmz' | 'app' | 'secure'>;
-    natIp?: string;
-  }): Promise<void>;
+  deployFirewall(opts?: { natIp?: string }): Promise<void>;
 
   /**
    * Deploy the `greenwave` module against the ISP router (`fw-isp`) — the box

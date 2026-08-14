@@ -613,6 +613,20 @@ function buildNetworkHandle(
     },
 
     async deployFirewall(opts = {}): Promise<void> {
+      // Everything the firewall declares is derived from the topology it is
+      // wired for. `opts.zones` used to select which zones got
+      // `provided_networks`, and that cannot survive interface classification:
+      // `provided_networks` IS what writes `network.<zone>.subnet`, so a leg
+      // left out of it has no declared subnet, classifies `alien`, and the
+      // converge refuses on a firewall celilo has never understood.
+      //
+      // That is the real rule, not a harness quirk. A firewall holding an
+      // address on a segment celilo has no subnet for is one celilo cannot
+      // describe. So the wired legs and the declared zones are ONE list (D8),
+      // and a test wanting fewer legs changes the topology.
+      //
+      // `external` is excluded from provided_networks: it is the residual, has
+      // no subnet, and is not a zone modules are placed in.
       // `opts.zones` says which zones get `provided_networks` written to system
       // config. It does NOT say which NICs the box has — the compose topology
       // decides that, and it wires fw-main to every segmented zone regardless of
@@ -623,8 +637,8 @@ function buildNetworkHandle(
       // structurally impossible rather than something each future test author has
       // to remember, and removes one more hand-maintained copy of a list the
       // compose generator already owns.
-      const providedZones = opts.zones ?? ['dmz', 'app', 'secure'];
       const declaredZones = firewallZoneLegs(topology);
+      const providedZones = declaredZones.filter((zone) => zone !== 'external');
       const firewallIp = ZONE_GATEWAYS.internal; // fw-main on internal
       const natIp = opts.natIp ?? internalNatIp();
       const providedNetworks = providedZones.map((zone) => ({

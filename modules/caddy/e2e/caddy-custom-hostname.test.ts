@@ -23,7 +23,7 @@ describe('caddy custom hostname', () => {
     // and writes network.dmz.* to system config — so the subsequent
     // `machine add 10.226.10.10` infers zone=dmz correctly.
     progress('deploying firewall (provides dmz)', 'firewall deployed');
-    await net.deployFirewall({ zones: ['dmz'] });
+    await net.deployFirewall();
 
     progress('adding machines', 'machines added');
     await net.celilo(`machine add ${greenwaveRouterIp()} --ssh-user root --earmark greenwave`);

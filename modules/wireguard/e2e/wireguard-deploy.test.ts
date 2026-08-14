@@ -63,7 +63,7 @@ describe('wireguard admin VPN', () => {
       .start();
 
     progress('deploying firewall (provides dmz, app, secure)', 'firewall deployed');
-    await net.deployFirewall({ zones: ['dmz', 'app', 'secure'] });
+    await net.deployFirewall();
 
     // The UPSTREAM firewall. On the `default` topology fw-main holds only RFC1918
     // legs and owns no external edge, so `exposeService` delegates the public half

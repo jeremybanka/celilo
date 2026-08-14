@@ -78,7 +78,7 @@ describe('knot + unbound internal DNS', () => {
       // and installs the DNS-ingress DNAT the resolver's on_install relies on.
       // REQUIRED before placing the resolver in the dmz.
       progress('deploying firewall (provides dmz + natIp)', 'firewall deployed');
-      await net.deployFirewall({ zones: ['dmz'] });
+      await net.deployFirewall();
 
       progress('adding machines', 'machines added');
       // --ssh-key-file points to the key injected into all e2e containers.

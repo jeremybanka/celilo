@@ -412,7 +412,7 @@ describe.skip('${id} e2e (cele2e)', () => {
     //   .topology('direct-internet')
     //   .${zone}({ '${id}': '10.0.10.10' })
     //   .start();
-    // await net.deployFirewall({ zones: ['${zone}'] });
+    // await net.deployFirewall();
     // await net.celilo('module import <path-to-this-module>');
     // // set required config (e.g. a domain), then:
     // await net.celilo('module deploy ${id}');

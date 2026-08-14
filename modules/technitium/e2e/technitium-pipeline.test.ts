@@ -100,7 +100,7 @@ describe('technitium DNS pipeline', () => {
     // nat_ip) before any service is placed in them, AND DNATs the resolver's
     // dedicated DNS-ingress IP for `internal`. Must run BEFORE the machine adds.
     progress('deploying firewall (provides dmz + app + natIp)', 'firewall deployed');
-    await net.deployFirewall({ zones: ['dmz', 'app'] });
+    await net.deployFirewall();
 
     progress('adding machines', 'machines added');
     await net.celilo(`machine add ${greenwaveRouterIp()} --ssh-user root --earmark greenwave`);
