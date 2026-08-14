@@ -854,6 +854,24 @@ function loadFirewallZones(db: DbClient): FirewallZones {
   };
 }
 
+/**
+ * The interface baseline as stored in module config: a comma-separated list of
+ * interface names, or absent.
+ *
+ * Absent and empty are the SAME thing here and both mean "no baseline" — a
+ * firewall with zero interfaces does not exist, so an empty string can only be
+ * a cleared or never-written value. Treating it as a baseline of nothing would
+ * mean every interface is "new", which is the opposite of what it says.
+ */
+function parseInterfaceBaseline(raw: unknown): string[] | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const names = raw
+    .split(',')
+    .map((n) => n.trim())
+    .filter((n) => n.length > 0);
+  return names.length > 0 ? names : undefined;
+}
+
 async function buildFirewallChain(
   allProviders: Array<{
     id: number;
@@ -1004,6 +1022,10 @@ async function buildFirewallChain(
         controlPlaneSubnet: zones.controlPlaneSubnet,
         frontedSubnets: zones.frontedSubnets,
         declaredZones: zones.declaredZones,
+        // The recorded baseline (D12), from this firewall's own module config.
+        // Absent means the box has never converged cleanly, so an interface
+        // celilo cannot attribute refuses rather than being disabled.
+        interfaceBaseline: parseInterfaceBaseline(provConfig.interface_baseline),
       },
       store,
       currentUpstream,

@@ -30,6 +30,14 @@ const baseConfig = {
   natIp: '192.168.0.253',
   zoneTiers: TIERS,
   trustedSubnets: ['192.168.0.0/24'],
+  // Every leg the mock interface table reports, declared. Without this each one
+  // classifies `alien`, and an alien interface on a firewall with no recorded
+  // baseline refuses the converge (design D5, amended) — which is right, and is
+  // not what these tests are about.
+  declaredZones: [
+    { zone: 'internal', subnet: '192.168.0.0/24' },
+    ...TIERS.map((t) => ({ zone: t.name, subnet: t.subnet })),
+  ],
 };
 
 const VPN_SUBNET = '10.255.255.0/24';

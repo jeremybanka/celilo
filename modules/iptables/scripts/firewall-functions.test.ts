@@ -8,14 +8,48 @@ import {
   ensureEgressNat,
 } from './firewall-functions';
 
-const baseConfig = { firewallIp: '192.168.0.254', natIp: '192.168.0.253' };
+/**
+ * A firewall celilo UNDERSTANDS.
+ *
+ * `declaredZones` covers every leg the mock interface table reports. Without it
+ * each leg classifies `alien`, and an alien interface on a box with no recorded
+ * baseline refuses the converge — correctly, because that is a firewall celilo
+ * has never been told anything about (design D5, amended).
+ *
+ * The fixture used to omit this and the converge applied anyway, which modelled
+ * a box that cannot exist: celilo rendering zone rules for segments it had no
+ * declaration for.
+ */
+const baseConfig = {
+  firewallIp: '192.168.0.254',
+  natIp: '192.168.0.253',
+  declaredZones: [
+    { zone: 'internal', subnet: '192.168.0.0/24' },
+    { zone: 'dmz', subnet: '10.0.10.0/24' },
+    { zone: 'app', subnet: '10.0.20.0/24' },
+    { zone: 'secure', subnet: '10.0.30.0/24' },
+  ],
+};
 
 const ipAddrShowExternal = [
   '1: lo    inet 127.0.0.1/8 scope global lo',
   '2: eth0  inet 192.168.0.254/24 scope global eth0',
   '3: eth1  inet 203.0.113.5/24 scope global eth1',
 ].join('\n');
-const ipAddrShowNoExternal = '1: lo inet 127.0.0.1/8 scope global lo';
+/**
+ * A DOWNSTREAM firewall: RFC1918 legs only, egressing via an upstream router on
+ * the internal segment. celilo's own production shape.
+ *
+ * This used to be loopback alone, which modelled a box that cannot exist — a
+ * firewall with no addresses at all, yet a default route on `eth1`. D11 says the
+ * default route must leave through `internal` or `external`, and with an empty
+ * table there was no `eth1` to classify, so the converge refused. The fixture was
+ * wrong, not the invariant.
+ */
+const ipAddrShowNoExternal = [
+  '1: lo    inet 127.0.0.1/8 scope global lo',
+  '2: eth0  inet 192.168.0.254/24 scope global eth0',
+].join('\n');
 
 /** In-memory PortForwardStore for tests. */
 function memStore(): PortForwardStore {
@@ -78,10 +112,25 @@ function fwMock(extIface = ipAddrShowExternal, box: BoxRulesets = {}) {
     },
     { match: 'ip addr add', result: { ok: true, stdout: '', stderr: '' } },
     {
+      // The default route has to belong to the topology the interface table
+      // describes. With an external leg it is eth1 (the firewall owns its WAN);
+      // without one it is eth0, the internal leg toward the upstream router.
+      // D11 permits exactly those two, and a fixture claiming a third was
+      // describing a box that could not exist.
       match: 'ip route show default',
-      result: { ok: true, stdout: 'default via 203.0.113.1 dev eth1', stderr: '' },
+      result: {
+        ok: true,
+        stdout: extIface.includes('203.0.113.5')
+          ? 'default via 203.0.113.1 dev eth1'
+          : 'default via 192.168.0.1 dev eth0',
+        stderr: '',
+      },
     },
     { match: 'iptables-restore', result: { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '' } },
+    // Isolating an interface that appeared after the baseline (§8.7). Present in
+    // the base mock so a test that does NOT expect one fails on the assertion
+    // rather than on an unmatched command.
+    { match: 'ip link set', result: { ok: true, stdout: '', stderr: '' } },
     // ensureEgressNat's additive MASQUERADE + iptables-save command.
     { match: 'MASQUERADE', result: { ok: true, stdout: '', stderr: '' } },
   ]);
@@ -176,7 +225,12 @@ describe('firewall converge — upstream delegation', () => {
     expect(ruleset).not.toContain('-i eth1');
     // Egress translation, however, is NOT the upstream's job — it has no route
     // back to the zone subnets. Scoped to the zone, out the uplink.
-    expect(ruleset).toContain('-A POSTROUTING -s 10.0.20.0/24 -o eth1 -j MASQUERADE');
+    //
+    // The uplink is eth0: the internal leg toward the upstream router. This read
+    // `eth1` while the fixture claimed a default route on an interface holding
+    // no address. A downstream firewall has no external leg by definition, so
+    // eth1 was never the right answer for this shape.
+    expect(ruleset).toContain('-A POSTROUTING -s 10.0.20.0/24 -o eth0 -j MASQUERADE');
   });
 });
 
@@ -385,5 +439,141 @@ describe('ensureEgressNat', () => {
     const { run, calls } = fwMock(ipAddrShowNoExternal);
     ensureEgressNat(run, '192.168.0.254', () => {});
     expect(calls.some((c) => c.cmd.includes('MASQUERADE'))).toBe(false);
+  });
+});
+
+/**
+ * §8 at the converge level — the SIDE EFFECTS, not just the decision.
+ *
+ * `interface-checks.test.ts` covers what celilo decides. These cover what it
+ * actually does to the box, which is where the damage would be: a link brought
+ * down at the wrong moment, or a baseline recorded for a box nobody signed off.
+ */
+describe('§8 — onboarding applies nothing; a baselined box isolates what appeared', () => {
+  /** A firewall with one interface (`wg0`) that no declaration accounts for. */
+  const withAlien = [
+    '1: lo    inet 127.0.0.1/8 scope global lo',
+    '2: eth0  inet 192.168.0.254/24 scope global eth0', // internal — carries the default route
+    '3: eth1  inet 10.0.10.1/24 scope global eth1', // dmz — a zone BEHIND the firewall
+    '4: wg0   inet 10.255.255.1/24 scope global wg0', // declared by nothing
+  ].join('\n');
+
+  // `frontedSubnets` mirrors `declaredZones`, exactly as `loadFirewallZones`
+  // derives one from the other. Supplying zones without subnets would make the
+  // egress-translation check refuse for an unrelated reason.
+  // A real downstream firewall: an internal leg carrying the default route and a
+  // dmz behind it. `frontedSubnets` mirrors `declaredZones`, as
+  // `loadFirewallZones` derives one from the other — zones without the matching
+  // subnets make the egress-translation check refuse for an unrelated reason.
+  const declaredInternalOnly = {
+    ...baseConfig,
+    declaredZones: [
+      { zone: 'internal', subnet: '192.168.0.0/24' },
+      { zone: 'dmz', subnet: '10.0.10.0/24' },
+    ],
+    frontedSubnets: ['192.168.0.0/24', '10.0.10.0/24'],
+  };
+
+  test('§8.10 — onboarding applies NOTHING: no ruleset, no link change, no baseline', () => {
+    const { run, calls } = fwMock(withAlien);
+    const recorded: string[][] = [];
+
+    expect(() =>
+      converge(run, { ...declaredInternalOnly, declaredZones: [] }, [], () => {}, {
+        recordBaseline: (names) => recorded.push(names),
+      }),
+    ).toThrow(/unaccounted-interfaces/);
+
+    // The whole onboarding contract, as three assertions about the wire.
+    expect(calls.some((c) => c.cmd.includes('iptables-restore'))).toBe(false);
+    expect(calls.some((c) => c.cmd.includes('ip link set'))).toBe(false);
+    expect(recorded).toEqual([]);
+  });
+
+  test('§8.5 — a clean converge records the baseline exactly once', () => {
+    const { run } = fwMock();
+    const recorded: string[][] = [];
+
+    converge(run, baseConfig, [], () => {}, { recordBaseline: (n) => recorded.push(n) });
+    expect(recorded).toEqual([['eth0', 'eth1']]);
+
+    // With a baseline already present it is not re-recorded — the box was signed
+    // off once, and re-recording would silently adopt whatever is there now.
+    const second: string[][] = [];
+    converge(run, { ...baseConfig, interfaceBaseline: ['eth0', 'eth1'] }, [], () => {}, {
+      recordBaseline: (n) => second.push(n),
+    });
+    expect(second).toEqual([]);
+  });
+
+  test('§8.6/8.7 — a post-baseline alien leg is DROPped in the ruleset, then brought down', () => {
+    const { run, calls } = fwMock(withAlien);
+    const events: Array<{ iface: string }> = [];
+
+    converge(run, { ...declaredInternalOnly, interfaceBaseline: ['eth0', 'eth1'] }, [], () => {}, {
+      emitInterfaceDisabled: (e) => events.push({ iface: e.iface }),
+    });
+
+    const ruleset = convergedRuleset(calls);
+    expect(ruleset).toContain('-A INPUT -i wg0 -j DROP');
+    expect(ruleset).toContain('-A FORWARD -i wg0 -j DROP');
+    expect(ruleset).toContain('-A FORWARD -o wg0 -j DROP');
+    // The INPUT chain policy is untouched — per-interface, not wholesale (D6).
+    expect(ruleset).toContain(':INPUT ACCEPT [0:0]');
+
+    // §8.8 — the action is announced, so an unattended converge is visible.
+    expect(events).toEqual([{ iface: 'wg0' }]);
+  });
+
+  test('§8.7 — ORDER: the ruleset is applied BEFORE the link goes down', () => {
+    // Reversing these opens a window with neither protection nor connectivity,
+    // and leaves a link down after a ruleset that rolled back.
+    const { run, calls } = fwMock(withAlien);
+    converge(run, { ...declaredInternalOnly, interfaceBaseline: ['eth0', 'eth1'] }, [], () => {});
+
+    const applyAt = calls.findIndex((c) => c.cmd.includes('iptables-restore <'));
+    const linkAt = calls.findIndex((c) => c.cmd.includes('ip link set wg0 down'));
+    expect(applyAt).toBeGreaterThanOrEqual(0);
+    expect(linkAt).toBeGreaterThanOrEqual(0);
+    expect(applyAt).toBeLessThan(linkAt);
+  });
+
+  test('§8.11 — a FAILED apply brings no link down', () => {
+    const { run, calls } = createMockRunner([
+      { match: '#CELILO-SECTION', result: { ok: true, stdout: snapshotStdout({}), stderr: '' } },
+      {
+        match: 'ip -o addr show scope global',
+        result: { ok: true, stdout: withAlien, stderr: '' },
+      },
+      {
+        match: 'ip -o addr show to',
+        result: { ok: true, stdout: '2: eth0 inet 192.168.0.254/24 scope global eth0', stderr: '' },
+      },
+      { match: 'ip addr add', result: { ok: true, stdout: '', stderr: '' } },
+      {
+        match: 'ip route show default',
+        result: { ok: true, stdout: 'default via 192.168.0.1 dev eth0', stderr: '' },
+      },
+      // The apply fails — validation rejected the set, or the box rolled back.
+      { match: 'iptables-restore', result: { ok: false, stdout: '', stderr: 'bad ruleset' } },
+      { match: 'MASQUERADE', result: { ok: true, stdout: '', stderr: '' } },
+    ]);
+
+    expect(() =>
+      converge(run, { ...declaredInternalOnly, interfaceBaseline: ['eth0', 'eth1'] }, [], () => {}),
+    ).toThrow(/converge failed/);
+
+    expect(calls.some((c) => c.cmd.includes('ip link set'))).toBe(false);
+  });
+
+  test('§8.13 — the default-route interface is never disabled', () => {
+    // D11 puts it in `internal` or `external` by definition, so it cannot
+    // classify alien. This asserts the invariant end to end rather than trusting
+    // the classifier in isolation.
+    const { run, calls } = fwMock(withAlien);
+    converge(run, { ...declaredInternalOnly, interfaceBaseline: ['eth0', 'eth1'] }, [], () => {});
+
+    expect(calls.some((c) => c.cmd.includes('ip link set eth0 down'))).toBe(false);
+    expect(convergedRuleset(calls)).not.toContain('-A INPUT -i eth0 -j DROP');
   });
 });
