@@ -41,11 +41,29 @@ export interface WireguardHealthDeps {
 /** The one declaration that keeps the VPN interface attributable (design D3). */
 const VPN_SUBNET_KEY = 'network.control-plane-vpn.subnet';
 
+/**
+ * The VALUE out of `celilo system config get <key>`, which prints the whole
+ * assignment — `network.control-plane-vpn.subnet = 10.255.255.0/24` — not the
+ * value alone.
+ *
+ * Pure and exported so the parse can be tested against real CLI output. It was
+ * previously inline, took `out.trim()` as the value, and so compared an entire
+ * assignment line against a bare subnet: the check could only ever fail. Every
+ * unit test injected a stub that returned the bare value, so the suite was
+ * green over a health check that had never once passed against the real CLI.
+ */
+export function parseSystemConfigValue(key: string, output: string): string | null {
+  const trimmed = output.trim();
+  if (trimmed.length === 0) return null;
+  const assignment = new RegExp(`^${key.replace(/[.]/g, '\\.')}\\s*=\\s*(.+)$`, 'm').exec(trimmed);
+  const value = (assignment?.[1] ?? trimmed).trim();
+  return value.length > 0 ? value : null;
+}
+
 function realReadSystemConfig(key: string): string | null {
   try {
     const out = execFileSync('celilo', ['system', 'config', 'get', key], { encoding: 'utf-8' });
-    const value = out.trim();
-    return value.length > 0 ? value : null;
+    return parseSystemConfigValue(key, out);
   } catch {
     // An unset key exits non-zero. That is the case this check exists to catch,
     // so it is a null result rather than a thrown error.

@@ -172,6 +172,22 @@ describe('interface classification on a firewall with no external edge', () => {
       // natIp and a service ingress alongside its own address is still one leg.
       expect(new Set(names).size).toBe(names.length);
 
+      // NAMED, with the right role, through the surface an operator actually
+      // reaches for. Strip ANSI and clack's `│  ` gutter first: without that a
+      // line-start match silently finds nothing and reads as an absence.
+      const listed = await net.celilo('firewall interface list');
+      const lines = listed.stdout
+        // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping ANSI is the point
+        .replace(/\x1b\[[0-9;]*m/g, '')
+        .split('\n')
+        .map((l) => l.replace(/^[\s│|]+/, ''));
+      for (const zone of EXPECTED_LEGS) {
+        expect(lines.some((l) => l.includes(`zone:${zone}`))).toBe(true);
+      }
+      // Nothing alien, and no external edge to claim on this topology.
+      expect(lines.some((l) => l.includes('ALIEN'))).toBe(false);
+      expect(lines.some((l) => l.includes('the WAN edge'))).toBe(false);
+
       // NO EXTERNAL EDGE — the production shape. `external` is decided by
       // routability, so the assertion is that no interface holds a publicly
       // routable address: a property of the box, not of the classifier

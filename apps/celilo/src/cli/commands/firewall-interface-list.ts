@@ -15,32 +15,25 @@
  */
 
 import { classifyInterfaces, isPubliclyRoutable } from '@celilo/capabilities';
-import { eq } from 'drizzle-orm';
 import { getDb } from '../../db/client';
-import { NETWORK_ZONES, type NetworkZone, systemConfig } from '../../db/schema';
+import { readDeclaredNetworks } from '../../hooks/capability-loader';
 import { listMachines } from '../../services/machine-pool';
 import { celiloIntro } from '../prompts';
 import type { CommandResult } from '../types';
 
-/** Zones a subnet can be declared for — `external` is a residual, never matched. */
-function subnetBackedZones(): NetworkZone[] {
-  return NETWORK_ZONES.filter((z) => z !== 'external');
-}
-
-/** Every `network.<zone>.subnet` that is set, with its zone name. */
+/**
+ * Every network a subnet is declared for — THE same reader the converge uses.
+ *
+ * This command's whole value is telling an operator what the next converge will
+ * do, so reading declarations a second way is not a duplication smell, it is a
+ * correctness bug: this file walked `NETWORK_ZONES` and so could not see
+ * `network.control-plane-vpn.subnet`. It would have reported `wg0` as ALIEN —
+ * "this will be isolated" — about an interface the converge attributes and
+ * leaves alone. The operator's most likely response to that reading is to go
+ * and remove their own admin VPN.
+ */
 async function declaredZones(): Promise<Array<{ zone: string; subnet: string }>> {
-  const db = getDb();
-  const declared: Array<{ zone: string; subnet: string }> = [];
-  for (const zone of subnetBackedZones()) {
-    const rows = await db
-      .select()
-      .from(systemConfig)
-      .where(eq(systemConfig.key, `network.${zone}.subnet`))
-      .limit(1);
-    const subnet = rows[0]?.value;
-    if (subnet) declared.push({ zone, subnet });
-  }
-  return declared;
+  return readDeclaredNetworks(getDb());
 }
 
 /** One line per interface, explaining the role rather than just naming it. */
