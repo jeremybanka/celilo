@@ -29,7 +29,7 @@ import {
   requireTrustedSources,
   runAppCommand,
 } from '@celilo/capabilities';
-import type { FirewallCapability } from '@celilo/capabilities';
+import type { DnsRegistrarCapability, FirewallCapability } from '@celilo/capabilities';
 import type { WireguardConfig } from '../celilo/types';
 import {
   type WireguardPeer,
@@ -37,11 +37,15 @@ import {
   bodyPath,
   buildApplyTunnelCommand,
   buildEnsureKeyCommand,
+  buildEnsureToolsCommand,
   renderTunnelBody,
 } from './wireguard-config';
 
 /** Generous: the firewall may be under load and wg-quick can take a moment. */
 const SSH_TIMEOUT_MS = 30_000;
+
+/** An apt install needs longer than a command: an index refresh plus a download. */
+const INSTALL_TIMEOUT_MS = 180_000;
 
 export interface WireguardInstallDeps {
   config: WireguardConfig;
@@ -50,6 +54,14 @@ export interface WireguardInstallDeps {
   run?: Runner;
   /** Records `network.control-plane-vpn.subnet`; injected so the hook is testable. */
   applySystemConfig?: (args: string[]) => void;
+  /**
+   * OPTIONAL. Publishes a stable public name for the tunnel endpoint.
+   *
+   * Absent is a supported state: a fleet on a static address with no registrar
+   * configured must still be able to run the admin VPN. The literal address is
+   * logged in that case, along with what will happen to it.
+   */
+  dnsRegistrar?: DnsRegistrarCapability;
 }
 
 function realApplySystemConfig(args: string[]): void {
@@ -60,6 +72,7 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
   const {
     config,
     firewall,
+    dnsRegistrar,
     logger,
     run = execRunner,
     applySystemConfig = realApplySystemConfig,
@@ -113,7 +126,25 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
   applySystemConfig([`network.control-plane-vpn.subnet=${config.client_subnet}`]);
   logger.info(`wireguard: network.control-plane-vpn.subnet = ${config.client_subnet}`);
 
-  // 2. Adopt or generate the server key — on the host, never in celilo.
+  // 2. Ensure the software is present BEFORE anything needs it.
+  //
+  // `wg genkey` in the next step is the first thing that would fail, and the
+  // module used to refuse in `validate_config` rather than install — telling the
+  // operator to go and install wireguard by hand on a remote box, using the
+  // access this deploy exists to give them.
+  const toolsResult = runAppCommand(target, buildEnsureToolsCommand(), run, {
+    timeoutMs: INSTALL_TIMEOUT_MS,
+  });
+  if (!toolsResult.ok) {
+    throw new Error(
+      `wireguard: could not install wireguard-tools on ${config.host_ip}: ${toolsResult.stderr || toolsResult.stdout}`,
+    );
+  }
+  if (toolsResult.stdout.includes('CELILO_WG_INSTALLED')) {
+    logger.success(`wireguard: installed wireguard-tools on ${config.host_ip}`);
+  }
+
+  // 3. Adopt or generate the server key — on the host, never in celilo.
   // escape-hatch: key material must not transit celilo's config or logs, so it
   // is created and read entirely on the box; no capability models this.
   const keyResult = runAppCommand(target, buildEnsureKeyCommand(config.interface), run, {
@@ -128,7 +159,7 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
     logger.info(`wireguard: adopted the existing key for ${config.interface} (not regenerated)`);
   }
 
-  // 3. Push the rendered body (addressing + peers; no key).
+  // 4. Push the rendered body (addressing + peers; no key).
   const bodyResult = applyRenderedConfig({
     target,
     path: bodyPath(config.interface),
@@ -144,7 +175,7 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
     );
   }
 
-  // 4. Splice key + body and activate. `wg syncconf` on a live interface keeps
+  // 5. Splice key + body and activate. `wg syncconf` on a live interface keeps
   // established sessions — including the one this deploy may be running over.
   // escape-hatch: activating a wireguard interface is neither a service action
   // nor a desired-state converge celilo models; wg-quick/wg own it.
@@ -165,7 +196,7 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
       : `wireguard: ${config.interface} brought up`,
   );
 
-  // 5. The listen port, exposed like any other service.
+  // 6. The listen port, exposed like any other service.
   const exposed = await trustedFirewall.exposeService({
     internalIp: config.host_ip,
     ports: [config.listen_port],
@@ -174,7 +205,36 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
   });
   logger.success(`wireguard: ${exposed.externalIp}:${config.listen_port}/UDP exposed`);
 
-  // 6. The reach itself — in the registry, so every converge re-emits it.
+  // A STABLE NAME for the endpoint, when the operator has asked for one.
+  //
+  // Clients are configured by hand, outside celilo, and whatever endpoint goes
+  // into them is what they will keep dialling. A literal address is correct on
+  // the day it is written and wrong from the next WAN change onward — and this
+  // is the one service where that is unrecoverable, because reaching the box to
+  // repair it is exactly what has broken. caddy has always solved this with a
+  // registered name; the VPN had no reason to be the exception.
+  //
+  // No address is passed. `registerHost` takes an FQDN only, and the registrar
+  // derives the address itself — the #626 contract, after a pinned address was
+  // faithfully republished by the refresher and took five public names dark.
+  if (config.hostname) {
+    if (!dnsRegistrar) {
+      logger.info(
+        `wireguard: hostname ${config.hostname} is set but no dns_registrar is available — clients must use ${exposed.externalIp}:${config.listen_port}, which breaks when the fleet's public address changes`,
+      );
+    } else {
+      await dnsRegistrar.registerHost({ fqdn: config.hostname });
+      logger.success(
+        `wireguard: clients should use ${config.hostname}:${config.listen_port} — the name is kept current as the fleet's public address changes`,
+      );
+    }
+  } else {
+    logger.info(
+      `wireguard: clients must use the literal ${exposed.externalIp}:${config.listen_port}. Set a hostname to publish a name that survives a change of public address.`,
+    );
+  }
+
+  // 7. The reach itself — in the registry, so every converge re-emits it.
   await trustedFirewall.registerTrustedSource({
     subnet: config.client_subnet,
     description: `WireGuard admin VPN clients (${config.interface})`,
@@ -186,9 +246,17 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
   return { success: true };
 }
 
-export default defineHook<WireguardConfig, ['firewall'], [], 'on_install'>({
+export default defineHook<WireguardConfig, ['firewall'], ['dns_registrar'], 'on_install'>({
   hook: 'on_install',
   requires: ['firewall'],
+  // Optional, not required: the VPN must still deploy on a fleet with a static
+  // address and no registrar module.
+  optional: ['dns_registrar'],
   handler: async ({ config, capabilities, logger }) =>
-    wireguardInstall({ config, firewall: capabilities.firewall, logger }),
+    wireguardInstall({
+      config,
+      firewall: capabilities.firewall,
+      dnsRegistrar: capabilities.dns_registrar,
+      logger,
+    }),
 });

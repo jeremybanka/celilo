@@ -18,6 +18,8 @@
  */
 export type WireguardConfig = {
   // Module-owned variables (from variables.owns)
+  /** Public FQDN for the tunnel endpoint (e.g. vpn.example.org). When set and a dns_registrar is available, celilo publishes and keeps this name current, so client configs survive a change of public address. Leave unset to use the literal address. */
+  hostname?: string;
   /** SSH management IP of the host running the tunnel (usually the firewall) */
   host_ip: string;
   /** The WireGuard interface this module manages. Declared EXPLICITLY and never inferred: a host may run several interfaces serving unrelated purposes (an inbound admin tunnel and an outbound upstream tunnel), and the ones this module does not name are left untouched. */

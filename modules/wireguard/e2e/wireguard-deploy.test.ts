@@ -81,6 +81,18 @@ describe('wireguard admin VPN', () => {
 
     // fw-main is already in the machine pool — deployFirewall added it.
 
+    // THE FIREWALL HAS NO WIREGUARD ON IT YET, and that is the point. The image
+    // used to bake `wireguard-tools` in, so this suite proved the tunnel worked
+    // on the one kind of host that could not exercise installation: the module
+    // ran `wg --version`, found it, and moved on. On a real firewall the deploy
+    // failed and told the operator to go install wireguard by hand, over the
+    // access the VPN was being deployed to give them.
+    const before = await net.exec(
+      'fw-main',
+      'command -v wg >/dev/null 2>&1 && echo PRESENT || echo ABSENT',
+    );
+    expect(before.stdout).toContain('ABSENT');
+
     // A peer whose private key the test holds, so the tunnel can be dialled.
     const pub = await net.exec(
       'observer-public',
@@ -129,6 +141,14 @@ describe('wireguard admin VPN', () => {
 
   // 7.3 — REAL SIGNAL. Dial the tunnel from the public internet and reach a
   // service in a segmented zone. A rule string is not evidence; a packet is.
+  test('the module installed wireguard on a host that did not have it', async () => {
+    const after = await net.exec(
+      'fw-main',
+      'command -v wg >/dev/null 2>&1 && echo PRESENT || echo ABSENT',
+    );
+    expect(after.stdout).toContain('PRESENT');
+  }, 60_000);
+
   test('a public-internet client dials in and reaches a dmz host over the tunnel', async () => {
     // The WAN address comes from the topology constant, not a literal: this
     // grep hardcoded the old `100.100.` prefix and the renumber to TEST-NET-3

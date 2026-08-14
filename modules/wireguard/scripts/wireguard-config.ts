@@ -131,6 +131,44 @@ export function parsePeerPublicKeys(confText: string): string[] {
 }
 
 /**
+ * Ensure `wg` is actually on the host.
+ *
+ * The module used to REFUSE when it was missing: `validate_config` ran
+ * `wg --version` and failed the deploy with "wireguard-tools is not installed".
+ * That is a deadlock on the one module where it matters most. The VPN is how an
+ * operator reaches a remote firewall, so "go and install wireguard by hand on
+ * the box first" asks them to use the access they are deploying this to obtain.
+ * No other module makes the operator pre-install its software.
+ *
+ * It stayed invisible because the e2e firewall image baked `wireguard-tools` in,
+ * so the rig proved the tunnel worked on a host where the package was already
+ * present, which is the one host in the world that could not exercise this.
+ *
+ * `wireguard-tools`, not the `wireguard` metapackage: the kernel module has been
+ * in-tree since 5.6, so the tools are the only part a modern host is missing,
+ * and the metapackage drags in DKMS that cannot build in a container.
+ *
+ * Idempotent by construction: `apt-get` is not even consulted when `wg` is
+ * already present, so the common path costs one `command -v`.
+ */
+export function buildEnsureToolsCommand(): string {
+  return [
+    'set -e',
+    'if command -v wg >/dev/null 2>&1; then',
+    '  echo CELILO_WG_PRESENT',
+    'else',
+    '  export DEBIAN_FRONTEND=noninteractive',
+    '  apt-get update -qq',
+    '  apt-get install -y -qq wireguard-tools',
+    '  echo CELILO_WG_INSTALLED',
+    'fi',
+    // Verify rather than trust the exit code: an install that "succeeded" and
+    // left no `wg` must fail here, not three steps later inside `wg genkey`.
+    'command -v wg >/dev/null 2>&1',
+  ].join('\n');
+}
+
+/**
  * Ensure the host holds a private key for this interface — ADOPTING the one in
  * a pre-existing config rather than generating a new one. Regenerating would
  * change the server's identity and invalidate every peer's configuration, which

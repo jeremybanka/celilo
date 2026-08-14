@@ -419,3 +419,63 @@ describe('an interface with several addresses is still ONE interface', () => {
     expect(a.toDisable).toEqual([{ name: 'wg0', ip: '10.255.255.1' }]);
   });
 });
+
+describe('an address that is wrong, not merely undeclared', () => {
+  const LINK_LOCAL = table(['eth9', '169.254.12.34']);
+
+  test('names the actual fault instead of asking for a zone declaration', () => {
+    const findings = checkInterfaces({ interfaceTable: LINK_LOCAL, declaredZones: DECLARED });
+    const invalid = findings.find((f) => f.code === 'invalid-interface-address');
+    expect(invalid).toBeDefined();
+    expect(invalid?.message).toContain('DHCP');
+    // The whole point: the advice that cannot be followed must be GONE.
+    expect(invalid?.message).not.toContain('Declare a zone');
+  });
+
+  test('it is not ALSO reported as merely unaccounted for', () => {
+    // Two findings saying different things about one interface, one of them
+    // impossible to act on, is what this replaced.
+    const findings = checkInterfaces({ interfaceTable: LINK_LOCAL, declaredZones: DECLARED });
+    const assessed = assessInterfaces({
+      interfaceTable: LINK_LOCAL,
+      declaredZones: DECLARED,
+      baseline: null,
+    });
+    expect(findings.some((f) => f.code === 'unaccounted-interfaces')).toBe(false);
+    expect(assessed.findings.some((f) => f.code === 'unaccounted-interfaces')).toBe(false);
+    expect(assessed.findings.some((f) => f.code === 'invalid-interface-address')).toBe(true);
+  });
+
+  test('onboarding refuses on it', () => {
+    const assessed = assessInterfaces({
+      interfaceTable: LINK_LOCAL,
+      declaredZones: DECLARED,
+      baseline: null,
+    });
+    expect(blockingInterfaceFindings(assessed.findings).length).toBeGreaterThan(0);
+    expect(assessed.clean).toBe(false);
+  });
+
+  test('a KNOWN leg that loses its lease warns rather than blocking every converge', () => {
+    // The transient case. Blocking here would mean a DHCP hiccup on one leg
+    // stops all firewall work on the box, and the baseline already keeps the
+    // interface up, so refusing protects nothing.
+    const assessed = assessInterfaces({
+      interfaceTable: LINK_LOCAL,
+      declaredZones: DECLARED,
+      baseline: ['eth9'],
+    });
+    expect(assessed.findings.some((f) => f.code === 'invalid-interface-address')).toBe(true);
+    expect(blockingInterfaceFindings(assessed.findings)).toEqual([]);
+    expect(assessed.toDisable).toEqual([]);
+  });
+
+  test('a legitimate private address is undeclared, not invalid', () => {
+    // RFC 1918 must NOT be swept in: it is a normal thing for a leg to hold.
+    const findings = checkInterfaces({
+      interfaceTable: table(['eth9', '172.31.99.1']),
+      declaredZones: DECLARED,
+    });
+    expect(findings.some((f) => f.code === 'invalid-interface-address')).toBe(false);
+  });
+});

@@ -27,10 +27,17 @@
  * about to render for? A ruleset can be perfect and still be the wrong ruleset
  * for a firewall holding an interface nobody declared.
  *
- * Every finding here is BLOCKING, and each is blocking for the same reason:
+ * Most findings here are BLOCKING, and each is blocking for the same reason:
  * celilo cannot say what the interface is for, so anything it renders is a
  * guess. Refusing is cheap — the working ruleset stays in place — and it cannot
  * sever an uplink the way acting on a guess can.
+ *
+ * The exception is `invalid-interface-address` once a baseline exists, which is
+ * a WARNING. The commonest cause is a DHCP lease that lapsed on a leg celilo
+ * already knows, and blocking every converge on the box until DHCP recovers
+ * turns a transient network fault into a firewall nobody can manage. The
+ * baseline keeps that leg up either way, so there is nothing to protect by
+ * refusing.
  *
  * Pure: interface table text + declarations → findings. No SSH, no DB.
  */
@@ -51,6 +58,41 @@ const CARRIER_GRADE_NAT = '100.64.0.0/10';
 /** Never classified, never disabled — otherwise every firewall fails onboarding on `lo`. */
 const LOOPBACK = '127.0.0.0/8';
 
+/**
+ * Addresses that are not merely undeclared but WRONG for an interface to hold,
+ * with the fault each one actually indicates.
+ *
+ * These fall out of `isPubliclyRoutable` already, so they can never be mistaken
+ * for the external edge. What they lacked was a voice of their own: they landed
+ * in `alien` and were reported as "no declared subnet contains it. Declare a
+ * zone for each interface below, or remove it." For a `169.254` address that
+ * advice is impossible to follow AND points away from the real fault, which is a
+ * DHCP lease that did not arrive. Nobody can declare a zone for link-local, and
+ * an operator who tries has been sent to edit config while their DHCP stays
+ * broken.
+ *
+ * RFC 1918 is deliberately absent: a private address is a legitimate thing for a
+ * leg to hold and merely undeclared. Carrier-grade NAT is absent too — it has
+ * its own finding, because it means something different again.
+ */
+const INVALID_ADDRESS_RANGES: ReadonlyArray<{ cidr: string; fault: string }> = [
+  {
+    cidr: '0.0.0.0/8',
+    fault: 'the interface has no address configured (RFC 1122 "this host")',
+  },
+  {
+    cidr: '169.254.0.0/16',
+    fault: 'the DHCP lease failed, so the interface fell back to link-local (RFC 3927)',
+  },
+  { cidr: '224.0.0.0/4', fault: 'that is a multicast group address, not a host address' },
+  { cidr: '240.0.0.0/4', fault: 'that range is reserved and must not be assigned (RFC 1112)' },
+];
+
+/** The fault an invalid address indicates, or null if the address is a legitimate one. */
+function invalidAddressFault(ip: string): string | null {
+  return INVALID_ADDRESS_RANGES.find((r) => subnetContains(r.cidr, ip))?.fault ?? null;
+}
+
 const CARRIER_EXPLANATION =
   "That address belongs to the carrier and is shared with other subscribers, so it cannot tell celilo the fleet's real external address. celilo does not know what such an interface is for and will not guess. Only ISP equipment should hold one.";
 
@@ -65,7 +107,9 @@ export type InterfaceFindingCode =
   /** The default route leaves through neither `internal` nor `external` (D11). */
   | 'default-route-off-edge'
   /** Onboarding a box with interfaces celilo cannot attribute (§8.1). */
-  | 'unaccounted-interfaces';
+  | 'unaccounted-interfaces'
+  /** An address that is not merely undeclared but wrong for an interface to hold. */
+  | 'invalid-interface-address';
 
 export interface InterfaceFinding {
   code: InterfaceFindingCode;
@@ -168,6 +212,29 @@ export function checkInterfaces(input: InterfaceCheckInput): InterfaceFinding[] 
     });
   }
 
+  // ── an address that is wrong, not merely unknown ──────────────────────────
+  //
+  // Severity follows the same rule the whole design follows: with no baseline
+  // celilo is ignorant and refuses; with one it acts and reports. A known leg
+  // whose DHCP lease lapses must NOT block every converge on the box — that
+  // would turn a transient network hiccup into a firewall that cannot be
+  // managed. It is a warning, and the baseline keeps the leg up regardless.
+  const invalid = interfaces.flatMap((i) => {
+    const fault = invalidAddressFault(i.ip);
+    return fault ? [{ iface: i, fault }] : [];
+  });
+  if (invalid.length > 0) {
+    const hasBaselineNow = input.baseline !== null && input.baseline !== undefined;
+    for (const { iface, fault } of invalid) {
+      findings.push({
+        code: 'invalid-interface-address',
+        severity: hasBaselineNow ? 'warning' : 'error',
+        message: `${describe(iface)} is not an address an interface should hold: ${fault}. Fix it where it is configured; there is no zone to declare for it.`,
+        interfaces: [describe(iface)],
+      });
+    }
+  }
+
   // ── §7.1 — an edge celilo cannot choose ───────────────────────────────────
   //
   // Before this, the first non-private address in interface order won, silently.
@@ -232,12 +299,17 @@ export function assessInterfaces(input: InterfaceCheckInput): InterfaceAssessmen
   const alien = classifications.filter((c) => c.role === 'alien');
   const hasBaseline = input.baseline !== null && input.baseline !== undefined;
 
-  if (!hasBaseline && alien.length > 0) {
+  // An invalid address is reported by its own finding, with the fault named.
+  // Listing it here TOO would re-attach the advice that finding exists to
+  // remove: you cannot declare a zone for link-local, and saying so twice in one
+  // refusal does not make it more followable.
+  const undeclarable = alien.filter((c) => invalidAddressFault(c.ip) === null);
+  if (!hasBaseline && undeclarable.length > 0) {
     findings.push({
       code: 'unaccounted-interfaces',
       severity: 'error',
-      message: `${alien.length} interface(s) celilo cannot attribute: ${alien.map(describe).join(', ')}. ${ONBOARDING_EXPLANATION}`,
-      interfaces: alien.map(describe),
+      message: `${undeclarable.length} interface(s) celilo cannot attribute: ${undeclarable.map(describe).join(', ')}. ${ONBOARDING_EXPLANATION}`,
+      interfaces: undeclarable.map(describe),
     });
   }
 

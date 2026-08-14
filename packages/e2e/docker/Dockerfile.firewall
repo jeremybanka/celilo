@@ -12,9 +12,20 @@ RUN apt-get update && apt-get install -y \
     dnsutils \
     procps \
     python3 \
-    wireguard-tools \
     wireguard-go \
     && rm -rf /var/lib/apt/lists/*
+
+# `wireguard-tools` is DELIBERATELY not installed here. The wireguard module's
+# job includes putting it on the host, and baking it in meant the rig proved the
+# tunnel worked on the one kind of host that could never exercise that: the
+# module only ever ran `wg --version`, found it, and moved on. On a real firewall
+# the deploy failed and told the operator to install wireguard by hand — over the
+# access the VPN was being deployed to provide.
+#
+# `wireguard-go` stays, and is a different kind of thing. A container cannot load
+# a kernel module, so wg-quick needs a userspace implementation to fall back to;
+# that is the simulator standing in for hardware it does not have, not a step
+# celilo is supposed to perform.
 
 # Containers have no wireguard kernel module to load, and a test must not depend
 # on whether the Docker host happens to have one. wg-quick falls back to this

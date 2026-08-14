@@ -70,20 +70,22 @@ export async function wireguardValidateConfig(deps: ValidateConfigDeps): Promise
 
   logger.info(`Tunnel ${config.interface} on ${config.host_ip}, clients ${config.client_subnet}`);
   logger.info(`Testing SSH to ${config.host_ip}...`);
+  // REACHABILITY ONLY. This used to run `wg --version` too and fail the deploy
+  // when it was absent, which made the module impossible to deploy to a host
+  // that did not already have wireguard on it — and told the operator to go
+  // install it by hand over the access this deploy exists to provide. Installing
+  // is `on_install`'s job now (`buildEnsureToolsCommand`); a validate hook must
+  // not change the box, and refusing was the only other thing it could do.
   const result = probe(
     { ipv4_address: config.host_ip },
-    { kind: 'command', command: 'hostname && wg --version' },
+    { kind: 'command', command: 'hostname' },
     run,
     { timeoutMs: 30_000 },
   );
   if (!result.healthy) {
-    throw new Error(
-      `Cannot reach the VPN host at ${config.host_ip}, or wireguard-tools is not installed: ${result.detail}`,
-    );
+    throw new Error(`Cannot reach the VPN host at ${config.host_ip}: ${result.detail}`);
   }
-  const lines = result.detail.split('\n');
-  logger.success(`Connected to: ${lines[0]}`);
-  logger.info(`wireguard-tools: ${lines[1] || 'available'}`);
+  logger.success(`Connected to: ${result.detail.split('\n')[0]}`);
 }
 
 export default defineHook<WireguardConfig, [], [], 'validate_config'>({

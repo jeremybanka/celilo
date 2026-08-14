@@ -26,8 +26,15 @@ function silentLogger(): HookLogger {
 }
 
 /** Mock runner covering every SSH the install issues. */
-function hostMock(keyOutcome = 'CELILO_KEY_PRESENT', applyOutcome = 'CELILO_WG_SYNCED') {
+function hostMock(
+  keyOutcome = 'CELILO_KEY_PRESENT',
+  applyOutcome = 'CELILO_WG_SYNCED',
+  toolsOutcome = 'CELILO_WG_PRESENT',
+) {
   return createMockRunner([
+    // The tools check runs first and must match before `wg genkey`, whose
+    // matcher would otherwise not see it at all.
+    { match: 'command -v wg', result: { ok: true, stdout: toolsOutcome, stderr: '' } },
     { match: 'wg genkey', result: { ok: true, stdout: keyOutcome, stderr: '' } },
     { match: 'CELILO_APPLY_OK', result: { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '' } },
     { match: 'wg syncconf', result: { ok: true, stdout: applyOutcome, stderr: '' } },
@@ -165,6 +172,7 @@ describe('wireguard on_install', () => {
 
   test('a failed tunnel apply does not go on to claim reach', async () => {
     const { run } = createMockRunner([
+      { match: 'command -v wg', result: { ok: true, stdout: 'CELILO_WG_PRESENT', stderr: '' } },
       { match: 'wg genkey', result: { ok: true, stdout: 'CELILO_KEY_PRESENT', stderr: '' } },
       { match: 'CELILO_APPLY_OK', result: { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '' } },
       { match: 'wg syncconf', result: { ok: false, stdout: '', stderr: 'CELILO_WG_INVALID' } },
@@ -258,5 +266,130 @@ describe('wireguard declares the network BEFORE it creates the interface (§9.2)
     const declarations = sequence.filter((s) => s.startsWith('declare:'));
     expect(declarations).toEqual(['declare:network.control-plane-vpn.subnet=10.255.255.0/24']);
     expect(declarations.join()).not.toContain('wg0');
+  });
+});
+
+describe('wireguard installs the software it needs', () => {
+  test('installs wireguard-tools when the host does not have it', async () => {
+    const { run, calls } = hostMock(
+      'CELILO_KEY_PRESENT',
+      'CELILO_WG_SYNCED',
+      'CELILO_WG_INSTALLED',
+    );
+    const logger = silentLogger();
+    await wireguardInstall({
+      run,
+      config,
+      logger,
+      firewall: capableFirewall().firewall,
+      applySystemConfig: mock(() => {}),
+    });
+
+    // The install must be attempted BEFORE `wg genkey`, which is the first
+    // thing that needs the binary.
+    const tools = calls.findIndex((c) => c.cmd.includes('apt-get install -y -qq wireguard-tools'));
+    const genkey = calls.findIndex((c) => c.cmd.includes('wg genkey'));
+    expect(tools).toBeGreaterThanOrEqual(0);
+    expect(genkey).toBeGreaterThan(tools);
+  });
+
+  test('does not run apt when wg is already present', async () => {
+    // Idempotence where it counts: a redeploy of the admin VPN must not go out
+    // to the network and refresh apt indexes on the firewall every time.
+    const { run, calls } = hostMock();
+    await wireguardInstall({
+      run,
+      config,
+      logger: silentLogger(),
+      firewall: capableFirewall().firewall,
+      applySystemConfig: mock(() => {}),
+    });
+    const ensure = calls.find((c) => c.cmd.includes('command -v wg'));
+    expect(ensure).toBeDefined();
+    // apt appears in the guarded branch of the script, but the script itself
+    // short-circuits: assert the guard is what decides, not that apt is absent.
+    expect(ensure?.cmd).toContain('if command -v wg >/dev/null 2>&1; then');
+  });
+
+  test('a failed install stops the deploy instead of failing later inside wg genkey', async () => {
+    const { run } = (() => {
+      const m = hostMock();
+      return m;
+    })();
+    const failing = {
+      run: ((cmd: string) =>
+        cmd.includes('command -v wg')
+          ? { ok: false, stdout: '', stderr: 'E: Unable to locate package', exitCode: 100 }
+          : run(cmd)) as typeof run,
+    };
+    await expect(
+      wireguardInstall({
+        run: failing.run,
+        config,
+        logger: silentLogger(),
+        firewall: capableFirewall().firewall,
+        applySystemConfig: mock(() => {}),
+      }),
+    ).rejects.toThrow(/could not install wireguard-tools/);
+  });
+});
+
+describe('a stable public name for the tunnel endpoint', () => {
+  const withHostname = { ...config, hostname: 'vpn.example.org' };
+
+  function registrar() {
+    const registered: string[] = [];
+    return {
+      registered,
+      dnsRegistrar: {
+        registerHost: async ({ fqdn }: { fqdn: string }) => {
+          registered.push(fqdn);
+          return { success: true };
+        },
+      } as never,
+    };
+  }
+
+  test('publishes the name, and passes NO address (the #626 contract)', async () => {
+    const { run } = hostMock();
+    const { registered, dnsRegistrar } = registrar();
+    await wireguardInstall({
+      run,
+      config: withHostname,
+      logger: silentLogger(),
+      firewall: capableFirewall().firewall,
+      applySystemConfig: mock(() => {}),
+      dnsRegistrar,
+    });
+    expect(registered).toEqual(['vpn.example.org']);
+  });
+
+  test('deploys without a registrar, and says the literal will go stale', async () => {
+    // A static-address fleet with no registrar must still get its VPN. The
+    // operator is told what they are relying on rather than left to find out.
+    const { run } = hostMock();
+    const messages: string[] = [];
+    const logger = { ...silentLogger(), info: (m: string) => messages.push(m) } as never;
+    const result = await wireguardInstall({
+      run,
+      config: withHostname,
+      logger,
+      firewall: capableFirewall().firewall,
+      applySystemConfig: mock(() => {}),
+    });
+    expect(result.success).toBe(true);
+    expect(messages.join('\n')).toContain('no dns_registrar is available');
+  });
+
+  test('no hostname configured is not an error either', async () => {
+    const { run } = hostMock();
+    const result = await wireguardInstall({
+      run,
+      config,
+      logger: silentLogger(),
+      firewall: capableFirewall().firewall,
+      applySystemConfig: mock(() => {}),
+    });
+    expect(result.success).toBe(true);
   });
 });

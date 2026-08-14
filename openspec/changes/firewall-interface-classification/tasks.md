@@ -136,7 +136,7 @@ Every test names its topology. After §2 the suite covers both shapes properly, 
 - [x] 11.5 E2E (**default**): the wireguard tunnel survives a converge driven by an unrelated module, on a firewall WITH a baseline. This is the whole point of §9, and it is now load-bearing rather than tidy: declare-before-create is what stops celilo shutting the module's own tunnel down — `modules/wireguard/e2e/wireguard-deploy.test.ts`: `wg0` is IN the baseline and carries no isolation rules. Reach surviving is the symptom; attribution is the cause, and only the cause can regress silently. It FAILED first: the declaration was invisible to the classifier
 - [x] 11.6 E2E (**default**): a converge never disables the default-route interface (D11 says it is `internal` or `external`, so this asserts the invariant end to end)
 - [x] 11.7 E2E: the no-op property — a fully declared firewall with a baseline renders byte-identically to before this change, under **both** topologies — as the assertable form: a converge with nothing changed renders an identical ruleset, under both topologies. "Identical to before this change" is not observable at runtime
-- [ ] 11.8 Firewall-adjacent regressions: `iptables-deploy`, `caddy-direct-internet`, `downstream-egress-converge`, `split-horizon-views`, `wireguard-deploy`
+- [x] 11.8 Firewall-adjacent regressions: `iptables-deploy`, `caddy-direct-internet`, `downstream-egress-converge`, `split-horizon-views`, `wireguard-deploy` — all five pass
 - [ ] 11.9 `cele2e run --all` before any live rollout — the blast radius is the firewall ruleset
 
 ## 12. Ship it
