@@ -31,8 +31,17 @@ name: release
 
 on:
   workflow_dispatch:
-  # push:
-  #   branches: [main]
+  # Re-enabled 2026-08-14. While this was commented out the release only ran when
+  # somebody remembered to dispatch it, and nobody did: 21 changesets accumulated
+  # unreleased, so merged work sat in `main` looking shipped and never reached
+  # npm, the module registry, or the fleet.
+  #
+  # It also broke the two-phase flow in a way that reads as the pipeline being
+  # finished. Phase 1 opens the Version Packages PR; phase 2 is supposed to fire
+  # when that PR MERGES — which is a push to main, and so raised nothing. The
+  # release therefore stopped halfway with a merged version bump and no publish.
+  push:
+    branches: [main]
 
 jobs:
   release:
