@@ -40,6 +40,18 @@ function readSystemConfig(dbPath: string, key: string): string | undefined {
   }
 }
 
+function readModuleConfig(dbPath: string, moduleId: string, key: string): string | undefined {
+  const db = new Database(dbPath);
+  try {
+    const row = db
+      .prepare('SELECT value FROM module_configs WHERE module_id = ? AND key = ?')
+      .get(moduleId, key) as { value: string | null } | undefined;
+    return row?.value ?? undefined;
+  } finally {
+    db.close();
+  }
+}
+
 describe('a required network is ensured before the deploy proceeds', () => {
   let ctx: IntegrationTestContext;
   let cli: CLIContext;
@@ -100,6 +112,17 @@ describe('a required network is ensured before the deploy proceeds', () => {
       // ...and celilo wrote it. The module never touched system config.
       expect(readSystemConfig(ctx.dbPath, 'network.dmz.subnet')).toBe(ANSWERED_SUBNET);
       expect(readSystemConfig(ctx.dbPath, 'network.dmz.gateway')).toBe('10.44.44.1');
+
+      // The point of asking FIRST, and the assertion that pins the ordering.
+      //
+      // A module reads a required network as an ordinary `source: system`
+      // derive, and derives resolve during template generation — which the
+      // deploy runs itself as soon as no variable is missing, i.e. potentially
+      // before this interview. Ensure after that and the module derives its
+      // network from an empty config, gets nothing, and never gets another
+      // chance, because generation does not run twice. The system-config row
+      // above would still be perfect and the module would still be broken.
+      expect(readModuleConfig(ctx.dbPath, MODULE_ID, 'dmz_subnet')).toBe(ANSWERED_SUBNET);
     } finally {
       responder.close();
     }
