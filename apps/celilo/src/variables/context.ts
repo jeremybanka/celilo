@@ -185,9 +185,14 @@ function resolveSelfRefsInObject(
 }
 
 /**
- * Build resolution context for a module
+ * Build the resolution context for a module, provisioning as it goes.
  *
- * Execution function (Rule 10.1) - performs database queries
+ * Execution function (Rule 10.1) - performs database queries AND writes:
+ * it seeds `module_configs` with defaults and zone-derived networking, and
+ * records the module's deployed system (allocating IPAM addresses when the
+ * host is a celilo-provisioned container). This is the generate/deploy-time
+ * entrypoint. Anything that only wants to READ the resolved configuration
+ * wants {@link readResolutionContext} instead.
  *
  * @param moduleId - Module to build context for
  * @param db - Database client (optional, for testing)
@@ -197,6 +202,55 @@ export async function buildResolutionContext(
   moduleId: string,
   db = getDb(),
 ): Promise<ResolutionContext> {
+  return assembleResolutionContext(moduleId, db, { provision: true });
+}
+
+/**
+ * The same resolved configuration, computed without touching the database.
+ *
+ * Every derived value is recomputed from its current upstream, exactly as a
+ * build would compute it, but nothing is written: no config rows are seeded,
+ * no addresses are allocated, no deployed system is recorded. That makes it
+ * safe to call from read paths that run on a cadence — health checks, hook
+ * invocations, capability factories — where a provisioning side effect would
+ * be both surprising and, in the IPAM case, harmful.
+ *
+ * This is what {@link import('../hooks/load-hook-config').loadHookConfigMap}
+ * uses so a hook sees the value a derive currently produces rather than only
+ * the ones that happen to have been stored.
+ *
+ * @param moduleId - Module to build context for
+ * @param db - Database client (optional, for testing)
+ * @returns Resolution context with all data sources
+ */
+export async function readResolutionContext(
+  moduleId: string,
+  db = getDb(),
+): Promise<ResolutionContext> {
+  return assembleResolutionContext(moduleId, db, { provision: false });
+}
+
+/**
+ * The shared body of both entrypoints. `provision` is deliberately private
+ * (Rule 10.3): callers choose a named function, not a flag.
+ */
+async function assembleResolutionContext(
+  moduleId: string,
+  db: DbClient,
+  { provision }: { provision: boolean },
+): Promise<ResolutionContext> {
+  /**
+   * Seed a config row — a no-op when only reading. Every seeded value is also
+   * assigned into `selfConfig` by the caller, so the resolved context is the
+   * same either way; what differs is whether it is written down.
+   */
+  const persistConfig = (
+    key: string,
+    value: string | number | boolean | unknown[] | Record<string, unknown>,
+  ): void => {
+    if (provision) upsertModuleConfig(db, moduleId, key, value);
+  };
+
   // Fetch module manifest for VM resources
   const module = db.select().from(modules).where(eq(modules.id, moduleId)).get();
 
@@ -226,12 +280,12 @@ export async function buildResolutionContext(
 
     // Store assigned values in module config
     if (assigned.hostname) {
-      upsertModuleConfig(db, moduleId, 'hostname', assigned.hostname);
+      persistConfig('hostname', assigned.hostname);
       selfConfig.hostname = assigned.hostname;
     }
 
     if (assigned.zone) {
-      upsertModuleConfig(db, moduleId, 'zone', assigned.zone);
+      persistConfig('zone', assigned.zone);
       selfConfig.zone = assigned.zone;
     }
   }
@@ -248,9 +302,7 @@ export async function buildResolutionContext(
       // declared shape — e.g. `default: 2222` (YAML int) round-trips as
       // `number` not the string "2222". This is the root of Defect 1.
       if (variable.default !== undefined && !selfConfig[variable.name]) {
-        upsertModuleConfig(
-          db,
-          moduleId,
+        persistConfig(
           variable.name,
           variable.default as string | number | boolean | unknown[] | Record<string, unknown>,
         );
@@ -303,7 +355,7 @@ export async function buildResolutionContext(
       for (const { manifestKey, configKey, systemValue } of resourceMappings) {
         if (systemValue != null) {
           // Canonical system size — always wins so a resize propagates.
-          upsertModuleConfig(db, moduleId, configKey, systemValue);
+          persistConfig(configKey, systemValue);
           selfConfig[configKey] = String(systemValue);
           continue;
         }
@@ -312,9 +364,7 @@ export async function buildResolutionContext(
         // Pass them through unstringified so valueJson preserves the
         // shape — see comment in the variable-defaults block above.
         if (value !== undefined && !selfConfig[configKey]) {
-          upsertModuleConfig(
-            db,
-            moduleId,
+          persistConfig(
             configKey,
             value as string | number | boolean | unknown[] | Record<string, unknown>,
           );
@@ -333,7 +383,11 @@ export async function buildResolutionContext(
   //                         outputs (resolveInfrastructureVariables), not here.
   // This is the single place generate-time addresses are recorded — `target_ip`
   // no longer lives in module_configs.
-  if (module?.manifestData) {
+  //
+  // Provisioning only. A read must never reach this: allocating an address is
+  // not something looking at a config should do, and by the time any hook runs
+  // the row is already there for `buildInfraSystemsMap` below to read.
+  if (provision && module?.manifestData) {
     const manifest = module.manifestData as ModuleManifest;
     const declared = getDeclaredSystems(manifest);
     const hostname = selfConfig.hostname;
@@ -593,7 +647,7 @@ export async function buildResolutionContext(
 
     // If zone from manifest but not in selfConfig, store it as first-class config
     if (zone && !selfConfig.zone) {
-      upsertModuleConfig(db, moduleId, 'zone', zone);
+      persistConfig('zone', zone);
       selfConfig.zone = zone;
     }
 
@@ -625,7 +679,7 @@ export async function buildResolutionContext(
               }
               return value;
             })();
-            upsertModuleConfig(db, moduleId, field, coerced);
+            persistConfig(field, coerced);
             selfConfig[field] = String(coerced);
           }
         }
@@ -685,7 +739,7 @@ export async function buildResolutionContext(
       }
 
       if (isNew || isChanged) {
-        upsertModuleConfig(db, moduleId, key, value);
+        persistConfig(key, value);
         selfConfig[key] = value;
       }
     }
