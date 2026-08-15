@@ -1,0 +1,136 @@
+/**
+ * Integration test: a module's REQUIRED network is ensured before the deploy
+ * proceeds (openspec/specs/network-declaration/spec.md).
+ *
+ * The unit tests in `src/services/network-ensure.test.ts` cover the rules with
+ * the asker injected. What only an integration run can show is the two things
+ * the design actually rests on:
+ *
+ *   1. The question reaches the BUS, so it is answerable by whatever responder
+ *      is attached — here a headless one, with no TTY anywhere.
+ *   2. It is asked in the INTERVIEW phase. `--stop-after-interview` exits before
+ *      generation and before any hook, and the network is already defined by the
+ *      time it does. That ordering is the whole change: a value written by a
+ *      hook cannot be seen by a consumer built before the hook started, which is
+ *      how the firewall came to be unable to attribute `wg0` (celilo#759).
+ */
+
+import { Database } from 'bun:sqlite';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { startBusResponderFixture } from '../../src/test-utils/bus-responder';
+import { CLIContext } from '../../src/test-utils/cli-context';
+import {
+  type IntegrationTestContext,
+  setupIntegrationTest,
+} from '../../src/test-utils/integration';
+
+const MODULE_PATH = './test-fixtures/modules/network-test-consumer';
+const MODULE_ID = 'network-test-consumer';
+const ANSWERED_SUBNET = '10.44.44.0/24';
+
+function readSystemConfig(dbPath: string, key: string): string | undefined {
+  const db = new Database(dbPath);
+  try {
+    const row = db.prepare('SELECT value FROM system_config WHERE key = ?').get(key) as
+      | { value: string }
+      | undefined;
+    return row?.value;
+  } finally {
+    db.close();
+  }
+}
+
+describe('a required network is ensured before the deploy proceeds', () => {
+  let ctx: IntegrationTestContext;
+  let cli: CLIContext;
+
+  beforeEach(async () => {
+    ctx = await setupIntegrationTest();
+    cli = await CLIContext.create('src/cli/index.ts', {
+      CELILO_DB_PATH: ctx.dbPath,
+      CELILO_DATA_DIR: ctx.dataDir,
+    });
+  });
+
+  afterEach(async () => {
+    await cli.dispose();
+    await ctx.cleanup();
+  });
+
+  test('an undefined required network is asked for over the bus, and celilo writes the answer', async () => {
+    (await cli.run(`module import ${MODULE_PATH}`)).expectSuccess();
+
+    // Nothing seeded it: `system init` writes no network addressing, and this
+    // is the state a fresh box is in.
+    expect(readSystemConfig(ctx.dbPath, 'network.dmz.subnet')).toBeUndefined();
+
+    const responder = startBusResponderFixture({
+      busDbPath: ctx.busDbPath,
+      celiloDbPath: ctx.dbPath,
+      dataDir: ctx.dataDir,
+      interview: {
+        'network:dmz.subnet': ANSWERED_SUBNET,
+        // Celilo's config schema gives dmz a gateway, so it is asked for one
+        // too — with the first usable address of the subnet just answered as
+        // the offer. Answering it verbatim is what pressing Enter would do.
+        'network:dmz.gateway': '10.44.44.1',
+      },
+    });
+
+    try {
+      const deploy = await cli.run(`module deploy ${MODULE_ID} --stop-after-interview`, {
+        timeout: 60_000,
+      });
+      expect(deploy.exitCode).toBe(0);
+
+      // The question was asked on the bus, under the network's own scope —
+      // not a module's, because the network is not the module's.
+      const asked = responder.seenInterviewPayloads();
+      expect(asked.map((p) => `${p.scope}.${p.key}`)).toEqual([
+        'network:dmz.subnet',
+        'network:dmz.gateway',
+      ]);
+
+      // The offer is visible: a default with no matching placeholder is a
+      // default the operator cannot see.
+      const subnetQuestion = asked[0];
+      expect(subnetQuestion.defaultValue).toBe('10.0.10.0/24');
+      expect(subnetQuestion.placeholder).toBe(subnetQuestion.defaultValue);
+
+      // ...and celilo wrote it. The module never touched system config.
+      expect(readSystemConfig(ctx.dbPath, 'network.dmz.subnet')).toBe(ANSWERED_SUBNET);
+      expect(readSystemConfig(ctx.dbPath, 'network.dmz.gateway')).toBe('10.44.44.1');
+    } finally {
+      responder.close();
+    }
+  }, 90_000);
+
+  test('an already-defined network is not asked about again', async () => {
+    (await cli.run(`module import ${MODULE_PATH}`)).expectSuccess();
+    (await cli.run('system config set network.dmz.subnet 10.7.7.0/24')).expectSuccess();
+    (await cli.run('system config set network.dmz.gateway 10.7.7.254')).expectSuccess();
+
+    // `onMissing: 'throw'` is the fixture default, so an unexpected question
+    // fails the responder rather than hanging the deploy. Supplying no answers
+    // is therefore the assertion: nothing may be asked.
+    const responder = startBusResponderFixture({
+      busDbPath: ctx.busDbPath,
+      celiloDbPath: ctx.dbPath,
+      dataDir: ctx.dataDir,
+    });
+
+    try {
+      const deploy = await cli.run(`module deploy ${MODULE_ID} --stop-after-interview`, {
+        timeout: 60_000,
+      });
+      expect(deploy.exitCode).toBe(0);
+      expect(responder.seenInterviewPayloads()).toEqual([]);
+
+      // The operator's values stand, untouched.
+      expect(readSystemConfig(ctx.dbPath, 'network.dmz.subnet')).toBe('10.7.7.0/24');
+      expect(readSystemConfig(ctx.dbPath, 'network.dmz.gateway')).toBe('10.7.7.254');
+    } finally {
+      responder.close();
+    }
+  }, 90_000);
+});

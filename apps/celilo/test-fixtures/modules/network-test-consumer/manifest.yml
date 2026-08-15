@@ -1,0 +1,22 @@
+celilo_contract: "1.0"
+id: network-test-consumer
+name: Network Test Consumer
+version: 1.0.0
+description: Minimal fixture for the required-network ensure integration test. It requires a network by name and reads its range, which is the whole contract — it deploys no infrastructure and runs no hooks, so the test can stop at the interview phase.
+
+requires:
+  capabilities: []
+  networks:
+    - name: dmz
+
+variables:
+  owns:
+    - name: dmz_subnet
+      type: string
+      required: false
+      description: The range of the dmz network, READ from celilo's definition of it
+      source: system
+      derive_from: "$system:network.dmz.subnet"
+
+secrets:
+  declares: []

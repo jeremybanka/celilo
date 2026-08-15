@@ -42,6 +42,7 @@ import { type DbClient, createDbClient } from '../db/client';
 import type {
   ConfigRequiredPayload,
   EnsureRequiredPayload,
+  InterviewRequiredPayload,
   SecretRequiredPayload,
 } from '../services/bus-interview';
 import {
@@ -79,6 +80,8 @@ export interface BusResponderFixture {
   seenSecretPayloads(): SecretRequiredPayload[];
   /** Snapshot of every ensure.required payload the responder saw. */
   seenEnsurePayloads(): EnsureRequiredPayload[];
+  /** Snapshot of every generic interview.required payload the responder saw. */
+  seenInterviewPayloads(): InterviewRequiredPayload[];
   /** Stop watching and close the bus + db connections. */
   close(): void;
 }
@@ -102,7 +105,16 @@ export function startBusResponderFixture(opts: BusResponderFixtureOptions): BusR
   const handle: ProgrammaticResponderHandle = startProgrammaticResponder({
     busDbPath: opts.busDbPath,
     db,
-    values: { config: opts.config, secrets: opts.secrets, ensures: opts.ensures },
+    // Every family the fixture's options type accepts must be forwarded, or a
+    // test supplies an answer that silently never arrives and the deploy hangs
+    // on a question nobody is listening for.
+    values: {
+      config: opts.config,
+      secrets: opts.secrets,
+      ensures: opts.ensures,
+      interview: opts.interview,
+      aspects: opts.aspects,
+    },
     onMissing: 'throw',
     emittedBy: 'test-bus-responder',
   });
@@ -114,6 +126,7 @@ export function startBusResponderFixture(opts: BusResponderFixtureOptions): BusR
     seenConfigPayloads: () => handle.seenConfigPayloads(),
     seenSecretPayloads: () => handle.seenSecretPayloads(),
     seenEnsurePayloads: () => handle.seenEnsurePayloads(),
+    seenInterviewPayloads: () => handle.seenInterviewPayloads(),
     close: () => {
       handle.close();
       db.$client.close();
