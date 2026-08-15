@@ -213,6 +213,7 @@ export const PUBLISHED_CELILO_PACKAGES = [
   '@celilo/cli-display',
   '@celilo/core',
   '@celilo/event-bus',
+  '@celilo/terraform-fake',
   '@celilo/e2e',
   '@celilo/cli',
 ] as const;
