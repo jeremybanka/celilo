@@ -29,7 +29,11 @@ import {
   requireTrustedSources,
   runAppCommand,
 } from '@celilo/capabilities';
-import type { DnsRegistrarCapability, FirewallCapability } from '@celilo/capabilities';
+import type {
+  DnsInternalCapability,
+  DnsRegistrarCapability,
+  FirewallCapability,
+} from '@celilo/capabilities';
 import type { WireguardConfig } from '../celilo/types';
 import {
   type WireguardPeer,
@@ -62,6 +66,15 @@ export interface WireguardInstallDeps {
    * logged in that case, along with what will happen to it.
    */
   dnsRegistrar?: DnsRegistrarCapability;
+  /**
+   * OPTIONAL. Publishes the endpoint name in the fleet's INTERNAL view.
+   *
+   * Absent means the name resolves publicly and NXDOMAINs from inside, because
+   * celilo's resolver is authoritative for the fleet's domains and will not
+   * forward a name in one of them. Supported, and logged, because a fleet with
+   * no internal DNS still wants the public name.
+   */
+  dnsInternal?: DnsInternalCapability;
 }
 
 function realApplySystemConfig(args: string[]): void {
@@ -73,6 +86,7 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
     config,
     firewall,
     dnsRegistrar,
+    dnsInternal,
     logger,
     run = execRunner,
     applySystemConfig = realApplySystemConfig,
@@ -217,6 +231,20 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
   // No address is passed. `registerHost` takes an FQDN only, and the registrar
   // derives the address itself — the #626 contract, after a pinned address was
   // faithfully republished by the refresher and took five public names dark.
+  //
+  // THE NAME NEEDS BOTH VIEWS, and publishing only the public one is a trap
+  // this module fell into on 2026-08-15. celilo's internal resolver is
+  // AUTHORITATIVE for the fleet's own domains, so it does not forward a name in
+  // one of them to public DNS — it answers NXDOMAIN. A name published only
+  // publicly therefore resolves everywhere on earth EXCEPT from inside the
+  // fleet, which is where the operator usually is. An established tunnel
+  // survives that (WireGuard caches the resolved endpoint) but a fresh
+  // connection from home cannot start.
+  //
+  // So the public answer is the WAN address, and the internal answer is the
+  // firewall's own address — a client at home reaches the tunnel terminator
+  // directly rather than trying to hairpin off the WAN, which on most fleets
+  // does not work at all. Same shape caddy-fronted hostnames already use.
   if (config.hostname) {
     if (!dnsRegistrar) {
       logger.info(
@@ -226,6 +254,21 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
       await dnsRegistrar.registerHost({ fqdn: config.hostname });
       logger.success(
         `wireguard: clients should use ${config.hostname}:${config.listen_port} — the name is kept current as the fleet's public address changes`,
+      );
+    }
+
+    if (!dnsInternal) {
+      logger.info(
+        `wireguard: no dns_internal provider — ${config.hostname} will not resolve from inside the fleet, so a client at home cannot start a new tunnel by name`,
+      );
+    } else {
+      await dnsInternal.registerRecord({
+        host: config.hostname,
+        type: 'A',
+        value: config.host_ip,
+      });
+      logger.success(
+        `wireguard: ${config.hostname} resolves to ${config.host_ip} from inside the fleet — a client at home dials the tunnel directly instead of hairpinning off the WAN`,
       );
     }
   } else {
@@ -246,17 +289,23 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
   return { success: true };
 }
 
-export default defineHook<WireguardConfig, ['firewall'], ['dns_registrar'], 'on_install'>({
+export default defineHook<
+  WireguardConfig,
+  ['firewall'],
+  ['dns_registrar', 'dns_internal'],
+  'on_install'
+>({
   hook: 'on_install',
   requires: ['firewall'],
   // Optional, not required: the VPN must still deploy on a fleet with a static
-  // address and no registrar module.
-  optional: ['dns_registrar'],
+  // address and no registrar, and on one with no internal resolver.
+  optional: ['dns_registrar', 'dns_internal'],
   handler: async ({ config, capabilities, logger }) =>
     wireguardInstall({
       config,
       firewall: capabilities.firewall,
       dnsRegistrar: capabilities.dns_registrar,
+      dnsInternal: capabilities.dns_internal,
       logger,
     }),
 });
