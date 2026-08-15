@@ -36,6 +36,45 @@ Neither is needed once nothing is written at run time. A network defined in celi
 is there before the module deploys — because the deploy is gated on it being there. There is no
 window to order around and no staleness to read around.
 
+## This SUPERSEDES a requirement of `progressive-zone-disclosure`
+
+Stated plainly, because the imperative writes this change deletes are not an accident — they
+are that spec's deliberate implementation, and its reasoning is the opposite of this one's:
+
+> This keeps addressing owned by **the modules that actually supply each network**, and lets
+> the management server deploy non-interactively because it no longer owns network questions.
+
+Two of its three positions survive; one is reversed.
+
+**Reversed — "addressing is owned by the modules that supply each network."** Today's evidence
+is against it. A module writing a network definition at hook time is what made the value
+invisible to consumers built before the hook, which is what made the firewall unable to
+attribute `wg0`, which on a firewall with a baseline would have isolated the admin VPN. celilo
+owns the namespace; a module insists and reads.
+
+**Preserved — "network addressing carries no defaults."** No `network.<zone>.subnet` row is
+seeded at `system init`. A fresh management server still knows nothing, which is that spec's
+real and correct point.
+
+**Preserved — zones come into being progressively.** A network is defined when a module first
+REQUIRES it, not up front. The trigger is unchanged; only the writer changes.
+
+**Preserved — the management server deploys non-interactively.** The ensure interview is
+answerable by whatever responder is attached, exactly as every other interview is. A headless
+deploy is not blocked; it is answered.
+
+## Defaults: offered by the interview, never seeded
+
+An operator new to networking will have no opinion about what range the dmz should occupy, and
+celilo should not make them invent one. So the ensure interview SHALL offer a sensible default
+for a well-known network name — `10.0.10.0/24` for `dmz`, and so on — which the operator
+accepts or overrides.
+
+The distinction that keeps this compatible with the requirement above: **a default value in an
+interview is not a default row in system config.** Nothing is written until the operator
+answers. `system init` still seeds nothing, a fresh install still knows nothing, and the
+newcomer is still handed a working answer to press enter on.
+
 ## What Changes
 
 - A module SHALL declare the networks it depends on as a REQUIREMENT, not a definition:
@@ -103,9 +142,10 @@ declaration" on the grounds that the network still exists after the module is go
 
 ## Open questions
 
-- **What supplies the value when the operator has no opinion?** A default in the requiring
-  module's manifest is the obvious answer and re-admits the module as an authority by the back
-  door. A celilo-side default per well-known network name is more honest and needs a home.
+- **Where do the interview's suggested defaults live?** Decided that they are offered rather
+  than seeded (above); undecided is whether the table of well-known-name → suggested range sits
+  in celilo core or is contributed per network. It must NOT live in the requiring module's
+  manifest — that re-admits the module as an authority by the back door.
 - **`iptables` is a harder case than `wireguard`.** Its `provided_networks` carries subnet AND
   gateway per zone, and the zones are discovered from the firewall's own legs. Requiring them
   by name means celilo must already hold every zone range at onboarding time — which the
