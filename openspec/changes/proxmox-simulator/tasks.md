@@ -9,9 +9,11 @@
   rather than being consumed by it, so it is control-plane. `secure-mgmt` is already a
   first-class rig zone (`10.226.120.0/24`), so the proposed `internal` fallback is not needed.
   The matching production defect is celilo#794.
-- **D8** (new) — `@mswjs/data` models the simulator's state, and MSW covers the *client's* unit
-  tests; MSW cannot carry the rig's transport, because the principal caller is the Terraform
-  provider in another container and MSW only intercepts in-process.
+- **D8** (new) — ONE set of MSW handlers over an `@mswjs/data` model, served two ways:
+  `@mswjs/http-middleware` on an HTTPS server for the rig, and `setupServer` in-process for the
+  client's unit tests. (An earlier revision claimed MSW could not serve the rig's transport;
+  that was wrong — `@mswjs/http-middleware` exists for exactly this, and the correction is what
+  collapsed two fakes into one.)
 
 **Capabilities touched:** `e2e-container-path`
 
@@ -28,17 +30,21 @@ Group 1 exists to replace it with a measurement.
 - [ ] 1.3 Settle D7: can `celilo service add proxmox` be driven by the rig's interview
       responder as-is? If not, the fix is in celilo's interview plumbing — a test-only bypass
       is not acceptable (a test-only branch in production code is a prohibited cheat).
-- [ ] 1.4 Verify `@mswjs/data` (and MSW v2, for the unit-test half) work under Bun. Neither is
-      currently a dependency anywhere in this repo, so this is new ground (D8).
+- [ ] 1.4 Verify `msw`, `@mswjs/http-middleware` (Express 4) and `@mswjs/data` under Bun — none
+      is a dependency here today. Also confirm the handler pattern matches
+      `/nodes/{node}/tasks/{UPID}/status`, whose UPID is URL-encoded and contains colons, and
+      that the Go Terraform provider accepts the Express-served TLS (D8).
 - [ ] 1.5 Settle the D2 intent channel: how the simulator asks the harness for a container, and
       how it learns the request succeeded in time to report its task UPID as done.
 - [ ] 1.6 Write up the captured sequence and give the estimate for groups 2-6.
 
 ## 2. Simulator core (no containers yet)
 
-- [ ] 2.0 State model in `@mswjs/data` — node, storage, guest, task — shared by the HTTPS
-      server and by the MSW handlers in 2.7, so the two fakes cannot drift apart (D8).
-- [ ] 2.1 HTTPS service, self-signed cert, `PVEAPIToken=<id>=<secret>` auth, 401 otherwise.
+- [ ] 2.0 State model in `@mswjs/data` — node, storage, guest, task (D8).
+- [ ] 2.1 ONE set of MSW handlers over that model. Served to the rig via
+      `createMiddleware(...handlers)` on an Express app under `https.createServer({key, cert})`
+      on 8006 — `createServer` alone is plain HTTP, which is not enough. Self-signed cert;
+      `PVEAPIToken=<id>=<secret>` auth, 401 otherwise.
 - [ ] 2.2 `/version`, `/nodes`, `/nodes/{n}/status`, `/nodes/{n}/storage*`.
 - [ ] 2.3 `/access/permissions` returning a realistic NON-privilege-separated set — 40-50
       permissions, not just the 11 required. Fewer than 20 makes `service verify` report
@@ -48,10 +54,12 @@ Group 1 exists to replace it with a measurement.
 - [ ] 2.5 Task UPIDs: every mutating call returns one, `/nodes/{n}/tasks/{UPID}/status` polls to
       `stopped` + `exitstatus: OK`.
 - [ ] 2.6 Unit tests beside the simulator, per the `namecheap-ddns` pattern.
-- [ ] 2.7 MSW-backed unit tests for `apps/celilo/src/api-clients/proxmox.ts` over the same model
-      (D8). That file hand-rolls `node:https` across 1,169 lines and its existing 240-line test
-      mocks no HTTP at all, so the auth header, the form-encoded POST bodies, the `{data}`
-      unwrapping and the 401 handling are all currently unasserted. Independently worth having.
+- [ ] 2.7 Unit tests for `apps/celilo/src/api-clients/proxmox.ts` driving the SAME handlers
+      through `setupServer` (D8). That file hand-rolls `node:https` across 1,169 lines and its
+      existing 240-line test mocks no HTTP at all, so the auth header, the form-encoded POST
+      bodies, the `{data}` unwrapping and the 401 handling are all currently unasserted.
+      Independently worth having — and because it is the same handler set the rig serves, the
+      unit tests and the e2e cannot come to believe different things.
 
 ## 3. Containers that are actually real
 

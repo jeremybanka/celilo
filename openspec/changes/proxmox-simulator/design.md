@@ -159,39 +159,56 @@ surface as an unanswerable prompt mid-suite, which reads as a plumbing bug rathe
 fixture. Verify before writing the suite. If a gap exists, the fix belongs in celilo's interview
 plumbing, not in a test-only bypass.
 
-### D8 — MSW and `@mswjs/data`. **DECIDED: `@mswjs/data` for the model; MSW for the client's unit tests; NOT MSW for the rig's transport.**
+### D8 — MSW and `@mswjs/data`. **DECIDED: one set of MSW handlers over an `@mswjs/data` model, served two ways.**
 
 Raised in review: *"I am a big fan of MSW and @msw/data — can we use this as a fake for
-proxmox's REST API?"* Half of it fits well, half of it cannot, and the split is worth stating
-precisely because it is not obvious.
+proxmox's REST API?"*
 
-**Where MSW cannot help: the rig's transport.** MSW is an *interceptor*, not a server — it
-patches `http`/`https`/`fetch` inside the process that installs it. The rig's principal Proxmox
-client is the **Terraform provider**: a separate Go binary, in a different container. Nothing
-in a Bun process can intercept its traffic. The simulator has to be a real HTTPS socket that
-another container, in another language, connects to. So the transport stays a plain Bun HTTPS
-server.
+**An earlier revision of this document said MSW could not carry the rig's transport, because it
+is an interceptor rather than a server. That was wrong**, and the correction came from the
+review: *"You can run msw in node and it can be a server. I've done it."* Verified against the
+registry — `@mswjs/http-middleware@0.10.3`, peer-depending on `msw >= 2.0.0`, exists precisely
+for this:
 
-**Where `@mswjs/data` fits exactly: the model.** It is separable from the interceptor — a typed
-in-memory data layer with entities, relations, CRUD and a query API, no MSW required. That is
-precisely the simulator's state: nodes, storages, guests, tasks. Declaring those as a model
-beats hand-rolled `Map`s, and gives `/cluster/resources` (which projects heterogeneous rows over
-nodes *and* guests) something coherent to query.
+- `createServer(...handlers)` — spawns an Express server from MSW handlers, `.listen(port)`.
+- `createMiddleware(...handlers)` — mounts the same handlers on an existing Express app.
 
-**Where full MSW is genuinely the right tool: `api-clients/proxmox.ts`.** That client hand-rolls
-`node:https`, and its 240-line test file mocks no HTTP at all — so every request-building and
-response-parsing path in a 1,169-line file is untested. Whether it sends
-`PVEAPIToken=<id>=<secret>`, form-encodes POST bodies, unwraps `{data}`, and treats 401
-distinctly are all currently unasserted. MSW is in-process, Node-side, and ideal for exactly
-that.
+The claim being wrong matters beyond the correction, because it was load-bearing: it was the
+reason this document proposed two separate fakes. With it removed, the design gets simpler and
+stronger.
 
-**And the two compose.** One `@mswjs/data` model can back both — MSW handlers over it for the
-client's unit tests, an HTTPS server over it for the rig — so the fake celilo's unit tests
-believe and the fake its e2e believes cannot drift apart. That is a better outcome than either
-alone, and it is the reason to take the suggestion rather than decline it.
+**The decision.** One set of MSW handlers, over one `@mswjs/data` model, served through two
+transports:
 
-**To verify in the spike:** that `@mswjs/data` and MSW v2 behave under Bun. Neither is currently
-a dependency anywhere in this repo, so this is new ground and not something to assume.
+| consumer | transport |
+|---|---|
+| the Terraform provider (Go, another container) and celilo's `ProxmoxClient` in the rig | `createMiddleware(...handlers)` on an Express app under `https.createServer({key, cert}, app)`, listening on 8006 |
+| `api-clients/proxmox.ts` unit tests, in-process | `setupServer(...handlers)` |
+
+HTTPS is the ordinary Express-over-TLS arrangement — `createServer` alone gives plain HTTP,
+which is not enough here, since celilo builds `https://<ip>:8006/api2/json` and the Terraform
+provider sets `pm_tls_insecure`. Both accept a self-signed cert.
+
+**Why one handler set is the real prize.** The fake celilo's unit tests believe and the fake its
+e2e believes are now *the same object*, not two things kept in step by discipline. Given that
+this whole change exists because a gate could not see the case that broke, a second fake free to
+drift from the first would be the same mistake in miniature.
+
+`@mswjs/data` still earns its place underneath: typed entities (node, storage, guest, task) with
+relations and a query API, which is what `/cluster/resources` needs — it projects heterogeneous
+rows over nodes *and* guests, and that is a query, not a `Map` lookup.
+
+**And the unit tests are worth having on their own.** `api-clients/proxmox.ts` hand-rolls
+`node:https` across 1,169 lines, and its existing 240-line test file mocks no HTTP at all — so
+whether it sends `PVEAPIToken=<id>=<secret>`, form-encodes POST bodies, unwraps `{data}`, and
+treats 401 distinctly is entirely unasserted today.
+
+**To verify in the spike**, since none of it is currently a dependency here:
+
+1. `msw`, `@mswjs/http-middleware` (Express 4) and `@mswjs/data` under **Bun**.
+2. Path matching for `/nodes/{node}/tasks/{UPID}/status` — the UPID is URL-encoded and contains
+   colons, so confirm the handler pattern matches it rather than 404ing quietly.
+3. That the Go Terraform provider is happy with the Express-served TLS.
 
 ## Implementation Plan
 
