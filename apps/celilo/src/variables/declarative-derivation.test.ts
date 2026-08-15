@@ -52,24 +52,23 @@ describe('resolveDeclarativeDerivation', () => {
       expect(result).toBe('10.0.10.0/24');
     });
 
-    /**
-     * Network names are kebab-case, so the keys that matter most here contain
-     * hyphens. This regex used to stop at the first one — `$system:network.
-     * control-plane-vpn.subnet` looked up `network.control` and threw, silently
-     * swallowed for the optional variables that read it. wireguard's client
-     * subnet and technitium's split-horizon VPN view both depend on this key.
-     */
-    test('resolves a system config key containing hyphens', () => {
+    test('resolves a system key containing hyphens', () => {
+      // celilo's zone names are kebab-case, so shipped manifests contain
+      // `$system:network.control-plane-vpn.subnet` and
+      // `$system:network.secure-mgmt.subnet`. While the match stopped at the
+      // first hyphen these looked up `network.control` / `network.secure`,
+      // threw, and — being optional — resolved to nothing in silence. That is
+      // half of the 2026-08-14 DNS outage.
       const variable: VariableDeclare = {
-        name: 'client_subnet',
+        name: 'vpn_subnet',
         type: 'string',
-        required: true,
+        required: false,
         source: 'system',
         derive_from: '$system:network.control-plane-vpn.subnet',
       };
 
       const context: ResolutionContext = {
-        moduleId: 'wireguard',
+        moduleId: 'technitium',
         selfConfig: {},
         systemConfig: { 'network.control-plane-vpn.subnet': '10.255.255.0/24' },
         systemSecrets: {},
@@ -78,6 +77,32 @@ describe('resolveDeclarativeDerivation', () => {
       };
 
       expect(resolveDeclarativeDerivation(variable, context)).toBe('10.255.255.0/24');
+    });
+
+    test('names the whole hyphenated key when it is missing', () => {
+      // The message has to name the key the manifest asked for. Reporting
+      // `network.secure` for a manifest that says `network.secure-mgmt` sends
+      // the reader looking for a key that was never requested.
+      const variable: VariableDeclare = {
+        name: 'secure_mgmt_subnet',
+        type: 'string',
+        required: true,
+        source: 'system',
+        derive_from: '$system:network.secure-mgmt.subnet',
+      };
+
+      const context: ResolutionContext = {
+        moduleId: 'technitium',
+        selfConfig: {},
+        systemConfig: {},
+        systemSecrets: {},
+        secrets: {},
+        capabilities: {},
+      };
+
+      expect(() => resolveDeclarativeDerivation(variable, context)).toThrow(
+        "Missing system config: network.secure-mgmt.subnet (required by variable 'secure_mgmt_subnet')",
+      );
     });
 
     test('throws on missing system config', () => {

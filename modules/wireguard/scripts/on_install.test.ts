@@ -311,3 +311,67 @@ describe('a stable public name for the tunnel endpoint', () => {
     expect(result.success).toBe(true);
   });
 });
+
+describe('the endpoint name is published in BOTH views', () => {
+  const withHostname = { ...config, hostname: 'vpn.example.org' };
+
+  function internalDns() {
+    const records: Array<{ host: string; type: string; value: string }> = [];
+    return {
+      records,
+      dnsInternal: {
+        registerRecord: async (r: { host: string; type: string; value: string }) => {
+          records.push(r);
+        },
+        deleteRecord: async () => {},
+      } as never,
+    };
+  }
+
+  test('the internal answer is the firewall itself, not the WAN address', async () => {
+    // celilo's resolver is AUTHORITATIVE for the fleet's own domains, so it
+    // answers NXDOMAIN rather than forwarding a name in one of them to public
+    // DNS. Publishing only the public half leaves the name resolvable
+    // everywhere on earth except from inside the fleet — measured on the live
+    // fleet 2026-08-15. And the internal answer must be the firewall, because
+    // hairpinning off the WAN address does not work on most topologies.
+    const { run } = hostMock();
+    const { records, dnsInternal } = internalDns();
+    await wireguardInstall({
+      run,
+      config: withHostname,
+      logger: silentLogger(),
+      firewall: capableFirewall().firewall,
+      dnsInternal,
+    });
+
+    expect(records).toEqual([{ host: 'vpn.example.org', type: 'A', value: withHostname.host_ip }]);
+  });
+
+  test('no internal provider is survivable, and says what is lost', async () => {
+    const { run } = hostMock();
+    const messages: string[] = [];
+    const logger = { ...silentLogger(), info: (m: string) => messages.push(m) } as never;
+    const result = await wireguardInstall({
+      run,
+      config: withHostname,
+      logger,
+      firewall: capableFirewall().firewall,
+    });
+    expect(result.success).toBe(true);
+    expect(messages.join('\n')).toContain('will not resolve from inside the fleet');
+  });
+
+  test('no hostname means no internal record either', async () => {
+    const { run } = hostMock();
+    const { records, dnsInternal } = internalDns();
+    await wireguardInstall({
+      run,
+      config,
+      logger: silentLogger(),
+      firewall: capableFirewall().firewall,
+      dnsInternal,
+    });
+    expect(records).toEqual([]);
+  });
+});

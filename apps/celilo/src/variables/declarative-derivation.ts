@@ -58,13 +58,16 @@ function substituteVariables(
 
   // Replace $system:key patterns (both $system:key and ${system:key} forms).
   //
-  // The hyphen is part of the key charset because system config keys carry
-  // kebab-case network names: `network.control-plane-vpn.subnet`,
-  // `network.secure-mgmt.subnet`. Without it this matched `$system:network.control`
-  // and threw "Missing system config: network.control" — silently swallowed for
-  // optional variables, so technitium's `vpn_subnet` and `secure_mgmt_subnet`
-  // derives simply never resolved. variables/parser.ts has always allowed it;
-  // this was the outlier.
+  // The key may contain hyphens. celilo's own zone names are kebab-case, so
+  // `$system:network.control-plane-vpn.subnet` and
+  // `$system:network.secure-mgmt.subnet` are both real keys in shipped
+  // manifests — and neither could ever resolve while this class excluded `-`:
+  // the match stopped at the first hyphen, looked up `network.control`, and
+  // threw. For an optional variable that throw is swallowed, so the derive
+  // simply produced nothing, forever, in silence. That is half of the
+  // 2026-08-14 DNS outage (`technitium.vpn_subnet`); the other half is that
+  // nothing re-derived the value at read time — see
+  // `hooks/load-hook-config.ts`.
   result = result.replace(/\$\{?system:([a-zA-Z0-9_.-]+)\}?/g, (_match, key) => {
     const value = context.systemConfig[key];
     if (value === undefined) {
