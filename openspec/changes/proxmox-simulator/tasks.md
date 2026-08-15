@@ -20,24 +20,27 @@ and then corrected:
 
 **Capabilities touched:** `e2e-container-path`
 
-**No estimate below task group 1, deliberately.** The provider's call sequence is not
-discoverable from this repo, and an estimate that assumes it would be a guess wearing a number.
-Group 1 exists to replace it with a measurement.
+**Group 1 is done and the estimate is now measured, not guessed:** groups 2-5 are ~3-5 days,
+group 6 separable. See [spike-findings.md](./spike-findings.md).
 
-## 1. Spike — turn the unknown into a specification
+## 1. Spike — turn the unknown into a specification — **DONE**
 
-- [ ] 1.1 Run a real `terraform apply` for a `proxmox_lxc` against a recording reverse-proxy;
+Findings: [spike-findings.md](./spike-findings.md). The full lifecycle passes against a draft
+simulator: create, a clean `No changes` re-apply, and destroy. Groups 2-5 estimated at **3-5
+days** on measured ground; group 6 (`proxmox_vm_qemu`) is separable and unprobed.
+
+- [x] 1.1 Run a real `terraform apply` for a `proxmox_lxc` against a recording reverse-proxy;
       capture every request the pinned `telmate/proxmox@3.0.2-rc07` makes, in order.
-- [ ] 1.2 Same for `terraform destroy` and for a no-op re-apply (refresh), since the rig
+- [x] 1.2 Same for `terraform destroy` and for a no-op re-apply (refresh), since the rig
       re-runs deploys and an unhandled refresh path shows up as spurious drift.
-- [ ] 1.3 Settle D7: can `celilo service add proxmox` be driven by the rig's interview
+- [x] 1.3 Settle D7: can `celilo service add proxmox` be driven by the rig's interview
       responder as-is? If not, the fix is in celilo's interview plumbing — a test-only bypass
       is not acceptable (a test-only branch in production code is a prohibited cheat).
-- [ ] 1.4 Verify `msw`, `@mswjs/http-middleware` (Express 4) and `@mswjs/data` under Bun — none
+- [x] 1.4 Verify `msw`, `@mswjs/http-middleware` (Express 4) and `@mswjs/data` under Bun — none
       is a dependency here today. Also confirm the handler pattern matches
       `/nodes/{node}/tasks/{UPID}/status`, whose UPID is URL-encoded and contains colons, and
       that the Go Terraform provider accepts the Express-served TLS (D8).
-- [ ] 1.6 Write up the captured sequence and give the estimate for groups 2-6.
+- [x] 1.6 Write up the captured sequence and give the estimate for groups 2-6.
 
 ## 2. Simulator core (no containers yet)
 
