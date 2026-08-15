@@ -108,7 +108,7 @@ describe('wireguard admin VPN', () => {
     // The VPN's range is celilo's, not the module's — so it is defined as a
     // network and the module reads it. `module config set wireguard
     // client_subnet` no longer exists as a way to choose it
-    // (openspec/specs/network-declaration/spec.md).
+    // (openspec/changes/networks-are-declared-not-written/specs/network-declaration/spec.md).
     await net.celilo(`system config set network.control-plane-vpn.subnet ${VPN_SUBNET}`);
     await net.celilo(`module config set wireguard server_address ${VPN_SERVER}`);
     await net.celilo(

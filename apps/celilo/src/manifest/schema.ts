@@ -356,7 +356,7 @@ export const SystemResourceSchema = z.object({
 
 /**
  * A network a module depends on, declared under `requires.networks`
- * (openspec/specs/network-declaration/spec.md).
+ * (openspec/changes/networks-are-declared-not-written/specs/network-declaration/spec.md).
  *
  * It names the network and stops there. celilo owns the network namespace: the
  * range belongs to the operator's topology, not to whichever module happens to
@@ -895,7 +895,8 @@ export function getSingularSystemSpec(manifest: ModuleManifest): SystemResource 
 }
 
 /**
- * The network names a module requires (openspec/specs/network-declaration/spec.md).
+ * The network names a module requires
+ * (openspec/changes/networks-are-declared-not-written/specs/network-declaration/spec.md).
  * Deduplicated and in declaration order. Empty for the modules that depend on no
  * network by name, which is most of them.
  */

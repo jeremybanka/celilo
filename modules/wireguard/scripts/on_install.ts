@@ -19,7 +19,8 @@
  * The network this tunnel serves is NOT declared here. celilo owns the network
  * namespace: the manifest REQUIRES `control-plane-vpn` and the deploy will not
  * reach this hook until that network is defined
- * (openspec/specs/network-declaration/spec.md). So the interface created below
+ * (openspec/changes/networks-are-declared-not-written/specs/network-declaration/spec.md).
+ * So the interface created below
  * is already attributable when it appears, with no ordering to get right — the
  * declaration predates the hook rather than racing inside it (celilo#759).
  */

@@ -515,7 +515,9 @@ async function deployModuleImpl(
     }
 
     // Every network this module REQUIRES must be defined before anything else
-    // happens (openspec/specs/network-declaration/spec.md). celilo owns the
+    // happens
+    // (openspec/changes/networks-are-declared-not-written/specs/network-declaration/spec.md).
+    // celilo owns the
     // network namespace, so an undefined one is asked for here — in the
     // interview phase, before generation and before any hook — rather than
     // written by a module hook at deploy time. Running it HERE is what makes

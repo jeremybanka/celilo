@@ -95,8 +95,9 @@ describe('wireguard on_install', () => {
   /**
    * The module READS the control-plane-vpn network; it has no way to write one.
    * celilo owns the namespace and the deploy will not reach this hook until the
-   * network is defined (openspec/specs/network-declaration/spec.md), so an
-   * unset subnet here means the derivation broke — which is worth saying rather
+   * network is defined
+   * (openspec/changes/networks-are-declared-not-written/specs/network-declaration/spec.md),
+   * so an unset subnet here means the derivation broke — which is worth saying rather
    * than building a tunnel around `undefined`.
    */
   test('refuses when the control-plane-vpn network did not reach the hook', async () => {

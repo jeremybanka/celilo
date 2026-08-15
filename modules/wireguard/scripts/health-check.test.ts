@@ -156,8 +156,9 @@ describe('wireguard health_check', () => {
  * while it is missing — the interface is up, peers are loaded, reach is
  * rendered — right until something re-baselines the firewall.
  *
- * celilo owns that value now (openspec/specs/network-declaration/spec.md), so
- * what this catches is DIVERGENCE rather than a module forgetting to write:
+ * celilo owns that value now
+ * (openspec/changes/networks-are-declared-not-written/specs/network-declaration/spec.md),
+ * so what this catches is DIVERGENCE rather than a module forgetting to write:
  * the network changed after wireguard last resolved its config, and the tunnel
  * is serving a range no longer on record.
  */

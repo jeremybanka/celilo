@@ -27,7 +27,8 @@ requires:
   # exists and reads its range; it does not name the range, and it has no way
   # to. An undefined network is asked for before the deploy starts, so by the
   # time any hook runs the firewall can already attribute the interface the
-  # hook is about to create (openspec/specs/network-declaration/spec.md).
+  # hook is about to create. See
+  # openspec/changes/networks-are-declared-not-written/specs/network-declaration/spec.md
   networks:
     - name: control-plane-vpn
 

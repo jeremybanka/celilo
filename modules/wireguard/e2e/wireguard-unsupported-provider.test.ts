@@ -50,8 +50,8 @@ describe('wireguard against a firewall that cannot grant reach', () => {
     await net.celilo('module config set wireguard interface wg0');
     await net.celilo('module config set wireguard listen_port 51820');
     // celilo owns the VPN's range; the module requires it and reads it
-    // (openspec/specs/network-declaration/spec.md). Defining it here is what
-    // the ensure interview would otherwise ask for.
+    // (openspec/changes/networks-are-declared-not-written/specs/network-declaration/spec.md).
+    // Defining it here is what the ensure interview would otherwise ask for.
     await net.celilo(`system config set network.control-plane-vpn.subnet ${VPN_SUBNET}`);
 
     progress('attempting wireguard deploy (expect a named failure)', 'deploy refused');

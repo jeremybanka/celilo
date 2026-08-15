@@ -1,6 +1,6 @@
 /**
  * `requires.networks` is ensured before the deploy proceeds
- * (openspec/specs/network-declaration/spec.md).
+ * (openspec/changes/networks-are-declared-not-written/specs/network-declaration/spec.md).
  *
  * The asker is injected, so these assert the RULES — which questions get asked,
  * what gets written, what is left alone — without a bus or a responder.

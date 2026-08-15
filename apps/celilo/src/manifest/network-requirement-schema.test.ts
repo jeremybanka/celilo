@@ -1,6 +1,7 @@
 /**
  * `requires.networks` — a module NAMES the networks it depends on and never
- * carries their values (openspec/specs/network-declaration/spec.md).
+ * carries their values
+ * (openspec/changes/networks-are-declared-not-written/specs/network-declaration/spec.md).
  *
  * The rejection below is the schema-level half of "a module has no path to
  * create a network definition". The other half is the write path

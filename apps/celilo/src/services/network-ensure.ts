@@ -1,6 +1,6 @@
 /**
  * Ensure every network a module REQUIRES is defined before the deploy proceeds
- * (openspec/specs/network-declaration/spec.md).
+ * (openspec/changes/networks-are-declared-not-written/specs/network-declaration/spec.md).
  *
  * celilo owns the network namespace. A module names the networks it depends on
  * under `requires.networks`; it never carries their values. When one of those

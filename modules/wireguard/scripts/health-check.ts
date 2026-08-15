@@ -22,7 +22,8 @@
  * is worth checking on its own.
  *
  * The module does not write that declaration and cannot restore it — celilo
- * owns the network namespace (openspec/specs/network-declaration/spec.md), and
+ * owns the network namespace
+ * (openspec/changes/networks-are-declared-not-written/specs/network-declaration/spec.md), and
  * `client_subnet` is a READ of it. What (4) catches now is divergence: the
  * network was changed (or removed) after this module last resolved its config,
  * so the subnet the tunnel actually serves is no longer the one on record.

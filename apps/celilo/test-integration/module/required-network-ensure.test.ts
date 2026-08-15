@@ -1,6 +1,6 @@
 /**
  * Integration test: a module's REQUIRED network is ensured before the deploy
- * proceeds (openspec/specs/network-declaration/spec.md).
+ * proceeds (openspec/changes/networks-are-declared-not-written/specs/network-declaration/spec.md).
  *
  * The unit tests in `src/services/network-ensure.test.ts` cover the rules with
  * the asker injected. What only an integration run can show is the two things
