@@ -164,6 +164,54 @@ export function zonesFromConfig(config: TechnitiumConfig): string[] {
   return [...new Set(zones)];
 }
 
+/**
+ * Every zone whose split-horizon view comes from a `network.<zone>.subnet`
+ * config value, paired with the module variable that carries it.
+ *
+ * A TABLE rather than a run of `if`s, because the run of `if`s is where the
+ * defect lived and could not be seen. `buildSplitHorizonAppData` — which turns
+ * these into views — has always been thoroughly unit-tested, but those tests
+ * hand it a `zoneSubnets` array. Two of the five entries could never actually be
+ * produced: `vpn_subnet` and `secure_mgmt_subnet` derive from config keys whose
+ * names contain a hyphen, and `$system:` derivation stopped at the first hyphen
+ * and threw, swallowed because the variables are optional. So the suite proved
+ * the rendering of views the fleet had never once rendered. Testing the
+ * ASSEMBLY is the missing half (celilo#786).
+ */
+export const ZONE_SUBNET_SOURCES = [
+  { zone: 'dmz', variable: 'dmz_subnet' },
+  { zone: 'app', variable: 'app_subnet' },
+  { zone: 'secure', variable: 'secure_subnet' },
+  // WireGuard VPN clients route into the 10-net to reach this dmz resolver, so
+  // they get the in-zone (caddy dmz) view — same as a protected zone — not the
+  // natIp hairpin (#275). From network.control-plane-vpn.subnet.
+  { zone: 'control-plane-vpn', variable: 'vpn_subnet' },
+  // celilo's control plane. Mechanically like the VPN, but `secure-mgmt` is a
+  // HOSTING zone rather than a pure-client range: the management server (and any
+  // management-plane module) lives there and must resolve internal names to an
+  // address it can actually reach, not the public record it would have to
+  // hairpin. Without this entry the query matches no view at all.
+  { zone: 'secure-mgmt', variable: 'secure_mgmt_subnet' },
+] as const satisfies ReadonlyArray<{ zone: string; variable: keyof TechnitiumConfig }>;
+
+/**
+ * The zone→subnet pairs this install can serve a split-horizon view for.
+ *
+ * A zone whose subnet is unset is simply omitted: celilo defines a network only
+ * when something needs it, so an absent one means the fleet has no such network,
+ * not that a value went missing.
+ */
+export function buildZoneSubnets(config: TechnitiumConfig): ZoneSubnet[] {
+  const zoneSubnets: ZoneSubnet[] = [];
+  for (const source of ZONE_SUBNET_SOURCES) {
+    const subnet = config[source.variable];
+    if (typeof subnet === 'string' && subnet.length > 0) {
+      zoneSubnets.push({ zone: source.zone, subnet });
+    }
+  }
+  return zoneSubnets;
+}
+
 export function buildLoginUrl(baseUrl: string, password: string): string {
   return `${baseUrl}/api/user/login?user=admin&pass=${encodeURIComponent(password)}`;
 }
@@ -452,23 +500,8 @@ export default defineCapabilityFunction<'dns_internal', TechnitiumConfig, Techni
 
     // Segmented-zone subnets/gateways for split-horizon APP records (ISS-0156),
     // derived from the firewall's network.<zone>.subnet/gateway via source:system
-    // vars. A zone with no configured subnet is simply omitted (no in-zone entry).
-    const zoneSubnets: ZoneSubnet[] = [];
-    if (config.dmz_subnet) zoneSubnets.push({ zone: 'dmz', subnet: config.dmz_subnet });
-    if (config.app_subnet) zoneSubnets.push({ zone: 'app', subnet: config.app_subnet });
-    if (config.secure_subnet) zoneSubnets.push({ zone: 'secure', subnet: config.secure_subnet });
-    // WireGuard VPN clients route into the 10-net to reach this dmz resolver, so
-    // they get the in-zone (caddy dmz) split-horizon view — same as a protected
-    // zone — not the natIp hairpin (#275). From network.control-plane-vpn.subnet.
-    if (config.vpn_subnet)
-      zoneSubnets.push({ zone: 'control-plane-vpn', subnet: config.vpn_subnet });
-    // celilo's control plane. Mechanically like vpn_subnet, but `secure-mgmt` is a
-    // HOSTING zone rather than a pure-client range: the management server (and any
-    // management-plane module) lives there and must resolve internal names to an
-    // address it can actually reach, not the public record it would have to
-    // hairpin. Without this entry the query matches no view at all.
-    if (config.secure_mgmt_subnet)
-      zoneSubnets.push({ zone: 'secure-mgmt', subnet: config.secure_mgmt_subnet });
+    // vars. See ZONE_SUBNET_SOURCES for the table and why it is one.
+    const zoneSubnets = buildZoneSubnets(config);
     const gatewayIps = [config.dmz_gateway, config.app_gateway, config.secure_gateway].filter(
       (g): g is string => typeof g === 'string' && g.length > 0,
     );

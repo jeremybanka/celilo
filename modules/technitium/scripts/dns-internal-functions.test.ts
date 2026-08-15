@@ -2,9 +2,11 @@ import { describe, expect, test } from 'bun:test';
 import { createMockFetcher, createSilentLogger } from '@celilo/capabilities';
 import type { TechnitiumConfig } from '../celilo/types';
 import {
+  ZONE_SUBNET_SOURCES,
   buildApiUrl,
   buildLoginUrl,
   buildSplitHorizonAppData,
+  buildZoneSubnets,
   createTechnitiumDnsInternal,
   deriveZone,
   zonesFromConfig,
@@ -649,5 +651,95 @@ describe('createTechnitiumDnsInternal.registerRecord — split-horizon (ISS-0156
     expect(add?.url).toContain('type=A');
     expect(add?.url).not.toContain('type=APP');
     expect(calls.some((c) => c.url.includes('apps/list'))).toBe(false);
+  });
+});
+
+/**
+ * The ASSEMBLY step — where the defect actually lived (celilo#786).
+ *
+ * `buildSplitHorizonAppData` above is exhaustively tested, and every one of
+ * those tests HANDS IT a `zoneSubnets` array. That proved the rendering of
+ * views the fleet could not produce: `vpn_subnet` and `secure_mgmt_subnet`
+ * derive from config keys whose names contain a hyphen, `$system:` derivation
+ * stopped at the first hyphen and threw, and the throw was swallowed because
+ * both variables are optional. Two of the five zones were dead the whole time
+ * and the suite was green throughout.
+ *
+ * These tests start from the CONFIG, which is the only place the gap is
+ * visible.
+ */
+describe('buildZoneSubnets (celilo#786)', () => {
+  test('every zone the resolver can serve a view for is assembled from config', () => {
+    // Loops the same table the implementation loops, so a zone added there
+    // without a working config path fails here rather than shipping dead.
+    for (const source of ZONE_SUBNET_SOURCES) {
+      const subnet = '10.99.99.0/24';
+      const built = buildZoneSubnets(cfg({ [source.variable]: subnet }));
+      expect(built).toEqual([{ zone: source.zone, subnet }]);
+    }
+  });
+
+  test('the control-plane subnet reaches the view set', () => {
+    // The production failure: celilo-mgr on its own management network matched
+    // NO view, fell through to public DNS, and `apt-get update` died hairpinning
+    // off the WAN address. The view code was right; this value never arrived.
+    const built = buildZoneSubnets(cfg({ secure_mgmt_subnet: '10.226.120.0/24' }));
+    expect(built).toContainEqual({ zone: 'secure-mgmt', subnet: '10.226.120.0/24' });
+  });
+
+  test('the VPN client subnet reaches the view set (#275)', () => {
+    const built = buildZoneSubnets(cfg({ vpn_subnet: '10.255.255.0/24' }));
+    expect(built).toContainEqual({ zone: 'control-plane-vpn', subnet: '10.255.255.0/24' });
+  });
+
+  test('a zone with no configured subnet is omitted, not emitted empty', () => {
+    // celilo defines a network only when something needs one, so an absent
+    // subnet means the fleet has no such network — not that a value went astray.
+    expect(buildZoneSubnets(cfg({}))).toEqual([]);
+    expect(buildZoneSubnets(cfg({ dmz_subnet: '' }))).toEqual([]);
+  });
+
+  test('zones are assembled in table order, so the rendered view set is stable', () => {
+    const built = buildZoneSubnets(
+      cfg({
+        dmz_subnet: '10.226.10.0/24',
+        app_subnet: '10.226.20.0/24',
+        secure_subnet: '10.226.30.0/24',
+        vpn_subnet: '10.255.255.0/24',
+        secure_mgmt_subnet: '10.226.120.0/24',
+      }),
+    );
+    expect(built.map((z) => z.zone)).toEqual([
+      'dmz',
+      'app',
+      'secure',
+      'control-plane-vpn',
+      'secure-mgmt',
+    ]);
+  });
+
+  test('a fully configured fleet renders a view for every one of those zones', () => {
+    // The two halves joined: assembly feeds rendering, which is what no test
+    // did before. A regression in either end fails here.
+    const config = cfg({
+      dmz_subnet: '10.226.10.0/24',
+      app_subnet: '10.226.20.0/24',
+      secure_subnet: '10.226.30.0/24',
+      vpn_subnet: '10.255.255.0/24',
+      secure_mgmt_subnet: '10.226.120.0/24',
+    });
+    const data = JSON.parse(
+      buildSplitHorizonAppData(
+        buildZoneSubnets(config),
+        '10.226.10.10', // caddy's dmz IP — the in-zone answer
+        '10.226.1.253', // natIp — the default for everyone else
+        [],
+        '10.226.1.0/24',
+      ),
+    );
+    for (const source of ZONE_SUBNET_SOURCES) {
+      const subnet = config[source.variable];
+      expect(data[subnet as string]).toEqual(['10.226.10.10']);
+    }
   });
 });
