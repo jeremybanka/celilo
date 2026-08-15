@@ -19,28 +19,45 @@
  *     responder is attached — a terminal, `celilo events reply`, an automated
  *     policy — and behaves identically interactive or headless.
  *
- * A suggested range is OFFERED for a well-known name so an operator new to
- * networking is not made to invent one. A default in an interview is not a
- * default row in config: nothing is written until someone answers. The
- * suggestions live in celilo's own `schemas/system_config.json` under
- * `suggested`, deliberately not `default` — see the field's comment in
- * [[services/system-init.ts]].
+ * ── What is asked, and what is merely observed ──
+ *
+ * Not every attribute of a network is a question. The rule is whether celilo can
+ * already SEE the answer:
+ *
+ *   - `subnet` is ASKED. It is an addressing-plan decision that predates every
+ *     module, and nothing in the fleet can be consulted for it. A well-known name
+ *     is offered a suggested range so an operator new to networking is not made to
+ *     invent one — an offer in a question, never a seeded row.
+ *   - `gateway` is OBSERVED, never asked. It is the address a router answers on
+ *     inside that subnet, which celilo already holds: `machine add` catalogues
+ *     every interface of every machine. Asking for it would be asking the operator
+ *     to retype something celilo can look up, which is the same failure this change
+ *     exists to remove, aimed at a different key.
+ *   - `vlan` is ASKED, optional, blank meaning untagged. It is NOT observable —
+ *     a catalogued interface carries `{name, ipAddress, zone}` and no tag — and it
+ *     IS load-bearing: every container-provisioning template reads
+ *     `$system:network.<zone>.vlan` as the Proxmox NIC tag. Leaving it uncollected
+ *     would provision containers untagged onto the wrong VLAN, silently.
+ *
+ * Which attributes a network HAS at all is celilo's answer too, taken from
+ * `schemas/system_config.json`: it declares `gateway`/`vlan` for the routed
+ * segments and omits both for the control-plane VPN, which has neither. So a
+ * module never states which attributes it reads, and asking a nonsense question
+ * is impossible by construction.
  */
 
+import { subnetContains } from '@celilo/capabilities';
 import { eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
-import { systemConfig } from '../db/schema';
+import { machines, systemConfig } from '../db/schema';
 import { type ModuleManifest, getRequiredNetworkNames } from '../manifest/schema';
 import { askText } from './bus-interview';
-import { computeGateway, loadSchema } from './system-init';
-
-/** Attributes celilo will ask for, in the order it asks. */
-const ASKED_ATTRIBUTES = ['subnet', 'gateway'] as const;
+import { loadSchema } from './system-init';
 
 export interface NetworkEnsureResult {
   success: boolean;
   error?: string;
-  /** Networks this call defined, as `<name>.<attribute>=<value>` lines for the deploy log. */
+  /** What this call defined, as `<key> = <value>` lines for the deploy log. */
   applied: string[];
 }
 
@@ -69,18 +86,32 @@ function writeSystemConfigValue(db: DbClient, key: string, value: string): void 
 }
 
 /**
- * Ensure each of `manifest.requires.networks` has a subnet — and, for the
- * networks celilo's config schema says have one, a gateway.
+ * The address a router answers on inside `subnet`, from the machine catalogue.
  *
- * Which attributes a network HAS is celilo's answer, not the requiring module's:
- * `schemas/system_config.json` declares `network.<name>.gateway` for the routed
- * segments and omits it for the control-plane VPN, which has no gateway in the
- * routing sense. So a module never has to state which attributes it reads, and
- * asking a nonsense question is impossible by construction.
+ * Matched by CONTAINMENT rather than by an interface's recorded zone, because on
+ * a fleet that is still being described those are not the same thing: an
+ * interface is classified into a zone by comparing it against declared subnets,
+ * so before the subnet exists the interface has no zone. Containment answers the
+ * moment the operator supplies the range, which is exactly when this runs.
  *
- * `vlan` is not asked. It is genuinely optional (an untagged segment has none)
- * and celilo has nothing to suggest, so it stays an operator-set key:
- * `celilo system config set network.<name>.vlan <tag>`.
+ * `role: 'router'` is what distinguishes the gateway from any other host that
+ * happens to sit in the subnet.
+ */
+export function observeGateway(db: DbClient, subnet: string): string | undefined {
+  for (const machine of db.select().from(machines).all()) {
+    if (machine.role !== 'router') continue;
+    for (const iface of machine.interfaces) {
+      if (iface.ipAddress && subnetContains(subnet, iface.ipAddress)) {
+        return iface.ipAddress;
+      }
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Ensure each of `manifest.requires.networks` is defined: a subnet, a vlan tag
+ * where one applies, and a gateway wherever celilo can see one.
  */
 export async function ensureRequiredNetworks(
   moduleId: string,
@@ -96,7 +127,8 @@ export async function ensureRequiredNetworks(
 
   for (const name of names) {
     const subnetKey = `network.${name}.subnet`;
-    if (!schema.properties[subnetKey]) {
+    const subnetProperty = schema.properties[subnetKey];
+    if (!subnetProperty) {
       return {
         success: false,
         applied,
@@ -109,37 +141,25 @@ export async function ensureRequiredNetworks(
       };
     }
 
-    for (const attribute of ASKED_ATTRIBUTES) {
-      const key = `network.${name}.${attribute}`;
-      const property = schema.properties[key];
-      // A network with no gateway key in the schema has no gateway. Don't ask.
-      if (!property) continue;
-      if (readSystemConfigValue(db, key) !== undefined) continue;
-
-      // The gateway's offer is derived from the subnet just answered (or
-      // already recorded) rather than carried in the schema: it is a fact about
-      // THIS network, not about the name.
-      const suggested =
-        attribute === 'gateway'
-          ? gatewayOffer(readSystemConfigValue(db, subnetKey))
-          : property.suggested;
-
+    // 1. The subnet — asked, because nothing in the fleet can be consulted for it.
+    let subnet = readSystemConfigValue(db, subnetKey);
+    if (subnet === undefined) {
       const answer = (
         await ask({
           scope: `network:${name}`,
-          key: attribute,
-          message: `${describeNetwork(name, attribute)}:`,
+          key: 'subnet',
+          message: `Subnet CIDR for the "${name}" network:`,
           description: [
-            `${moduleId} requires the "${name}" network, and celilo has no ${attribute} for it.`,
+            `${moduleId} requires the "${name}" network, and celilo has no subnet for it.`,
             "This becomes celilo's definition of the network — every module that needs it reads",
             'this one value.',
           ].join(' '),
-          defaultValue: suggested,
-          // Rule: a defaultValue MUST have a matching placeholder, or the
-          // operator cannot see what pressing Enter would accept.
-          placeholder: suggested,
+          defaultValue: subnetProperty.suggested,
+          // A defaultValue MUST have a matching placeholder, or the operator
+          // cannot see what pressing Enter would accept.
+          placeholder: subnetProperty.suggested,
           required: true,
-          pattern: property.pattern,
+          pattern: subnetProperty.pattern,
         })
       ).trim();
 
@@ -147,30 +167,51 @@ export async function ensureRequiredNetworks(
         return {
           success: false,
           applied,
-          error: `No ${attribute} supplied for the "${name}" network; ${moduleId} cannot deploy without it.`,
+          error: `No subnet supplied for the "${name}" network; ${moduleId} cannot deploy without it.`,
         };
       }
+      writeSystemConfigValue(db, subnetKey, answer);
+      applied.push(`${subnetKey} = ${answer}`);
+      subnet = answer;
+    }
 
-      writeSystemConfigValue(db, key, answer);
-      applied.push(`${key} = ${answer}`);
+    // 2. The VLAN tag — asked, because it cannot be observed: a catalogued
+    //    interface carries no tag. Optional: an untagged segment genuinely has
+    //    none, and a blank answer writes nothing rather than writing "".
+    const vlanKey = `network.${name}.vlan`;
+    if (schema.properties[vlanKey] && readSystemConfigValue(db, vlanKey) === undefined) {
+      const answer = (
+        await ask({
+          scope: `network:${name}`,
+          key: 'vlan',
+          message: `VLAN tag for the "${name}" network (blank if untagged):`,
+          description: [
+            'Container provisioning reads this as the NIC tag, so a tagged fleet that leaves it',
+            'unset puts containers on the wrong VLAN without saying so. Leave it blank if this',
+            'segment is untagged.',
+          ].join(' '),
+          required: false,
+        })
+      ).trim();
+      if (answer.length > 0) {
+        writeSystemConfigValue(db, vlanKey, answer);
+        applied.push(`${vlanKey} = ${answer}`);
+      }
+    }
+
+    // 3. The gateway — OBSERVED. celilo catalogues every machine's interfaces at
+    //    `machine add`, so the router's address inside this subnet is a fact it
+    //    already holds. Absent means no router leg is catalogued there yet, which
+    //    a later `machine add` or firewall deploy resolves; it is not a question.
+    const gatewayKey = `network.${name}.gateway`;
+    if (schema.properties[gatewayKey] && readSystemConfigValue(db, gatewayKey) === undefined) {
+      const observed = observeGateway(db, subnet);
+      if (observed) {
+        writeSystemConfigValue(db, gatewayKey, observed);
+        applied.push(`${gatewayKey} = ${observed} (observed from the machine catalogue)`);
+      }
     }
   }
 
   return { success: true, applied };
-}
-
-/** First usable address of the subnet — the shape a gateway almost always takes. */
-function gatewayOffer(subnet: string | undefined): string | undefined {
-  if (!subnet) return undefined;
-  try {
-    return computeGateway(subnet);
-  } catch {
-    return undefined;
-  }
-}
-
-function describeNetwork(name: string, attribute: 'subnet' | 'gateway'): string {
-  return attribute === 'subnet'
-    ? `Subnet CIDR for the "${name}" network`
-    : `Gateway address for the "${name}" network`;
 }

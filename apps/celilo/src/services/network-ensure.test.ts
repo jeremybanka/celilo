@@ -9,7 +9,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
-import { systemConfig } from '../db/schema';
+import { machines, systemConfig } from '../db/schema';
 import type { ModuleManifest } from '../manifest/schema';
 import { setupTestDatabase } from '../test-utils/database';
 import { type NetworkAsker, ensureRequiredNetworks } from './network-ensure';
@@ -52,6 +52,40 @@ function recordingAsker(answers: Record<string, string>): {
 
 function readConfig(db: DbClient, key: string): string | undefined {
   return db.select().from(systemConfig).where(eq(systemConfig.key, key)).get()?.value;
+}
+
+type Iface = { name: string; ipAddress: string; zone: string };
+
+/**
+ * Put a machine in the catalogue, the way `machine add` does.
+ *
+ * `role` is the load-bearing field here: only a router is a gateway. The
+ * recorded `zone` on an interface is deliberately left wrong/unknown in these
+ * fixtures, because that is the real state before a subnet has been declared —
+ * an interface cannot be classified into a zone that does not exist yet.
+ */
+function seedMachine(db: DbClient, role: 'host' | 'router', interfaces: Iface[]): void {
+  db.insert(machines)
+    .values({
+      id: `machine-${role}-${interfaces[0]?.ipAddress ?? 'none'}`,
+      hostname: `${role}-box`,
+      ipAddress: interfaces[0]?.ipAddress ?? '127.0.0.1',
+      sshUser: 'root',
+      sshKeyEncrypted: 'x',
+      zone: 'internal',
+      hardware: { cpu_cores: 1, memory_mb: 512, disk_gb: 10 },
+      role,
+      interfaces,
+    })
+    .run();
+}
+
+function seedRouter(db: DbClient, interfaces: Iface[]): void {
+  seedMachine(db, 'router', interfaces);
+}
+
+function seedHost(db: DbClient, interfaces: Iface[]): void {
+  seedMachine(db, 'host', interfaces);
 }
 
 describe('ensureRequiredNetworks', () => {
@@ -105,14 +139,16 @@ describe('ensureRequiredNetworks', () => {
   });
 
   /**
-   * Which attributes a network HAS is celilo's answer. The config schema gives
-   * dmz a gateway and gives the control-plane VPN none, so the VPN is never
-   * asked a question that makes no sense for it.
+   * Which attributes a network HAS is celilo's answer, and WHICH ARE QUESTIONS
+   * is a second answer on top of it. The config schema gives dmz a vlan and
+   * gives the control-plane VPN none, so the VPN is never asked a question that
+   * makes no sense for it — and the gateway is never asked of anything, because
+   * celilo can look it up.
    */
-  test('gateway is asked only for the networks celilo says have one', async () => {
+  test('vlan is asked only for the networks celilo says have one; gateway is never asked', async () => {
     const { ask, asked } = recordingAsker({
       'network:dmz.subnet': '10.0.10.0/24',
-      'network:dmz.gateway': '10.0.10.1',
+      'network:dmz.vlan': '10',
       'network:control-plane-vpn.subnet': '10.9.9.0/24',
     });
 
@@ -126,35 +162,100 @@ describe('ensureRequiredNetworks', () => {
     expect(result.success).toBe(true);
     expect(asked.map((a) => `${a.scope}.${a.key}`)).toEqual([
       'network:dmz.subnet',
-      'network:dmz.gateway',
+      'network:dmz.vlan',
       'network:control-plane-vpn.subnet',
     ]);
-    expect(readConfig(db, 'network.dmz.gateway')).toBe('10.0.10.1');
-    expect(readConfig(db, 'network.control-plane-vpn.gateway')).toBeUndefined();
+    expect(asked.map((a) => a.key)).not.toContain('gateway');
+    expect(readConfig(db, 'network.dmz.vlan')).toBe('10');
+    expect(readConfig(db, 'network.control-plane-vpn.vlan')).toBeUndefined();
+  });
+
+  test('a blank vlan answer writes nothing — untagged is a real answer, not an empty tag', async () => {
+    const { ask } = recordingAsker({
+      'network:dmz.subnet': '10.0.10.0/24',
+      'network:dmz.vlan': '',
+    });
+
+    await ensureRequiredNetworks('iptables', manifestRequiring('dmz'), db, ask);
+
+    expect(readConfig(db, 'network.dmz.subnet')).toBe('10.0.10.0/24');
+    expect(readConfig(db, 'network.dmz.vlan')).toBeUndefined();
   });
 
   /**
-   * The offer is a starting point in a question, never a row nobody chose —
-   * so it has to reach the asker and it has to be visible (defaultValue and
-   * placeholder both set, per the CLI prompt rule).
+   * The gateway is a fact about the fleet, not a decision: it is the address a
+   * router answers on inside the subnet, and `machine add` already catalogued it.
+   * Matched by CONTAINMENT rather than by the interface's recorded zone, because
+   * an interface has no zone until the subnet it sits in has been declared —
+   * which is the very thing that just happened one line earlier.
    */
-  test('a well-known name is offered a suggested range, and the gateway offer follows the answer', async () => {
-    const asked: Array<{ defaultValue?: string; placeholder?: string }> = [];
+  test('the gateway is observed from a catalogued router leg, never asked', async () => {
+    seedRouter(db, [{ name: 'eth1', ipAddress: '10.0.10.254', zone: 'unknown' }]);
+
+    const { ask, asked } = recordingAsker({
+      'network:dmz.subnet': '10.0.10.0/24',
+      'network:dmz.vlan': '',
+    });
+
+    await ensureRequiredNetworks('iptables', manifestRequiring('dmz'), db, ask);
+
+    expect(asked.map((a) => a.key)).not.toContain('gateway');
+    // Not x.x.x.1 — the address the router actually holds.
+    expect(readConfig(db, 'network.dmz.gateway')).toBe('10.0.10.254');
+  });
+
+  test('a host inside the subnet is not mistaken for the gateway', async () => {
+    seedHost(db, [{ name: 'eth0', ipAddress: '10.0.10.50', zone: 'dmz' }]);
+
+    const { ask } = recordingAsker({
+      'network:dmz.subnet': '10.0.10.0/24',
+      'network:dmz.vlan': '',
+    });
+
+    await ensureRequiredNetworks('iptables', manifestRequiring('dmz'), db, ask);
+
+    // Only a router is a gateway. Guessing from any host in the subnet would
+    // hand every container in that zone a default route to a random peer.
+    expect(readConfig(db, 'network.dmz.gateway')).toBeUndefined();
+  });
+
+  test('no catalogued router leg leaves the gateway unset rather than invented', async () => {
+    const { ask } = recordingAsker({
+      'network:dmz.subnet': '10.0.10.0/24',
+      'network:dmz.vlan': '',
+    });
+
+    await ensureRequiredNetworks('iptables', manifestRequiring('dmz'), db, ask);
+
+    expect(readConfig(db, 'network.dmz.gateway')).toBeUndefined();
+  });
+
+  /**
+   * The offer is a starting point in a question, never a row nobody chose — so
+   * it has to reach the asker and it has to be VISIBLE. A defaultValue with no
+   * matching placeholder is a default the operator cannot see and cannot know
+   * they may accept with Enter.
+   */
+  test('a well-known name is offered a suggested range, visibly', async () => {
+    const asked: Array<{ key: string; defaultValue?: string; placeholder?: string }> = [];
     const ask: NetworkAsker = async (question) => {
-      asked.push({ defaultValue: question.defaultValue, placeholder: question.placeholder });
-      return question.key === 'subnet' ? '10.44.0.0/24' : (question.defaultValue ?? '');
+      asked.push({
+        key: question.key,
+        defaultValue: question.defaultValue,
+        placeholder: question.placeholder,
+      });
+      return question.key === 'subnet' ? '10.44.0.0/24' : '';
     };
 
     const result = await ensureRequiredNetworks('iptables', manifestRequiring('dmz'), db, ask);
 
     expect(result.success).toBe(true);
-    // The subnet question offers the well-known range from celilo's schema...
+    expect(asked[0].key).toBe('subnet');
     expect(asked[0].defaultValue).toBe('10.0.10.0/24');
-    expect(asked[0].placeholder).toBe('10.0.10.0/24');
-    // ...and the gateway offer is derived from what was actually answered,
-    // not from the name.
-    expect(asked[1].defaultValue).toBe('10.44.0.1');
-    expect(readConfig(db, 'network.dmz.gateway')).toBe('10.44.0.1');
+    expect(asked[0].placeholder).toBe(asked[0].defaultValue);
+    // The operator's answer wins over the offer, which is the whole point of
+    // offering rather than defaulting.
+    expect(readConfig(db, 'network.dmz.subnet')).toBe('10.44.0.0/24');
   });
 
   test('nothing is written when the module requires nothing — a deploy seeds no network', async () => {

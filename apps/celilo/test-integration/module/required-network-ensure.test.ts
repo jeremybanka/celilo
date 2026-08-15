@@ -82,10 +82,10 @@ describe('a required network is ensured before the deploy proceeds', () => {
       dataDir: ctx.dataDir,
       interview: {
         'network:dmz.subnet': ANSWERED_SUBNET,
-        // Celilo's config schema gives dmz a gateway, so it is asked for one
-        // too — with the first usable address of the subnet just answered as
-        // the offer. Answering it verbatim is what pressing Enter would do.
-        'network:dmz.gateway': '10.44.44.1',
+        // A VLAN tag is asked because celilo cannot observe one — a catalogued
+        // interface carries no tag. Blank is a real answer (untagged) and must
+        // write nothing rather than an empty string.
+        'network:dmz.vlan': '',
       },
     });
 
@@ -100,8 +100,11 @@ describe('a required network is ensured before the deploy proceeds', () => {
       const asked = responder.seenInterviewPayloads();
       expect(asked.map((p) => `${p.scope}.${p.key}`)).toEqual([
         'network:dmz.subnet',
-        'network:dmz.gateway',
+        'network:dmz.vlan',
       ]);
+      // The gateway is never among them: celilo observes it from the machine
+      // catalogue instead of asking the operator to retype what it can look up.
+      expect(asked.map((p) => p.key)).not.toContain('gateway');
 
       // The offer is visible: a default with no matching placeholder is a
       // default the operator cannot see.
@@ -111,7 +114,7 @@ describe('a required network is ensured before the deploy proceeds', () => {
 
       // ...and celilo wrote it. The module never touched system config.
       expect(readSystemConfig(ctx.dbPath, 'network.dmz.subnet')).toBe(ANSWERED_SUBNET);
-      expect(readSystemConfig(ctx.dbPath, 'network.dmz.gateway')).toBe('10.44.44.1');
+      expect(readSystemConfig(ctx.dbPath, 'network.dmz.vlan')).toBeUndefined();
 
       // The point of asking FIRST, and the assertion that pins the ordering.
       //
@@ -131,7 +134,7 @@ describe('a required network is ensured before the deploy proceeds', () => {
   test('an already-defined network is not asked about again', async () => {
     (await cli.run(`module import ${MODULE_PATH}`)).expectSuccess();
     (await cli.run('system config set network.dmz.subnet 10.7.7.0/24')).expectSuccess();
-    (await cli.run('system config set network.dmz.gateway 10.7.7.254')).expectSuccess();
+    (await cli.run('system config set network.dmz.vlan 7')).expectSuccess();
 
     // `onMissing: 'throw'` is the fixture default, so an unexpected question
     // fails the responder rather than hanging the deploy. Supplying no answers
@@ -151,7 +154,7 @@ describe('a required network is ensured before the deploy proceeds', () => {
 
       // The operator's values stand, untouched.
       expect(readSystemConfig(ctx.dbPath, 'network.dmz.subnet')).toBe('10.7.7.0/24');
-      expect(readSystemConfig(ctx.dbPath, 'network.dmz.gateway')).toBe('10.7.7.254');
+      expect(readSystemConfig(ctx.dbPath, 'network.dmz.vlan')).toBe('7');
     } finally {
       responder.close();
     }
