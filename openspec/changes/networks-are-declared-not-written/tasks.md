@@ -1,9 +1,8 @@
 ## Status
 
-In progress on PR #783. §1, §3.1, §4.2/4.3 and §5.1 landed and proven on the rig; §2,
-§3.2/3.3, §4.1 and §5.3 are each blocked on one of two operator decisions (below).
-Full CI green on the branch; the e2e subset is 4/5 with the one failure a gap in a new
-fixture of this change's own, since fixed and queued to re-run.
+Every task complete on PR #783; both open decisions settled by the operator. The e2e
+subset needs a re-run now that `iptables` has changed materially — the earlier run
+(4 clean, 1 gap in a new fixture of this change's own) predates that conversion.
 
 Independent of `derived-value-recomputation`; the two may run in parallel, expecting a
 merge conflict in `variables/context.ts` and nothing worse. Makes
@@ -18,15 +17,21 @@ touched from two branches — but it means "change the network, redeploy" does n
 until that lands. `wireguard`'s `health_check` reports the divergence in the meantime,
 which is why that check was restated rather than deleted.
 
-## Open decisions
+## Decisions taken
 
-- **`celilo-mgmt` writes networks too, so 2.1 as written breaks the bootstrap.** Its
-  `on_install` shells `celilo system apply-config network.internal.subnet=…` from the
-  `ip route` it parsed on the box. That is celilo learning a fact about the world rather
-  than a module choosing a range, but it is mechanically the same call. Options put to
-  the operator: (A) blanket ban at `apply-config` + move the discovery into celilo as a
-  `celilo system discover-network` verb; (B) ban with a carve-out for the two keys;
-  (C) static gate only. Recommended: A.
+- **`celilo-mgmt`'s own discovery write — MOVED INTO CELILO (option A).** Its `on_install`
+  parsed `ip route` and shelled `apply-config network.internal.subnet=…`. It was never
+  choosing a range, but it wrote through the same surface any module could use, and an
+  authority that depends on every caller behaving is not an authority. The parser, the
+  #300 internal-vs-`secure-mgmt` decision and their tests are now
+  `services/network-discovery.ts` behind `celilo system discover-network`; the module asks
+  by name and decides nothing. A carve-out would have been a promise; moving the code
+  makes the module's authority disappear.
+- **`iptables`' dynamic zone set — `from: $self:zones`.** The legs and the declared
+  networks become ONE list in production, which is what
+  `firewall-interface-classification` §3/D8 already concluded for the harness. Accepted
+  consequence: a firewall declaring a `control-plane-vpn` leg is asked for the VPN range
+  at FIREWALL deploy, before wireguard exists.
 - **Where the well-known-name → suggested-range table lives — RESOLVED.**
   `apps/celilo/schemas/system_config.json`, in a new `suggested` field, deliberately not
   `default` (`getDefaultConfiguration()` seeds every `default:` at `system init`, and
