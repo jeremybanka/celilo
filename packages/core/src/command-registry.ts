@@ -1230,6 +1230,11 @@ export const COMMANDS: CommandDef[] = [
         ],
       },
       {
+        name: 'discover-network',
+        description:
+          "Record the network this box sits on, read from its own routing table. celilo's own write: `apply-config` refuses network.* keys",
+      },
+      {
         name: 'config',
         description: 'Get or set system configuration',
         subcommands: [

@@ -26,12 +26,7 @@ import { execFileSync } from 'node:child_process';
 import { dirname } from 'node:path';
 import { defineHook } from '@celilo/capabilities';
 import type { CeliloMgmtConfig } from '../celilo/types';
-import {
-  discoverDns,
-  discoverInternalNetwork,
-  ensureFleetKey,
-  networkOverrides,
-} from './discovery';
+import { discoverDns, ensureFleetKey } from './discovery';
 import { DISPATCHER_REMEDIATION, waitForDispatcher } from './dispatcher-liveness';
 
 /**
@@ -41,32 +36,6 @@ import { DISPATCHER_REMEDIATION, waitForDispatcher } from './dispatcher-liveness
  */
 function runCelilo(args: string[]): void {
   execFileSync('celilo', args, { stdio: 'inherit' });
-}
-
-/**
- * True if a system config key already has a value. `system config get`
- * exits 0 when the key is set and 1 when it isn't (see apps/celilo CLI),
- * so a thrown error means "unset". Used to avoid clobbering an
- * operator-set value on redeploy (issue #300).
- */
-/** Read a system-config value, or undefined when unset. */
-function systemConfigValue(key: string): string | undefined {
-  try {
-    const out = execFileSync('celilo', ['system', 'config', 'get', key], { encoding: 'utf-8' });
-    const match = out.match(/([0-9]{1,3}(?:\.[0-9]{1,3}){3}\/[0-9]{1,2})/);
-    return match?.[1];
-  } catch {
-    return undefined;
-  }
-}
-
-function systemConfigIsSet(key: string): boolean {
-  try {
-    execFileSync('celilo', ['system', 'config', 'get', key], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 export default defineHook<CeliloMgmtConfig, [], [], 'on_install'>({
@@ -90,47 +59,30 @@ export default defineHook<CeliloMgmtConfig, [], [], 'on_install'>({
     process.env.CELILO_DB_PATH = config.db_path;
     const stateDir = dirname(config.db_path);
 
-    // 1-3. Discover internal network + DNS; generate/read the fleet key.
-    const internal = discoverInternalNetwork();
+    // DNS + the fleet key. The NETWORK is celilo's own to discover and record —
+    // this module asks for it by name rather than parsing `ip route` and writing
+    // the answer itself
+    // (openspec/changes/networks-are-declared-not-written/specs/network-declaration/spec.md).
+    // `system apply-config` refuses network.* keys outright now, so this is not
+    // a convention the module is asked to honour; it is the only path open to it.
     const dns = discoverDns();
     const sshPublicKey = ensureFleetKey(stateDir);
 
-    const overrides: string[] = [
+    logger.info(`Discovered dns.primary=${dns.primary}, dns.fallback=${dns.fallback}`);
+    logger.info('Writing discovered system configuration via celilo system apply-config');
+    runCelilo([
+      'system',
+      'apply-config',
       `dns.primary=${dns.primary}`,
       `dns.fallback=${dns.fallback}`,
       `ssh.public_key=${sshPublicKey}`,
-    ];
-    // Discovery is a first-install fallback, NOT an override: a redeploy
-    // must never clobber an already-set network.internal.subnet (issue #300).
-    const internalAlreadySet = systemConfigIsSet('network.internal.subnet');
-    const internalOverrides = networkOverrides(internal, internalAlreadySet, {
-      internalSubnet: systemConfigValue('network.internal.subnet'),
-      secureMgmtAlreadySet: systemConfigIsSet('network.secure-mgmt.subnet'),
-    });
-    overrides.push(...internalOverrides);
-    if (internalAlreadySet) {
-      const recordedAsMgmt = internalOverrides.some((o) => o.startsWith('network.secure-mgmt.'));
-      logger.info(
-        recordedAsMgmt
-          ? 'network.internal.subnet is already set and this box is NOT on it — recording the ' +
-              "box's own network as network.secure-mgmt.* so celilo can trust and resolve for " +
-              'its control plane (issue #300 previously discarded this).'
-          : 'network.internal.subnet is already set — preserving the operator-configured ' +
-              'value and skipping auto-discovery (redeploy idempotency, issue #300).',
-      );
-    } else if (!internal) {
-      logger.info(
-        'Could not auto-discover the internal network from `ip route`. Set ' +
-          'network.internal.subnet manually before deploying internal-zone modules.',
-      );
-    }
+    ]);
 
-    logger.info(
-      `Discovered internal=${internal ? `${internal.subnet} (gw ${internal.gateway})` : 'unknown'}, ` +
-        `dns.primary=${dns.primary}, dns.fallback=${dns.fallback}`,
-    );
-    logger.info('Writing discovered system configuration via celilo system apply-config');
-    runCelilo(['system', 'apply-config', ...overrides]);
+    // Idempotent and non-destructive on celilo's side: it never overwrites
+    // addressing already set, so a redeploy cannot clobber an operator's value
+    // (issue #300, which this module used to guard by hand).
+    logger.info('Asking celilo to record the network this box sits on');
+    runCelilo(['system', 'discover-network']);
 
     logger.success(
       `celilo fleet SSH key — add this public key to machines celilo will manage:\n${sshPublicKey}`,

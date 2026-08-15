@@ -28,17 +28,22 @@ own client key. See below.
 Then the `on_install` hook (per
 [`openspec/specs/progressive-zone-disclosure/spec.md`](../../openspec/specs/progressive-zone-disclosure/spec.md)):
 
-1. **Discovers** the `internal` network (subnet + gateway from the box's
-   primary interface) and the host's DNS resolvers, and writes them to
-   system config. `dmz`/`app`/`secure` are NOT set — they appear only
-   when a firewall module is deployed.
+1. **Discovers** the host's DNS resolvers and writes them to system config.
 2. **Generates** celilo's fleet SSH keypair (if absent) under the celilo
    state dir and records the public half as `ssh.public_key`. celilo uses
    this key to reach managed machines; add the printed public key to the
    machines celilo will manage.
-3. Applies the discovered config (`celilo system apply-config`), which
-   also writes the init sentinel, then runs `celilo machine add` so the
-   management host appears in its own machine pool from the get-go.
+3. Applies that config (`celilo system apply-config`), which also writes
+   the init sentinel, then runs `celilo machine add` so the management
+   host appears in its own machine pool from the get-go.
+4. Asks celilo to record the network this box sits on
+   (`celilo system discover-network`). The module does NOT discover it and
+   does NOT write it: networks are celilo's to define
+   ([`network-declaration`](../../openspec/changes/networks-are-declared-not-written/specs/network-declaration/spec.md)),
+   and `system apply-config` refuses `network.*` keys outright, so this is
+   the only path open to it rather than a convention it is asked to honour.
+   `dmz`/`app`/`secure` are still not set here — a network comes into
+   existence when a module first requires it.
 
 Because network/DNS/ssh are no longer module variables (and network
 addressing is no longer defaulted), celilo-mgmt's deploy interview is
