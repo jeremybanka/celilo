@@ -108,7 +108,31 @@ async function applyRecomputedDerivedValues(
   const missing = declared.filter((variable) => !(variable.name in configMap));
   if (missing.length === 0) return;
 
-  const context = await readResolutionContext(moduleId, db);
+  let context: Awaited<ReturnType<typeof readResolutionContext>>;
+  try {
+    context = await readResolutionContext(moduleId, db);
+  } catch (error) {
+    // Derivation THROWS when a `required: true` variable cannot be resolved —
+    // correct at generate time, where a deploy that cannot resolve a required
+    // value should stop. This reader also serves health checks and
+    // `module run-hook`, which previously could not fail this way at all: a
+    // stored row cannot throw. Letting it propagate would mean a provider that
+    // is paused, removed, or not yet deployed takes down the health checks of
+    // every module that derives from it, reporting healthy consumers as
+    // broken.
+    //
+    // So the hook falls back to what the table holds — exactly what it
+    // received before recomputation existed, never less. Logged rather than
+    // swallowed (Rule 6.2): a derive that cannot resolve is worth knowing
+    // about even when the hook survives it.
+    console.error(
+      `Could not recompute derived config for '${moduleId}'; the hook sees only its stored config. ` +
+        `Derived values (${missing.map((v) => v.name).join(', ')}) may be missing:`,
+      error,
+    );
+    return;
+  }
+
   for (const variable of missing) {
     const value = context.selfConfig[variable.name];
     if (value !== undefined) {

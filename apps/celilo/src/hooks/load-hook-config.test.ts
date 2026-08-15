@@ -276,3 +276,60 @@ describe('loadHookConfigMap: derived values the config table never stored', () =
     expect(result.vpn_subnet).toBe('10.99.0.0/24');
   });
 });
+
+/**
+ * Recomputation must not make a hook's config LESS available than reading the
+ * table did.
+ *
+ * `applyDeclarativeDerivations` throws when a `required: true` variable's
+ * derivation fails, which at generate time is exactly right — a deploy that
+ * cannot resolve a required value should stop. But this reader also serves
+ * health checks and `module run-hook`, which used to be unable to fail this
+ * way at all: they read stored rows, and a stored row cannot throw. A provider
+ * that is paused, removed, or not yet deployed would take its consumers'
+ * health checks down with it — reporting the consumer as broken when the
+ * consumer is fine.
+ */
+describe('loadHookConfigMap: a failing derive does not take the hook down', () => {
+  let db: DbClient;
+
+  beforeEach(async () => {
+    db = await setupTestDatabase();
+    db.insert(modules)
+      .values({
+        id: 'caddy',
+        name: 'Caddy',
+        version: '1.0.0',
+        sourcePath: '/tmp/caddy',
+        manifestData: {
+          variables: {
+            owns: [
+              { name: 'hostname', type: 'string', source: 'user' },
+              {
+                name: 'primary_domain',
+                type: 'string',
+                source: 'capability',
+                required: true,
+                derive_from: '$capability:dns_registrar.zone.primary_domain',
+              },
+            ],
+          },
+        },
+      })
+      .run();
+    upsertModuleConfig(db, 'caddy', 'hostname', 'caddy');
+  });
+
+  afterEach(async () => {
+    await cleanupTestDatabase(db);
+  });
+
+  test('stored config still reaches the hook when a required derive cannot resolve', async () => {
+    // No `dns_registrar` capability is registered — the provider is paused,
+    // removed, or has not been deployed yet.
+    const result = await loadHookConfigMap('caddy', db);
+
+    expect(result.hostname).toBe('caddy');
+    expect(result.primary_domain).toBeUndefined();
+  });
+});
