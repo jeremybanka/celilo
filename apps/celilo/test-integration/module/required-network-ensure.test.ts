@@ -131,6 +131,57 @@ describe('a required network is ensured before the deploy proceeds', () => {
     }
   }, 90_000);
 
+  /**
+   * §5.2 — the dynamic form, and the reason it needs its own test.
+   *
+   * The e2e harness sets every zone's addressing with `system config set` before
+   * it deploys the firewall, so on the rig the ensure finds everything already
+   * defined and asks nothing. That is correct behaviour and useless coverage:
+   * a suite in which the question never fires cannot tell a working interview
+   * from a missing one. So the asking path is pinned here, where the fixture can
+   * genuinely start from a fleet that has never heard of the network.
+   */
+  test('a from: requirement asks for each network the module config names', async () => {
+    (await cli.run(`module import ${MODULE_PATH}`)).expectSuccess();
+    (await cli.run('system config set network.dmz.subnet 10.7.7.0/24')).expectSuccess();
+    (await cli.run('system config set network.dmz.vlan 7')).expectSuccess();
+    // The module's own config decides what else it needs — a firewall would get
+    // this from the legs of the box it landed on.
+    (
+      await cli.run(`module config set ${MODULE_ID} extra_zones '["app","external"]'`)
+    ).expectSuccess();
+
+    const responder = startBusResponderFixture({
+      busDbPath: ctx.busDbPath,
+      celiloDbPath: ctx.dbPath,
+      dataDir: ctx.dataDir,
+      interview: {
+        'network:app.subnet': '10.55.55.0/24',
+        'network:app.vlan': '',
+      },
+    });
+
+    try {
+      const deploy = await cli.run(`module deploy ${MODULE_ID} --stop-after-interview`, {
+        timeout: 60_000,
+      });
+      expect(deploy.exitCode).toBe(0);
+
+      // `app` was asked for; `dmz` was not (already defined); `external` was
+      // never asked at all — it is the residual and has no subnet, so requiring
+      // it by name must not produce a question.
+      const asked = responder.seenInterviewPayloads().map((p) => `${p.scope}.${p.key}`);
+      expect(asked).toContain('network:app.subnet');
+      expect(asked.some((key) => key.startsWith('network:dmz.'))).toBe(false);
+      expect(asked.some((key) => key.startsWith('network:external.'))).toBe(false);
+
+      expect(readSystemConfig(ctx.dbPath, 'network.app.subnet')).toBe('10.55.55.0/24');
+      expect(readSystemConfig(ctx.dbPath, 'network.external.subnet')).toBeUndefined();
+    } finally {
+      responder.close();
+    }
+  }, 90_000);
+
   test('an already-defined network is not asked about again', async () => {
     (await cli.run(`module import ${MODULE_PATH}`)).expectSuccess();
     (await cli.run('system config set network.dmz.subnet 10.7.7.0/24')).expectSuccess();

@@ -47,10 +47,18 @@ which is why that check was restated rather than deleted.
 
 ## 2. Close the write path
 
-- [ ] 2.1 `applySystemConfig` rejects `network.*.subnet` keys outright
-- [ ] 2.2 Test: a module hook attempting that write fails, and the message says networks are
-      celilo's to define
-- [ ] 2.3 Grep proves no module writes a network definition anywhere
+- [x] 2.1 `system apply-config` rejects the whole `network.` namespace, not just `.subnet`
+      — a module setting a gateway or vlan for a network it does not own would be
+      redefining it by increments. `network.bridge` is exempt (a Proxmox bridge name is
+      not addressing, and it is the one network key with a schema default)
+- [x] 2.2 Test: the refusal names the alternative, because there is one — declare the
+      network and read it. A bare rejection would send a module author hunting for a typo.
+      Plus the divergence itself: same key, same value, through `system init` and through
+      `apply-config`, gets two different answers
+- [x] 2.3 Grep proves no module writes a network definition anywhere —
+      `test-integration/module/no-module-writes-networks.test.ts`, deliberately crude, with
+      prose excluded because a gate that cannot tell an explanation from an instruction
+      trains people to stop explaining. Proved firing by restoring iptables' old write
 
 ## 3. Convert the two modules
 
@@ -58,20 +66,33 @@ which is why that check was restated rather than deleted.
       derive of its range; the `applySystemConfig` call is DELETED. Needed one fix on the
       way: `$system:` derivation stopped at the first hyphen, so the key could never
       resolve (`variables/declarative-derivation.ts`)
-- [ ] 3.2 `iptables` requires its zone networks; the `applySystemConfig` call is DELETED
-- [ ] 3.3 Resolve the open question on gateways — `provided_networks` carries subnet AND
-      gateway, so the requirement needs to reach both
-- [ ] 3.4 Both manifests version-bumped (module content change, not a changeset)
+- [x] 3.2 `iptables` requires its zone networks; the `applySystemConfig` call is DELETED —
+      `requires.networks: [{from: $self:zones}]`, and `provided_networks` deleted outright
+      from the manifest, the generated types, `on_install`, its tests and the e2e harness
+- [x] 3.3 Resolve the open question on gateways — RESOLVED, and not the way the question
+      assumed. The requirement does not need to reach the gateway at all: the gateway is
+      the address a router answers on inside the subnet, and celilo already catalogues
+      every machine's interfaces, so it is OBSERVED rather than asked. `vlan` is the one
+      that genuinely had to be collected — every container-provisioning template reads it
+      as the Proxmox NIC tag, and unlike the gateway it cannot be observed — so it is
+      asked, optional, blank meaning untagged
+- [x] 3.4 Manifests version-bumped: `wireguard` 0.3.0 → 0.4.0, `iptables` 2.3.2 → 3.0.0
+      (major — `provided_networks` is gone from its config surface), `celilo-mgmt`
+      0.3.0 → 0.4.0
 
 ## 4. Retire the mitigations this removes
 
-- [ ] 4.1 The firewall's `declaredNetworks` reader may become eager; if it stays live, the
-      comment says why rather than citing a race that no longer exists. HELD until §3.2:
-      `iptables` still writes its zone subnets from `on_install`, so a mid-run write is
-      still real for zones even though it is gone for the VPN. Making the reader eager now
-      would correct the comment and break the behaviour. The misleading half is already
-      closed — `CELILO_SUBSYSTEMS.md` now says the liveness is a mitigation rather than a
-      requirement, and points here.
+- [x] 4.1 The firewall's `declaredNetworks` reader STAYS LIVE, and the comment now says why
+      on its own terms rather than citing a race. A snapshot would be correct today — the
+      last module write is gone and the ensure runs before any capability is built — but
+      correctness today is not the property worth having. A stale read costs an interface
+      classified `alien`, which on a firewall with a baseline means disabled: the admin VPN
+      shut down, the operator locked out of a remote box. A live read costs one query per
+      converge. Free insurance against a catastrophic failure is not worth trading for a
+      removed `() =>`. And the write paths are not entirely clean anyway:
+      `celilo system discover-network` writes `network.internal.*` from inside
+      `celilo-mgmt`'s install hook. No firewall capability exists during that deploy, so it
+      cannot bite today — liveness is what stops that sentence needing to stay true.
 - [x] 4.2 `firewall-interface-classification` §9 marked superseded, pointing here
 - [x] 4.3 §9.2's ordering test DELETED — it asserted the order of two side effects, one of
       which no longer happens. Replaced by the property that survives: the hook refuses
@@ -94,16 +115,15 @@ which is why that check was restated rather than deleted.
       confirming the `$system:` hyphen fix adds views only where the networks exist
       (`dmz`/`app` present, `control-plane-vpn`/`secure-mgmt` correctly absent on a
       topology that defines neither).
-- [ ] 5.2 e2e: deploying a module whose required network is undefined asks, rather than
-      proceeding and leaving an unattributable interface behind. Covered at the
-      integration layer today — `test-integration/module/required-network-ensure.test.ts`
-      drives a real deploy against a headless bus responder and asserts BOTH the system-config
-      row and the module's derived value, the second of which is what caught the ordering
-      bug. Still wanted at e2e, on a topology where the network genuinely does not exist.
-- [ ] 5.3 Recurrence gate: a module writing `network.*.subnet` fails a check — BLOCKED on
-      decision 1. The gate's shape depends on whether celilo-mgmt's discovery write is
-      banned (A), carved out (B), or left to a static check (C); writing it before that is
-      answered would encode the wrong rule.
+- [x] 5.2 Deploying a module whose required network is undefined ASKS —
+      `test-integration/module/required-network-ensure.test.ts`, three cases: the literal
+      form, the `from:` form, and the already-defined no-op. Pinned at the integration
+      layer ON PURPOSE rather than at e2e: the harness sets every zone's addressing before
+      deploying the firewall, so on the rig the ensure finds everything defined and asks
+      nothing. That is correct behaviour and useless coverage — a suite in which the
+      question never fires cannot tell a working interview from a missing one.
+- [x] 5.3 Recurrence gate: see 2.3. Decision A settled its shape — the ban is real, so the
+      gate asserts the tree matches it rather than standing in for it.
 
 ## Evidence not asked for, and worth keeping
 
