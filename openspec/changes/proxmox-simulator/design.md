@@ -45,7 +45,11 @@ simulator that always says yes is explicitly listed among the prohibited cheats.
 
 ## Design Decisions
 
-### D1 — How real is a simulated LXC? **RECOMMENDED: a real Docker container.**
+> **All eight decided in review, 2026-08-15.** Each is marked with its outcome. Two changed from
+> the proposed recommendation: D2 takes the alternative rather than the Docker socket, and D6
+> moves to the control-plane network.
+
+### D1 — How real is a simulated LXC? **DECIDED: (b), a real Docker container.**
 
 - **(a) Pure HTTP mock.** Terraform succeeds, then Ansible has nothing to SSH to and the deploy
   fails at the first task. Only useful for testing celilo up to the Terraform boundary — which
@@ -59,19 +63,33 @@ simulator that always says yes is explicitly listed among the prohibited cheats.
 (b) is the only option under which a green run means anything, and the machine-pool image makes
 it much cheaper than it sounds.
 
-### D2 — How does the simulator start containers? **RECOMMENDED: the Docker socket, scoped.**
+### D2 — How does the simulator start containers? **DECIDED: the harness executes, the simulator only asks.**
 
-Creating a container from inside a container means either mounting `/var/run/docker.sock` or
-running a docker-in-docker daemon. The socket is simpler and is already how the harness itself
-manipulates the rig.
+The socket was the proposed recommendation; the review took the alternative
+(*"this is a great idea. I love it."*), so the simulator does **not** get
+`/var/run/docker.sock`.
 
-It is worth naming what it costs: a simulator with the host Docker socket can do anything to the
-host's Docker. That is acceptable for a test rig running on a developer machine and would not be
-acceptable anywhere else. **This is flagged for explicit approval rather than assumed** — an
-alternative is to have the simulator emit an intent onto a queue that the *harness* (already
-privileged, outside the rig) executes, at the cost of a moving part.
+Instead: the simulator emits an *intent* — "create a container, this image, this zone network,
+this address, this SSH key" — and the **harness** consumes it and performs the Docker
+operations. The harness already runs outside the rig with the privilege to manipulate it, so
+this hands nothing new to anything.
 
-### D3 — Pinning the Terraform provider's request sequence. **RECOMMENDED: spike first, then build.**
+Why it is worth the extra moving part: a container holding the host Docker socket can do
+anything to the host's Docker, and a test rig is the last place that should quietly become
+true. It also keeps the simulator a pure request/response service, which is what makes its
+handlers unit-testable (see D8).
+
+The intent channel is an implementation detail to settle in the spike — a file/queue the
+harness polls, or an endpoint the harness exposes to the sim's network. The requirement is only
+that **the simulator cannot itself reach Docker**.
+
+> **Flagging my reading, so it is cheap to correct.** The comment was anchored on the paragraph
+> containing both "flagged for explicit approval" and the alternative. I read it as endorsing
+> the *alternative*, which is also the safer design. If it meant "flagging it was a good idea,
+> take the socket", that is a strictly smaller change and nothing before task group 3 depends
+> on which way it goes.
+
+### D3 — Pinning the Terraform provider's request sequence. **DECIDED: (b), spike first, then build.**
 
 This is the honest unknown. What `telmate/proxmox@3.0.2-rc07` actually calls — the create POST,
 UPID polling, the read-back of `config` and `status/current`, `/cluster/nextid`, refresh
@@ -89,14 +107,14 @@ of work turns into a week of blind iteration.
 The plan below front-loads (b) as task group 1 and treats its output as the input to everything
 after — **including the estimate**, which cannot honestly be given before it.
 
-### D4 — Addressing authority. **DECIDED by the code: the simulator accepts, never invents.**
+### D4 — Addressing authority. **DECIDED (confirmed in review): the simulator accepts, never invents.**
 
 celilo's IPAM owns vmid and IP. `/cluster/nextid` should answer plausibly for completeness, but
 the create path must honour the vmid and CIDR it is handed, and the read-back must return
 `network[0].ip` as that CIDR — because `proxmox-state-recovery.ts` parses exactly that field out
 of `terraform.tfstate` to recover `target_ip`.
 
-### D5 — The verify surface has a trap worth pre-empting.
+### D5 — The verify surface has a trap worth pre-empting. **DECIDED: return a full permission set.**
 
 `service verify` calls `GET /access/permissions` and computes
 `privilegeSeparation = grantedPermissions.size < 20`. A simulator returning only the 11
@@ -104,14 +122,34 @@ permissions in `REQUIRED_PERMISSIONS` is diagnosed as a privilege-separated toke
 verification while being technically sufficient**. It must return a realistic full set (40-50,
 as a real non-separated token does).
 
-### D6 — Where it sits on the network. **RECOMMENDED: a zone network, not `internet-external`.**
+### D6 — Where it sits on the network. **DECIDED: `secure-mgmt`, with celilo-mgr.**
 
-A Proxmox host is fleet-side infrastructure, so it belongs on a zone network (`internal`) and
-needs none of the `public-sim-entrypoint.sh` routing shim that public simulators carry. The
+The proposal said `internal`. The review corrected it, and the correction is right:
+
+> *"this is control-plane stuff so it should probably live on the same network as celilo-mgr,
+> which is a defect of my current production network. if that is too difficult, `internal` is an
+> acceptable choice."*
+
+A Proxmox host is not a service the fleet consumes; it is the thing that *creates* the fleet.
+That makes it control-plane, and celilo's control plane is `secure-mgmt` — the zone that sits
+outside the data-plane tier chain and reaches every tier by trust.
+
+**It is not too difficult, so the fallback is not needed.** `secure-mgmt` is already a
+first-class zone in the rig — `10.226.120.0/24` in `ZONE_PREFIXES`, with a gateway in
+`ZONE_GATEWAYS` — and `docker-compose-generator.ts` already has a `managementZone ===
+'secure-mgmt'` path that puts the management box on its own control-plane network. The
+simulator joins that network; no new topology is required.
+
+Either way it is fleet-side, so it needs none of the `public-sim-entrypoint.sh` routing shim
+that public simulators carry, and `public-sim-routes.test.ts` does not apply to it. The
 containers it creates attach to whichever zone network the module asked for — a Docker
 operation, so zone isolation is unaffected and no zone-crossing route is introduced.
 
-### D7 — Driving `service add proxmox` headlessly. **OPEN — must be resolved in the spike.**
+**The production defect named in that comment is real and outside this change's scope**, so it
+is filed separately rather than carried here: on the live fleet Proxmox is reachable from
+`internal` rather than living on the control-plane network. Filed as celilo#794.
+
+### D7 — Driving `service add proxmox` headlessly. **DECIDED (confirmed in review): resolve in the spike; if there is a gap, fix the interview plumbing, never a test-only bypass.**
 
 The command is bus-interview-driven (`withInterviewSession`, `askText`/`askSelect`), and
 credentials come from `--api-token-id`/`--api-token-secret` flags or `PROXMOX_API_TOKEN_ID` /
@@ -120,6 +158,40 @@ way every other interview does — but it has never been exercised, and a headle
 surface as an unanswerable prompt mid-suite, which reads as a plumbing bug rather than a missing
 fixture. Verify before writing the suite. If a gap exists, the fix belongs in celilo's interview
 plumbing, not in a test-only bypass.
+
+### D8 — MSW and `@mswjs/data`. **DECIDED: `@mswjs/data` for the model; MSW for the client's unit tests; NOT MSW for the rig's transport.**
+
+Raised in review: *"I am a big fan of MSW and @msw/data — can we use this as a fake for
+proxmox's REST API?"* Half of it fits well, half of it cannot, and the split is worth stating
+precisely because it is not obvious.
+
+**Where MSW cannot help: the rig's transport.** MSW is an *interceptor*, not a server — it
+patches `http`/`https`/`fetch` inside the process that installs it. The rig's principal Proxmox
+client is the **Terraform provider**: a separate Go binary, in a different container. Nothing
+in a Bun process can intercept its traffic. The simulator has to be a real HTTPS socket that
+another container, in another language, connects to. So the transport stays a plain Bun HTTPS
+server.
+
+**Where `@mswjs/data` fits exactly: the model.** It is separable from the interceptor — a typed
+in-memory data layer with entities, relations, CRUD and a query API, no MSW required. That is
+precisely the simulator's state: nodes, storages, guests, tasks. Declaring those as a model
+beats hand-rolled `Map`s, and gives `/cluster/resources` (which projects heterogeneous rows over
+nodes *and* guests) something coherent to query.
+
+**Where full MSW is genuinely the right tool: `api-clients/proxmox.ts`.** That client hand-rolls
+`node:https`, and its 240-line test file mocks no HTTP at all — so every request-building and
+response-parsing path in a 1,169-line file is untested. Whether it sends
+`PVEAPIToken=<id>=<secret>`, form-encodes POST bodies, unwraps `{data}`, and treats 401
+distinctly are all currently unasserted. MSW is in-process, Node-side, and ideal for exactly
+that.
+
+**And the two compose.** One `@mswjs/data` model can back both — MSW handlers over it for the
+client's unit tests, an HTTPS server over it for the rig — so the fake celilo's unit tests
+believe and the fake its e2e believes cannot drift apart. That is a better outcome than either
+alone, and it is the reason to take the suggestion rather than decline it.
+
+**To verify in the spike:** that `@mswjs/data` and MSW v2 behave under Bun. Neither is currently
+a dependency anywhere in this repo, so this is new ground and not something to assume.
 
 ## Implementation Plan
 

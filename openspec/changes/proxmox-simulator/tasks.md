@@ -1,8 +1,17 @@
 ## Status
 
-**Proposed, not started.** Awaiting review of the three open decisions in
-[design.md](./design.md): D3 (how the Terraform provider's request sequence gets pinned), D2
-(giving a rig container the Docker socket), D7 (headless `service add proxmox`).
+**Reviewed and approved 2026-08-15; not started.** All eight decisions in
+[design.md](./design.md) are settled. Two moved from what was proposed:
+
+- **D2** — the simulator does NOT get the host Docker socket. It emits an intent; the harness,
+  already privileged and outside the rig, performs the Docker operations.
+- **D6** — it lives on `secure-mgmt` with celilo-mgr, not `internal`. Proxmox creates the fleet
+  rather than being consumed by it, so it is control-plane. `secure-mgmt` is already a
+  first-class rig zone (`10.226.120.0/24`), so the proposed `internal` fallback is not needed.
+  The matching production defect is celilo#794.
+- **D8** (new) — `@mswjs/data` models the simulator's state, and MSW covers the *client's* unit
+  tests; MSW cannot carry the rig's transport, because the principal caller is the Terraform
+  provider in another container and MSW only intercepts in-process.
 
 **Capabilities touched:** `e2e-container-path`
 
@@ -19,10 +28,16 @@ Group 1 exists to replace it with a measurement.
 - [ ] 1.3 Settle D7: can `celilo service add proxmox` be driven by the rig's interview
       responder as-is? If not, the fix is in celilo's interview plumbing — a test-only bypass
       is not acceptable (a test-only branch in production code is a prohibited cheat).
-- [ ] 1.4 Write up the captured sequence and give the estimate for groups 2-6.
+- [ ] 1.4 Verify `@mswjs/data` (and MSW v2, for the unit-test half) work under Bun. Neither is
+      currently a dependency anywhere in this repo, so this is new ground (D8).
+- [ ] 1.5 Settle the D2 intent channel: how the simulator asks the harness for a container, and
+      how it learns the request succeeded in time to report its task UPID as done.
+- [ ] 1.6 Write up the captured sequence and give the estimate for groups 2-6.
 
 ## 2. Simulator core (no containers yet)
 
+- [ ] 2.0 State model in `@mswjs/data` — node, storage, guest, task — shared by the HTTPS
+      server and by the MSW handlers in 2.7, so the two fakes cannot drift apart (D8).
 - [ ] 2.1 HTTPS service, self-signed cert, `PVEAPIToken=<id>=<secret>` auth, 401 otherwise.
 - [ ] 2.2 `/version`, `/nodes`, `/nodes/{n}/status`, `/nodes/{n}/storage*`.
 - [ ] 2.3 `/access/permissions` returning a realistic NON-privilege-separated set — 40-50
@@ -33,11 +48,16 @@ Group 1 exists to replace it with a measurement.
 - [ ] 2.5 Task UPIDs: every mutating call returns one, `/nodes/{n}/tasks/{UPID}/status` polls to
       `stopped` + `exitstatus: OK`.
 - [ ] 2.6 Unit tests beside the simulator, per the `namecheap-ddns` pattern.
+- [ ] 2.7 MSW-backed unit tests for `apps/celilo/src/api-clients/proxmox.ts` over the same model
+      (D8). That file hand-rolls `node:https` across 1,169 lines and its existing 240-line test
+      mocks no HTTP at all, so the auth header, the form-encoded POST bodies, the `{data}`
+      unwrapping and the 401 handling are all currently unasserted. Independently worth having.
 
 ## 3. Containers that are actually real
 
-- [ ] 3.1 LXC create starts a Docker container from the `target-machine` image on the requested
-      zone network at the requested static IP (D1, D2).
+- [ ] 3.1 LXC create emits an intent; the HARNESS starts a Docker container from the
+      `target-machine` image on the requested zone network at the requested static IP. The
+      simulator has no Docker access of its own (D1, D2).
 - [ ] 3.2 The fleet SSH public key from `ssh_public_keys` lands in root's `authorized_keys`, and
       `sshd` is up before the create task reports OK — otherwise Ansible races it.
 - [ ] 3.3 Read-back returns `network[0].ip` as the CIDR it was given: `proxmox-state-recovery.ts`
@@ -49,9 +69,10 @@ Group 1 exists to replace it with a measurement.
 ## 4. Rig wiring
 
 - [ ] 4.1 `Dockerfile.proxmox-sim`; sources tracked (`dockerfile-copy-sources-tracked.test.ts`).
-- [ ] 4.2 An entry in `simulator-ips.ts` on a zone network, NOT `internet-external` (D6) — so it
-      needs no `public-sim-entrypoint.sh` routing shim, and `public-sim-routes.test.ts` does not
-      apply to it.
+- [ ] 4.2 An entry in `simulator-ips.ts` on **`secure-mgmt`** (D6), reusing the
+      `managementZone === 'secure-mgmt'` path `docker-compose-generator.ts` already has. Not
+      `internet-external`, so no `public-sim-entrypoint.sh` shim and `public-sim-routes.test.ts`
+      does not apply.
 - [ ] 4.3 Wire into **both** blocks of `docker-compose-generator.ts` (shared-infra and
       per-test). Adding it to one is the standard way to get a sim that works in exactly half
       the suites.
