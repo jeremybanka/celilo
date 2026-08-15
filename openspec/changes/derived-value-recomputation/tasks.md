@@ -22,6 +22,23 @@ Evidence:
 - [ ] 2.2 Remove the derived-value persistence block — NOT DONE. The `isNew || isChanged` upsert loop is still present, `context.ts:644-679`. (This is the change's central task; the proposal's "unshipped remainder".)
 - [x] 2.3 Confirm resolution context carries full merged config — done: `finalSelfConfig` returned from `buildResolutionContext`, `context.ts:687-697`.
 
+## 2b. The hook and capability config path (PREREQUISITE for 2.2)
+
+Nothing in section 2 is safe to land without this. `loadHookConfigMap` is a direct read of
+`module_configs` and is how every hook and every capability factory receives config; dropping
+persistence while it still reads that table removes every derived value from every module at
+once.
+
+- [ ] 2b.1 `apps/celilo/src/hooks/load-hook-config.ts` builds its map from the resolution
+      context (user rows + freshly computed derived values), not from a raw `module_configs`
+      select
+- [ ] 2b.2 The `target_ip` / `ip.primary` machine fallback already in that file keeps working,
+      or moves into the derivation it belongs to
+- [ ] 2b.3 A test asserting a hook receives a `source: system` derived value whose system key
+      was set AFTER the module was configured — the exact case that failed on 2026-08-14. It
+      must fail before 2b.1
+- [ ] 2b.4 Land 2b before 2.2, or land them together. Never 2.2 alone
+
 ## 3. CLI surface
 
 - [ ] 3.1 `module config get` — labeled derived section / `--resolved` view — not found. `get` prints all rows flat with no source distinction, `apps/celilo/src/cli/commands/module-config.ts:164-185`.
