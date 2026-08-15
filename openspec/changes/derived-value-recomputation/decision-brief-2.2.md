@@ -1,5 +1,25 @@
 # Task 2.2 — is it worth what it costs?
 
+> ## DECIDED, 2026-08-15: option A. The recommendation below was NOT taken.
+>
+> The operator chose the full sequenced migration — G2, not-storing, the structural guarantee —
+> and explicitly rejected option D. The reason is worth carrying forward because it is a
+> principle rather than a risk calculation:
+>
+> > *"it's an architectural mess to have bad data heal itself. I don't love it."*
+>
+> D's premise is that a wrong row is corrected on the next build. That was rejected as an end
+> state, not disputed as a mechanism. On the cost side: *"I'm not concerned about the risk."*
+>
+> **Two consequences.** D is not being implemented, because A makes the rows stop existing and
+> freshness then comes for free — D would be work that step 6 deletes. And the container_service
+> gap below is not a caveat any more, it is **step 0**: a Proxmox simulator for the rig, so that
+> A's step 2 is verifiable by something other than reading the diff. Proposed separately.
+>
+> Everything below is preserved as written, including the recommendation that was declined. It
+> is the reasoning the decision was made against, and rewriting it to match the outcome would
+> destroy the only record of why the question was live.
+
 **Status: a brief for the operator, written 2026-08-15 after sections 2b and 3 landed.**
 Companion to [read-sites-audit.md](./read-sites-audit.md), which establishes the cost. This one
 asks what remains to be bought.
