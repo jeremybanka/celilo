@@ -637,17 +637,12 @@ function buildNetworkHandle(
       // remember, and removes a hand-maintained copy of a list the compose
       // generator already owns.
       //
-      // `external` is excluded from provided_networks: it is the residual, has
-      // no subnet, and is not a zone modules are placed in.
+      // `external` is excluded: it is the residual, has no subnet, and is not a
+      // zone modules are placed in.
       const declaredZones = firewallZoneLegs(topology);
       const providedZones = declaredZones.filter((zone) => zone !== 'external');
       const firewallIp = ZONE_GATEWAYS.internal; // fw-main on internal
       const natIp = opts.natIp ?? internalNatIp();
-      const providedNetworks = providedZones.map((zone) => ({
-        zone,
-        subnet: ZONE_SUBNETS[zone],
-        gateway: ZONE_GATEWAYS[zone],
-      }));
 
       // fw-main is a firewall container, not a target machine, so the
       // network readiness wait (target-setup) does NOT cover its sshd. Poll
@@ -670,9 +665,24 @@ function buildNetworkHandle(
         `firewall ${firewallIp} sshd`,
       );
 
-      // fw-main is registered as an internal-zone machine; iptables
-      // deploys to it and (Phase 2) writes the provided zones to system
-      // config from its on_install hook.
+      // The addressing of each segmented zone, supplied the way an operator
+      // supplies it — `system config set`, celilo's own surface.
+      //
+      // This used to ride in on `module config set iptables provided_networks`,
+      // and the module wrote it to system config from its install hook. Modules
+      // no longer define networks
+      // (openspec/changes/networks-are-declared-not-written/specs/network-declaration/spec.md);
+      // the manifest REQUIRES them, and celilo asks whoever is attached for any
+      // it does not already hold. The harness answers in advance rather than
+      // through the interview, because these values are the simulator's own
+      // address plan (ZONE_SUBNETS) — it is not a stand-in for an operator's
+      // judgement, it is the topology this rig physically wired.
+      for (const zone of providedZones) {
+        await handle.celilo(`system config set network.${zone}.subnet ${ZONE_SUBNETS[zone]}`);
+        await handle.celilo(`system config set network.${zone}.gateway ${ZONE_GATEWAYS[zone]}`);
+      }
+
+      // fw-main is registered as an internal-zone machine; iptables deploys to it.
       await handle.celilo(
         `machine add ${firewallIp} --ssh-user root --ssh-key-file /root/.ssh/id_ed25519 --zone internal`,
       );
@@ -680,9 +690,6 @@ function buildNetworkHandle(
       await handle.celilo(`module config set iptables firewall_ip ${firewallIp}`);
       await handle.celilo(`module config set iptables nat_ip ${natIp}`);
       await handle.celilo(`module config set iptables zones '${JSON.stringify(declaredZones)}'`);
-      await handle.celilo(
-        `module config set iptables provided_networks '${JSON.stringify(providedNetworks)}'`,
-      );
       // `check: false` returns the failed deploy instead of throwing, so a test
       // can assert on WHAT the refusal said. Interface classification refuses
       // by design (D12 onboarding), and a refusal is only useful if it names

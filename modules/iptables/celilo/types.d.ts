@@ -28,6 +28,4 @@ export type IptablesConfig = {
   zones: unknown[];
   /** Current NAT port mappings (managed by capability functions) */
   nat_rules: unknown[];
-  /** Network zones this firewall provides by segmenting the internal LAN. Each entry is an object {zone, subnet, gateway?, vlan?} for a zone in {dmz, app, secure}. On deploy, on_install writes these to system config (network.<zone>.subnet/gateway/vlan) so celilo can place modules in and infer machine zones for them. `internal` and `secure-mgmt` are NOT listed here — `internal` is the semi-trusted LAN, and `secure-mgmt` is celilo's own control-plane network; both are discovered at management install (see openspec/specs/progressive-zone-disclosure/spec.md). */
-  provided_networks: unknown[];
 };

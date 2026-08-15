@@ -368,20 +368,51 @@ export const SystemResourceSchema = z.object({
  * When the named network has no `network.<name>.subnet` in system config, the
  * deploy asks for one BEFORE anything is generated or any hook runs
  * ([[services/network-ensure.ts]]).
+ *
+ * ── Two forms, because some requirements are not knowable at authoring time ──
+ *
+ * `name:` is a literal — `wireguard` always needs `control-plane-vpn`, and says
+ * so once. `from:` names a config array whose VALUES are the network names, for
+ * a module whose set is decided per install: a firewall requires the networks it
+ * has legs on, and which legs it has is a property of the box it lands on.
+ *
+ * `from:` is not a loophole in "a requirement carries no value". It still names
+ * networks and still carries none — it just names them indirectly. What it fixes
+ * is the split that `firewall-interface-classification` §3 already diagnosed from
+ * the harness side: the legs a firewall has and the networks it declares were two
+ * hand-maintained lists, and every one of the ~20 call sites that had to keep
+ * them in step got it wrong. A leg whose network has no declared subnet
+ * classifies `alien`, so under-declaring is not cosmetic — it is how an interface
+ * gets isolated. One list makes that structurally impossible.
  */
 export const NetworkRequirementSchema = z
   .object({
     name: z
       .string()
       .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'network name must be kebab-case')
-      .describe('Name of a network this module needs defined before it deploys'),
+      .describe('Name of a network this module needs defined before it deploys')
+      .optional(),
+    from: z
+      .string()
+      .regex(
+        /^\$self:[a-zA-Z_][a-zA-Z0-9_]*$/,
+        'from must reference one of this module\'s own config values, e.g. "$self:zones"',
+      )
+      .describe('A config array whose values are network names, e.g. "$self:zones"')
+      .optional(),
   })
   .strict(
-    'A network requirement NAMES a network; it never carries the value. celilo owns ' +
-      'the network namespace — the range is supplied by the operator before the deploy ' +
-      'runs — so a requirement takes `name:` and nothing else. Read the range with ' +
-      '`source: system` / `derive_from: "$system:network.<name>.subnet"`.',
-  );
+    'A network requirement NAMES networks; it never carries their values. celilo owns ' +
+      'the network namespace — the range is supplied before the deploy runs — so a ' +
+      'requirement takes `name:` (a literal) or `from:` (a $self: config array of names) ' +
+      'and nothing else. Read the range with `source: system` / ' +
+      '`derive_from: "$system:network.<name>.subnet"`.',
+  )
+  .refine((requirement) => Boolean(requirement.name) !== Boolean(requirement.from), {
+    message:
+      'A network requirement declares exactly one of `name:` (a literal network) or ' +
+      '`from:` (a $self: config array whose values are network names)',
+  });
 
 export type NetworkRequirement = z.infer<typeof NetworkRequirementSchema>;
 
@@ -898,9 +929,55 @@ export function getSingularSystemSpec(manifest: ModuleManifest): SystemResource 
  * The network names a module requires
  * (openspec/changes/networks-are-declared-not-written/specs/network-declaration/spec.md).
  * Deduplicated and in declaration order. Empty for the modules that depend on no
- * network by name, which is most of them.
+ * network, which is most of them.
+ *
+ * `from:` entries are resolved against `config` — the module's own values, as
+ * answered by the config interview. A module whose required set is decided per
+ * install (a firewall requires the networks it has legs on) therefore needs its
+ * config populated before this is meaningful, which is why the ensure runs after
+ * the config interview and before generation.
+ *
+ * `external` is dropped wherever it appears. It is the RESIDUAL — an interface is
+ * `external` because it is publicly routable and matched no declared zone, never
+ * because it is contained in a subnet — so giving it one would reintroduce the
+ * overload that `readDeclaredNetworks` and `deployFirewall` both already exclude.
  */
-export function getRequiredNetworkNames(manifest: ModuleManifest): string[] {
-  const declared = manifest.requires?.networks ?? [];
-  return [...new Set(declared.map((network) => network.name))];
+export function getRequiredNetworkNames(
+  manifest: ModuleManifest,
+  config: Record<string, unknown> = {},
+): string[] {
+  const names: string[] = [];
+  for (const requirement of manifest.requires?.networks ?? []) {
+    if (requirement.name) {
+      names.push(requirement.name);
+      continue;
+    }
+    if (!requirement.from) continue;
+    const key = requirement.from.slice('$self:'.length);
+    names.push(...asNetworkNameArray(config[key]));
+  }
+  return [...new Set(names)].filter((name) => name !== 'external');
+}
+
+/**
+ * Narrow a `from:`-referenced config value to network names.
+ *
+ * Tolerates the JSON-string form as well as a real array: an array config value
+ * arrives as either depending on how it was written, and a requirement that
+ * silently resolved to nothing would leave a leg undeclared — which is the
+ * failure this whole mechanism exists to prevent.
+ */
+function asNetworkNameArray(raw: unknown): string[] {
+  const value =
+    typeof raw === 'string' && raw.trim().startsWith('[')
+      ? (() => {
+          try {
+            return JSON.parse(raw) as unknown;
+          } catch {
+            return undefined;
+          }
+        })()
+      : raw;
+  if (!Array.isArray(value)) return [];
+  return value.filter((entry): entry is string => typeof entry === 'string' && entry.length > 0);
 }

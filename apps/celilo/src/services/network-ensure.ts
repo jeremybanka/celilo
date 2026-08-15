@@ -49,7 +49,7 @@
 import { subnetContains } from '@celilo/capabilities';
 import { eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
-import { machines, systemConfig } from '../db/schema';
+import { machines, moduleConfigs, systemConfig } from '../db/schema';
 import { type ModuleManifest, getRequiredNetworkNames } from '../manifest/schema';
 import { askText } from './bus-interview';
 import { loadSchema } from './system-init';
@@ -72,6 +72,25 @@ export type NetworkAsker = (question: {
   required: boolean;
   pattern?: string;
 }) => Promise<string>;
+
+/**
+ * The module's own config, flat, for resolving a `from:` requirement.
+ *
+ * Reads `value_json` in preference to `value`: an array config value is stored
+ * as JSON, and reading the scalar column would yield the string form, which
+ * `getRequiredNetworkNames` would then have to guess at.
+ */
+function loadModuleConfigValues(db: DbClient, moduleId: string): Record<string, unknown> {
+  const values: Record<string, unknown> = {};
+  for (const row of db
+    .select()
+    .from(moduleConfigs)
+    .where(eq(moduleConfigs.moduleId, moduleId))
+    .all()) {
+    values[row.key] = row.valueJson ?? row.value;
+  }
+  return values;
+}
 
 function readSystemConfigValue(db: DbClient, key: string): string | undefined {
   const row = db.select().from(systemConfig).where(eq(systemConfig.key, key)).get();
@@ -119,7 +138,9 @@ export async function ensureRequiredNetworks(
   db: DbClient,
   ask: NetworkAsker = askText,
 ): Promise<NetworkEnsureResult> {
-  const names = getRequiredNetworkNames(manifest);
+  // A `from:` requirement resolves against the module's OWN config, so the
+  // module's values have to be loaded before its required set is even knowable.
+  const names = getRequiredNetworkNames(manifest, loadModuleConfigValues(db, moduleId));
   if (names.length === 0) return { success: true, applied: [] };
 
   const schema = loadSchema();
