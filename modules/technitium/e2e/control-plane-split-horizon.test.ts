@@ -145,6 +145,14 @@ describe('the control plane resolves through its own split-horizon view', () => 
       await net.celilo(`module config set caddy acme_email admin@${DOMAIN}`);
       await net.configureAcme();
 
+      // The registrar has to be DEPLOYED, not merely configured: caddy requires
+      // the `dns_registrar` capability, and celilo resolves that from deployed
+      // providers. Configuring namecheap and stopping there fails caddy's
+      // validation in under a second with "Deploy provider modules first" —
+      // which reads like a missing config value rather than a missing deploy.
+      progress('deploying the registrar', 'registrar deployed');
+      await net.celilo('module deploy namecheap', 120_000);
+
       progress.done('fleet configured');
     } catch (err) {
       stageError = `fleet: ${err instanceof Error ? err.message : String(err)}`;
