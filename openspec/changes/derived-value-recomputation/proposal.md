@@ -48,6 +48,14 @@ of derivation are persisted.
 
 ## Impact
 
+- `apps/celilo/src/hooks/load-hook-config.ts` — **route hook and capability config through the
+  resolution context.** THIS IS A PREREQUISITE, NOT A DETAIL. `loadHookConfigMap` reads
+  `module_configs` directly and nothing else, and it is how EVERY hook and EVERY capability
+  factory receives its config. Drop the persistence without changing this reader and every
+  derived value disappears from every hook and every capability at once — not one variable,
+  all of them, every module. Discovered 2026-08-14 while diagnosing a live outage whose cause
+  was ONE derived value missing from that table (see the field note below); shipping this
+  change without this line would reproduce that failure fleet-wide.
 - `apps/celilo/src/variables/context.ts` — remove the derived-value persistence block; always recompute.
 - `apps/celilo/src/variables/declarative-derivation.ts` — unchanged mechanism; results no longer persisted.
 - `apps/celilo/src/db/schema.ts` — add `source` column to `module_configs` (nullable, defaults `user`).
@@ -119,3 +127,35 @@ source fixes every consumer at once while pinning one module hides the
 divergence. celilo already agrees for half its sources — `capability` and
 `infrastructure` re-derive unconditionally. The `system`/`user` carve-out is an
 inconsistency, not a principle.
+
+---
+
+## Field note — 2026-08-14: the failure this change prevents, and the one it could cause
+
+A live outage traced to exactly the class this change closes, plus the trap that closing it
+carelessly would open.
+
+**What happened.** `technitium` builds its split-horizon DNS views from per-zone config
+variables. `vpn_subnet` (`source: system`, `derive_from: $system:network.control-plane-vpn.subnet`)
+was absent from `module_configs`, though the system key was set on the fleet at
+`10.255.255.0/24` and the manifest declared the derive correctly. It stayed absent through a
+full, successful regenerate and deploy. Being `required: false`, deploy-validation skipped it
+without comment.
+
+The consequence was not a degraded answer. Technitium's split-horizon app matches a query's
+source address against explicit CIDRs plus a `public` group — and `public` means *publicly
+routable*, deliberately not `private`, because `private` shadowed the more-specific 10.x zone
+CIDRs. An RFC 1918 source with no explicit entry therefore matched NOTHING and got
+NOERROR/0-records. Names fell through to public DNS, which answers with the WAN address, which
+cannot hairpin from inside. The operator experienced it as "I cannot reach the forge", two hops
+from the cause, with every service healthy.
+
+**Why it argues for this change.** The value was correct at every layer except the one that
+stores it. Compute-on-demand removes the store from the path.
+
+**Why it argues for the `load-hook-config.ts` scope line above.** The consumer here was a
+capability factory, which gets its config from `loadHookConfigMap` — a direct read of
+`module_configs`. Under compute-on-demand that table stops carrying derived values. If the
+hook/capability path is not moved onto the resolution context in the same change, every module
+loses every derived value simultaneously, and the observed symptom of one missing value was a
+DNS blackhole for an entire client population.
