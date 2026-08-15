@@ -163,8 +163,12 @@ export async function ensureRequiredNetworks(
     }
 
     // 1. The subnet — asked, because nothing in the fleet can be consulted for it.
+    //
+    // Whether this network already EXISTED is the fact everything below turns
+    // on: celilo is here to define a network, not to audit one it already holds.
     let subnet = readSystemConfigValue(db, subnetKey);
-    if (subnet === undefined) {
+    const defining = subnet === undefined;
+    if (defining) {
       const answer = (
         await ask({
           scope: `network:${name}`,
@@ -199,8 +203,22 @@ export async function ensureRequiredNetworks(
     // 2. The VLAN tag — asked, because it cannot be observed: a catalogued
     //    interface carries no tag. Optional: an untagged segment genuinely has
     //    none, and a blank answer writes nothing rather than writing "".
+    //
+    //    ONLY when celilo is defining the network. An existing network was
+    //    already defined without a tag — deliberately, or because it is
+    //    untagged — and re-opening that question every time a new module
+    //    requires it is not a question, it is a deploy that stops. Which is
+    //    exactly what happened: `iptables` requires `internal`, whose subnet the
+    //    management install had already recorded and whose vlan nothing ever
+    //    set, so a headless deploy died on `interview.required.network:internal.vlan`
+    //    with no responder to answer it. Absent means untagged; if that is wrong,
+    //    `celilo system config set network.<name>.vlan <tag>` says so once.
     const vlanKey = `network.${name}.vlan`;
-    if (schema.properties[vlanKey] && readSystemConfigValue(db, vlanKey) === undefined) {
+    if (
+      defining &&
+      schema.properties[vlanKey] &&
+      readSystemConfigValue(db, vlanKey) === undefined
+    ) {
       const answer = (
         await ask({
           scope: `network:${name}`,
@@ -225,7 +243,11 @@ export async function ensureRequiredNetworks(
     //    already holds. Absent means no router leg is catalogued there yet, which
     //    a later `machine add` or firewall deploy resolves; it is not a question.
     const gatewayKey = `network.${name}.gateway`;
-    if (schema.properties[gatewayKey] && readSystemConfigValue(db, gatewayKey) === undefined) {
+    if (
+      subnet &&
+      schema.properties[gatewayKey] &&
+      readSystemConfigValue(db, gatewayKey) === undefined
+    ) {
       const observed = observeGateway(db, subnet);
       if (observed) {
         writeSystemConfigValue(db, gatewayKey, observed);

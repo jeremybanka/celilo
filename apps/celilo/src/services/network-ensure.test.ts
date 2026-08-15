@@ -170,6 +170,31 @@ describe('ensureRequiredNetworks', () => {
     expect(readConfig(db, 'network.control-plane-vpn.vlan')).toBeUndefined();
   });
 
+  /**
+   * The failure this test exists for, found on the rig.
+   *
+   * `iptables` requires `internal`, whose subnet the management install had
+   * already recorded and whose vlan nothing ever set. The ensure asked for the
+   * vlan, headlessly, with no responder attached, and the deploy died on
+   * `interview.required.network:internal.vlan` — a question about a network that
+   * had existed since the fleet was built.
+   *
+   * celilo is here to DEFINE a network, not to audit one it already holds. An
+   * existing network was already defined without a tag, deliberately or because
+   * it is untagged; re-opening that every time a new module requires it is not a
+   * question, it is a deploy that stops.
+   */
+  test('an existing network is never re-asked about, vlan included', async () => {
+    db.insert(systemConfig).values({ key: 'network.dmz.subnet', value: '10.0.10.0/24' }).run();
+
+    const { ask, asked } = recordingAsker({});
+    const result = await ensureRequiredNetworks('iptables', manifestRequiring('dmz'), db, ask);
+
+    expect(result.success).toBe(true);
+    expect(asked).toEqual([]);
+    expect(readConfig(db, 'network.dmz.vlan')).toBeUndefined();
+  });
+
   test('a blank vlan answer writes nothing — untagged is a real answer, not an empty tag', async () => {
     const { ask } = recordingAsker({
       'network:dmz.subnet': '10.0.10.0/24',
