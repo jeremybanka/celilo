@@ -17,8 +17,9 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
-import { machines, moduleInfrastructure, modules } from '../db/schema';
+import { machines, moduleConfigs, moduleInfrastructure, modules, systemConfig } from '../db/schema';
 import { upsertModuleConfig } from '../services/module-config';
 import { cleanupTestDatabase, setupTestDatabase } from '../test-utils/database';
 import { loadHookConfigMap } from './load-hook-config';
@@ -163,5 +164,115 @@ describe('loadHookConfigMap', () => {
     const result = await loadHookConfigMap('mod', db);
     expect(result.target_ip).toBeUndefined();
     expect(result['ip.primary']).toBeUndefined();
+  });
+});
+
+/**
+ * The 2026-08-14 outage, as a test.
+ *
+ * `technitium` declares `vpn_subnet` with `source: system` and
+ * `derive_from: $system:network.control-plane-vpn.subnet`. The system key was
+ * set on the fleet AFTER the module had already been configured, so no
+ * `module_configs` row was ever written for it — `applyDeclarativeDerivations`
+ * skips a `source: system` variable once the module has any stored config for
+ * it, and nothing re-derives one that is absent. The variable is
+ * `required: false`, so deploy-validation passed without comment.
+ *
+ * The consumer was a capability factory, which gets its config from
+ * `loadHookConfigMap`. A direct `module_configs` select cannot see a value that
+ * was never stored, so the factory built split-horizon DNS with no view for the
+ * admin VPN: queries from it matched nothing, returned NOERROR with zero
+ * records, fell through to public DNS, and the operator could not reach the
+ * forge while every service reported healthy.
+ *
+ * The fix is that the hook config map is built from the resolution context —
+ * which recomputes derived values on every build — not from the table alone.
+ */
+describe('loadHookConfigMap: derived values the config table never stored', () => {
+  let db: DbClient;
+
+  const VPN_SUBNET_KEY = 'network.control-plane-vpn.subnet';
+  const VPN_SUBNET = '10.255.255.0/24';
+
+  beforeEach(async () => {
+    db = await setupTestDatabase();
+    db.insert(modules)
+      .values({
+        id: 'technitium',
+        name: 'Technitium DNS',
+        version: '1.0.0',
+        sourcePath: '/tmp/technitium',
+        manifestData: {
+          variables: {
+            owns: [
+              { name: 'hostname', type: 'string', source: 'user' },
+              {
+                name: 'vpn_subnet',
+                type: 'string',
+                source: 'system',
+                required: false,
+                derive_from: `$system:${VPN_SUBNET_KEY}`,
+              },
+            ],
+          },
+        },
+      })
+      .run();
+    // The module was configured first: it has its user rows, and no row for
+    // the derived variable.
+    upsertModuleConfig(db, 'technitium', 'hostname', 'dns-int');
+  });
+
+  afterEach(async () => {
+    await cleanupTestDatabase(db);
+  });
+
+  test('a hook sees a source:system derive whose system key was set after the module was configured', async () => {
+    db.insert(systemConfig).values({ key: VPN_SUBNET_KEY, value: VPN_SUBNET }).run();
+
+    const result = await loadHookConfigMap('technitium', db);
+
+    expect(result.hostname).toBe('dns-int');
+    expect(result.vpn_subnet).toBe(VPN_SUBNET);
+  });
+
+  test('recomputing does not write the derived value back into module_configs', async () => {
+    db.insert(systemConfig).values({ key: VPN_SUBNET_KEY, value: VPN_SUBNET }).run();
+
+    await loadHookConfigMap('technitium', db);
+
+    // Reading a hook's config is not a deploy. It must not seed or refresh
+    // stored config as a side effect — that is how a stale snapshot gets
+    // written in the first place.
+    const stored = db
+      .select()
+      .from(moduleConfigs)
+      .where(eq(moduleConfigs.moduleId, 'technitium'))
+      .all();
+    expect(stored.map((row) => row.key).sort()).toEqual(['hostname']);
+  });
+
+  test('an optional derive whose system key is still unset stays absent, not an error', async () => {
+    // No systemConfig row at all — the state the fleet was in before the VPN
+    // subnet was declared. `required: false`, so this is silence, not failure.
+    const result = await loadHookConfigMap('technitium', db);
+
+    expect(result.hostname).toBe('dns-int');
+    expect(result.vpn_subnet).toBeUndefined();
+  });
+
+  test('an already-stored value reaches the hook unchanged', async () => {
+    // Precedence: a stored row wins, and the recomputed context only fills
+    // keys the table has no row for. Every derived value on the fleet today is
+    // stored, so this is what keeps the new read path from changing what any
+    // deployed hook already receives — the change is purely additive here.
+    // (Once derived values stop being persisted, the stored row disappears and
+    // the recomputed value is all that is left.)
+    db.insert(systemConfig).values({ key: VPN_SUBNET_KEY, value: VPN_SUBNET }).run();
+    upsertModuleConfig(db, 'technitium', 'vpn_subnet', '10.99.0.0/24');
+
+    const result = await loadHookConfigMap('technitium', db);
+
+    expect(result.vpn_subnet).toBe('10.99.0.0/24');
   });
 });
