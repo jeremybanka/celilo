@@ -63,15 +63,34 @@ correctly on the fleet today only because a stored row predates the derive — e
 frozen-snapshot state section 2 removes. The silence that hid it for as long as the variable
 existed is filed as celilo#784.
 
-## 3. CLI surface
+## 3. CLI surface — LANDED
 
-- [ ] 3.1 `module config get` — labeled derived section / `--resolved` view — not found. `get` prints all rows flat with no source distinction, `apps/celilo/src/cli/commands/module-config.ts:164-185`.
+The shared rule lives in `apps/celilo/src/services/config-provenance.ts`, because it was
+previously spelled differently in each command and the disagreements were silent.
+
+- [x] 3.1 `module config get` — labeled derived section — done. User rows print as the module's
+      own config; derived values get their own "Derived by celilo (not settable — fix the source
+      instead)" section, each line naming its upstream. The derived section is read from
+      `readResolutionContext`, not the config rows, so it shows what celilo computes NOW —
+      including a value that was never written down, which is the absence that caused the
+      2026-08-14 outage.
 - [x] 3.2a `module config set` rejects `source: infrastructure` derived vars — done: `module-config.ts:82-87`.
-- [ ] 3.2b Reject ALL non-`user` (derived, incl. `source: capability`) vars — NOT DONE. Only `infrastructure` is rejected; capability-sourced vars are still settable, `module-config.ts:82`.
-- [ ] 3.3 `module status` — show user config vs derived distinctly — not found. `apps/celilo/src/cli/commands/module-status.ts` shows a `Source:` line but it's `module.sourcePath` (module origin), not config-value source (`:81`).
+- [x] 3.2b Reject ALL non-`user` (derived, incl. `source: capability`) vars — done. Every derived
+      source is refused, with guidance aimed at its own upstream (`system` → the
+      `celilo system config set` line to copy; `capability` → fix the provider and redeploy;
+      `infrastructure` → the existing IPAM / placement guidance). Closes the live footgun the
+      field audit named: `celilo module config set authentik auth_url …` reported success and
+      did nothing.
+- [x] 3.3 `module status` — show user config vs derived distinctly — done. Two sections; the
+      derived one tags each line with its source.
 
 ## 4. Verify
 
 - [ ] 4.1 `bun test && bun run test:integration` — (manual/runtime — not verified here)
 - [ ] 4.2 Regression: change upstream capability data, redeploy, assert derived value refreshes — (manual/runtime — not verified here)
-- [ ] 4.3 Assert `module config set <m> <derived-var>` rejected — partially covered for `infrastructure` source; no automated test found for capability-sourced rejection. (manual/runtime — not verified here)
+- [x] 4.3 Assert `module config set <m> <derived-var>` rejected — done,
+      `services/config-provenance.test.ts` covers every source plus the two cases that decide
+      the boundary: a variable with NO declared source reads as the operator's, and
+      `source: user` WITH a `derive_from` (iptables' `firewall_ip`) stays settable.
+      **`derive_from` does not imply derived** — a migration keyed on the template rather than
+      the source would delete that row and blind the trusted-sources audit that reads it.
