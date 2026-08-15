@@ -69,6 +69,19 @@ export interface NetworkConfig {
   /** Include a DHCP client container on the internal network */
   dhcpClient: boolean;
   /**
+   * Include the Proxmox API simulator on `secure-mgmt`.
+   *
+   * Turns on the ONLY path in the suite that deploys a module through a
+   * `container_service` rather than the machine pool — IPAM allocation, the
+   * deployed-system recording, the infrastructure-variable resolver and the
+   * DNS-ingress reservation. Optional because it costs a container and a
+   * `service add`, and every existing suite deploys onto the machine pool.
+   *
+   * On `secure-mgmt` with celilo-mgr rather than a data-plane tier: Proxmox
+   * creates the fleet rather than being consumed by it (D6).
+   */
+  proxmoxSim?: boolean;
+  /**
    * Include a REAL signal-cli daemon on the internal network.
    *
    * Never linked to a Signal account — the JSON-RPC interface is served

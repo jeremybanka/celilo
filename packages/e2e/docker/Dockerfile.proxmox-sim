@@ -1,0 +1,31 @@
+FROM oven/bun:1
+
+WORKDIR /app
+
+# The Docker CLI is the whole point of this image: creating an LXC means
+# starting a real container on the host daemon, via the socket mounted at run
+# time (D2). `docker-cli` alone — no daemon, nothing to run in here.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    docker.io \
+    openssl \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# The fake and the rig's provisioner, kept separate everywhere but here.
+COPY package.json ./package.json
+COPY src/proxmox-provisioner.ts ./src/proxmox-provisioner.ts
+COPY src/types.ts ./src/types.ts
+COPY simulators/proxmox/entrypoint.ts ./simulators/proxmox/entrypoint.ts
+
+RUN bun install --production
+
+# Proxmox is HTTPS-only on 8006 and every consumer skips verification
+# (`pm_tls_insecure`), so a self-signed pair generated at build time is exactly
+# as good as a real one here and needs no fixture to keep in sync.
+RUN mkdir -p /certs && openssl req -x509 -newkey rsa:2048 \
+    -keyout /certs/proxmox-sim.key -out /certs/proxmox-sim.crt \
+    -days 3650 -nodes -subj "/CN=proxmox.sim" 2>/dev/null
+
+EXPOSE 8006
+
+ENTRYPOINT ["bun", "run", "simulators/proxmox/entrypoint.ts"]

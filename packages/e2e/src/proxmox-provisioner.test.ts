@@ -14,9 +14,17 @@ import {
   parseNet,
   zoneForGateway,
 } from './proxmox-provisioner';
-import { ZONE_GATEWAYS } from './types';
+import { ZONE_GATEWAYS, zoneIp } from './types';
 
-const NET0 = `name=eth0,bridge=vmbr0,gw=${ZONE_GATEWAYS.dmz},ip=10.226.20.13/24,tag=20`;
+/**
+ * Addresses are DERIVED from the zone plan, never written out. A literal here
+ * pins an address to a zone role, and the two drift the moment the plan moves:
+ * an earlier draft of this file paired dmz's gateway with an address from the
+ * app range, and every assertion still passed because they were only ever
+ * compared against each other.
+ */
+const DMZ_ADDRESS = zoneIp('dmz', 13);
+const NET0 = `name=eth0,bridge=vmbr0,gw=${ZONE_GATEWAYS.dmz},ip=${DMZ_ADDRESS}/24,tag=20`;
 
 const guest = (overrides: Record<string, string> = {}): GuestRecord => ({
   vmid: 203,
@@ -47,7 +55,7 @@ describe('createGuest', () => {
 
     const run = find('run') ?? [];
     expect(run).toContain('celilo-e2e-test_dmz');
-    expect(run[run.indexOf('--ip') + 1]).toBe('10.226.20.13');
+    expect(run[run.indexOf('--ip') + 1]).toBe(DMZ_ADDRESS);
     expect(run.at(-1)).toBe('celilo-e2e/target-machine');
   });
 
@@ -78,7 +86,7 @@ describe('createGuest', () => {
 
   test('the app zone gets the dockerd-capable image', async () => {
     const { runner, find } = stubDocker();
-    const net0 = `name=eth0,gw=${ZONE_GATEWAYS.app},ip=10.226.30.13/24`;
+    const net0 = `name=eth0,gw=${ZONE_GATEWAYS.app},ip=${zoneIp('app', 13)}/24`;
     await provisionerWith(runner).createGuest(guest({ net0 }));
 
     expect((find('run') ?? []).at(-1)).toBe('celilo-e2e/target-machine-docker');
@@ -165,7 +173,7 @@ describe('parseNet', () => {
     expect(parseNet(NET0)).toMatchObject({
       name: 'eth0',
       bridge: 'vmbr0',
-      ip: '10.226.20.13/24',
+      ip: `${DMZ_ADDRESS}/24`,
       tag: '20',
     });
   });

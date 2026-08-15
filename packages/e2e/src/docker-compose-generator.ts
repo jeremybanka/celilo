@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { stringify } from 'yaml';
 import { normalizeObservers, observerEnv, observerPlacement } from './observer';
-import { SIMULATOR_IPS } from './simulator-ips';
+import { PROXMOX_SIM_IP, SIMULATOR_IPS } from './simulator-ips';
 import type { MachineSpec, NetworkConfig, TopologyPreset, Zone } from './types';
 import {
   ZONE_GATEWAYS,
@@ -463,6 +463,31 @@ export function generateSharedInfraYaml(): string {
 // ---------------------------------------------------------------------------
 
 /**
+ * The Proxmox API simulator, on `secure-mgmt` with celilo-mgr (D6).
+ *
+ * Defined once and emitted from BOTH compose blocks. Adding a simulator to
+ * only one of them is the standard way to end up with something that works in
+ * exactly half the suites, and the half it fails in is whichever one nobody
+ * ran first.
+ *
+ * It holds the host Docker socket because creating an LXC has to produce a
+ * real container (D2). The containment for that is in the provisioner: every
+ * container it creates carries the `celilo-e2e-` prefix and it refuses to
+ * touch one that does not.
+ */
+function proxmoxSimService() {
+  return baseService({
+    build: { context: '.', dockerfile: 'docker/Dockerfile.proxmox-sim' },
+    networks: { 'secure-mgmt': { ipv4_address: PROXMOX_SIM_IP } },
+    volumes: ['/var/run/docker.sock:/var/run/docker.sock'],
+    // Compose substitutes this at up-time from `-p`, so the generator does not
+    // have to know the project name (it is not a property of the YAML).
+    environment: { CELILO_E2E_PROJECT: '${COMPOSE_PROJECT_NAME}' },
+    cap_add: ['NET_ADMIN'],
+  });
+}
+
+/**
  * Generate the compose YAML for a single test's containers.
  * References the shared infrastructure's isp-external network as external.
  * Creates its own internal, dmz, app, secure networks.
@@ -472,7 +497,10 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
   // The control-plane network exists if celilo-mgr lives there OR if any
   // machine does — a module declaring `zone: secure-mgmt` needs somewhere to
   // land whether or not the management box shares the network (#436).
-  const needsSecureMgmt = mgmtOnOwnNetwork || (config.secureMgmtMachines ?? []).length > 0;
+  // The proxmox simulator lives here too, so enabling it must bring the network
+  // up even in a topology where celilo-mgr sits on the internal LAN.
+  const needsSecureMgmt =
+    mgmtOnOwnNetwork || (config.secureMgmtMachines ?? []).length > 0 || config.proxmoxSim === true;
   const networks: Record<string, unknown> = {
     internal: zoneNetworkDef('internal'),
     dmz: zoneNetworkDef('dmz'),
@@ -635,6 +663,10 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
   });
 
   // --- Dynamic test machines ---
+  if (config.proxmoxSim) {
+    services['proxmox-sim'] = proxmoxSimService();
+  }
+
   const allMachines = getAllMachines(config);
 
   for (const machine of allMachines) {
@@ -749,6 +781,10 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
     dmz: zoneNetworkDef('dmz'),
     app: zoneNetworkDef('app'),
     secure: zoneNetworkDef('secure'),
+    // The proxmox simulator lives on secure-mgmt, so enabling it has to bring
+    // the network with it — a service on a network the file never declares is
+    // a compose error at `up`, not a missing feature at deploy.
+    ...(config.proxmoxSim ? { 'secure-mgmt': zoneNetworkDef('secure-mgmt') } : {}),
     'isp-external': networkDef('203.0.113.0/24', '203.0.113.250'),
     'internet-external': networkDef('100.64.0.0/24', '100.64.0.250'),
     'real-internet': {
@@ -894,6 +930,10 @@ export function generateComposeYaml(config: NetworkConfig, celiloRoot = '..'): s
     cap_add: ['NET_ADMIN'],
     volumes: getRegistryVolumes(),
   });
+
+  if (config.proxmoxSim) {
+    services['proxmox-sim'] = proxmoxSimService();
+  }
 
   const allMachines = getAllMachines(config);
 
