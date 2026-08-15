@@ -1,13 +1,29 @@
 ## Status
 
-**~31% done (2.5/8 implementation tasks).** Archive candidate: **NO**.
-The core of the change — dropping the derived-value persistence and adding a
-`source` column — is NOT built. Derivation still runs-and-persists on every
-build (the exact "fragile patch" the proposal set out to replace).
-Evidence:
-- persistence block still present: `apps/celilo/src/variables/context.ts:644-679` (the `isNew || isChanged` upsert loop).
-- no `source` column: `apps/celilo/src/db/schema.ts:63-79`.
-- `set` only rejects `source: infrastructure`, not all derived: `apps/celilo/src/cli/commands/module-config.ts:82`.
+**Sections 2b and 3 are shipped (#785, #787). Section 2.2 is blocked on a decision, and
+section 1 waits on the same decision.** Archive candidate: **NO**.
+
+Shipped, and verified on the rig (`cele2e run --all`: 38 passed, 0 failed, 0 skipped):
+- hooks and capability factories no longer read derived config out of `module_configs` —
+  `hooks/load-hook-config.ts` completes its map from a new side-effect-free
+  `readResolutionContext`.
+- `$system:` keys containing hyphens resolve, so `$system:network.control-plane-vpn.subnet`
+  derives at all. It never had.
+- `module config set` refuses every derived source; `config get` and `module status` stop
+  presenting a derived value as one the operator chose.
+
+Not built, and each for a stated reason:
+- **no `source` column** (`db/schema.ts:116`) — task 1, waiting on the 2.2 decision, since what
+  the migration should DO with existing derived rows depends on whether they keep existing.
+- **the persistence block is still present** (`variables/context.ts:741`, the
+  `isNew || isChanged` upsert loop) — task 2.2, blocked. See
+  [read-sites-audit.md](./read-sites-audit.md) for what removing it costs and
+  [decision-brief-2.2.md](./decision-brief-2.2.md) for what it still buys.
+- **`system`-sourced values are never re-derived** (`variables/declarative-derivation.ts`'s
+  `shouldRederive` and `variables/context.ts:713`'s `rederivableSources` both cover only
+  `capability` and `infrastructure`). This is the whole of the remaining staleness class — 15
+  variables across `technitium` and `knot-unbound-internal` — and it is what the 2026-08-14
+  outage was. The brief argues it is separable from 2.2 and far cheaper.
 
 **Capabilities touched:** `module-config-derivation`
 
