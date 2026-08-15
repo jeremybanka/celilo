@@ -1,0 +1,39 @@
+{
+  "name": "@celilo/terraform-fake",
+  "version": "0.1.0",
+  "description": "Fake infrastructure backends you can point a real Terraform provider at. Ships a Proxmox /api2/json fake built from an observed provider lifecycle — including the response types that panic telmate/proxmox if you get them wrong — with provisioning left to the caller.",
+  "type": "module",
+  "scripts": {
+    "test": "bun test src/"
+  },
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src/",
+    "README.md"
+  ],
+  "keywords": [
+    "terraform",
+    "proxmox",
+    "fake",
+    "mock",
+    "msw",
+    "testing"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@mswjs/http-middleware": "^0.10.3",
+    "express": "^4.21.2",
+    "msw": "^2.15.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/psbanka/infra",
+    "directory": "packages/terraform-fake"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6"
+  }
+}
