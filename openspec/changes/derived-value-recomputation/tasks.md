@@ -19,7 +19,15 @@ Evidence:
 ## 2. Compute-on-demand
 
 - [x] 2.1 Always run `applyDeclarativeDerivations()` — done: called unconditionally on every context build, `apps/celilo/src/variables/context.ts:642`.
-- [ ] 2.2 Remove the derived-value persistence block — NOT DONE. The `isNew || isChanged` upsert loop is still present, `context.ts:644-679`. (This is the change's central task; the proposal's "unshipped remainder".)
+- [ ] 2.2 **BLOCKED ON AN OPERATOR DECISION — the task text understates this by a lot.** See
+      [read-sites-audit.md](./read-sites-audit.md). Section 2b named ONE reader that had to move
+      before the persistence could go; the audit found **twelve more**, including the whole
+      Ansible `host_vars` path, the Proxmox deploy path (a hard throw), the deploy interview's
+      required-variable gate, and — worst — the `dns_ingress_ip` allocation guard, whose loss
+      re-allocates and re-reserves the resolver's DNAT ingress address on every generate, which
+      is the 2026-08-14 outage again on a timer. Four of the failure modes are silent. Do not
+      start this until the sequencing is agreed.
+      Original task text: Remove the derived-value persistence block — NOT DONE. The `isNew || isChanged` upsert loop is still present, `context.ts:644-679`. (This is the change's central task; the proposal's "unshipped remainder".)
 - [x] 2.3 Confirm resolution context carries full merged config — done: `finalSelfConfig` returned from `buildResolutionContext`, `context.ts:687-697`.
 
 ## 2b. The hook and capability config path (PREREQUISITE for 2.2) — LANDED
