@@ -1,35 +1,40 @@
 ## ADDED Requirements
 
-### Requirement: A module declares the networks it creates
+### Requirement: celilo owns the network namespace
 
-A module that brings a network into existence SHALL declare it in its manifest under
-`provides.networks`, with a name and a subnet given as a variable reference resolvable from the
-module's own configuration. A module SHALL NOT publish a network by writing
-`network.<name>.subnet` into system config from a hook.
+Networks SHALL be defined only in celilo's own configuration. A module SHALL NOT write
+`network.<name>.subnet`. A module MAY require that a network exist and MAY read its value.
 
-#### Scenario: Declaration is effective before any hook runs
+#### Scenario: A module cannot define a network
 
-- **WHEN** a module declaring `provides.networks` has been configured
-- **AND** no hook of that module has yet executed
-- **THEN** the declared network SHALL appear in the assembled declared-network set
-- **AND** a consumer reading that set SHALL see it without the module having been deployed
+- **WHEN** a module hook attempts to write `network.<name>.subnet`
+- **THEN** the write SHALL be rejected
+- **AND** the module SHALL have no path to create a network definition
 
-#### Scenario: An interface on a declared network is attributable on first converge
+#### Scenario: The network outlives the module that required it
 
-- **GIVEN** a module declares a network and creates an interface addressed within it
-- **WHEN** the firewall converges during that same hook run
-- **THEN** the interface SHALL classify as that network's leg
-- **AND** the converge SHALL NOT refuse, and SHALL NOT isolate the interface
+- **GIVEN** a module requiring a network has been deployed
+- **WHEN** that module is removed and its configuration is scrubbed from its host
+- **THEN** the network SHALL remain defined
+- **AND** it SHALL simply be unused
 
-### Requirement: Declared networks assemble from declarations and operator config
+### Requirement: A required network is ensured before the deploy proceeds
 
-The declared-network set SHALL be the union of operator-set `network.<name>.subnet` system
-config and `provides.networks` across configured modules. `external` SHALL be excluded from the
-set regardless of source, because it is the routability residual and is never subnet-matched.
+A module SHALL declare required networks by name under `requires.networks`. When a required
+network is undefined, the system SHALL raise the cross-module ensure interview to obtain a
+value before the deploy continues, and SHALL NOT deploy the module with the network undefined.
 
-#### Scenario: Two claimants on one name is an error
+#### Scenario: Undefined required network asks the operator
 
-- **WHEN** two modules declare a network with the same name
-- **OR** a module declares a name an operator has also set in system config
-- **THEN** validation SHALL fail, naming both claimants and the name in conflict
-- **AND** the set SHALL NOT silently resolve to either value
+- **WHEN** a module requiring a network is deployed
+- **AND** no `network.<name>.subnet` is defined for it
+- **THEN** the operator SHALL be asked for the range through the ensure interview
+- **AND** the deploy SHALL proceed only once the network is defined
+
+#### Scenario: The value is available before any hook runs
+
+- **GIVEN** a module requiring a network has been configured
+- **WHEN** its first hook executes
+- **THEN** the network SHALL already be defined
+- **AND** a consumer reading declared networks during that hook run SHALL see it, whether it
+  reads eagerly or at point of use

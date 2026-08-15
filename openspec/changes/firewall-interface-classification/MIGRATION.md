@@ -54,6 +54,43 @@ running tunnel**. That is the real hazard, and it is narrow:
 - `peers` must be left **empty** on the adoption deploy. Populating it with a
   partial list silently drops every peer not in it.
 
+## Measured on the live fleet, 2026-08-15
+
+The matrix below was written before anyone looked. Then we looked, and the answer is the cell
+that needs the most care — not the one §13.1 predicts.
+
+**Every interface on `briq` is attributable. There are zero alien interfaces.**
+
+| interface | address(es) | declared network |
+|---|---|---|
+| `vlan192` | 192.168.0.254, .253, .252, .151 | `internal` |
+| `vlan10` | 10.0.10.1 | `dmz` |
+| `vlan20` | 10.0.20.1 | `app` |
+| `vlan30` | 10.0.30.1 | `secure` |
+| `vlan120` | 10.0.120.1 | `secure-mgmt` |
+| `wg0` | 10.255.255.1 | `control-plane-vpn` |
+
+`network.control-plane-vpn.subnet` is already set at `10.255.255.0/24`, so `wg0` classifies as
+that network's leg rather than as alien. `wg1` no longer exists: it was retired 2026-08-07 and
+its config renamed `wg1.conf.retired-20260807`, so `wg-quick@wg1` cannot restart it.
+
+### What that changes about §13
+
+§13.1 says to expect a REFUSAL naming one unaccounted interface. **There will be no refusal.**
+The firewall is in the no-baseline + fully-declared cell: the first converge succeeds and
+RECORDS A BASELINE, which arms automatic isolation from that moment.
+
+So §13.4's caution — *"do this with a console or internal-zone path available"* — belongs at
+**§13.1**. The step described as a safe read-only look is the step that arms enforcement.
+
+### Do not trust `celilo firewall interface list` for this
+
+It classifies from `machine.interfaces`, the table captured once at `machine add` and never
+refreshed. The converge reads the box live. On `briq` today they disagree in both directions:
+the stored table still lists the retired `wg1`, and omits `vlan120` entirely. An operator
+reading the command would be told the converge will refuse; it will not. Verify against the box
+(`ip -o addr show scope global`) until that is fixed.
+
 ## Design decisions
 
 ### D1 — The pre-flight is read-only, and its output is a decision, not a diff

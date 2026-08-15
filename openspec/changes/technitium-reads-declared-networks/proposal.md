@@ -80,9 +80,17 @@ building machinery that change then makes unnecessary.
 Independent of `derived-value-recomputation`. That change repairs the derive-then-persist path;
 this one stops depending on it for this data. Either alone would have prevented 2026-08-14.
 
-## Open questions
+## Resolved during review
 
-- Does the `dns-client-config` base-module aspect enumerate zones the same way when picking a
-  per-zone resolver address? Suspected yes; not yet confirmed.
-- Migration for the nine existing `module_configs` rows on a fleet that already has them:
-  ignored on read, or removed? Rule 3.9 argues for removed.
+- **The `dns-client-config` aspect does NOT have this problem.** Checked: its resolver
+  selection is a single special case, not an enumeration —
+  `dns_ingress_ip if target_zone == 'internal' and dns_ingress_ip else dns_server_ip`. A new
+  network needs no change to it. It is also structurally exempt: the aspect runs on SYSTEMS, in
+  zones where systems live, whereas the view map is keyed on the source networks queries ARRIVE
+  from. `control-plane-vpn` has clients and hosts nothing, so it never wants an aspect entry.
+  The aspect's list may legitimately stay `NETWORK_ZONES`-shaped; only the view list must be
+  open-ended.
+
+- **Migration: the nine `module_configs` rows are REMOVED, not ignored** (operator decision,
+  Rule 3.9). Leaving them would mean a fleet carrying config whose only remaining effect is to
+  confuse the next reader of `module config get`.
