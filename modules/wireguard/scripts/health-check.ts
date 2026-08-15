@@ -20,6 +20,12 @@
  * keeps `wg0` attributable. If it goes missing the tunnel still looks healthy
  * by (1)-(3) right up until something re-baselines the box, so the declaration
  * is worth checking on its own.
+ *
+ * The module does not write that declaration and cannot restore it — celilo
+ * owns the network namespace (openspec/specs/network-declaration/spec.md), and
+ * `client_subnet` is a READ of it. What (4) catches now is divergence: the
+ * network was changed (or removed) after this module last resolved its config,
+ * so the subnet the tunnel actually serves is no longer the one on record.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -121,7 +127,8 @@ export async function wireguardHealthCheck(deps: WireguardHealthDeps): Promise<H
       : `${config.client_subnet} has NO reach into the managed zones — the firewall is not rendering it. Re-run \`celilo module run-hook wireguard on_install\` to re-register the trusted source.`,
   });
 
-  // §9.4 — the declaration that keeps `wg0` from classifying alien.
+  // The declaration that keeps `wg0` from classifying alien. celilo owns it;
+  // this checks that what the tunnel serves still matches what celilo holds.
   const declaredSubnet = readSystemConfig(VPN_SUBNET_KEY);
   const declarationHolds = declaredSubnet === config.client_subnet;
   checks.push({
@@ -130,8 +137,8 @@ export async function wireguardHealthCheck(deps: WireguardHealthDeps): Promise<H
     message: declarationHolds
       ? `${VPN_SUBNET_KEY} = ${config.client_subnet} — ${config.interface} is accounted for`
       : declaredSubnet === null
-        ? `${VPN_SUBNET_KEY} is NOT set, so ${config.interface} is unaccounted for and would classify as alien. Re-run \`celilo module run-hook wireguard on_install\` to restore the declaration.`
-        : `${VPN_SUBNET_KEY} is ${declaredSubnet} but this module serves ${config.client_subnet} — ${config.interface} is not covered by the declaration and would classify as alien.`,
+        ? `${VPN_SUBNET_KEY} is NOT set, so ${config.interface} is unaccounted for and would classify as alien. Set it with \`celilo system config set ${VPN_SUBNET_KEY} <cidr>\`, then redeploy wireguard.`
+        : `${VPN_SUBNET_KEY} is ${declaredSubnet} but this module serves ${config.client_subnet} — ${config.interface} is not covered by the declaration and would classify as alien. Redeploy wireguard so it picks up the current range.`,
   });
 
   const failed = checks.filter((c) => c.status === 'fail').length;

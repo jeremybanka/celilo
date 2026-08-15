@@ -38,6 +38,7 @@ import { getModuleSystems } from './deployed-systems';
 import { E2E_CONFLICT_MESSAGE, runningE2eContainers } from './e2e-guard';
 import { resolveInfrastructureVariables } from './infrastructure-variable-resolver';
 import { findMachineForModule } from './machine-pool';
+import { ensureRequiredNetworks } from './network-ensure';
 import { checkProxmoxReachable, formatProxmoxUnreachableError } from './proxmox-preflight';
 import { republishStaticWebConsumers } from './public-web-republish';
 import { LOCAL_MACHINE_IP, deleteTemporarySshKey, writeTemporarySshKey } from './ssh-key-manager';
@@ -513,13 +514,28 @@ async function deployModuleImpl(
       }
     }
 
+    // Every network this module REQUIRES must be defined before anything else
+    // happens (openspec/specs/network-declaration/spec.md). celilo owns the
+    // network namespace, so an undefined one is asked for here — in the
+    // interview phase, before generation and before any hook — rather than
+    // written by a module hook at deploy time. Running it HERE is what makes
+    // the value visible to consumers built before the hooks start.
+    const networksEnsured = await ensureRequiredNetworks(moduleId, manifest, db);
+    if (!networksEnsured.success) {
+      return { success: false, error: networksEnsured.error, phases };
+    }
+    for (const line of networksEnsured.applied) {
+      log.success(`network defined: ${line}`);
+    }
+
     // --stop-after-interview: bail before any infrastructure work.
     // The bus-mediated interview has fired and any responders have
     // answered; the operator can inspect the encrypted store and
     // module config to confirm what landed without spinning up
-    // terraform / ansible / actual hooks. Cross-module `ensure`
-    // events fire later from hook execution, so they're NOT
-    // exercised here — that requires a real run.
+    // terraform / ansible / actual hooks. The required-network
+    // interview above HAS run by this point; the cross-module
+    // `ensure` events fire later from hook execution, so those are
+    // NOT exercised here — that requires a real run.
     if (options.stopAfterInterview) {
       log.info('--stop-after-interview: exiting before infrastructure phase.');
       return {

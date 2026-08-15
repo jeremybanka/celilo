@@ -1,7 +1,7 @@
 /**
  * wireguard — on_install hook.
  *
- * Brings the admin tunnel under celilo's ownership. Four things happen, in an
+ * Brings the admin tunnel under celilo's ownership. Three things happen, in an
  * order chosen so a failure never leaves a tunnel that believes it has reach it
  * does not have:
  *
@@ -9,17 +9,21 @@
  *      before touching anything. A provider that cannot (a consumer router with
  *      no ruleset to render) fails here, loudly, naming itself and the subnet.
  *   2. APPLY the tunnel, adopting existing keys and peers in place.
- *   3. RECORD `network.control-plane-vpn.subnet`, so the firewall and the resolver
- *      consume one declaration rather than each learning of the VPN separately.
- *   4. EXPOSE the listen port and REGISTER the client subnet as a trusted
+ *   3. EXPOSE the listen port and REGISTER the client subnet as a trusted
  *      source, so the reach is in the registry and every converge re-emits it.
  *
- * Step 4 is why this module exists. The VPN's rules previously belonged to no
+ * Step 3 is why this module exists. The VPN's rules previously belonged to no
  * module, so a converge — correctly rebuilding the ruleset from the registry —
  * removed them, and a shell script re-added them every second.
+ *
+ * The network this tunnel serves is NOT declared here. celilo owns the network
+ * namespace: the manifest REQUIRES `control-plane-vpn` and the deploy will not
+ * reach this hook until that network is defined
+ * (openspec/specs/network-declaration/spec.md). So the interface created below
+ * is already attributable when it appears, with no ordering to get right — the
+ * declaration predates the hook rather than racing inside it (celilo#759).
  */
 
-import { execFileSync } from 'node:child_process';
 import {
   type HookLogger,
   type Runner,
@@ -52,8 +56,6 @@ export interface WireguardInstallDeps {
   firewall: FirewallCapability | undefined;
   logger: HookLogger;
   run?: Runner;
-  /** Records `network.control-plane-vpn.subnet`; injected so the hook is testable. */
-  applySystemConfig?: (args: string[]) => void;
   /**
    * OPTIONAL. Publishes a stable public name for the tunnel endpoint.
    *
@@ -64,19 +66,20 @@ export interface WireguardInstallDeps {
   dnsRegistrar?: DnsRegistrarCapability;
 }
 
-function realApplySystemConfig(args: string[]): void {
-  execFileSync('celilo', ['system', 'apply-config', ...args], { stdio: 'inherit' });
-}
-
 export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ success: boolean }> {
-  const {
-    config,
-    firewall,
-    dnsRegistrar,
-    logger,
-    run = execRunner,
-    applySystemConfig = realApplySystemConfig,
-  } = deps;
+  const { config, firewall, dnsRegistrar, logger, run = execRunner } = deps;
+
+  // `client_subnet` is DERIVED from `network.control-plane-vpn.subnet`, and the
+  // deploy ensures that network is defined before any hook runs. Absent here
+  // means the derivation did not happen, not that the operator forgot — say so,
+  // rather than proceeding to build a tunnel around `undefined`.
+  if (!config.client_subnet) {
+    throw new Error(
+      'wireguard: client_subnet is unset. It is read from the control-plane-vpn network ' +
+        '(network.control-plane-vpn.subnet), which the deploy should have ensured before this ' +
+        'hook ran. Check `celilo system config get network.control-plane-vpn.subnet`.',
+    );
+  }
 
   if (!firewall) {
     throw new Error(
@@ -105,28 +108,7 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
     peers,
   };
 
-  // 1. DECLARE THE NETWORK BEFORE THE INTERFACE EXISTS.
-  //
-  // The ordering is load-bearing, not tidiness. The firewall classifies every
-  // interface on its host, and an interface no declaration accounts for is
-  // ALIEN — on a firewall celilo has already brought to a known-good state,
-  // an alien interface is disabled: DROP rules and link down (design D5/D12).
-  //
-  // Create `wg0` first and there is a window in which it exists, is
-  // undeclared, and is therefore indistinguishable from an intruder's. A
-  // converge firing in that window — from a timer, the registry-poll CD, or
-  // any unrelated module deploy — shuts down the admin VPN. Declaring first
-  // closes the window entirely: by the time the interface exists, the network
-  // it serves is already accounted for and it classifies as its zone.
-  //
-  // The declaration is of the NETWORK, never the device. A module may create
-  // an interface; only the firewall decides what it is for. Letting a module
-  // name an interface directly would let any module hand celilo an allow-list
-  // entry for any interface on the box (design D3).
-  applySystemConfig([`network.control-plane-vpn.subnet=${config.client_subnet}`]);
-  logger.info(`wireguard: network.control-plane-vpn.subnet = ${config.client_subnet}`);
-
-  // 2. Ensure the software is present BEFORE anything needs it.
+  // 1. Ensure the software is present BEFORE anything needs it.
   //
   // `wg genkey` in the next step is the first thing that would fail, and the
   // module used to refuse in `validate_config` rather than install — telling the
@@ -144,7 +126,7 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
     logger.success(`wireguard: installed wireguard-tools on ${config.host_ip}`);
   }
 
-  // 3. Adopt or generate the server key — on the host, never in celilo.
+  // 2. Adopt or generate the server key — on the host, never in celilo.
   // escape-hatch: key material must not transit celilo's config or logs, so it
   // is created and read entirely on the box; no capability models this.
   const keyResult = runAppCommand(target, buildEnsureKeyCommand(config.interface), run, {
@@ -159,7 +141,7 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
     logger.info(`wireguard: adopted the existing key for ${config.interface} (not regenerated)`);
   }
 
-  // 4. Push the rendered body (addressing + peers; no key).
+  // 3. Push the rendered body (addressing + peers; no key).
   const bodyResult = applyRenderedConfig({
     target,
     path: bodyPath(config.interface),
@@ -175,7 +157,7 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
     );
   }
 
-  // 5. Splice key + body and activate. `wg syncconf` on a live interface keeps
+  // 4. Splice key + body and activate. `wg syncconf` on a live interface keeps
   // established sessions — including the one this deploy may be running over.
   // escape-hatch: activating a wireguard interface is neither a service action
   // nor a desired-state converge celilo models; wg-quick/wg own it.
@@ -196,7 +178,7 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
       : `wireguard: ${config.interface} brought up`,
   );
 
-  // 6. The listen port, exposed like any other service.
+  // 5. The listen port, exposed like any other service.
   const exposed = await trustedFirewall.exposeService({
     internalIp: config.host_ip,
     ports: [config.listen_port],
@@ -234,7 +216,7 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
     );
   }
 
-  // 7. The reach itself — in the registry, so every converge re-emits it.
+  // 6. The reach itself — in the registry, so every converge re-emits it.
   await trustedFirewall.registerTrustedSource({
     subnet: config.client_subnet,
     description: `WireGuard admin VPN clients (${config.interface})`,

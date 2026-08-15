@@ -105,7 +105,11 @@ describe('wireguard admin VPN', () => {
     await net.celilo(`module config set wireguard host_ip ${FIREWALL_IP}`);
     await net.celilo('module config set wireguard interface wg0');
     await net.celilo(`module config set wireguard listen_port ${LISTEN_PORT}`);
-    await net.celilo(`module config set wireguard client_subnet ${VPN_SUBNET}`);
+    // The VPN's range is celilo's, not the module's — so it is defined as a
+    // network and the module reads it. `module config set wireguard
+    // client_subnet` no longer exists as a way to choose it
+    // (openspec/specs/network-declaration/spec.md).
+    await net.celilo(`system config set network.control-plane-vpn.subnet ${VPN_SUBNET}`);
     await net.celilo(`module config set wireguard server_address ${VPN_SERVER}`);
     await net.celilo(
       `module config set wireguard peers '${JSON.stringify([
@@ -126,10 +130,13 @@ describe('wireguard admin VPN', () => {
     expect(reach.some((l) => l.includes('-d 10.226.20.0/24'))).toBe(true);
     expect(reach.some((l) => l.includes('-d 10.226.30.0/24'))).toBe(true);
 
-    // The module records the VPN's network as ONE system-config declaration,
-    // which firewall trust and the internal resolver's views both consume.
+    // ONE declaration, held by celilo, which firewall trust and the internal
+    // resolver's views both consume — and which the deploy read rather than
+    // wrote. It survives the deploy untouched.
     const vpnKey = await net.celilo('system config get network.control-plane-vpn.subnet');
     expect(vpnKey.stdout).toContain(VPN_SUBNET);
+    const clientSubnet = await net.celilo('module config get wireguard client_subnet');
+    expect(clientSubnet.stdout).toContain(VPN_SUBNET);
 
     // ...and exposes its listen port like any other service.
     const rendered = (await net.exec('fw-main', 'cat /etc/iptables/rules.v4')).stdout;

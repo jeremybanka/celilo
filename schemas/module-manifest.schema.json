@@ -117,6 +117,21 @@
             "required": ["name", "resources"]
           }
         },
+        "networks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+                "description": "Name of a network this module needs defined before it deploys"
+              }
+            },
+            "required": ["name"],
+            "additionalProperties": false
+          }
+        },
         "system": {
           "$ref": "#/properties/requires/properties/systems/items/properties/resources"
         }

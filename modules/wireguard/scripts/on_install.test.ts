@@ -1,4 +1,4 @@
-import { describe, expect, mock, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { createMockRunner } from '@celilo/capabilities';
 import type { FirewallCapability, HookLogger } from '@celilo/capabilities';
 import type { WireguardConfig } from '../celilo/types';
@@ -75,14 +75,12 @@ describe('wireguard on_install', () => {
   test('registers the client subnet as a trusted source and exposes the listen port', async () => {
     const { run } = hostMock();
     const { firewall, registered, exposed } = capableFirewall();
-    const applySystemConfig = mock(() => {});
 
     const result = await wireguardInstall({
       config,
       firewall,
       logger: silentLogger(),
       run,
-      applySystemConfig,
     });
 
     expect(result.success).toBe(true);
@@ -94,16 +92,25 @@ describe('wireguard on_install', () => {
     expect(exposed[0].protocol).toBe('UDP');
   });
 
-  test('records network.control-plane-vpn.subnet so DNS and firewall share ONE declaration', async () => {
+  /**
+   * The module READS the control-plane-vpn network; it has no way to write one.
+   * celilo owns the namespace and the deploy will not reach this hook until the
+   * network is defined (openspec/specs/network-declaration/spec.md), so an
+   * unset subnet here means the derivation broke — which is worth saying rather
+   * than building a tunnel around `undefined`.
+   */
+  test('refuses when the control-plane-vpn network did not reach the hook', async () => {
     const { run } = hostMock();
     const { firewall } = capableFirewall();
-    const applySystemConfig = mock(() => {});
 
-    await wireguardInstall({ config, firewall, logger: silentLogger(), run, applySystemConfig });
-
-    expect(applySystemConfig).toHaveBeenCalledWith([
-      'network.control-plane-vpn.subnet=10.255.255.0/24',
-    ]);
+    await expect(
+      wireguardInstall({
+        config: { ...config, client_subnet: undefined },
+        firewall,
+        logger: silentLogger(),
+        run,
+      }),
+    ).rejects.toThrow(/network\.control-plane-vpn\.subnet/);
   });
 
   test('never sends key material to the host — the rendered body carries none', async () => {
@@ -115,7 +122,6 @@ describe('wireguard on_install', () => {
       firewall,
       logger: silentLogger(),
       run,
-      applySystemConfig: () => {},
     });
 
     for (const call of calls) {
@@ -126,8 +132,7 @@ describe('wireguard on_install', () => {
   test('FAILS LOUDLY when the provider cannot grant reach — naming provider and subnet', async () => {
     // The failure this contract exists to forbid: a tunnel that deploys
     // "successfully" and can see nothing, with no error at the point of failure.
-    const { run } = hostMock();
-    const applySystemConfig = mock(() => {});
+    const { run, calls } = hostMock();
 
     await expect(
       wireguardInstall({
@@ -135,13 +140,11 @@ describe('wireguard on_install', () => {
         firewall: unsupportingFirewall(),
         logger: silentLogger(),
         run,
-        applySystemConfig,
       }),
     ).rejects.toThrow(/greenwave/);
 
     // And nothing was half-applied: the check runs before any host work.
-    expect(applySystemConfig).not.toHaveBeenCalled();
-    expect(run).toBeDefined();
+    expect(calls).toEqual([]);
   });
 
   test('names the subnet that could not be granted reach', async () => {
@@ -152,7 +155,6 @@ describe('wireguard on_install', () => {
         firewall: unsupportingFirewall(),
         logger: silentLogger(),
         run,
-        applySystemConfig: () => {},
       }),
     ).rejects.toThrow(/10\.255\.255\.0\/24/);
   });
@@ -165,7 +167,6 @@ describe('wireguard on_install', () => {
         firewall: undefined,
         logger: silentLogger(),
         run,
-        applySystemConfig: () => {},
       }),
     ).rejects.toThrow(/firewall capability not available/);
   });
@@ -185,87 +186,9 @@ describe('wireguard on_install', () => {
         firewall,
         logger: silentLogger(),
         run,
-        applySystemConfig: () => {},
       }),
     ).rejects.toThrow(/could not apply wg0/);
     expect(registered).toEqual([]);
-  });
-});
-
-/**
- * §9.2 — the ORDER, not merely that both happen.
- *
- * The firewall classifies every interface on its host, and one that no
- * declaration accounts for is ALIEN. On a firewall celilo has already brought
- * to a known-good state an alien interface is DISABLED — DROP rules and link
- * down (design D5/D12). So creating `wg0` before declaring the network it
- * serves opens a window in which the admin VPN is indistinguishable from an
- * intruder's interface, and a converge firing in that window — a timer, the
- * registry-poll CD, any unrelated module deploy — shuts the tunnel down.
- *
- * Asserting that both calls happened would pass with the old, broken ordering.
- * Only the sequence proves the window is closed.
- */
-describe('wireguard declares the network BEFORE it creates the interface (§9.2)', () => {
-  /** Every side effect in the order it occurred, so sequence is assertable. */
-  function recordingDeps() {
-    const sequence: string[] = [];
-    const applySystemConfig = (pairs: string[]) => {
-      sequence.push(`declare:${pairs.join(',')}`);
-    };
-    const run = ((cmd: string) => {
-      if (cmd.includes('wg genkey')) {
-        sequence.push('key');
-        return { ok: true, stdout: 'CELILO_KEY_PRESENT', stderr: '', exitCode: 0 };
-      }
-      if (cmd.includes('wg syncconf') || cmd.includes('wg-quick')) {
-        sequence.push('activate');
-        return { ok: true, stdout: 'CELILO_WG_SYNCED', stderr: '', exitCode: 0 };
-      }
-      sequence.push('write-body');
-      return { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '', exitCode: 0 };
-    }) as unknown as Parameters<typeof wireguardInstall>[0]['run'];
-    return { sequence, applySystemConfig, run };
-  }
-
-  test('the declaration precedes the interface coming up', async () => {
-    const { sequence, applySystemConfig, run } = recordingDeps();
-    const { firewall } = capableFirewall();
-
-    await wireguardInstall({ config, firewall, logger: silentLogger(), run, applySystemConfig });
-
-    const declaredAt = sequence.findIndex((s) => s.startsWith('declare:'));
-    const activatedAt = sequence.indexOf('activate');
-
-    expect(declaredAt).toBeGreaterThanOrEqual(0);
-    expect(activatedAt).toBeGreaterThanOrEqual(0);
-    // The whole property, in one comparison.
-    expect(declaredAt).toBeLessThan(activatedAt);
-  });
-
-  test('the declaration is the FIRST side effect, before any host command', async () => {
-    // Stronger than "before activation": nothing touches the box until the
-    // network is on record, so there is no window at all.
-    const { sequence, applySystemConfig, run } = recordingDeps();
-    const { firewall } = capableFirewall();
-
-    await wireguardInstall({ config, firewall, logger: silentLogger(), run, applySystemConfig });
-
-    expect(sequence[0]).toBe('declare:network.control-plane-vpn.subnet=10.255.255.0/24');
-  });
-
-  test('it declares the NETWORK, never the interface name', async () => {
-    // design D3: a module may create an interface, but only the firewall
-    // decides what it is for. A module that could name an interface directly
-    // could hand celilo an allow-list entry for any interface on the box.
-    const { sequence, applySystemConfig, run } = recordingDeps();
-    const { firewall } = capableFirewall();
-
-    await wireguardInstall({ config, firewall, logger: silentLogger(), run, applySystemConfig });
-
-    const declarations = sequence.filter((s) => s.startsWith('declare:'));
-    expect(declarations).toEqual(['declare:network.control-plane-vpn.subnet=10.255.255.0/24']);
-    expect(declarations.join()).not.toContain('wg0');
   });
 });
 
@@ -282,7 +205,6 @@ describe('wireguard installs the software it needs', () => {
       config,
       logger,
       firewall: capableFirewall().firewall,
-      applySystemConfig: mock(() => {}),
     });
 
     // The install must be attempted BEFORE `wg genkey`, which is the first
@@ -302,7 +224,6 @@ describe('wireguard installs the software it needs', () => {
       config,
       logger: silentLogger(),
       firewall: capableFirewall().firewall,
-      applySystemConfig: mock(() => {}),
     });
     const ensure = calls.find((c) => c.cmd.includes('command -v wg'));
     expect(ensure).toBeDefined();
@@ -328,7 +249,6 @@ describe('wireguard installs the software it needs', () => {
         config,
         logger: silentLogger(),
         firewall: capableFirewall().firewall,
-        applySystemConfig: mock(() => {}),
       }),
     ).rejects.toThrow(/could not install wireguard-tools/);
   });
@@ -358,7 +278,6 @@ describe('a stable public name for the tunnel endpoint', () => {
       config: withHostname,
       logger: silentLogger(),
       firewall: capableFirewall().firewall,
-      applySystemConfig: mock(() => {}),
       dnsRegistrar,
     });
     expect(registered).toEqual(['vpn.example.org']);
@@ -375,7 +294,6 @@ describe('a stable public name for the tunnel endpoint', () => {
       config: withHostname,
       logger,
       firewall: capableFirewall().firewall,
-      applySystemConfig: mock(() => {}),
     });
     expect(result.success).toBe(true);
     expect(messages.join('\n')).toContain('no dns_registrar is available');
@@ -388,7 +306,6 @@ describe('a stable public name for the tunnel endpoint', () => {
       config,
       logger: silentLogger(),
       firewall: capableFirewall().firewall,
-      applySystemConfig: mock(() => {}),
     });
     expect(result.success).toBe(true);
   });

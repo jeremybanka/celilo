@@ -30,8 +30,15 @@ export async function wireguardUninstall(deps: WireguardUninstallDeps): Promise<
   }
 
   if (supportsTrustedSources(firewall)) {
-    await firewall.withdrawTrustedSource(config.client_subnet);
-    logger.success(`wireguard: ${config.client_subnet} withdrawn as a trusted source`);
+    // A module with no client subnet never registered one. That is not an error
+    // on the way out: the network is celilo's, and it may have been withdrawn
+    // (or never defined) without this module getting a say.
+    if (!config.client_subnet) {
+      logger.info('wireguard: no client subnet on record — no trusted source to withdraw');
+    } else {
+      await firewall.withdrawTrustedSource(config.client_subnet);
+      logger.success(`wireguard: ${config.client_subnet} withdrawn as a trusted source`);
+    }
   } else {
     // Nothing was ever registered — on_install would have refused to deploy
     // against a provider that cannot grant reach.

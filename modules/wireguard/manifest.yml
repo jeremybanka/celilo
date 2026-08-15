@@ -2,12 +2,13 @@
 celilo_contract: "1.0"
 id: wireguard
 name: WireGuard Admin VPN
-version: 0.3.0
+version: 0.4.0
 description: >-
-  Owns the admin WireGuard tunnel — interface, listen port, peers, and client
-  subnet become module config instead of hand-maintained state on the firewall.
-  Registers the client subnet as a trusted source so the reach into managed
-  zones is in the firewall registry and survives every converge.
+  Owns the admin WireGuard tunnel — interface, listen port and peers become
+  module config instead of hand-maintained state on the firewall. The client
+  subnet is celilo's control-plane-vpn network, required and read rather than
+  named here. Registers that subnet as a trusted source so the reach into
+  managed zones is in the firewall registry and survives every converge.
 
 provides:
   capabilities: []
@@ -21,6 +22,14 @@ requires:
   capabilities:
     - name: firewall
       version: 1.0.0
+
+  # The tunnel serves a network celilo owns. This module INSISTS that network
+  # exists and reads its range; it does not name the range, and it has no way
+  # to. An undefined network is asked for before the deploy starts, so by the
+  # time any hook runs the firewall can already attribute the interface the
+  # hook is about to create (openspec/specs/network-declaration/spec.md).
+  networks:
+    - name: control-plane-vpn
 
 variables:
   owns:
@@ -56,12 +65,14 @@ variables:
 
     - name: client_subnet
       type: string
-      required: true
+      required: false
       description: >-
-        VPN client subnet CIDR (e.g. 10.255.255.0/24). Recorded as
-        network.control-plane-vpn.subnet so firewall trust and the internal
-        resolver's split-horizon view consume ONE declaration.
-      source: user
+        VPN client subnet CIDR — READ from the control-plane-vpn network celilo
+        holds, never chosen here. Firewall trust and the internal resolver's
+        split-horizon view consume the same one declaration. Change it with
+        `celilo system config set network.control-plane-vpn.subnet <cidr>`.
+      source: system
+      derive_from: "$system:network.control-plane-vpn.subnet"
 
     - name: server_address
       type: string

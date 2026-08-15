@@ -355,6 +355,37 @@ export const SystemResourceSchema = z.object({
 });
 
 /**
+ * A network a module depends on, declared under `requires.networks`
+ * (openspec/specs/network-declaration/spec.md).
+ *
+ * It names the network and stops there. celilo owns the network namespace: the
+ * range belongs to the operator's topology, not to whichever module happens to
+ * arrive first and need it. A module that carried the value here would be
+ * defining the network by another route, which is the authority this change
+ * reverses — so `.strict()` is load-bearing rather than tidiness, and its
+ * message says why.
+ *
+ * When the named network has no `network.<name>.subnet` in system config, the
+ * deploy asks for one BEFORE anything is generated or any hook runs
+ * ([[services/network-ensure.ts]]).
+ */
+export const NetworkRequirementSchema = z
+  .object({
+    name: z
+      .string()
+      .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'network name must be kebab-case')
+      .describe('Name of a network this module needs defined before it deploys'),
+  })
+  .strict(
+    'A network requirement NAMES a network; it never carries the value. celilo owns ' +
+      'the network namespace — the range is supplied by the operator before the deploy ' +
+      'runs — so a requirement takes `name:` and nothing else. Read the range with ' +
+      '`source: system` / `derive_from: "$system:network.<name>.subnet"`.',
+  );
+
+export type NetworkRequirement = z.infer<typeof NetworkRequirementSchema>;
+
+/**
  * One system a module deploys (openspec/specs/module-systems-addressing/spec.md). A module
  * declares 0..N of these under `requires.systems`. `name` is the stable
  * authoring-time handle — referenced in templates via `$infra:<name>.…` and the
@@ -505,6 +536,11 @@ export const ModuleManifestSchema = z
          * `systems` gets one host per entry, each addressable as `$infra:<name>`.
          */
         systems: z.array(SystemDeclarationSchema).optional(),
+        /**
+         * Networks that must be DEFINED in celilo's own config before this
+         * module deploys. Names only — see `NetworkRequirementSchema`.
+         */
+        networks: z.array(NetworkRequirementSchema).optional(),
         /**
          * Singular form — sugar for a single unnamed system. Normalized to one
          * `systems` entry (name `main`) by `getDeclaredSystems`. Optional because
@@ -856,4 +892,14 @@ export function getDeclaredSystems(manifest: ModuleManifest): SystemDeclaration[
  */
 export function getSingularSystemSpec(manifest: ModuleManifest): SystemResource | undefined {
   return manifest.requires?.system;
+}
+
+/**
+ * The network names a module requires (openspec/specs/network-declaration/spec.md).
+ * Deduplicated and in declaration order. Empty for the modules that depend on no
+ * network by name, which is most of them.
+ */
+export function getRequiredNetworkNames(manifest: ModuleManifest): string[] {
+  const declared = manifest.requires?.networks ?? [];
+  return [...new Set(declared.map((network) => network.name))];
 }

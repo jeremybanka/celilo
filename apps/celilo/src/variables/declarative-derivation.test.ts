@@ -52,6 +52,34 @@ describe('resolveDeclarativeDerivation', () => {
       expect(result).toBe('10.0.10.0/24');
     });
 
+    /**
+     * Network names are kebab-case, so the keys that matter most here contain
+     * hyphens. This regex used to stop at the first one — `$system:network.
+     * control-plane-vpn.subnet` looked up `network.control` and threw, silently
+     * swallowed for the optional variables that read it. wireguard's client
+     * subnet and technitium's split-horizon VPN view both depend on this key.
+     */
+    test('resolves a system config key containing hyphens', () => {
+      const variable: VariableDeclare = {
+        name: 'client_subnet',
+        type: 'string',
+        required: true,
+        source: 'system',
+        derive_from: '$system:network.control-plane-vpn.subnet',
+      };
+
+      const context: ResolutionContext = {
+        moduleId: 'wireguard',
+        selfConfig: {},
+        systemConfig: { 'network.control-plane-vpn.subnet': '10.255.255.0/24' },
+        systemSecrets: {},
+        secrets: {},
+        capabilities: {},
+      };
+
+      expect(resolveDeclarativeDerivation(variable, context)).toBe('10.255.255.0/24');
+    });
+
     test('throws on missing system config', () => {
       const variable: VariableDeclare = {
         name: 'primary_domain',

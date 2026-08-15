@@ -49,7 +49,10 @@ describe('wireguard against a firewall that cannot grant reach', () => {
     await net.celilo('module config set wireguard host_ip 10.226.1.60');
     await net.celilo('module config set wireguard interface wg0');
     await net.celilo('module config set wireguard listen_port 51820');
-    await net.celilo(`module config set wireguard client_subnet ${VPN_SUBNET}`);
+    // celilo owns the VPN's range; the module requires it and reads it
+    // (openspec/specs/network-declaration/spec.md). Defining it here is what
+    // the ensure interview would otherwise ask for.
+    await net.celilo(`system config set network.control-plane-vpn.subnet ${VPN_SUBNET}`);
 
     progress('attempting wireguard deploy (expect a named failure)', 'deploy refused');
     const deploy = await net.celilo('module deploy wireguard', {
@@ -65,12 +68,11 @@ describe('wireguard against a firewall that cannot grant reach', () => {
     expect(output).toContain('greenwave');
     expect(output).toContain(VPN_SUBNET);
 
-    // And it must not have half-applied: no VPN network was recorded, because
-    // the support check runs before any other work.
-    const vpnKey = await net.celilo('system config get network.control-plane-vpn.subnet', {
-      check: false,
-    });
-    expect(vpnKey.exitCode).not.toBe(0);
+    // And the refusal changed nothing about the network. It is celilo's, it was
+    // defined before the module ran, and a module that fails — or one that
+    // succeeds — has no path to rewrite it.
+    const vpnKey = await net.celilo('system config get network.control-plane-vpn.subnet');
+    expect(vpnKey.stdout).toContain(VPN_SUBNET);
 
     progress.done('unsupported provider fails loudly, naming provider and subnet');
   }, 300_000);

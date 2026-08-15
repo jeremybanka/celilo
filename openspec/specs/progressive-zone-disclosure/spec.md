@@ -5,10 +5,25 @@
 Network topology (subnets, gateways, VLANs) is a *network* concern, not a
 management-server concern. A freshly installed management server knows only the
 `internal` placement zone it is physically sitting on; the `dmz`, `app`, and
-`secure` zones come into being only as the operator deploys the firewall module
-that provides them. This keeps addressing owned by the modules that actually
-supply each network, and lets the management server deploy non-interactively
-because it no longer owns network questions.
+`secure` zones come into being only as a module first needs them. This lets the
+management server deploy non-interactively, because it no longer owns network
+questions.
+
+> **Amended by `network-declaration` (2026-08-15).** This spec used to say
+> addressing is "owned by the modules that actually supply each network". That
+> position is REVERSED: celilo owns the network namespace, and a module may
+> require a network and read its value but never write one. A module writing a
+> network definition at hook time is what made that value invisible to consumers
+> constructed before the hook ran — the firewall could not attribute `wg0`, and
+> on a firewall with a recorded baseline it would have isolated the admin VPN
+> (celilo#759).
+>
+> What this spec still says, unchanged: **nothing is seeded**. `system init`
+> writes no network addressing, a network comes into existence only when
+> something first needs it, and deploys stay headless because the question is
+> asked over the bus and answerable by whatever responder is attached. The only
+> thing that moved is WHO answers it. See
+> [openspec/specs/network-declaration/spec.md](../network-declaration/spec.md).
 
 ## Requirements
 
@@ -98,19 +113,27 @@ interview and a non-interactive deploy.
 - **THEN** the deploy SHALL emit no required-config interview questions and
   SHALL complete
 
-### Requirement: The firewall module provides additional zone networks
+### Requirement: A zone network appears when a module first requires it
 
-A firewall-capable module SHALL be the source of the `dmz`, `app`, and `secure`
-zone networks. When deployed, for each additional network it bridges, the operator
-designates a zone and supplies its addressing, and the module SHALL write
-`network.<zone>.{subnet,gateway,vlan}` into system config. IPAM SHALL then be able
-to allocate in those newly disclosed zones.
+**SUPERSEDED** by [network-declaration](../network-declaration/spec.md). This
+requirement previously read "The firewall module provides additional zone
+networks", and had a firewall-capable module WRITE
+`network.<zone>.{subnet,gateway,vlan}` into system config from its install hook.
+A module SHALL NOT write a network definition.
+
+The disclosure itself survives, with celilo as the author: a firewall-capable
+module SHALL declare the zones it bridges under `requires.networks`, and celilo
+SHALL obtain the addressing for any that is undefined — through the ensure
+interview, before the deploy proceeds — and write it itself. IPAM SHALL then be
+able to allocate in those newly disclosed zones.
 
 #### Scenario: Deploying the firewall unlocks its zones
 
-- **WHEN** the firewall module is deployed providing a `dmz` network with its
-  addressing
-- **THEN** `network.dmz.subnet` SHALL appear in system config
+- **WHEN** a firewall module requiring a `dmz` network is deployed and
+  `network.dmz.subnet` is undefined
+- **THEN** the operator SHALL be asked for the addressing before the deploy
+  proceeds
+- **AND** `network.dmz.subnet` SHALL appear in system config, written by celilo
 - **AND** a subsequent container deploy to `dmz` SHALL allocate from it
 
 ### Requirement: Internal-DNS provider repoints primary DNS

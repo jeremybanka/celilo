@@ -56,8 +56,16 @@ function substituteVariables(
 ): string {
   let result = input;
 
-  // Replace $system:key patterns (both $system:key and ${system:key} forms)
-  result = result.replace(/\$\{?system:([a-zA-Z0-9_.]+)\}?/g, (_match, key) => {
+  // Replace $system:key patterns (both $system:key and ${system:key} forms).
+  //
+  // The hyphen is part of the key charset because system config keys carry
+  // kebab-case network names: `network.control-plane-vpn.subnet`,
+  // `network.secure-mgmt.subnet`. Without it this matched `$system:network.control`
+  // and threw "Missing system config: network.control" — silently swallowed for
+  // optional variables, so technitium's `vpn_subnet` and `secure_mgmt_subnet`
+  // derives simply never resolved. variables/parser.ts has always allowed it;
+  // this was the outlier.
+  result = result.replace(/\$\{?system:([a-zA-Z0-9_.-]+)\}?/g, (_match, key) => {
     const value = context.systemConfig[key];
     if (value === undefined) {
       throw new Error(`Missing system config: ${key} (required by variable '${variableName}')`);
