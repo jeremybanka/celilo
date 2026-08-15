@@ -214,6 +214,38 @@ treats 401 distinctly is entirely unasserted today.
    colons, so confirm the handler pattern matches it rather than 404ing quietly.
 3. That the Go Terraform provider is happy with the Express-served TLS.
 
+### D9 — It ships as `@celilo/terraform-fake`, and that changes its shape for the better
+
+Decided in review: the simulator becomes an open-source published workspace package rather than
+rig-internal code.
+
+**The naming is broader than Proxmox, and I am taking that as intentional**: the useful thing to
+the world is "a fake backend you can point a real Terraform provider at", of which Proxmox is
+the first. The package is therefore structured so a second provider *could* be added — one
+directory, one exported factory — without building any plugin machinery for a second provider
+that does not exist yet. If the intent was Proxmox-specific, `@celilo/proxmox-fake` is a rename
+and nothing else.
+
+**Publishing forces a separation the design wanted anyway.** An open-source fake cannot know
+about celilo zones, `Dockerfile.target-machine`, or the `celilo-e2e-` naming convention — all of
+which D1/D2 put inside the simulator. So the split:
+
+| | |
+|---|---|
+| **`@celilo/terraform-fake`** | The pure fake: `@mswjs/data` state, MSW handlers, the config type map, a `createProxmoxFake()` returning an HTTPS server. **No Docker, no celilo imports.** Provisioning is a callback the caller supplies. |
+| **the rig** | Supplies that callback, which creates the real `celilo-e2e-*` container on the zone network via the Docker socket (D2), and knows every celilo-specific thing. |
+
+This is strictly better than what D1/D2 described. It keeps the published artefact honest, and
+it makes the fake unit-testable without Docker at all — which is what lets its handlers be
+exercised in ordinary CI rather than only inside the rig.
+
+It also means D2's Docker socket is mounted by the **rig's** container, not by the published
+package's, which narrows the blast radius of that decision to code that never leaves this repo.
+
+**Consequences for the plan:** the simulator lives at `packages/terraform-fake/`, not
+`packages/e2e/simulators/proxmox/`; it takes a changeset like any other workspace package; and
+it needs a README written for someone who has never heard of celilo.
+
 ## Implementation Plan
 
 1. **Spike (D3).** Record a real `terraform apply` for `proxmox_lxc` against a logging proxy.

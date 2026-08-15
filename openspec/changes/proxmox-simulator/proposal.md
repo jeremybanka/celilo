@@ -27,9 +27,10 @@ by code review alone, and a green suite would be affirmative evidence of nothing
 
 ## What Changes
 
-- A **Proxmox API simulator** joins the rig's simulator family (`namecheap-dns`, `pebble`, the
-  npm registry sim): an HTTPS service speaking enough `/api2/json` for the pinned
-  `telmate/proxmox` Terraform provider and for celilo's own `ProxmoxClient`.
+- A **Proxmox API fake** ships as `@celilo/terraform-fake`, an open-source published workspace
+  package: an HTTPS service speaking enough `/api2/json` for the pinned `telmate/proxmox`
+  Terraform provider and for celilo's own `ProxmoxClient`. Publishing forces it to stay pure —
+  no Docker, no celilo imports — with provisioning supplied by the caller as a callback (D9).
 - Creating an LXC SHALL create a **real Docker container** on the requested zone network at the
   address celilo allocated, running `sshd` with the fleet key — so Ansible then configures a
   genuinely reachable host. A mock that returns success without a host would let the deploy
@@ -46,8 +47,9 @@ by code review alone, and a green suite would be affirmative evidence of nothing
 
 ## Impact
 
-- `packages/e2e/simulators/proxmox/` — new simulator.
-- `packages/e2e/docker/Dockerfile.proxmox-sim` — new image; needs the Docker socket (see design D2).
+- `packages/terraform-fake/` — new published package: the pure fake.
+- `packages/e2e/docker/Dockerfile.proxmox-sim` — new image wrapping it, supplying the
+  container-provisioning callback; this is the container that holds the Docker socket (D2, D9).
 - `packages/e2e/src/simulator-ips.ts`, `packages/e2e/src/docker-compose-generator.ts` — wiring,
   in **both** compose blocks (shared infra and per-test).
 - `e2e/tests/` — a new container-path suite.

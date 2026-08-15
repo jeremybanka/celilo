@@ -42,7 +42,16 @@ days** on measured ground; group 6 (`proxmox_vm_qemu`) is separable and unprobed
       that the Go Terraform provider accepts the Express-served TLS (D8).
 - [x] 1.6 Write up the captured sequence and give the estimate for groups 2-6.
 
-## 2. Simulator core (no containers yet)
+## 2. The published fake — `@celilo/terraform-fake` (no containers yet)
+
+Lives at `packages/terraform-fake/`, not inside `packages/e2e/` (D9). Pure: `@mswjs/data` state,
+MSW handlers, an HTTPS server factory, and a provisioning **callback** the caller supplies. No
+Docker and no celilo imports, so it is unit-testable without the rig and honest as a published
+artefact.
+
+- [ ] 2.-1 Package scaffolding matching the house shape (`main`/`exports` at `./src/index.ts`,
+      `files`, MIT, `test` script), plus a README written for someone who has never heard of
+      celilo, and a changeset for its first release.
 
 - [ ] 2.0 State model in `@mswjs/data` — node, storage, guest, task (D8).
 - [ ] 2.1 ONE set of MSW handlers over that model. Served to the rig via
@@ -82,7 +91,9 @@ days** on measured ground; group 6 (`proxmox_vm_qemu`) is separable and unprobed
 
 ## 4. Rig wiring
 
-- [ ] 4.1 `Dockerfile.proxmox-sim`; sources tracked (`dockerfile-copy-sources-tracked.test.ts`).
+- [ ] 4.1 `Dockerfile.proxmox-sim` wrapping `@celilo/terraform-fake` and supplying the
+      container-provisioning callback (D9). This image — not the published package — is what
+      holds the Docker socket. Sources tracked (`dockerfile-copy-sources-tracked.test.ts`).
 - [ ] 4.2 An entry in `simulator-ips.ts` on **`secure-mgmt`** (D6), reusing the
       `managementZone === 'secure-mgmt'` path `docker-compose-generator.ts` already has. Not
       `internet-external`, so no `public-sim-entrypoint.sh` shim and `public-sim-routes.test.ts`
