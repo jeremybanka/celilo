@@ -38,3 +38,40 @@ value before the deploy continues, and SHALL NOT deploy the module with the netw
 - **THEN** the network SHALL already be defined
 - **AND** a consumer reading declared networks during that hook run SHALL see it, whether it
   reads eagerly or at point of use
+
+### Requirement: A well-known network is offered a default, never seeded one
+
+When the ensure interview asks for an undefined network with a well-known name, it SHALL offer
+a suggested range the operator may accept or override. The system SHALL NOT write any
+`network.<name>.subnet` row until the operator answers, and `system init` SHALL seed none.
+
+#### Scenario: A newcomer is offered a working answer
+
+- **WHEN** a module requires a well-known network that is undefined
+- **THEN** the interview SHALL present a suggested range for it
+- **AND** accepting the suggestion SHALL define the network
+
+#### Scenario: A fresh install still knows nothing
+
+- **WHEN** `system init` completes on a new management server
+- **THEN** no `network.<name>.subnet` row SHALL exist
+- **AND** the set of deployable zones SHALL be empty until a network is defined
+
+## MODIFIED Requirements
+
+### Requirement: Network and DNS addressing carry no defaults
+
+Superseded in part, from `progressive-zone-disclosure`. The prohibition on SEEDED defaults is
+retained in full: system-config schema SHALL NOT provide default values for zone subnets,
+gateways or VLANs, and `system init` SHALL seed none of them.
+
+What changes is the ownership sentence that accompanied it. Addressing is NOT owned by "the
+modules that actually supply each network". Networks are celilo's to define; a module may
+require one and read it, and SHALL NOT write one. The imperative `applySystemConfig` writes
+that implemented the original reading are deleted.
+
+#### Scenario: A module cannot supply addressing
+
+- **WHEN** a module that supplies a network is deployed
+- **THEN** it SHALL NOT write that network's subnet
+- **AND** the network SHALL have been defined before the deploy proceeded
