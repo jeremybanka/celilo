@@ -57,7 +57,12 @@ describe('handleModuleConfigSet — infra-key contract (ISS-0069)', () => {
     const result = await handleModuleConfigSet(['testmod', 'vmid', '203']);
     expect(result.success).toBe(false);
     if (!result.success) {
-      expect(result.error).toContain('infrastructure-managed');
+      // The refusal now names the source rather than a bespoke
+      // "infrastructure-managed" phrase, because `infrastructure` stopped being
+      // the only refused source — every non-`user` source is refused, and each
+      // gets guidance aimed at its own upstream.
+      expect(result.error).toContain('derived by celilo (source: infrastructure)');
+      expect(result.error).toContain('not operator-settable');
     }
   });
 

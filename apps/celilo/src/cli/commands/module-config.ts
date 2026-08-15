@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb } from '../../db/client';
 import { modules } from '../../db/schema';
+import type { ModuleManifest, VariableDeclare } from '../../manifest/schema';
 import {
   HEALTH_CHECK_INTERVAL_CONFIG_KEY,
   reconcileModuleWatchState,
@@ -21,12 +22,19 @@ import {
   cadenceSchema,
 } from '../../services/cadence';
 import {
+  declaredVariables,
+  describeDerivedSource,
+  explainNotSettable,
+  isDerivedVariable,
+} from '../../services/config-provenance';
+import {
   deleteModuleConfig,
   formatConfigValue,
   getAllModuleConfigValues,
   getModuleConfigValue,
   setModuleConfigValue,
 } from '../../services/module-config';
+import { readResolutionContext } from '../../variables/context';
 import { getArg, validateRequiredArgs } from '../parser';
 import type { CommandResult } from '../types';
 
@@ -180,17 +188,14 @@ export async function handleModuleConfigSet(args: string[]): Promise<CommandResu
   const isFrameworkKey = key in FRAMEWORK_CONFIG_KEYS;
 
   // Validate key against manifest
-  const manifest = module.manifestData as Record<string, unknown>;
-  const variables = manifest.variables as
-    | { owns?: Array<{ name: string; required?: boolean; default?: string; source?: string }> }
-    | undefined;
-  const declaredVars = variables?.owns || [];
+  const manifest = module.manifestData as ModuleManifest;
+  const declaredVars = manifest.variables?.owns ?? [];
 
   // Check if key is declared in manifest
   const declaredVar = declaredVars.find((v) => v.name === key);
   if (!declaredVar && !isFrameworkKey) {
     const settableKeys = declaredVars
-      .filter((v) => v.source !== 'infrastructure')
+      .filter((v) => !isDerivedVariable(v))
       .map((v) => v.name)
       .join(', ');
     const frameworkKeys = Object.keys(FRAMEWORK_CONFIG_KEYS).join(', ');
@@ -200,15 +205,23 @@ export async function handleModuleConfigSet(args: string[]): Promise<CommandResu
     };
   }
 
-  // ISS-0069: reject infrastructure-managed keys at SET time rather than
-  // accepting-then-silently-overriding them at deploy. `source: infrastructure`
-  // variables (vmid, target_ip, target_node, gateway, vlan, lxc_template) are
-  // derived by the deploy (IPAM allocates vmid/IP; the container service supplies
-  // node/template/gateway/vlan), so a value set here would be ignored.
-  if (declaredVar?.source === 'infrastructure') {
+  // Refuse EVERY derived source, not just `infrastructure`.
+  //
+  // ISS-0069 established the principle — refuse at SET time rather than
+  // accepting-then-silently-overriding at deploy — and then applied it to one
+  // source out of four. So `celilo module config set authentik auth_url …`
+  // (a `capability`-sourced value) reported success, wrote the row, and was
+  // discarded on the next deploy. A command that says "Set config for authentik"
+  // and changes nothing is worse than one that refuses.
+  //
+  // No counter-example survived review of a good reason to pin a derived value:
+  // a derived value computes the right answer from one source of truth, so if
+  // the answer is wrong the source is wrong, and fixing the source fixes every
+  // consumer at once while pinning one module hides the divergence.
+  if (declaredVar && isDerivedVariable(declaredVar)) {
     return {
       success: false,
-      error: `'${key}' is infrastructure-managed by celilo (source: infrastructure) — not operator-settable.\nThe deploy derives it automatically, so a value set here would be silently ignored.\n  • node placement: set the service default for NEW deploys (celilo service reconfigure); move an existing container with 'celilo proxmox migrate' (ISS-0062).\n  • vmid / IP: auto-allocated by IPAM.`,
+      error: explainNotSettable(moduleId, declaredVar),
     };
   }
 
@@ -354,10 +367,24 @@ export async function handleModuleConfigGet(args: string[]): Promise<CommandResu
     };
   }
 
-  // Get all config for module
-  const configs = getAllModuleConfigValues(moduleId);
+  // Get all config for module, split by who owns each value.
+  //
+  // Printing every row flat presented a value celilo computed as if the
+  // operator had chosen it, which is how a derived value gets "corrected" by
+  // hand and silently reverted. The derived section is also read from the
+  // resolution context rather than the config rows, so it shows what celilo
+  // computes RIGHT NOW — including values that were never written down, the
+  // absence that caused the 2026-08-14 DNS outage.
+  const declared = declaredVariables(module.manifestData as ModuleManifest);
+  const stored = getAllModuleConfigValues(moduleId);
+  const userConfigs = stored.filter((c) => {
+    const variable = declared.get(c.key);
+    return !variable || !isDerivedVariable(variable);
+  });
 
-  if (configs.length === 0) {
+  const derivedValues = await resolveDerivedForDisplay(moduleId, declared, db);
+
+  if (userConfigs.length === 0 && derivedValues.length === 0) {
     return {
       success: true,
       message: `No configuration set for ${moduleId}`,
@@ -365,14 +392,70 @@ export async function handleModuleConfigGet(args: string[]): Promise<CommandResu
   }
 
   const lines = [`Configuration for ${moduleId}:`, ''];
-  for (const config of configs) {
-    const formatted = formatConfigValue(config);
-    lines.push(`${config.key} = ${formatted}`);
+  if (userConfigs.length > 0) {
+    for (const config of userConfigs) {
+      lines.push(`${config.key} = ${formatConfigValue(config)}`);
+    }
+  } else {
+    lines.push('(nothing set by you)');
+  }
+
+  if (derivedValues.length > 0) {
+    lines.push('', 'Derived by celilo (not settable — fix the source instead):', '');
+    for (const derived of derivedValues) {
+      lines.push(`${derived.key} = ${derived.value}`);
+      lines.push(`    ${describeDerivedSource(derived.variable)}`);
+    }
   }
 
   return {
     success: true,
     message: lines.join('\n'),
-    data: configs.map((c) => ({ key: c.key, value: c.value })),
+    data: {
+      config: userConfigs.map((c) => ({ key: c.key, value: c.value })),
+      derived: derivedValues.map((d) => ({
+        key: d.key,
+        value: d.value,
+        source: d.variable.source,
+      })),
+    },
   };
+}
+
+/**
+ * The current value of each derived variable, for display only.
+ *
+ * Uses the side-effect-free resolution context: reading a config must not seed
+ * rows or allocate addresses. A module whose derives cannot resolve yet (an
+ * undeployed provider, an unset system key) reports nothing derived rather than
+ * failing the whole command — `get` is how an operator diagnoses that state, so
+ * it has to survive it.
+ */
+async function resolveDerivedForDisplay(
+  moduleId: string,
+  declared: Map<string, VariableDeclare>,
+  db: ReturnType<typeof getDb>,
+): Promise<Array<{ key: string; value: string; variable: VariableDeclare }>> {
+  const derivedVars = [...declared.values()].filter(isDerivedVariable);
+  if (derivedVars.length === 0) return [];
+
+  let selfConfig: Record<string, string>;
+  try {
+    selfConfig = (await readResolutionContext(moduleId, db)).selfConfig;
+  } catch {
+    // Reported as "not computed yet" below rather than as an error, so the
+    // command still shows the operator their own config.
+    return [];
+  }
+
+  const resolved: Array<{ key: string; value: string; variable: VariableDeclare }> = [];
+  for (const variable of derivedVars) {
+    const value = selfConfig[variable.name];
+    resolved.push({
+      key: variable.name,
+      value: value ?? '(not computed yet)',
+      variable,
+    });
+  }
+  return resolved;
 }
