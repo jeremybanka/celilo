@@ -45,9 +45,9 @@ simulator that always says yes is explicitly listed among the prohibited cheats.
 
 ## Design Decisions
 
-> **All eight decided in review, 2026-08-15.** Each is marked with its outcome. Two changed from
-> the proposed recommendation: D2 takes the alternative rather than the Docker socket, and D6
-> moves to the control-plane network.
+> **All eight decided in review, 2026-08-15.** Each is marked with its outcome. One changed from
+> the proposed recommendation — D6 moves to the control-plane network — and D8 was added and then
+> corrected. D2 stands as proposed: the Docker socket.
 
 ### D1 — How real is a simulated LXC? **DECIDED: (b), a real Docker container.**
 
@@ -63,31 +63,35 @@ simulator that always says yes is explicitly listed among the prohibited cheats.
 (b) is the only option under which a green run means anything, and the machine-pool image makes
 it much cheaper than it sounds.
 
-### D2 — How does the simulator start containers? **DECIDED: the harness executes, the simulator only asks.**
+### D2 — How does the simulator start containers? **DECIDED: mount the host Docker socket.**
 
-The socket was the proposed recommendation; the review took the alternative
-(*"this is a great idea. I love it."*), so the simulator does **not** get
-`/var/run/docker.sock`.
+Confirmed in review — the socket *was* the idea being endorsed. (I had first read the comment as
+favouring the alternative and flagged that reading in this document; the flag is what surfaced
+the misread, so it is worth keeping the habit.)
 
-Instead: the simulator emits an *intent* — "create a container, this image, this zone network,
-this address, this SSH key" — and the **harness** consumes it and performs the Docker
-operations. The harness already runs outside the rig with the privilege to manipulate it, so
-this hands nothing new to anything.
+Creating a container from inside a container means either mounting `/var/run/docker.sock` or
+running a docker-in-docker daemon. The socket is simpler, and it is already how the harness
+manipulates the rig, so it introduces no new *kind* of privilege into the picture — only a new
+holder of it.
 
-Why it is worth the extra moving part: a container holding the host Docker socket can do
-anything to the host's Docker, and a test rig is the last place that should quietly become
-true. It also keeps the simulator a pure request/response service, which is what makes its
-handlers unit-testable (see D8).
+**What it costs, stated plainly rather than buried.** A simulator holding the host Docker socket
+can do anything to the host's Docker: any container, any volume, any network, not merely the
+`celilo-e2e-*` ones. That is acceptable here because the rig runs on a developer machine, from
+source the developer controls, and is torn down after a run. It would not be acceptable in CI on
+shared infrastructure, and it is not a precedent for anything outside `packages/e2e/`.
 
-The intent channel is an implementation detail to settle in the spike — a file/queue the
-harness polls, or an endpoint the harness exposes to the sim's network. The requirement is only
-that **the simulator cannot itself reach Docker**.
+Two containment measures, cheap enough to be worth taking:
 
-> **Flagging my reading, so it is cheap to correct.** The comment was anchored on the paragraph
-> containing both "flagged for explicit approval" and the alternative. I read it as endorsing
-> the *alternative*, which is also the safer design. If it meant "flagging it was a good idea,
-> take the socket", that is a strictly smaller change and nothing before task group 3 depends
-> on which way it goes.
+- The simulator names every container it creates with the `celilo-e2e-` prefix, so
+  `cele2e doctor` and the by-name cleanup already in the harness can see and remove them. A
+  container the debris sweep cannot name is a container that leaks between runs.
+- It refuses to touch any container *not* carrying that prefix. This does not contain a
+  compromise — anything with the socket can bypass it — but it does contain the far likelier
+  problem, which is a bug in the simulator removing something it should not.
+
+The rejected alternative was to have the simulator emit an intent that the harness executes. It
+avoids handing out the socket, at the cost of a moving part and an async round-trip inside the
+create call, which has to complete before the simulator can report its task UPID as done.
 
 ### D3 — Pinning the Terraform provider's request sequence. **DECIDED: (b), spike first, then build.**
 

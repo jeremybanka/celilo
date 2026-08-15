@@ -1,10 +1,13 @@
 ## Status
 
 **Reviewed and approved 2026-08-15; not started.** All eight decisions in
-[design.md](./design.md) are settled. Two moved from what was proposed:
+[design.md](./design.md) are settled. One moved from what was proposed (D6), and D8 was added
+and then corrected:
 
-- **D2** — the simulator does NOT get the host Docker socket. It emits an intent; the harness,
-  already privileged and outside the rig, performs the Docker operations.
+- **D2** — stands as proposed: the simulator mounts the host Docker socket. Accepted knowingly
+  (dev-machine rig, torn down after a run), with two containment measures: everything it creates
+  carries the `celilo-e2e-` prefix so the existing debris sweep can see it, and it refuses to
+  touch anything without that prefix.
 - **D6** — it lives on `secure-mgmt` with celilo-mgr, not `internal`. Proxmox creates the fleet
   rather than being consumed by it, so it is control-plane. `secure-mgmt` is already a
   first-class rig zone (`10.226.120.0/24`), so the proposed `internal` fallback is not needed.
@@ -34,8 +37,6 @@ Group 1 exists to replace it with a measurement.
       is a dependency here today. Also confirm the handler pattern matches
       `/nodes/{node}/tasks/{UPID}/status`, whose UPID is URL-encoded and contains colons, and
       that the Go Terraform provider accepts the Express-served TLS (D8).
-- [ ] 1.5 Settle the D2 intent channel: how the simulator asks the harness for a container, and
-      how it learns the request succeeded in time to report its task UPID as done.
 - [ ] 1.6 Write up the captured sequence and give the estimate for groups 2-6.
 
 ## 2. Simulator core (no containers yet)
@@ -63,9 +64,11 @@ Group 1 exists to replace it with a measurement.
 
 ## 3. Containers that are actually real
 
-- [ ] 3.1 LXC create emits an intent; the HARNESS starts a Docker container from the
-      `target-machine` image on the requested zone network at the requested static IP. The
-      simulator has no Docker access of its own (D1, D2).
+- [ ] 3.1 LXC create starts a Docker container from the `target-machine` image on the requested
+      zone network at the requested static IP, via the mounted Docker socket (D1, D2).
+- [ ] 3.1b Every created container carries the `celilo-e2e-` name prefix, and the simulator
+      refuses to act on any container lacking it. The prefix is what `cele2e doctor` and the
+      by-name cleanup use to find debris; an unnamed container leaks silently between runs.
 - [ ] 3.2 The fleet SSH public key from `ssh_public_keys` lands in root's `authorized_keys`, and
       `sshd` is up before the create task reports OK — otherwise Ansible races it.
 - [ ] 3.3 Read-back returns `network[0].ip` as the CIDR it was given: `proxmox-state-recovery.ts`
