@@ -83,6 +83,28 @@ RECORDS A BASELINE, which arms automatic isolation from that moment.
 So §13.4's caution — *"do this with a console or internal-zone path available"* — belongs at
 **§13.1**. The step described as a safe read-only look is the step that arms enforcement.
 
+### §13.2 is optional for THIS rollout, but it is not pointless
+
+§13.2 exists to "deploy `wireguard`, which declares `network.control-plane-vpn.subnet`". That
+subnet is already declared, so the stated reason is satisfied and `wg0` classifies without it.
+The converge does not need it.
+
+It has a different value the plan does not mention, though. **The VPN currently does not work
+from outside**: the port-forward for the listen port is not installed on the `axon` edge
+device. Deploying the module would call `exposeService`, which delegates up the firewall chain
+and installs that forward — so it is the plausible fix for external VPN access, not merely
+bookkeeping.
+
+Against that: it deploys onto a live, in-use, hand-managed tunnel through the ADOPTION path
+(server key adopted rather than regenerated, existing `[Peer]` blocks preserved when `peers` is
+empty), and that path has never once run in the rig. The operator has accepted that risk
+knowingly.
+
+Recommendation: run the iptables rollout first and treat adopting the tunnel as a separate
+decision on a separate day, ideally after `networks-are-declared-not-written` lands. Do it with
+LAN access available, since external VPN access is the thing being repaired and cannot be the
+fallback path.
+
 ### Do not trust `celilo firewall interface list` for this
 
 It classifies from `machine.interfaces`, the table captured once at `machine add` and never

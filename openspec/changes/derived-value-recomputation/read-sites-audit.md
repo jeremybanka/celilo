@@ -21,6 +21,11 @@ Most of the list below is "this site predates that helper".
 
 Ranked by consequence. Every entry names what it would need instead.
 
+Entries marked *(verified by reading)* were confirmed against the source directly rather than
+taken from a search sweep. That covers everything except the two entries below marked latent or
+cosmetic, and it is how the one false positive at the end of this document was caught — so
+treat an unmarked claim as needing the same check before acting on it.
+
 ### 1. `variables/context.ts` — the capability `$self:` resolution *(verified by reading)*
 
 The worst, because it is cross-module and completely silent. Building a consumer's context
@@ -68,10 +73,23 @@ would reintroduce the outage it was written to prevent, on a timer, at every gen
 **Needs:** read it back from the resolution context, or treat the IPAM reservation table as the
 source of truth and look up this module's existing reservation.
 
-### 5. `services/deployed-systems.ts` — `recordDeployedSystemForModule` / `backfillModuleSystems`
+### 5. `services/deployed-systems.ts` — `recordDeployedSystemForModule` / `backfillModuleSystems` *(verified by reading)*
 
 These *write* `module_systems` — the canonical address model — from `target_ip` / `ip.primary`
-rows. With no IP they record nothing, which then empties two paths that look safe on their own:
+rows. Worth stating precisely, because the two infrastructure kinds differ:
+
+- **container_service deploys break.** `target_ip` comes from IPAM and is
+  `source: infrastructure`; with no row the function hits `if (!ip) return []` and records
+  nothing.
+- **machine-pool deploys degrade rather than fail.** There is a third fallback to the assigned
+  machine's own `ipAddress`, which is not a config row and survives.
+
+That asymmetry matters for how this gets tested: **every e2e suite deploys onto the machine
+pool**, so the fallback covers them and a green cele2e run would say nothing about the
+container path. The same shape as the 2026-08-14 defect — a gate that structurally cannot see
+the case that breaks.
+
+When it does return nothing, it empties two paths that look safe on their own:
 `buildHostVars`'s `target_ip` injection and `extractInventoryHost`'s, both of which read
 `module_systems`.
 
@@ -89,14 +107,15 @@ mostly right (it excuses `derive_from` and `default`) and is the model.
 **Needs:** resolve once via `readResolutionContext` and test `selfConfig[name]`; consult
 `module_configs` only for `source: user` with no `derive_from`.
 
-### 7. `services/deploy-planner.ts` — `extractTargetHost`
+### 7. `services/deploy-planner.ts` — `extractTargetHost` *(verified by reading)*
 
-All three IP candidates (`target_ip`, `ip.primary`, `vps_ip`) are infrastructure-sourced, so the
-SSH target degrades to `root@`.
+All three IP candidates (`target_ip`, `ip.primary`, `vps_ip`) are infrastructure-sourced, and
+there is no `module_systems` fallback here, so `ip` stays `''` and the SSH target becomes
+`root@` — a malformed host, not a wrong one.
 
 **Needs:** `getModuleSystems(moduleId, db)[0].ipv4_address`, which `buildHostVars` already uses.
 
-### 8. Three more copies of the raw-rows hook-context pattern
+### 8. Three more copies of the raw-rows hook-context pattern *(verified by reading)*
 
 `services/module-deploy.ts` (the `validate_config` context), `services/backup-create.ts` and
 `services/backup-restore.ts` (`buildModuleContext`) each build a hook config map from raw rows
@@ -107,12 +126,12 @@ two `on_install` sites in `module-deploy.ts` already overlay `buildResolutionCon
 
 **Needs:** delete the inline maps and call `loadHookConfigMap`.
 
-### 9. `services/module-deploy.ts` — the `ip.primary` passed to `container_created`
+### 9. `services/module-deploy.ts` — the `ip.primary` passed to `container_created` *(verified by reading)*
 
 Read from the `ip.primary` row and passed to providers' hooks (namecheap's IP allow-listing among
 them). Becomes `''` silently.
 
-### 10. `services/proxmox-state-recovery.ts`
+### 10. `services/proxmox-state-recovery.ts` *(verified by reading)*
 
 Its "do we already have `vmid` and `target_ip`?" short-circuit stops firing, so the
 tfstate-parsing recovery path runs on every deploy — and then **writes `vmid` / `target_ip` back

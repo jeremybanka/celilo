@@ -21,6 +21,7 @@ import {
   effectiveBackupSchedule,
 } from '../../services/backup-schedule';
 import { formatCadence } from '../../services/cadence';
+import { declaredVariables, isDerivedVariable } from '../../services/config-provenance';
 import { getModuleSystems } from '../../services/deployed-systems';
 import { configOverride, parseStoredConfigValue } from '../../services/module-config';
 import { formatPlacementLine, reconcilePlacement } from '../../services/placement-reconcile';
@@ -210,20 +211,38 @@ export async function handleModuleStatus(args: string[]): Promise<CommandResult>
     sections.push(placementLines.join('\n'));
   }
 
-  // Section 2: Configuration
-  if (configs.length > 0) {
-    const configLines = ['Configuration:'];
-    for (const config of configs) {
-      // `value` is the human-readable display form (e.g. "test-host"
-      // for a string, "2222" for a number, JSON-stringified for
-      // complex types) — populated by upsertModuleConfig alongside
-      // the canonical valueJson. Using it here keeps the status
-      // output free of JSON-quote noise around primitives.
-      configLines.push(`  ${config.key}: ${config.value}`);
-    }
-    sections.push(configLines.join('\n'));
+  // Section 2: Configuration, split by who owns each value. A flat list
+  // presented a value celilo computed as if the operator had chosen it, which
+  // is how a derived value gets "corrected" by hand and silently reverted.
+  // `source` is the authority for the split, never the presence of a
+  // `derive_from` — see services/config-provenance.ts.
+  const declared = declaredVariables(module.manifestData as ModuleManifest);
+  const isDerivedKey = (key: string) => {
+    const variable = declared.get(key);
+    return variable !== undefined && isDerivedVariable(variable);
+  };
+  // `value` is the human-readable display form (e.g. "test-host" for a string,
+  // "2222" for a number, JSON-stringified for complex types) — populated by
+  // upsertModuleConfig alongside the canonical valueJson. Using it here keeps
+  // the status output free of JSON-quote noise around primitives.
+  const userConfigs = configs.filter((c) => !isDerivedKey(c.key));
+  const derivedConfigs = configs.filter((c) => isDerivedKey(c.key));
+
+  if (userConfigs.length > 0) {
+    sections.push(
+      ['Configuration:', ...userConfigs.map((c) => `  ${c.key}: ${c.value}`)].join('\n'),
+    );
   } else {
     sections.push('Configuration: (none)');
+  }
+
+  if (derivedConfigs.length > 0) {
+    sections.push(
+      [
+        'Derived by celilo (not settable):',
+        ...derivedConfigs.map((c) => `  ${c.key}: ${c.value}  [${declared.get(c.key)?.source}]`),
+      ].join('\n'),
+    );
   }
 
   // Section 2b: Per-module policy — what celilo will DO to this module, and
