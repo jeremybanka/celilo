@@ -21,8 +21,8 @@ describe('local machine reachability', () => {
   test('a reachable local box produces no finding', async () => {
     const findings = await auditMachinesReachable({
       results: [
-        { id: 'mgr', hostname: 'celilo-mgr', ipAddress: LOCAL_MACHINE_IP, reachable: true },
-        { id: 'briq', hostname: 'briq', ipAddress: '192.168.0.254', reachable: true },
+        { hostname: 'celilo-mgr', ipAddress: LOCAL_MACHINE_IP, reachable: true },
+        { hostname: 'briq', ipAddress: '192.168.0.254', reachable: true },
       ],
     });
 
@@ -33,9 +33,8 @@ describe('local machine reachability', () => {
     // The skip must not blunt the check for the machines it exists to watch.
     const findings = await auditMachinesReachable({
       results: [
-        { id: 'mgr', hostname: 'celilo-mgr', ipAddress: LOCAL_MACHINE_IP, reachable: true },
+        { hostname: 'celilo-mgr', ipAddress: LOCAL_MACHINE_IP, reachable: true },
         {
-          id: 'briq',
           hostname: 'briq',
           ipAddress: '192.168.0.254',
           reachable: false,
