@@ -20,4 +20,10 @@ export {
   type NodeSpec,
   type StorageSpec,
 } from './proxmox/state';
-export { NUMERIC_LXC_CONFIG_KEYS, typeLxcConfig } from './proxmox/config-types';
+export {
+  NUMERIC_LXC_CONFIG_KEYS,
+  NUMERIC_QEMU_CONFIG_KEYS,
+  qemuReadBackConfig,
+  typeLxcConfig,
+  typeQemuConfig,
+} from './proxmox/config-types';

@@ -9,7 +9,13 @@
  */
 
 import { describe, expect, test } from 'bun:test';
-import { NUMERIC_LXC_CONFIG_KEYS, typeLxcConfig } from './config-types';
+import {
+  NUMERIC_LXC_CONFIG_KEYS,
+  NUMERIC_QEMU_CONFIG_KEYS,
+  qemuReadBackConfig,
+  typeLxcConfig,
+  typeQemuConfig,
+} from './config-types';
 
 describe('typeLxcConfig', () => {
   test('numeric fields come back as numbers, not the strings a create sent', () => {
@@ -75,5 +81,72 @@ describe('typeLxcConfig', () => {
       'tty',
       'unprivileged',
     ]);
+  });
+});
+
+describe('typeQemuConfig — QEMU has its own map, and its own trap', () => {
+  test('CPU fields come back as numbers', () => {
+    // Re-typing a VM through the LXC map leaves these as strings and panics:
+    //   panic: interface conversion: interface {} is string, not float64
+    //     proxmox/config__qemu__cpu.go:644
+    const typed = typeQemuConfig({ cores: '2', sockets: '1', numa: '0', memory: '2048' });
+
+    expect(typed.cores).toBe(2);
+    expect(typed.sockets).toBe(1);
+    expect(typed.numa).toBe(0);
+    expect(typed.memory).toBe(2048);
+  });
+
+  test('`agent` stays a STRING — the field that punishes the obvious fix', () => {
+    // QEMU's cpulimit. The value looks numeric, but Proxmox packs options into
+    // it (`1,fstrim_cloned_disks=1`) and the guest-agent parser reads a string,
+    // so coercing it panics the other way:
+    //   panic: interface conversion: interface {} is float64, not string
+    //     proxmox/config__qemu__guestagent.go:52
+    expect(typeQemuConfig({ agent: '1' }).agent).toBe('1');
+    expect(NUMERIC_QEMU_CONFIG_KEYS.has('agent')).toBe(false);
+  });
+
+  test('`cpu` is a CPU TYPE, not a number', () => {
+    expect(typeQemuConfig({ cpu: 'host' }).cpu).toBe('host');
+  });
+});
+
+describe('qemuReadBackConfig — Proxmox reads back differently than it is written', () => {
+  test('a disk allocation request becomes a volume reference with an explicit size', () => {
+    // Written `local-lvm:20` means "allocate 20GB"; read back it is a volume
+    // with `size=20G`. Echo the request form and the provider parses the disk as
+    // `0T` and proposes a change on every plan, so a redeploy churns forever.
+    const back = qemuReadBackConfig({ scsi0: 'local-lvm:20,replicate=0' }, 9200);
+
+    expect(back.scsi0).toContain('size=20G');
+    expect(back.scsi0).toContain('vm-9200-disk-0');
+  });
+
+  test('a cloudinit disk reads back as cdrom media', () => {
+    const back = qemuReadBackConfig({ ide2: 'local-lvm:cloudinit' }, 9200);
+
+    expect(back.ide2).toContain('vm-9200-cloudinit');
+    expect(back.ide2).toContain('media=cdrom');
+  });
+
+  test('slot identity is preserved, because the provider diffs disks BY POSITION', () => {
+    // modules/vm-smoke declares ide2 before scsi0 for exactly this reason; a
+    // read-back that reorders them proposes a phantom slot/type swap.
+    const back = qemuReadBackConfig({ ide2: 'local-lvm:cloudinit', scsi0: 'local-lvm:20' }, 9200);
+
+    expect(Object.keys(back)).toEqual(['ide2', 'scsi0']);
+  });
+
+  test('a NIC reads back with its MAC, which is where the provider finds `model`', () => {
+    const back = qemuReadBackConfig({ net0: 'virtio,bridge=vmbr0,tag=20' }, 9200);
+
+    expect(back.net0).toMatch(/^virtio=[0-9A-F:]+,bridge=vmbr0,tag=20$/i);
+  });
+
+  test('non-disk keys pass through untouched', () => {
+    const back = qemuReadBackConfig({ ipconfig0: 'ip=10.0.0.5/24,gw=10.0.0.1' }, 9200);
+
+    expect(back.ipconfig0).toBe('ip=10.0.0.5/24,gw=10.0.0.1');
   });
 });

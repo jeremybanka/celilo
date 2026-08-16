@@ -13,7 +13,7 @@
  *   - `/cluster/resources` must honour `?type=`.
  */
 import { http, HttpResponse } from 'msw';
-import { typeLxcConfig } from './config-types';
+import { qemuReadBackConfig, typeLxcConfig, typeQemuConfig } from './config-types';
 import { DuplicateGuestError, type FakeState, type GuestRecord } from './state';
 
 const API = '/api2/json';
@@ -297,12 +297,219 @@ export function createProxmoxHandlers(options: HandlerOptions) {
       ok(upidFor('download', String(params.node), 0)),
     ),
 
+    // --- QEMU (VM) ----------------------------------------------------------
     /**
-     * QEMU guests. Empty by design: `proxmox_vm_qemu` is out of scope (group 6),
-     * but `service add` PROBES this to offer VM templates, and a missing route
-     * would surface as a failed probe rather than "there are none".
+     * QEMU guests on a node, template flag included.
+     *
+     * `service add proxmox` reads this to offer VM templates, and the provider
+     * needs a template to exist before a clone can resolve.
      */
-    http.get(`${API}/nodes/:node/qemu`, () => ok([])),
+    http.get(`${API}/nodes/:node/qemu`, ({ params }) =>
+      ok(
+        state
+          .listGuests()
+          .filter((g) => g.node === String(params.node) && g.kind === 'qemu')
+          .map((g) => ({
+            vmid: g.vmid,
+            name: g.hostname,
+            status: g.status,
+            template: g.config.template === '1' ? 1 : 0,
+          })),
+      ),
+    ),
+
+    /**
+     * Clone a VM from a template. This is the ONLY way celilo creates a VM —
+     * both `vm-smoke` and `forgejo-builder` declare `clone = <template name>`,
+     * never a bare create.
+     *
+     * The provider finds the SOURCE by name through `/cluster/resources?type=vm`
+     * and then posts here against the source's vmid, so a template must exist as
+     * a guest row or the plan fails with `no guest with name '<x>' found` before
+     * any request reaches this route. Measured, not assumed — see the group 6
+     * spike.
+     */
+    http.post(`${API}/nodes/:node/qemu/:vmid/clone`, async ({ params, request }) => {
+      const node = String(params.node);
+      const sourceVmid = Number(params.vmid);
+      const source = findGuest(sourceVmid);
+      if (!source) return notFound(String(sourceVmid));
+
+      const body = Object.fromEntries(new URLSearchParams(await request.text())) as Record<
+        string,
+        string
+      >;
+      const vmid = Number(body.newid);
+
+      // The clone inherits the template's config, which is what makes a clone a
+      // clone: cores, memory and disks come from the source unless overridden.
+      const guest: GuestRecord = {
+        vmid,
+        node: body.target ?? node,
+        kind: 'qemu',
+        hostname: body.name ?? `vm-${vmid}`,
+        // A clone is created stopped; the provider starts it separately.
+        status: 'stopped',
+        config: { ...source.config, template: '0', name: body.name ?? '' },
+      };
+
+      try {
+        state.addGuest(guest);
+      } catch (error) {
+        if (error instanceof DuplicateGuestError) {
+          return HttpResponse.json(
+            { data: null, errors: { vmid: `VM ${vmid} already exists on node '${node}'` } },
+            { status: 500 },
+          );
+        }
+        throw error;
+      }
+
+      await provisioner?.createGuest?.(guest);
+      return ok(upidFor('qmclone', node, vmid));
+    }),
+
+    http.get(`${API}/nodes/:node/qemu/:vmid/config`, ({ params }) => {
+      const guest = findGuest(Number(params.vmid));
+      if (!guest) return notFound(String(params.vmid));
+      // Same re-typing rule as LXC — the provider type-asserts without comma-ok.
+      return ok({
+        ...typeQemuConfig(qemuReadBackConfig(guest.config, guest.vmid)),
+        name: guest.hostname,
+        digest: 'fake',
+      });
+    }),
+
+    http.put(`${API}/nodes/:node/qemu/:vmid/config`, async ({ params, request }) => {
+      const vmid = Number(params.vmid);
+      const guest = findGuest(vmid);
+      if (!guest) return notFound(String(vmid));
+      const update = Object.fromEntries(new URLSearchParams(await request.text())) as Record<
+        string,
+        string
+      >;
+      state.updateGuest(vmid, { config: { ...guest.config, ...update } });
+      return ok(null);
+    }),
+
+    /**
+     * Pending configuration changes.
+     *
+     * VM-only: the provider PUTs config and then POLLS here until nothing is
+     * pending, because a running VM applies some changes only at next boot. The
+     * LXC path has no equivalent, which is why this appears in group 6 and not
+     * before.
+     *
+     * Every entry is reported as already applied — a `pending` field is what
+     * marks one as NOT applied, so omitting it is how the fake says "the change
+     * landed". A fake that always reported something pending would hang the
+     * provider in its poll loop rather than fail.
+     */
+    http.get(`${API}/nodes/:node/qemu/:vmid/pending`, ({ params }) => {
+      const guest = findGuest(Number(params.vmid));
+      if (!guest) return notFound(String(params.vmid));
+      return ok(
+        Object.entries(typeQemuConfig(qemuReadBackConfig(guest.config, guest.vmid))).map(
+          ([key, value]) => ({ key, value }),
+        ),
+      );
+    }),
+
+    /**
+     * The QEMU guest agent's interface list.
+     *
+     * This is how a VM's address is DISCOVERED, and it is the sharpest
+     * difference from the LXC path: an LXC's address is in `net0`, which the
+     * caller supplied, whereas a VM's is whatever the guest reports once it has
+     * booted. The provider polls here after start and blocks until it gets one.
+     *
+     * The address is derived from `ipconfig0` — the cloud-init setting celilo
+     * wrote — so the fake reports back what the guest was actually told to use,
+     * rather than inventing an address (D4: the simulator accepts, never
+     * invents). Loopback is included because a real agent reports it and the
+     * provider has to skip it.
+     */
+    http.get(`${API}/nodes/:node/qemu/:vmid/agent/network-get-interfaces`, ({ params }) => {
+      const guest = findGuest(Number(params.vmid));
+      if (!guest) return notFound(String(params.vmid));
+
+      const ipconfig = guest.config.ipconfig0 ?? '';
+      const cidr = /(?:^|,)ip=([^,]+)/.exec(ipconfig)?.[1] ?? '';
+      const [address, prefix] = cidr.split('/');
+
+      return ok({
+        result: [
+          {
+            name: 'lo',
+            'hardware-address': '00:00:00:00:00:00',
+            'ip-addresses': [{ 'ip-address': '127.0.0.1', 'ip-address-type': 'ipv4', prefix: 8 }],
+          },
+          {
+            name: 'eth0',
+            'hardware-address': 'aa:bb:cc:dd:ee:ff',
+            'ip-addresses': address
+              ? [
+                  {
+                    'ip-address': address,
+                    'ip-address-type': 'ipv4',
+                    prefix: Number(prefix ?? 24),
+                  },
+                ]
+              : [],
+          },
+        ],
+      });
+    }),
+
+    http.get(`${API}/nodes/:node/qemu/:vmid/status/current`, ({ params }) => {
+      const guest = findGuest(Number(params.vmid));
+      if (!guest) return notFound(String(params.vmid));
+      return ok({ status: guest.status, vmid: guest.vmid, name: guest.hostname });
+    }),
+
+    http.post(`${API}/nodes/:node/qemu/:vmid/status/:action`, ({ params }) => {
+      const vmid = Number(params.vmid);
+      const action = String(params.action);
+      if (!findGuest(vmid)) return notFound(String(vmid));
+      state.updateGuest(vmid, { status: action === 'start' ? 'running' : 'stopped' });
+      return ok(upidFor(`qm${action}`, String(params.node), vmid));
+    }),
+
+    /**
+     * Disk resize.
+     *
+     * Called on the REFRESH path, not just on a real size change: the provider
+     * reconciles declared disk size against state on every plan, so a fake
+     * without this route fails the no-op re-apply with a bare 404 while the
+     * create succeeds — the exact asymmetry group 1 built the re-apply case to
+     * catch.
+     */
+    http.put(`${API}/nodes/:node/qemu/:vmid/resize`, async ({ params, request }) => {
+      const vmid = Number(params.vmid);
+      const guest = findGuest(vmid);
+      if (!guest) return notFound(String(vmid));
+      const body = Object.fromEntries(new URLSearchParams(await request.text())) as Record<
+        string,
+        string
+      >;
+      const disk = body.disk ?? '';
+      const size = body.size ?? '';
+      if (disk && size) {
+        // Record it, so a read-back reflects the resize rather than silently
+        // reporting the old size and provoking a permanent diff.
+        state.updateGuest(vmid, { config: { ...guest.config, [disk]: size } });
+      }
+      return ok(upidFor('qmresize', String(params.node), vmid));
+    }),
+
+    http.delete(`${API}/nodes/:node/qemu/:vmid`, async ({ params }) => {
+      const vmid = Number(params.vmid);
+      const guest = findGuest(vmid);
+      if (!guest) return notFound(String(vmid));
+      await provisioner?.destroyGuest?.(guest);
+      state.removeGuest(vmid);
+      return ok(upidFor('qmdestroy', String(params.node), vmid));
+    }),
 
     // --- LXC lifecycle ------------------------------------------------------
     http.get(`${API}/nodes/:node/lxc`, ({ params }) =>
