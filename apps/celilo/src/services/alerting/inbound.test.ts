@@ -410,3 +410,69 @@ describe('reply verbs', () => {
     expect(parseInbound('K7QM2X akc')).toEqual({ kind: 'unrecognised' });
   });
 });
+
+/**
+ * celilo#500. The accepted grammar, in one table, because it was previously
+ * knowable only by reading the parser.
+ *
+ * The headline case is `reply K7QM2X`: every page ends with that literal line,
+ * and an operator who did exactly what it said was told `unrecognised` while
+ * the alert kept firing. Two consecutive real operator replies were lost this
+ * way. The instruction the system gives was the one input it refused.
+ *
+ * The trailing-period case is the same shape of unkindness. iOS inserts a full
+ * stop on a double space by default, and a one-word message is precisely where
+ * that fires.
+ *
+ * Being liberal here costs nothing: authentication is the token plus the sender
+ * check (see the header of inbound.ts), never punctuation strictness.
+ */
+describe('the grammar accepts what a phone actually sends (#500)', () => {
+  const ACKNOWLEDGES: Array<[string, string]> = [
+    ['K7QM2X', 'the bare token'],
+    ['k7qm2x', 'lower case'],
+    ['K7-QM2X', 'a separator the operator kept'],
+    ['K7QM2X ack', 'a trailing verb'],
+    ['ack K7QM2X', 'the natural spoken order'],
+    ['reply K7QM2X', 'WHAT THE PAGE ITSELF INSTRUCTS'],
+    ['K7QM2X.', 'iOS double-space autocorrect'],
+    ['Ack K7QM2X.', 'both at once, capitalised'],
+    ['reply k7-qm2x.', 'everything at once'],
+  ];
+
+  test.each(ACKNOWLEDGES)('%p acknowledges (%s)', (body) => {
+    expect(parseInbound(body)).toEqual({ kind: 'ack', token: 'K7QM2X' });
+  });
+
+  /**
+   * The guard that must survive. `<token> resolve` silently acknowledging an
+   * alert the operator meant to escalate is the worst outcome available here,
+   * so widening the grammar must not widen THIS.
+   */
+  const REFUSED: Array<[string, string]> = [
+    ['K7QM2X resolve', 'a verb celilo does not implement'],
+    ['K7QM2X silence 2h', 'a request with an argument'],
+    ['K7QM2X akc', 'a typo, not guessed at'],
+    ['reply K7QM2X resolve', 'the new verb does not smuggle a sentence through'],
+    ['what is going on', 'no token-shaped word anywhere'],
+    ['K7QM2XY', 'too long to be a token'],
+    ['reply', 'the verb alone names nothing'],
+  ];
+
+  test.each(REFUSED)('%p is refused (%s)', (body) => {
+    expect(parseInbound(body)).toEqual({ kind: 'unrecognised' });
+  });
+
+  /**
+   * The instruction and the parser are pinned to the same literal from both
+   * sides, so they cannot drift apart again. `composeBody` in
+   * `modules/signal/scripts/notification.ts` emits `\n\nreply <token>`, and
+   * `signal-rpc.test.ts:273` asserts that exact output. This asserts the parser
+   * accepts it. Change the wording and one of the two goes red.
+   */
+  test('the exact line composeBody emits is accepted', () => {
+    const asSent = 'caddy is down\n\nreply K7QM2X'.split('\n\n')[1];
+    expect(asSent).toBe('reply K7QM2X');
+    expect(parseInbound(asSent)).toEqual({ kind: 'ack', token: 'K7QM2X' });
+  });
+});

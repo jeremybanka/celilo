@@ -65,6 +65,33 @@ export type InboundIntent =
   | { kind: 'unrecognised' };
 
 const ACK_VERB = /^(ack|ok|k|👍)$/iu;
+
+/**
+ * A verb that may only LEAD, and does not itself acknowledge.
+ *
+ * Every page ends with the literal line `reply <TOKEN>` (`composeBody` in
+ * modules/signal/scripts/notification.ts), and an operator who did exactly that
+ * was told `unrecognised` while the alert kept firing — the instruction the
+ * system gives was the one input it refused (#500). Two consecutive real
+ * operator replies were lost to it.
+ *
+ * Distinct from `ACK_VERB` on purpose: an ack synonym standing alone IS an
+ * acknowledgement (`bare_ack`), whereas `reply` alone is someone echoing the
+ * instruction without the token, which names nothing and stays unrecognised.
+ */
+const LEADING_VERB = /^reply$/i;
+
+/**
+ * Punctuation a phone added that the operator did not type.
+ *
+ * iOS turns a double space into a full stop by default, and a one-word reply is
+ * exactly where that fires. Stripping it costs nothing: authentication here is
+ * the token plus the sender check (see the header), never punctuation
+ * strictness.
+ */
+function stripTrailingPunctuation(word: string): string {
+  return word.replace(/[.,!?;:]+$/u, '');
+}
 /**
  * One to six characters of the token alphabet. Not anchored to the full
  * length: a prefix is legal input, and whether it identifies something is a
@@ -76,9 +103,15 @@ export function parseInbound(body: string): InboundIntent {
   const words = body.trim().split(/\s+/).filter(Boolean);
   if (words.length === 0) return { kind: 'unrecognised' };
 
+  // Drop a leading `reply` — instruction-echo, not content. Removed before
+  // anything else so the rest of the grammar is entirely unaffected by whether
+  // the operator included it.
+  if (LEADING_VERB.test(words[0])) words.shift();
+  if (words.length === 0) return { kind: 'unrecognised' };
+
   // Strip ack synonyms wherever they appear. What remains must be the token,
   // or nothing at all.
-  const remainder = words.filter((word) => !ACK_VERB.test(word));
+  const remainder = words.filter((word) => !ACK_VERB.test(stripTrailingPunctuation(word)));
   if (remainder.length === 0) return { kind: 'bare_ack' };
 
   // More than one non-verb word is not a token with politeness around it, it
@@ -89,7 +122,7 @@ export function parseInbound(body: string): InboundIntent {
   // so is strictly better than doing the wrong thing quietly.
   if (remainder.length > 1) return { kind: 'unrecognised' };
 
-  const token = normaliseToken(remainder[0]);
+  const token = normaliseToken(stripTrailingPunctuation(remainder[0]));
   if (!TOKEN_SHAPE.test(token)) return { kind: 'unrecognised' };
 
   return { kind: 'ack', token };
