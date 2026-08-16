@@ -10,6 +10,18 @@
  * Catches the bug class where a future change to system-init (e.g.
  * adding a side-effect or gateway computation) drifts away from
  * what apply-config writes.
+ *
+ * ── One deliberate DIVERGENCE, added by `network-declaration` ──
+ *
+ * The two surfaces are no longer equivalent for `network.*` keys, and that is
+ * the point rather than drift. `system init` is the OPERATOR's surface and may
+ * still set addressing; `apply-config` is the AUTOMATION surface a module hook
+ * shells out to, and networks are celilo's to define, not a module's
+ * (openspec/changes/networks-are-declared-not-written/specs/network-declaration/spec.md).
+ * So the equivalence below is asserted over everything EXCEPT addressing, and a
+ * separate test asserts the refusal — because "these two agree" and "this one
+ * refuses" are both properties worth keeping, and collapsing them would lose
+ * whichever was written second.
  */
 
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
@@ -40,11 +52,9 @@ describe('system apply-config equivalence with system init --accept-defaults', (
   });
 
   test('apply-config writes the same systemConfig keys as system init --accept-defaults', async () => {
+    // No `network.*` here: apply-config refuses those now, deliberately.
+    // Everything else must still land identically through both paths.
     const overrides = [
-      'network.dmz.subnet=10.99.10.0/24',
-      'network.app.subnet=10.99.20.0/24',
-      'network.secure.subnet=10.99.30.0/24',
-      'network.internal.subnet=192.168.99.0/24',
       'dns.primary=9.9.9.9',
       'dns.fallback=1.1.1.1 8.8.8.8',
       'ssh.public_key=ssh-ed25519 AAAA== test@equivalence',
@@ -71,6 +81,37 @@ describe('system apply-config equivalence with system init --accept-defaults', (
     }
   });
 
+  test('the operator surface may still set addressing; the automation surface may not', async () => {
+    // Same key, same value, two surfaces, two answers. `system init` is the
+    // operator saying what the topology is; `apply-config` is a module asking to
+    // decide it. Only the first is an authority over the network namespace.
+    process.env.CELILO_DB_PATH = join(tmpDir, 'operator.db');
+    const viaInit = await handleSystemInit(['network.dmz.subnet=10.99.10.0/24'], {
+      'accept-defaults': true,
+    });
+    expect(viaInit.success).toBe(true);
+    expect(loadExistingConfiguration(getDb())['network.dmz.subnet']).toBe('10.99.10.0/24');
+
+    process.env.CELILO_DB_PATH = join(tmpDir, 'automation.db');
+    const viaApply = await handleSystemApplyConfig(['network.dmz.subnet=10.99.10.0/24']);
+    expect(viaApply.success).toBe(false);
+    if (!viaApply.success) {
+      expect(viaApply.error).toContain('requires.networks');
+    }
+  });
+
+  test('a refused network key takes the whole write with it — no partial application', async () => {
+    // Half-applying would be worse than refusing: the caller sees an error and
+    // the box is left in a state neither surface intended.
+    process.env.CELILO_DB_PATH = join(tmpDir, 'partial.db');
+    const result = await handleSystemApplyConfig([
+      'dns.primary=9.9.9.9',
+      'network.dmz.subnet=10.99.10.0/24',
+    ]);
+    expect(result.success).toBe(false);
+    expect(loadExistingConfiguration(getDb())['dns.primary']).toBeUndefined();
+  });
+
   test('apply-config refuses to run with no overrides (unlike init which has defaults)', async () => {
     process.env.CELILO_DB_PATH = join(tmpDir, 'empty.db');
     const result = await handleSystemApplyConfig([]);
@@ -92,10 +133,7 @@ describe('system apply-config equivalence with system init --accept-defaults', (
 
   test('apply-config writes report the number of values applied', async () => {
     process.env.CELILO_DB_PATH = join(tmpDir, 'count.db');
-    const result = await handleSystemApplyConfig([
-      'dns.primary=1.1.1.1',
-      'network.dmz.subnet=10.0.10.0/24',
-    ]);
+    const result = await handleSystemApplyConfig(['dns.primary=1.1.1.1', 'network.bridge=vmbr9']);
     expect(result.success).toBe(true);
     if (result.success) {
       // initializeSystem() merges with defaults + computed gateways,

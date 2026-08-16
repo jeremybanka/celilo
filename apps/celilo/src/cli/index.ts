@@ -119,6 +119,7 @@ import { handleSubscribersTest } from './commands/subscribers-test';
 import { handleSystemApplyConfig } from './commands/system-apply-config';
 import { handleSystemAudit } from './commands/system-audit';
 import { handleSystemConfigGet, handleSystemConfigSet } from './commands/system-config';
+import { handleSystemDiscoverNetwork } from './commands/system-discover-network';
 import { handleSystemDoctor } from './commands/system-doctor';
 import { handleSystemInit } from './commands/system-init';
 import { handleSystemMigrate } from './commands/system-migrate';
@@ -1100,6 +1101,10 @@ Subcommands:
   apply-config <key=val>... | --from-stdin
                                        Headless config write — designed for module
                                        hooks (no prompts, no guidance, just writes).
+                                       Refuses network.* keys: networks are celilo's
+                                       to define, not a module's.
+
+  discover-network                     Record the network this box sits on, from its own routing table (idempotent)
 
   config set <key> <value>             Set system-wide configuration value
   config get [key]                     Get system configuration value(s)
@@ -2171,6 +2176,10 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
 
     if (parsed.subcommand === 'apply-config') {
       return handleSystemApplyConfig(parsed.args, parsed.flags);
+    }
+
+    if (parsed.subcommand === 'discover-network') {
+      return handleSystemDiscoverNetwork();
     }
 
     if (parsed.subcommand === 'config') {

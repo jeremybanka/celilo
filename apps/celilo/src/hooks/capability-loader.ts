@@ -632,8 +632,8 @@ function buildCapabilityInterface(
         undefined, // no upstream — the chain path handles that
         undefined, // logger is applied by wrapWithLogging at the loader site
         trustedSourceStore,
-        // LIVE, for the same reason as the chain path: a declaration written
-        // during this hook run must be visible to the converge that follows it.
+        // LIVE — see FirewallZones.declaredNetworks for why this stays live
+        // even though nothing writes a network mid-run any more.
         zones ? { list: zones.declaredNetworks } : undefined,
       );
       return stampProvider(iface, providerModuleId);
@@ -742,10 +742,28 @@ interface FirewallZones {
    * subnet (design D1, amended).
    */
   /**
-   * A LIVE read, not a snapshot. Everything else here is captured when the
-   * capability is built — before any hook runs — and for declarations that is
-   * wrong: `wireguard` declares its VPN subnet and brings `wg0` up inside one
-   * hook run, and the converge that follows has to see the declaration.
+   * A LIVE read, not a snapshot — and it STAYS live, deliberately, now that the
+   * race it was introduced for is gone.
+   *
+   * It was introduced because `wireguard` declared its VPN subnet and brought
+   * `wg0` up inside one hook run, so a converge later in that run had to see a
+   * value written after the capability was built. Modules no longer write
+   * networks at all (openspec/changes/networks-are-declared-not-written), and
+   * `ensureRequiredNetworks` defines every required one BEFORE the deploy loads
+   * any capability. So a snapshot would be correct today.
+   *
+   * It is kept live because being correct today is not the property worth having
+   * here. What a stale read costs is specific and severe: an interface celilo
+   * cannot attribute is ALIEN, and on a firewall with a recorded baseline an
+   * alien interface is disabled — which is how a converge came to shut down the
+   * admin VPN, the operator's way back into a remote box. A live read costs one
+   * query per converge. That is a trade worth making permanently, not one to
+   * re-evaluate whenever the write paths happen to look clean.
+   *
+   * And they are not entirely clean: `celilo system discover-network` writes
+   * `network.internal.*` from inside `celilo-mgmt`'s install hook. No firewall
+   * capability exists during that deploy, so it cannot bite — today. Liveness is
+   * what makes that sentence not need to stay true.
    */
   declaredNetworks: () => Array<{ zone: string; subnet: string }>;
   /**
@@ -851,14 +869,13 @@ export function loadTrustedSubnets(db: DbClient, firewallIp?: string): TrustedSu
  * Every network celilo can attribute an interface to: one entry per
  * `network.<name>.subnet` in system config.
  *
- * Read from the config rather than from `NETWORK_ZONES`, because celilo declares
- * networks that are not placement zones. `wireguard`'s `on_install` writes
- * `network.control-plane-vpn.subnet` before it brings `wg0` up, exactly as the
- * design requires (D3), and the firewall is supposed to classify `wg0` "by the
- * same subnet containment it uses for every other leg". Reading only
- * `NETWORK_ZONES` left that declaration invisible: the converge could not
- * attribute `wg0` and refused — and on a firewall with a baseline it would have
- * ISOLATED it, shutting down the admin VPN.
+ * Read from the config rather than from `NETWORK_ZONES`, because celilo holds
+ * networks that are not placement zones — `network.control-plane-vpn.subnet`,
+ * which `wireguard` requires and reads. The firewall classifies `wg0` "by the
+ * same subnet containment it uses for every other leg", and reading only
+ * `NETWORK_ZONES` left that network invisible: the converge could not attribute
+ * `wg0` and refused — and on a firewall with a baseline it would have ISOLATED
+ * it, shutting down the admin VPN.
  *
  * `external` is deliberately absent even when something has set
  * `network.external.subnet`: it is the RESIDUAL, decided by `isPubliclyRoutable`
@@ -1109,9 +1126,8 @@ async function buildFirewallChain(
       currentUpstream,
       logger,
       trustedSourceStore,
-      // LIVE, not a snapshot: a declaration written during this hook run —
-      // `wireguard` declaring its VPN subnet before creating `wg0` — must be
-      // visible to the converge that follows it in the same run.
+      // LIVE — see FirewallZones.declaredNetworks. Cheap insurance against a
+      // failure whose consequence is isolating the admin VPN.
       { list: zones.declaredNetworks },
     );
 

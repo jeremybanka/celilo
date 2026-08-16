@@ -112,10 +112,28 @@ interface alone" was never an expressible state.
 
 ## 9. wireguard declares before it creates
 
-- [x] 9.1 Move `applySystemConfig(['network.control-plane-vpn.subnet=…'])` **above** the interface activation in `on_install` — currently the interface comes up first (~line 126) and the declaration lands at line 149, leaving a window where `wg0` is unaccounted for (D3)
-- [x] 9.2 Unit-test the ORDER, not just that both happen: a converge firing after the declaration must never see `wg0` as `alien`
+> **SUPERSEDED 2026-08-15 by `networks-are-declared-not-written`.** This whole
+> group is a discipline that exists to survive a hazard that change removes.
+> Ordering two side effects inside a hook can only ever narrow the window, never
+> close it: a consumer that captured config BEFORE the hook started cannot see a
+> value the hook writes, whatever order the hook writes it in. That is what
+> actually happened (celilo#759) — the ordering here was already correct and
+> `wg0` was still unattributable.
+>
+> Under require-don't-define, `wireguard` no longer writes the declaration at
+> all. It declares `requires.networks: [{name: control-plane-vpn}]`, and the
+> deploy will not reach any hook until that network is defined, so the interface
+> is attributable the moment it exists — with no ordering to remember and no
+> window to narrow. 9.1 and 9.2 are deleted rather than kept as belt-and-braces:
+> a test asserting the order of two side effects, one of which no longer happens,
+> can only mislead the next reader about where the safety comes from.
+>
+> 9.4 survives, restated — see that item.
+
+- [x] ~~9.1 Move `applySystemConfig(['network.control-plane-vpn.subnet=…'])` **above** the interface activation in `on_install`~~ — DELETED; the module no longer writes the declaration
+- [x] ~~9.2 Unit-test the ORDER, not just that both happen~~ — DELETED; the ordering carries no meaning once nothing is written at run time
 - [ ] 9.3 **DROPPED 2026-08-13** — was "`on_uninstall` withdraws the declaration". Wrong under the amended design, and dropped with the operator's sign-off. `on_uninstall` deliberately LEAVES the interface running: it is the operator's recovery path into the firewall. The declaration describes the NETWORK, not the module (D3), and that network still exists after the module is removed — so withdrawing it would make a deliberately-running interface classify `alien`, reported as unaccounted for indefinitely. (It would not be disabled: the interface is in the baseline, and D12 protects baselined interfaces from a declaration change.) Withdrawing would also have required a new `celilo system config unset` verb that does not exist
-- [x] 9.4 `health_check` asserts `wg0` still resolves to the control-plane-VPN zone — the property that keeps the tunnel alive across an unrelated converge
+- [x] 9.4 `health_check` asserts `wg0` still resolves to the control-plane-VPN zone — the property that keeps the tunnel alive across an unrelated converge. RESTATED after the supersession: the check now catches DIVERGENCE (celilo's network changed after the module last resolved its config) rather than a module forgetting to write, and its remediation points at `celilo system config set`, since the module has no path to restore it
 
 ## 10. Report it where an operator looks
 

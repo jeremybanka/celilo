@@ -620,6 +620,7 @@ export async function getCompletions(words: string[], current: number): Promise<
     const subcommands = [
       'init',
       'apply-config',
+      'discover-network',
       'config',
       'secret',
       'vault-password',

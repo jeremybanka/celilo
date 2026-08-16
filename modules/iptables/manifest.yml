@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: iptables
 name: iptables Firewall
-version: 2.3.2
+version: 3.0.0
 description: Manages iptables firewall rules and NAT. Provides firewall capability for cross-VLAN port exposure with recursive upstream delegation.
 
 provides:
@@ -20,6 +20,22 @@ provides:
 
 requires:
   capabilities: []
+
+  # The networks this firewall has legs on must be DEFINED before it deploys —
+  # an interface whose network celilo cannot account for classifies `alien`, and
+  # on a box with a recorded baseline an alien interface is disabled.
+  #
+  # Resolved from `zones` rather than listed here, because which legs this
+  # firewall has is a property of the box it lands on, not of the module. That
+  # also makes the legs and the declared networks ONE list: they were two
+  # hand-maintained ones, and every call site that had to keep them in step got
+  # it wrong (firewall-interface-classification §3/D8).
+  #
+  # celilo supplies each range, asking the operator when it holds none
+  # (openspec/changes/networks-are-declared-not-written/specs/network-declaration/spec.md).
+  # `external` is skipped by celilo: it is the residual, and has no subnet.
+  networks:
+    - from: $self:zones
 
 variables:
   owns:
@@ -99,22 +115,6 @@ variables:
       description: Current NAT port mappings (managed by capability functions)
       source: user
       default: []
-
-    - name: provided_networks
-      type: array
-      required: false
-      source: user
-      default: []
-      description: >-
-        Network zones this firewall provides by segmenting the internal
-        LAN. Each entry is an object {zone, subnet, gateway?, vlan?} for a
-        zone in {dmz, app, secure}. On deploy, on_install writes these to
-        system config (network.<zone>.subnet/gateway/vlan) so celilo can
-        place modules in and infer machine zones for them. `internal` and
-        `secure-mgmt` are NOT listed here — `internal` is the semi-trusted
-        LAN, and `secure-mgmt` is celilo's own control-plane network; both
-        are discovered at management install
-        (see openspec/specs/progressive-zone-disclosure/spec.md).
 
   imports: []
 

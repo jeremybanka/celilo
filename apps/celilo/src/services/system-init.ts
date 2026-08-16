@@ -15,7 +15,7 @@ import { systemConfig } from '../db/schema';
 /**
  * System configuration schema interface
  */
-interface SystemConfigSchema {
+export interface SystemConfigSchema {
   properties: Record<
     string,
     {
@@ -26,6 +26,17 @@ interface SystemConfigSchema {
       minimum?: number;
       maximum?: number;
       format?: string;
+      /**
+       * A starting offer for an interview, deliberately NOT a `default`.
+       *
+       * `getDefaultConfiguration()` seeds every `default:` it finds at `system
+       * init`, and network addressing is specifically not seeded
+       * (openspec/specs/progressive-zone-disclosure/spec.md). A separate field
+       * is structurally incapable of becoming a row nobody chose: it is only
+       * ever read to pre-fill a question the operator still has to answer
+       * ([[services/network-ensure.ts]]).
+       */
+      suggested?: string;
     }
   >;
 }
@@ -33,7 +44,7 @@ interface SystemConfigSchema {
 /**
  * Load system config schema from JSON file
  */
-function loadSchema(): SystemConfigSchema {
+export function loadSchema(): SystemConfigSchema {
   // Try common locations (relative to this file's directory and cwd)
   const thisDir = dirname(new URL(import.meta.url).pathname);
   const candidates = [
@@ -80,7 +91,7 @@ export function getDefaultConfiguration(): Record<string, string | number> {
  * @param subnet - CIDR notation (e.g., "10.0.10.0/24")
  * @returns Gateway IP (e.g., "10.0.10.1")
  */
-function computeGateway(subnet: string): string {
+export function computeGateway(subnet: string): string {
   const [network, _bits] = subnet.split('/');
   const octets = network.split('.').map(Number);
 

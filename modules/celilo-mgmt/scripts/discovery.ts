@@ -1,11 +1,16 @@
 /**
  * celilo-mgmt discovery helpers.
  *
- * Pure parsers (parseInternalNetwork, parseNameservers, chooseDns) are
- * separated from the IO wrappers so they can be unit-tested without a
- * host — see discovery.test.ts. Per openspec/specs/progressive-zone-disclosure/spec.md,
- * celilo-mgmt discovers the `internal` network + DNS at install rather
- * than relying on hard-coded defaults.
+ * Pure parsers (parseNameservers, chooseDns) are separated from the IO
+ * wrappers so they can be unit-tested without a host — see discovery.test.ts.
+ *
+ * The NETWORK half of this file is gone: celilo discovers the box's own network
+ * itself, via `celilo system discover-network`
+ * (openspec/changes/networks-are-declared-not-written/specs/network-declaration/spec.md).
+ * This module was never choosing a range — it read the kernel's routing table —
+ * but it was writing a network definition through the same surface any module
+ * could use, and an authority that depends on every caller behaving is not an
+ * authority. DNS and the fleet SSH key stay here: neither is a network.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -13,80 +18,6 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // ── pure parsers ────────────────────────────────────────────────────
-
-export interface InternalNetwork {
-  subnet: string;
-  gateway: string;
-}
-
-/**
- * Parse `ip route` output for the connected subnet + gateway of the
- * interface that carries the default route. Returns null when the
- * default route or its connected (kernel/link) subnet route can't be
- * found.
- */
-export function parseInternalNetwork(ipRouteOutput: string): InternalNetwork | null {
-  const lines = ipRouteOutput.split('\n').map((l) => l.trim());
-  const defaultLine = lines.find((l) => l.startsWith('default '));
-  const match = defaultLine?.match(/^default via (\S+) dev (\S+)/);
-  if (!match) return null;
-  const gateway = match[1];
-  const dev = match[2];
-
-  // The kernel/link route for that dev gives the connected subnet CIDR,
-  // e.g. "192.168.1.0/24 dev eth0 proto kernel scope link src 192.168.1.50".
-  const cidr = /^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\/\d{1,2}$/;
-  const subnetLine = lines.find(
-    (l) => l.includes(`dev ${dev}`) && l.includes('proto kernel') && cidr.test(l.split(/\s+/)[0]),
-  );
-  if (!subnetLine) return null;
-  return { subnet: subnetLine.split(/\s+/)[0], gateway };
-}
-
-/**
- * Where the management box's OWN discovered network should be recorded.
- *
- * Discovery finds the host's network. Which zone that IS depends on the topology:
- *
- *  - Single-network deployment (the common case): the box sits on the internal
- *    LAN, so the discovered network IS `internal`. First install writes it there.
- *  - Segmented deployment: the box sits on a dedicated control-plane network.
- *    `internal` is then someone else's subnet (the semi-trusted LAN), and the
- *    discovered value belongs under `secure-mgmt`.
- *
- * Issue #300 spotted that discovery "returns the WRONG subnet" for the second
- * case and mitigated it by DISCARDING the value when `internal` was already set.
- * That kept `internal` correct but left celilo blind to its own network — which
- * is exactly what breaks control-plane firewall trust and split-horizon DNS
- * (the resolver has no view for an unrecognized source, so it answers NOERROR
- * with zero records and the name falls through to public DNS). Record it as
- * `secure-mgmt` instead of throwing it away.
- *
- * Never clobbers an already-set value in either zone — discovery remains a
- * first-install fallback, not an override.
- */
-export function networkOverrides(
-  host: InternalNetwork | null,
-  internalAlreadySet: boolean,
-  opts: { internalSubnet?: string; secureMgmtAlreadySet?: boolean } = {},
-): string[] {
-  if (!host) return [];
-
-  if (!internalAlreadySet) {
-    // Nothing configured yet: the box's own network is the internal LAN.
-    return [`network.internal.subnet=${host.subnet}`, `network.internal.gateway=${host.gateway}`];
-  }
-
-  // `internal` is already configured. If this box is NOT on it, it lives on a
-  // dedicated control-plane network worth recording.
-  const onInternal = opts.internalSubnet === undefined || opts.internalSubnet === host.subnet;
-  if (onInternal || opts.secureMgmtAlreadySet) return [];
-
-  return [
-    `network.secure-mgmt.subnet=${host.subnet}`,
-    `network.secure-mgmt.gateway=${host.gateway}`,
-  ];
-}
 
 export interface DnsServers {
   primary: string;
@@ -139,14 +70,6 @@ export function discoverDns(): DnsServers {
 }
 
 /** Discover the internal network by parsing `ip route`. */
-export function discoverInternalNetwork(): InternalNetwork | null {
-  try {
-    return parseInternalNetwork(execFileSync('ip', ['route'], { encoding: 'utf-8' }));
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Ensure celilo's fleet SSH keypair exists under the celilo state dir and
  * return its public half. Idempotent: a re-deploy reuses the existing key.

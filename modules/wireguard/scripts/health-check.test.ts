@@ -41,7 +41,7 @@ function statusOf(out: { checks: Array<{ name: string; status: string }> }, name
  * fleet state. Defaulting to the declared subnet keeps the pre-existing tests
  * asserting what they were written to assert.
  */
-function declaredSubnet(value: string | null = config.client_subnet) {
+function declaredSubnet(value: string | null = config.client_subnet ?? null) {
   return () => value;
 }
 
@@ -104,6 +104,7 @@ describe('wireguard health_check', () => {
       },
       logger: silentLogger(),
       run,
+      readSystemConfig: declaredSubnet(),
     });
     expect(statusOf(out, 'peers_configured')).toBe('fail');
     expect(out.checks.find((c) => c.name === 'peers_configured')?.message).toContain('phone');
@@ -125,6 +126,7 @@ describe('wireguard health_check', () => {
       },
       logger: silentLogger(),
       run,
+      readSystemConfig: declaredSubnet(),
     });
     expect(statusOf(out, 'peers_configured')).toBe('pass');
   });
@@ -146,15 +148,21 @@ describe('wireguard health_check', () => {
 });
 
 /**
- * §9.4 — the declaration is what keeps the tunnel attributable.
+ * The declaration is what keeps the tunnel attributable.
  *
  * `wg0` classifies by subnet containment like every other leg, so
  * `network.control-plane-vpn.subnet` is the single thing standing between the
  * admin VPN and an `alien` classification. The other three checks can all pass
  * while it is missing — the interface is up, peers are loaded, reach is
  * rendered — right until something re-baselines the firewall.
+ *
+ * celilo owns that value now
+ * (openspec/changes/networks-are-declared-not-written/specs/network-declaration/spec.md),
+ * so what this catches is DIVERGENCE rather than a module forgetting to write:
+ * the network changed after wireguard last resolved its config, and the tunnel
+ * is serving a range no longer on record.
  */
-describe('wireguard health_check — the network declaration (§9.4)', () => {
+describe('wireguard health_check — the network declaration', () => {
   function healthyRunner() {
     return createMockRunner([
       { match: 'wg show wg0', result: { ok: true, stdout: WG_SHOW, stderr: '' } },
@@ -198,7 +206,7 @@ describe('wireguard health_check — the network declaration (§9.4)', () => {
     expect(out.status).toBe('unhealthy');
   });
 
-  test('the failure says how to restore it', async () => {
+  test('the failure says how to restore it — and points at celilo, not the module', async () => {
     const { run } = healthyRunner();
     const out = await wireguardHealthCheck({
       config,
@@ -208,7 +216,10 @@ describe('wireguard health_check — the network declaration (§9.4)', () => {
     });
     const check = out.checks.find((c) => c.name === 'network_declared');
     expect(check?.message).toContain('alien');
-    expect(check?.message).toContain('on_install');
+    // The module cannot write the network back. Sending the operator to
+    // `run-hook wireguard on_install` would be advice that cannot work.
+    expect(check?.message).toContain('celilo system config set');
+    expect(check?.message).not.toContain('run-hook');
   });
 
   test('FAILS when the declaration covers a DIFFERENT subnet', async () => {

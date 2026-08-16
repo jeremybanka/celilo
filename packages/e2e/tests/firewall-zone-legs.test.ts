@@ -1,11 +1,10 @@
 /**
  * What `deployFirewall` DECLARES must match what the topology actually WIRES.
  *
- * `deployFirewall(opts)` was doing two jobs with one list. `opts.zones` says
- * which zones get `provided_networks` written to system config — that is its real
- * meaning. But the same list was also passed as `module config set iptables
- * zones`, which is a claim about the firewall's *hardware*: the set of networks
- * the box holds a leg on.
+ * `deployFirewall(opts)` was doing two jobs with one list. `opts.zones` said
+ * which zones got addressing written to system config, while the same list was
+ * also passed as `module config set iptables zones` — a claim about the
+ * firewall's *hardware*, the set of networks the box holds a leg on.
  *
  * Those two are not the same thing and were not equal. The compose generator
  * wires fw-main to internal + dmz + app + secure **unconditionally**, whatever a
@@ -24,7 +23,15 @@
  * the declared list from it. This test holds the two ends together so a new leg
  * cannot be added in one place only.
  *
- * openspec: firewall-interface-classification §3 (design D8)
+ * Since `networks-are-declared-not-written`, the two jobs are one by
+ * construction rather than by this test's vigilance: `iptables` declares
+ * `requires.networks: [{from: $self:zones}]`, so the networks it needs defined
+ * ARE its legs, resolved from the same value. This test still earns its place —
+ * it holds the compose topology and the declared list together, which is the
+ * half no manifest can enforce.
+ *
+ * openspec: firewall-interface-classification §3 (design D8);
+ * networks-are-declared-not-written §3.2
  */
 
 import { describe, expect, test } from 'bun:test';

@@ -72,6 +72,9 @@ const STRICT_PATHS: ReadonlyArray<readonly string[]> = [
   [],
   // hooks block — rejects unknown hook names like `on_poop`.
   ['properties', 'hooks'],
+  // requires.networks entries — a requirement NAMES a network and carries no
+  // value, so `subnet:` has to underline in the editor, not just fail at import.
+  ['properties', 'requires', 'properties', 'networks', 'items'],
 ];
 
 function reassertStrictAtPath(root: unknown, path: readonly string[]): void {

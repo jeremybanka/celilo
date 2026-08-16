@@ -30,6 +30,44 @@ interface ParsedInput {
 }
 
 /**
+ * Keys this command will not write, however they arrive.
+ *
+ * `apply-config` is the automation surface — the one a module hook can shell out
+ * to — and networks are celilo's to define, never a module's
+ * (openspec/changes/networks-are-declared-not-written/specs/network-declaration/spec.md).
+ * Closing it here rather than trusting each module is the point: an authority
+ * that depends on every caller behaving is not an authority.
+ *
+ * This is deliberately the WHOLE `network.` namespace and not just `.subnet`.
+ * A module that could set a gateway or a VLAN tag for a network it does not own
+ * would be redefining that network by increments, and the subnet-only rule would
+ * read as an invitation to do exactly that.
+ *
+ * `network.bridge` is exempt: it is a container-service concept (a Proxmox bridge
+ * name like `vmbr0`), not addressing, and it is the one `network.` key that
+ * carries a schema default.
+ */
+const NETWORK_KEY = /^network\./;
+const NETWORK_KEY_EXEMPT = new Set(['network.bridge']);
+
+export function rejectedNetworkKeys(keys: string[]): string[] {
+  return keys.filter((key) => NETWORK_KEY.test(key) && !NETWORK_KEY_EXEMPT.has(key));
+}
+
+export function networkWriteRefusal(keys: string[]): string {
+  return [
+    `Refusing to write ${keys.length === 1 ? 'a network key' : 'network keys'}: ${keys.join(', ')}.`,
+    '',
+    "Networks are celilo's to define, not a module's. A module declares the networks it",
+    'needs under `requires.networks` and reads them with `$system:network.<name>.subnet`;',
+    'celilo supplies the value, asking the operator when it does not already hold one.',
+    '',
+    'If you are the operator: `celilo system config set <key> <value>`.',
+    'If this is the management box recording its own network: `celilo system discover-network`.',
+  ].join('\n');
+}
+
+/**
  * Pure parser for the positional key=value arguments. Exported so the
  * test suite can exercise it without spinning up the CLI.
  *
@@ -111,6 +149,11 @@ export async function handleSystemApplyConfig(
       error:
         'No config values supplied.\n\nUsage:\n  celilo system apply-config <key=value> ...\n  celilo system apply-config --from-stdin',
     };
+  }
+
+  const refused = rejectedNetworkKeys(Object.keys(overrides));
+  if (refused.length > 0) {
+    return { success: false, error: networkWriteRefusal(refused) };
   }
 
   const db = getDb();
