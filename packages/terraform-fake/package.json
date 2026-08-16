@@ -1,6 +1,6 @@
 {
   "name": "@celilo/terraform-fake",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Fake infrastructure backends you can point a real Terraform provider at. Ships a Proxmox /api2/json fake built from an observed provider lifecycle — including the response types that panic telmate/proxmox if you get them wrong — with provisioning left to the caller.",
   "type": "module",
   "scripts": {
