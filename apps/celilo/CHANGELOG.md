@@ -1,5 +1,51 @@
 # @celilo/cli
 
+## 0.24.1
+
+### Patch Changes
+
+- bf9efcc: `module config set` now refuses every value celilo derives, not just
+  infrastructure ones, and `config get` / `module status` stop presenting a derived
+  value as if the operator had chosen it.
+
+  `set` previously refused only `source: infrastructure`. Setting a `capability`-
+  or `system`-sourced value reported success, wrote the row, and was discarded on
+  the next deploy — `celilo module config set authentik auth_url …` being the live
+  example. Each source now gets a refusal aimed at its own upstream, because fixing
+  the source fixes every consumer at once where pinning one module hides the
+  divergence.
+
+  `config get` shows derived values in their own labelled section, read from the
+  resolution context rather than the config rows, so it reports what celilo
+  computes right now — including values that were never written down.
+
+  Note for anything else that needs this distinction: `source` is the authority,
+  never the presence of a `derive_from`. `iptables` declares `firewall_ip` as
+  `source: user` with `derive_from: "$machine:ipAddress"` because `$machine:`
+  derives are answered by the config interview. Treating it as derived would refuse
+  an operator correcting their own firewall address.
+
+- 7eb13c0: Hooks and capability factories now see derived config values that were never
+  written to `module_configs`.
+
+  `loadHookConfigMap` read that table and nothing else, so a derived variable with
+  no stored row was invisible to every hook and every capability factory. On
+  2026-08-14 that was `technitium.vpn_subnet`: split-horizon DNS got no view for
+  the admin VPN, queries from it returned NOERROR with zero records and fell
+  through to public DNS, and the forge became unreachable while every service
+  reported healthy. The map is now completed from the resolution context, which
+  recomputes derived values from their current upstream.
+
+  `buildResolutionContext` is split in two so that read is safe to do: it keeps
+  its provisioning side effects (seeding config rows, allocating addresses,
+  recording the deployed system), and a new `readResolutionContext` computes the
+  same values without writing anything.
+
+  Also fixes the substitution that made `vpn_subnet` unresolvable in the first
+  place: `$system:` keys may contain hyphens, so `$system:network.control-plane-vpn.subnet`
+  and `$system:network.secure-mgmt.subnet` now resolve instead of stopping at the
+  first hyphen, failing, and — being optional — vanishing without a word.
+
 ## 0.24.0
 
 ### Minor Changes
