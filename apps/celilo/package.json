@@ -1,7 +1,7 @@
 {
   "name": "@celilo/cli",
   "version": "0.25.0",
-  "description": "Celilo — home lab orchestration CLI",
+  "description": "Celilo \u2014 home lab orchestration CLI",
   "type": "module",
   "bin": {
     "celilo": "./bin/celilo"
@@ -75,10 +75,12 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",
+    "@celilo/terraform-fake": "^0.2.0",
     "@types/bun": "^1.1.14",
     "@types/react": "^19.2.14",
     "drizzle-kit": "^0.30.0",
     "ink-testing-library": "^4.0.0",
+    "msw": "^2.15.0",
     "typescript": "^5.9.3",
     "zod-to-json-schema": "^3.25.2"
   }
