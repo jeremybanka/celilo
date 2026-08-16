@@ -39,13 +39,26 @@ const INTERNAL_PORT = Number.parseInt(process.env.INTERNAL_PORT || '8080', 10);
 const PUBLISH_TOKEN = process.env.APT_PUBLISH_TOKEN || '';
 const INCOMING_DIR = join(APT_REPO_ROOT, 'incoming');
 
-if (!PUBLISH_TOKEN) {
-  console.error('apt-publish-server: APT_PUBLISH_TOKEN env var is required');
-  process.exit(1);
-}
-if (!existsSync(APT_REPO_ROOT)) {
-  console.error(`apt-publish-server: APT_REPO_ROOT=${APT_REPO_ROOT} does not exist`);
-  process.exit(1);
+/**
+ * Startup preconditions, and the serve() at the bottom, run only when this file
+ * is EXECUTED — not when it is imported.
+ *
+ * Without the guard, importing the module to unit-test anything in it runs the
+ * preconditions, finds no `/var/celilo-apt-repo` on a developer machine, and
+ * calls `process.exit(1)` — killing the test runner rather than failing a test.
+ * A file that does work at import time is untestable by construction, which is
+ * why the filename rule (celilo#434) had no coverage despite being the only
+ * thing standing between an HTTP header and the filesystem.
+ */
+if (import.meta.main) {
+  if (!PUBLISH_TOKEN) {
+    console.error('apt-publish-server: APT_PUBLISH_TOKEN env var is required');
+    process.exit(1);
+  }
+  if (!existsSync(APT_REPO_ROOT)) {
+    console.error(`apt-publish-server: APT_REPO_ROOT=${APT_REPO_ROOT} does not exist`);
+    process.exit(1);
+  }
 }
 
 // --- helpers ---------------------------------------------------------------
@@ -111,6 +124,38 @@ function resolveStaticPath(urlPath: string): string | null {
 
 // --- handlers --------------------------------------------------------------
 
+/**
+ * Names this server will accept for an uploaded `.deb`.
+ *
+ * ⚠️ This is the ONLY thing standing between the header and the filesystem:
+ * the name is passed straight to `join(INCOMING_DIR, filename)`, so the pattern
+ * has to carry the traversal guarantee by itself.
+ *
+ * It does, structurally rather than by convention:
+ *   - the character class contains no `/` or `\`, so no path separator survives
+ *   - it must START with an alphanumeric, so a leading `.` — and therefore `..`
+ *     — cannot appear at all
+ *   - it must END `.deb`
+ *
+ * `~` (pre-release, `0.5.0~alpha.4`) and `:` (epoch, `1:0.5.0`) are permitted
+ * because both are valid in Debian versions and do appear in real filenames.
+ *
+ * There is deliberately NO `celilo` prefix requirement (celilo#434). `apt_publish`
+ * is a general-purpose capability — any module may ship a `.deb` through the
+ * fleet's own repo — and anchoring on `^celilo` meant only celilo's own packages
+ * were accepted. It was never load-bearing for safety either: the three
+ * properties above are what make the name safe, and reprepro reads the real
+ * package identity out of the `.deb` control block, so the on-disk name only has
+ * to be unique. The workaround it forced — renaming `libsignal-jni_…deb` to
+ * `celilo-libsignal-jni_…deb` — produced a correct pool entry under a filename
+ * that described nothing.
+ */
+export const DEB_NAME_PATTERN = /^[a-z0-9][a-z0-9_.+~:-]*\.deb$/;
+
+export function isPublishableDebName(name: string): boolean {
+  return DEB_NAME_PATTERN.test(name);
+}
+
 async function handlePublish(req: Request): Promise<Response> {
   if (!checkAuth(req.headers.get('Authorization'))) {
     return new Response('Unauthorized\n', { status: 401 });
@@ -120,13 +165,16 @@ async function handlePublish(req: Request): Promise<Response> {
   // X-Filename header (consumer sets it; reprepro reads the actual
   // version/arch out of the .deb so we just need a unique disk name).
   const filename = req.headers.get('X-Filename');
-  // Allow `~` (pre-release, e.g. 0.5.0~alpha.4) and `:` (epoch, e.g. 1:0.5.0) —
-  // both are valid in Debian versions and may appear in the .deb filename. The
-  // `^celilo`/`\.deb$` anchors plus the absence of `/` keep this traversal-safe;
-  // reprepro reads the real version from the .deb control, so the on-disk name
-  // need only be unique.
-  if (!filename || !/^celilo[a-z0-9_.+~:-]+\.deb$/.test(filename)) {
-    return new Response('Bad Request: missing or invalid X-Filename\n', { status: 400 });
+  if (!filename || !isPublishableDebName(filename)) {
+    // Name the rule that was enforced. The old message said only "missing or
+    // invalid X-Filename", so a caller rejected for the SERVER's prefix rule
+    // concluded they had built the header wrong and went looking in the wrong
+    // place (celilo#434).
+    return new Response(
+      `Bad Request: X-Filename must be a .deb name matching ${DEB_NAME_PATTERN}\n` +
+        `  got: ${filename ?? '(header absent)'}\n`,
+      { status: 400 },
+    );
   }
 
   const body = await req.arrayBuffer();
@@ -192,29 +240,31 @@ function handleStatic(urlPath: string): Response {
 
 // --- server ----------------------------------------------------------------
 
-Bun.serve({
-  port: INTERNAL_PORT,
-  hostname: '0.0.0.0',
-  async fetch(req): Promise<Response> {
-    const url = new URL(req.url);
+if (import.meta.main) {
+  Bun.serve({
+    port: INTERNAL_PORT,
+    hostname: '0.0.0.0',
+    async fetch(req): Promise<Response> {
+      const url = new URL(req.url);
 
-    if (url.pathname === '/-/health') {
-      return new Response('ok\n');
-    }
-    if (url.pathname === '/-/publish' && req.method === 'POST') {
-      return await handlePublish(req);
-    }
-    if (req.method === 'GET') {
-      // Decode percent-encoding before resolving on disk: apt URL-encodes the
-      // `~` in prerelease pool filenames as `%7e` (e.g.
-      // `celilo_0.5.0%7ealpha.2_arm64.deb`), and `URL.pathname` leaves it
-      // encoded — so the un-decoded path missed the real `~` file and 404'd.
-      // decodeURI leaves reserved chars (`/`) encoded, and resolveStaticPath
-      // still normalizes + confirms the result stays under APT_REPO_ROOT.
-      return handleStatic(decodeURI(url.pathname));
-    }
-    return new Response('Method Not Allowed\n', { status: 405 });
-  },
-});
+      if (url.pathname === '/-/health') {
+        return new Response('ok\n');
+      }
+      if (url.pathname === '/-/publish' && req.method === 'POST') {
+        return await handlePublish(req);
+      }
+      if (req.method === 'GET') {
+        // Decode percent-encoding before resolving on disk: apt URL-encodes the
+        // `~` in prerelease pool filenames as `%7e` (e.g.
+        // `celilo_0.5.0%7ealpha.2_arm64.deb`), and `URL.pathname` leaves it
+        // encoded — so the un-decoded path missed the real `~` file and 404'd.
+        // decodeURI leaves reserved chars (`/`) encoded, and resolveStaticPath
+        // still normalizes + confirms the result stays under APT_REPO_ROOT.
+        return handleStatic(decodeURI(url.pathname));
+      }
+      return new Response('Method Not Allowed\n', { status: 405 });
+    },
+  });
 
-console.log(`apt-publish-server listening on :${INTERNAL_PORT}, serving ${APT_REPO_ROOT}`);
+  console.log(`apt-publish-server listening on :${INTERNAL_PORT}, serving ${APT_REPO_ROOT}`);
+}

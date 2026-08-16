@@ -16,7 +16,12 @@ Phase 3.
   reverse-proxy.
 - Provides the `apt_publish` capability — an authenticated HTTPS
   `POST /-/publish` endpoint that:
-  1. Accepts a `.deb` posted as raw bytes with `X-Filename` header.
+  1. Accepts a `.deb` posted as raw bytes with `X-Filename` header. Any
+     module may publish here — the name need not begin with `celilo`. It
+     must match `^[a-z0-9][a-z0-9_.+~:-]*\.deb$`, which is what keeps the
+     upload inside `incoming/` (no separator is in the class, and a leading
+     `.` cannot appear). reprepro reads the real package identity from the
+     `.deb` control block, so the on-disk name only has to be unique.
   2. Validates a `Bearer <upload_token>` from the secret store.
   3. Drops the file into `incoming/`.
   4. Runs `reprepro processincoming default`.
