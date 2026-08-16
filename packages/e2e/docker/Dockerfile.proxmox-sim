@@ -11,13 +11,30 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# The fake and the rig's provisioner, kept separate everywhere but here.
-COPY package.json ./package.json
+# The fake comes from THIS checkout, bundled next to us at build-infra time
+# (src/registry-bundle.ts), not from npm.
+#
+# Installing `@celilo/terraform-fake` here instead would mean the simulator runs
+# whatever npm last published, so a PR that changes the fake would be tested
+# against code it does not touch — the "modules run their bundled copy" trap
+# (celilo#173) in a new place, and silent. Before the first release it cannot
+# work at all: `bun install` resolved `@celilo/terraform-fake@*` against
+# registry.npmjs.org and got a 404.
+# Placed AS the package name, so the entrypoint's import specifier is the same
+# one that resolves against the workspace at typecheck time. A relative path
+# into the bundle would work at runtime and drag a dependency-less copy into
+# `tsc`, which then cannot resolve msw.
+COPY terraform-fake/package.json ./node_modules/@celilo/terraform-fake/package.json
+COPY terraform-fake/src ./node_modules/@celilo/terraform-fake/src
+
+# Only the fake's own third-party deps (msw, express, @mswjs/http-middleware),
+# which are ordinary public packages.
+RUN cd node_modules/@celilo/terraform-fake && bun install --production
+
+# The rig's half: the provisioner and the zone plan it resolves against.
 COPY src/proxmox-provisioner.ts ./src/proxmox-provisioner.ts
 COPY src/types.ts ./src/types.ts
 COPY simulators/proxmox/entrypoint.ts ./simulators/proxmox/entrypoint.ts
-
-RUN bun install --production
 
 # Proxmox is HTTPS-only on 8006 and every consumer skips verification
 # (`pm_tls_insecure`), so a self-signed pair generated at build time is exactly

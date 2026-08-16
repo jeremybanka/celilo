@@ -8,6 +8,10 @@
  * holds the host Docker socket (D2) — which is why it is an image in the rig
  * rather than anything the published package ships.
  */
+// In the image this specifier resolves to the BUNDLED copy from this checkout
+// (Dockerfile.proxmox-sim places it at node_modules/@celilo/terraform-fake),
+// never to whatever npm last published — a PR that changes the fake must be
+// tested against the fake it changed.
 import { createProxmoxFake } from '@celilo/terraform-fake';
 import { createDockerProvisioner } from '../../src/proxmox-provisioner';
 

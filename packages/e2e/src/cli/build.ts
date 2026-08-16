@@ -25,7 +25,7 @@ import { gunzipSync } from 'node:zlib';
 import { stageAptRepo } from '../../scripts/stage-apt-repo';
 import { stageLibsignal } from '../../scripts/stage-libsignal';
 import { explainBuildFailure } from '../doctor';
-import { ensureRegistryServerBundle } from '../registry-bundle';
+import { ensureRegistryServerBundle, ensureTerraformFakeBundle } from '../registry-bundle';
 
 /**
  * Ceiling on a single `docker build`. The slowest image here is a few minutes
@@ -502,6 +502,7 @@ function buildDockerImages(pkgDir: string): void {
   // Dockerfile.registry copies from <pkgDir>/registry-server, which is
   // .gitignored and recreated from the canonical source each build.
   ensureRegistryServerBundle(pkgDir);
+  ensureTerraformFakeBundle(pkgDir);
 
   const dockerDir = join(pkgDir, 'docker');
   if (!existsSync(dockerDir)) {

@@ -16,6 +16,7 @@
       "apps/celilo/test-fixtures/golden-data/**",
       "apps/celilo/test-fixtures/plugins/*/build/**",
       "packages/e2e/registry-server/**",
+      "packages/e2e/terraform-fake/**",
       "**/docker-image-cache/**",
       "**/.*-cache/**"
     ]

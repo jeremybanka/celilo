@@ -40,7 +40,7 @@
     "@celilo/capabilities": "^1.2.0",
     "@celilo/cli-display": "^0.2.0",
     "@celilo/event-bus": "^0.5.0",
-    "@celilo/terraform-fake": "workspace:*",
+    "@celilo/terraform-fake": "^0.1.0",
     "yaml": "^2.8.0",
     "zod": "^3.24.1"
   },
