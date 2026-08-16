@@ -653,6 +653,70 @@ celilo module import modules/${moduleId}
  * @param options - Generation options
  * @returns Generation result
  */
+/** Narrower than `GenerateResult`: this step produces no files, only an outcome. */
+export type DnsIngressResult = { success: true } | { success: false; error: string };
+
+/**
+ * Allocate-and-reserve the module's dedicated DNS-ingress IP, ONCE (ISS-0156).
+ *
+ * A `dns_internal` provider deploys into a PROTECTED zone (dmz) so it can see
+ * protected-zone query sources for split-horizon views. `internal` devices have
+ * no route into the 10-net, so they reach the resolver through a firewall DNAT
+ * on a dedicated `internal`-subnet address. A module opts in by declaring a
+ * `dns_ingress_ip` infrastructure variable.
+ *
+ * **Idempotence is the whole point, and it is load-bearing.** `module generate`
+ * runs repeatedly over a module's life. Re-allocating here on the second run
+ * would move the address internal clients use to reach DNS, every time — while
+ * every command still reports success. That is why the stored value is reused
+ * rather than re-derived, and why this is a named function instead of a branch
+ * buried in `generateTemplates`: an invariant nothing can call is an invariant
+ * nothing can test, and this one had no test at all.
+ */
+export async function ensureDnsIngressIp(
+  moduleId: string,
+  manifest: ModuleManifest,
+  db: DbClient,
+): Promise<DnsIngressResult> {
+  const wantsDnsIngress = manifest.variables?.owns?.some(
+    (v) => v.name === 'dns_ingress_ip' && v.source === 'infrastructure',
+  );
+  if (!wantsDnsIngress) return { success: true };
+
+  const existing = getModuleConfigValue(moduleId, 'dns_ingress_ip', db)?.value;
+  if (typeof existing === 'string' && existing.length > 0) {
+    log.success(`Using existing DNS-ingress IP ${existing} for ${moduleId}`);
+    return { success: true };
+  }
+
+  const subnetRow = db.$client
+    .prepare('SELECT value FROM system_config WHERE key = ?')
+    .get('network.internal.subnet') as { value: string } | undefined;
+  if (!subnetRow?.value) {
+    return {
+      success: false,
+      error:
+        'network.internal.subnet is not configured — required to allocate the ' +
+        'dns_internal DNS-ingress IP (ISS-0156). Ensure the internal network is set up first.',
+    };
+  }
+
+  const { allocateIPFromSubnet, reserveIP } = await import('../ipam/allocator');
+  const { stripCIDR } = await import('../ipam/subnet-parser');
+  try {
+    const ip = stripCIDR(await allocateIPFromSubnet(subnetRow.value, 'internal', db));
+    await reserveIP(ip, 'internal', `dns-ingress:${moduleId}`, null, db);
+    upsertModuleConfig(db, moduleId, 'dns_ingress_ip', ip);
+    log.success(`Allocated DNS-ingress IP ${ip} (internal subnet) for ${moduleId}`);
+    return { success: true };
+  } catch (error) {
+    return {
+      success: false,
+      error: `DNS-ingress IP allocation failed: ${error instanceof Error ? error.message : String(error)}`,
+    };
+  }
+}
+
 export async function generateTemplates(options: GenerateOptions): Promise<GenerateResult> {
   const { moduleId, modulePath, outputPath, db = getDb() } = options;
 
@@ -815,49 +879,8 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
     }
   }
 
-  // Dedicated DNS-ingress IP (ISS-0156). A dns_internal provider now deploys into
-  // a PROTECTED zone (dmz) so it can see protected-zone query sources for
-  // split-horizon views (openspec/specs/internal-dns-zone-views/spec.md). `internal` devices have
-  // no route into the 10-net, so they reach the resolver through a firewall DNAT
-  // on a dedicated `internal`-subnet address. A module opts in by declaring a
-  // `dns_ingress_ip` infrastructure variable; we allocate a free IP from the
-  // `internal` subnet via IPAM and RESERVE it (so it's never re-handed-out),
-  // idempotently (reuse the stored value on re-generate). The resolver's
-  // on_install passes it to firewall.exposeService({ ingressIp }).
-  const wantsDnsIngress = manifest.variables?.owns?.some(
-    (v) => v.name === 'dns_ingress_ip' && v.source === 'infrastructure',
-  );
-  if (wantsDnsIngress) {
-    const existing = getModuleConfigValue(moduleId, 'dns_ingress_ip', db)?.value;
-    if (typeof existing === 'string' && existing.length > 0) {
-      log.success(`Using existing DNS-ingress IP ${existing} for ${moduleId}`);
-    } else {
-      const subnetRow = db.$client
-        .prepare('SELECT value FROM system_config WHERE key = ?')
-        .get('network.internal.subnet') as { value: string } | undefined;
-      if (!subnetRow?.value) {
-        return {
-          success: false,
-          error:
-            'network.internal.subnet is not configured — required to allocate the ' +
-            'dns_internal DNS-ingress IP (ISS-0156). Ensure the internal network is set up first.',
-        };
-      }
-      const { allocateIPFromSubnet, reserveIP } = await import('../ipam/allocator');
-      const { stripCIDR } = await import('../ipam/subnet-parser');
-      try {
-        const ip = stripCIDR(await allocateIPFromSubnet(subnetRow.value, 'internal', db));
-        await reserveIP(ip, 'internal', `dns-ingress:${moduleId}`, null, db);
-        upsertModuleConfig(db, moduleId, 'dns_ingress_ip', ip);
-        log.success(`Allocated DNS-ingress IP ${ip} (internal subnet) for ${moduleId}`);
-      } catch (error) {
-        return {
-          success: false,
-          error: `DNS-ingress IP allocation failed: ${error instanceof Error ? error.message : String(error)}`,
-        };
-      }
-    }
-  }
+  const dnsIngress = await ensureDnsIngressIp(moduleId, manifest, db);
+  if (!dnsIngress.success) return dnsIngress;
 
   // Infrastructure Properties Resolution (Proxmox provider config)
   // For Proxmox services, extract provider config and store as temporary values
