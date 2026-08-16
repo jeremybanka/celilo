@@ -259,6 +259,51 @@ export function createProxmoxHandlers(options: HandlerOptions) {
       ]);
     }),
 
+    /**
+     * The appliance catalog (`pveam available`).
+     *
+     * Present because `service add proxmox` offers a template CHOICE from it.
+     * Without it the command still works — it falls back to asking for a
+     * filename — but the fallback is the degraded path, so a rig that only ever
+     * exercises the fallback never tests the one operators actually see.
+     *
+     * `template` is the canonical filename INCLUDING the revision, because that
+     * is the string `pveam download` accepts and constructing it by hand is a
+     * known foot-gun (revisions move).
+     */
+    http.get(`${API}/nodes/:node/aplinfo`, () =>
+      ok([
+        {
+          template: 'ubuntu-24.04-standard_24.04-2_amd64.tar.zst',
+          package: 'ubuntu-24.04-standard',
+          version: '24.04-2',
+          os: 'ubuntu',
+          section: 'system',
+          headline: 'Ubuntu 24.04 Noble (standard)',
+        },
+        {
+          template: 'ubuntu-22.04-standard_22.04-1_amd64.tar.zst',
+          package: 'ubuntu-22.04-standard',
+          version: '22.04-1',
+          os: 'ubuntu',
+          section: 'system',
+          headline: 'Ubuntu 22.04 Jammy (standard)',
+        },
+      ]),
+    ),
+
+    /** Starting a template download; answers with a task to poll, like the real one. */
+    http.post(`${API}/nodes/:node/aplinfo`, ({ params }) =>
+      ok(upidFor('download', String(params.node), 0)),
+    ),
+
+    /**
+     * QEMU guests. Empty by design: `proxmox_vm_qemu` is out of scope (group 6),
+     * but `service add` PROBES this to offer VM templates, and a missing route
+     * would surface as a failed probe rather than "there are none".
+     */
+    http.get(`${API}/nodes/:node/qemu`, () => ok([])),
+
     // --- LXC lifecycle ------------------------------------------------------
     http.get(`${API}/nodes/:node/lxc`, ({ params }) =>
       ok(
