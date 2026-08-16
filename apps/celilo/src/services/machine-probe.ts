@@ -38,7 +38,7 @@ export async function probeMachines(): Promise<MachineReachableResult[]> {
   return Promise.all(
     machines.map(async (m): Promise<MachineReachableResult> => {
       if (m.ipAddress === LOCAL_MACHINE_IP) {
-        return { id: m.id, hostname: m.hostname, ipAddress: m.ipAddress, reachable: true };
+        return { hostname: m.hostname, ipAddress: m.ipAddress, reachable: true };
       }
       try {
         await execFileAsync(
@@ -57,11 +57,10 @@ export async function probeMachines(): Promise<MachineReachableResult[]> {
           ],
           { timeout: 8000 },
         );
-        return { id: m.id, hostname: m.hostname, ipAddress: m.ipAddress, reachable: true };
+        return { hostname: m.hostname, ipAddress: m.ipAddress, reachable: true };
       } catch (err) {
         const e = err as { stderr?: string; message?: string };
         return {
-          id: m.id,
           hostname: m.hostname,
           ipAddress: m.ipAddress,
           reachable: false,

@@ -19,9 +19,21 @@
 import type { DriftFinding } from './types';
 
 export interface MachineReachableResult {
-  /** Stable machine ID (UUID in the DB). */
-  id: string;
-  /** Hostname for the finding message. */
+  /**
+   * User-facing hostname, and the identifier every finding here is keyed by.
+   *
+   * NOT the machine's UUID. Suppression resolves a machine's ancestor key from
+   * its hostname (`machineAlertKey` in alerting/suppression.ts), so a finding
+   * subjected on the UUID produces an alert key suppression can never match —
+   * an unreachable machine then suppresses nothing and every module on it pages
+   * independently, which is the cascade suppression exists to prevent. That was
+   * celilo#596, filed against this check and fixed here; `disk-space.ts` cites
+   * it as the reason it keys on hostname too.
+   *
+   * The UUID used to be carried alongside as `id`. It is deleted rather than
+   * left unused (Rule 3.9): its only reader was the defect, and a field kept
+   * "just in case" is what the next subject line would reach for.
+   */
   hostname: string;
   ipAddress: string;
   /** True if SSH probe succeeded. */
@@ -79,7 +91,9 @@ export async function auditMachinesReachable(
       ].join('\n'),
       // Multi-step / interactive; not a one-shot.
       actionable: false,
-      subject: r.id,
+      // Hostname, so `machineAlertKey` can match this — see the note on
+      // MachineReachableResult.hostname (celilo#596).
+      subject: r.hostname,
     });
   }
 
