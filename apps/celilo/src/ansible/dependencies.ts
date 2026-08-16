@@ -598,26 +598,38 @@ export async function getInstalledCollections(): Promise<Map<string, InstalledCo
 }
 
 /**
- * Render an integrity outcome for the operator.
+ * Decide what an integrity outcome means for the import, and say so.
  *
- * ⚠️ DELIBERATELY still non-fatal (celilo#524). Whether a failed integrity
- * check should ABORT the install is a policy decision this change does not
- * make: the check has never been able to fail, so nobody has evidence about its
- * false-positive rate, and turning a never-firing check into a deploy-blocker
- * in the same change that first lets it fire would be reckless.
+ * A REFUTED collection stops the import; an UNCHECKABLE one warns. The split is
+ * the point (celilo#524):
  *
- * What changes is that the two failure states are now distinguishable and
- * actually reach the operator. Escalating to a hard failure is a one-line
- * change here, made by someone who can see how often each state occurs.
+ *   - `mismatch` — files on disk do not match the collection's own manifest.
+ *     Ansible is about to execute that content, and celilo cannot account for
+ *     it. Refusing costs an import; accepting runs unaccounted-for code.
+ *   - `unverifiable` — the check could not run, most often because the
+ *     collection ships no `file_manifest_file` checksum at all. That is a
+ *     property of the publisher, not evidence of tampering, and blocking on it
+ *     would refuse ordinary collections forever. It warns.
+ *
+ * Refusing is cheap HERE specifically. This runs during `module import`
+ * (`module/import.ts`), the only caller, and nothing installs collections in
+ * the deploy path — so a false positive means "this module did not import",
+ * not "the fleet stopped deploying". There is also no module row yet, so
+ * nothing is left half-created to clean up.
+ *
+ * ⚠️ This is SELF-ATTESTATION, not provenance: the checksums live inside the
+ * artifact being checked. It catches corruption and post-install modification.
+ * It cannot catch a coherently re-signed tampered collection, and a clean
+ * import must not be read as saying otherwise.
  */
-function reportIntegrity(name: string, outcome: IntegrityOutcome): void {
+export function reportIntegrity(name: string, outcome: IntegrityOutcome): string | null {
   if (outcome.status === 'mismatch') {
-    // Refuted, not merely unproven: something on disk does not match what the
-    // collection says it should be.
-    console.warn(`  ⚠ Integrity FAILED for ${name}: ${outcome.detail} (non-fatal)`);
-  } else if (outcome.status === 'unverifiable') {
+    return `Integrity check FAILED for Ansible collection '${name}': ${outcome.detail}.\nThe installed files do not match the collection's own manifest — this is corruption or tampering.\nImport refused rather than run unverified content.`;
+  }
+  if (outcome.status === 'unverifiable') {
     console.warn(`  ⚠ Integrity could not be checked for ${name}: ${outcome.reason} (non-fatal)`);
   }
+  return null;
 }
 
 /**
@@ -835,7 +847,11 @@ export async function installAnsibleCollections(
           const freshInstalled = await getInstalledCollections();
           const installedCollection = freshInstalled.get(req.name);
           if (installedCollection) {
-            reportIntegrity(req.name, await verifyCollectionIntegrity(installedCollection));
+            const refusal = reportIntegrity(
+              req.name,
+              await verifyCollectionIntegrity(installedCollection),
+            );
+            if (refusal) return { success: false, installed, skipped, error: refusal };
           }
         } catch (installError) {
           // Installation failed
@@ -854,7 +870,8 @@ export async function installAnsibleCollections(
         skipped.push(`${req.name} ${existingVersionStr}`);
 
         // Verify integrity of existing collection
-        reportIntegrity(req.name, await verifyCollectionIntegrity(existing));
+        const refusal = reportIntegrity(req.name, await verifyCollectionIntegrity(existing));
+        if (refusal) return { success: false, installed, skipped, error: refusal };
       }
     }
 
