@@ -18,14 +18,17 @@ import { ensureInboundSubscriber, ensureSweepSubscriber } from './alerting/monit
 import { ensureBackupSweepSubscriber } from './backup-sweep';
 import { getDaemonUnitPath } from './events-daemon';
 import {
+  type HostLivenessInputs,
   checkCapabilityProviders,
   checkControlPlaneNetwork,
   checkDispatcher,
+  checkHostLiveness,
   checkSchemaDrift,
   checkServiceDns,
   checkSubscribers,
   describeCapabilityProblem,
   findBrokenCapabilityDerivations,
+  runFleetChecks,
 } from './fleet-checks';
 import { ensureOperationsSweepSubscriber } from './module-operations';
 
@@ -764,5 +767,234 @@ describe('checkControlPlaneNetwork', () => {
     const finding = checkControlPlaneNetwork(db);
     expect(finding.status).toBe('ok');
     expect(finding.summary).toContain('192.168.0.0/24');
+  });
+});
+
+/**
+ * celilo#728. `system doctor` reported "OK with warnings" while a Proxmox node
+ * was OFFLINE with `celilo-apt-repo` and `lunacycle` deployed on it. Its two
+ * warnings were about the dispatcher and a false-positive subscriber drift —
+ * neither related. The node's status was already in `proxmox node list`; doctor
+ * never consulted it, and the condition surfaced only because a release run got
+ * an HTTP 502 from the apt repo that happened to live there.
+ */
+describe('checkHostLiveness', () => {
+  const inputs = (over: Partial<HostLivenessInputs> = {}): HostLivenessInputs => ({
+    placements: [],
+    machines: [],
+    nodes: [],
+    guestNodes: [],
+    ...over,
+  });
+
+  it('reproduces #728: an offline node hosting modules is a FAILURE naming both', () => {
+    const finding = checkHostLiveness(
+      inputs({
+        placements: [
+          {
+            moduleId: 'celilo-apt-repo',
+            hostname: 'apt',
+            infraType: 'container_service',
+            vmid: 205,
+          },
+          { moduleId: 'lunacycle', hostname: 'luna', infraType: 'container_service', vmid: 202 },
+          { moduleId: 'caddy', hostname: 'caddy', infraType: 'container_service', vmid: 301 },
+        ],
+        nodes: [
+          { node: 'node2', online: false },
+          { node: 'node3', online: true },
+        ],
+        guestNodes: [
+          { vmid: 205, node: 'node2' },
+          { vmid: 202, node: 'node2' },
+          { vmid: 301, node: 'node3' },
+        ],
+      }),
+    );
+
+    expect(finding.status).toBe('fail');
+    expect(finding.summary).toContain('node2');
+    expect(finding.summary).toContain('2 module(s)');
+    // Both the host AND what it takes down with it — the thing doctor could not say.
+    expect(finding.detail.join('\n')).toContain('DOWN node2: celilo-apt-repo, lunacycle');
+    // The healthy node is not implicated.
+    expect(finding.summary).not.toContain('node3');
+    expect(finding.remediation).toBeTruthy();
+  });
+
+  it('covers the machine pool, not only container-service nodes', () => {
+    const finding = checkHostLiveness(
+      inputs({
+        placements: [{ moduleId: 'homebridge', hostname: 'iot', infraType: 'machine', vmid: null }],
+        machines: [{ hostname: 'iot', reachable: false }],
+      }),
+    );
+    expect(finding.status).toBe('fail');
+    expect(finding.detail.join('\n')).toContain('DOWN iot: homebridge');
+  });
+
+  it('stays quiet when every host is up — no new permanent warning', () => {
+    const finding = checkHostLiveness(
+      inputs({
+        placements: [
+          { moduleId: 'homebridge', hostname: 'iot', infraType: 'machine', vmid: null },
+          { moduleId: 'caddy', hostname: 'caddy', infraType: 'container_service', vmid: 301 },
+        ],
+        machines: [{ hostname: 'iot', reachable: true }],
+        nodes: [{ node: 'node3', online: true }],
+        guestNodes: [{ vmid: 301, node: 'node3' }],
+      }),
+    );
+    expect(finding.status).toBe('ok');
+    expect(finding.detail).toEqual([]);
+    expect(finding.summary).toBe('2 host(s) up');
+  });
+
+  /**
+   * The absent-vs-empty rule, one level down: "the cluster did not answer" must
+   * never read as "every node is healthy".
+   *
+   * It WARNS rather than passing quietly. A cluster that will not answer its
+   * own API is not evidence of health, and the failure to answer may be the
+   * outage this check exists to catch — so reporting it as ok-with-a-note would
+   * rebuild #728 one level down. The warning is safe to have precisely because
+   * it is not permanent: a machine-only fleet produces no unverified hosts at
+   * all, every placement resolving through the probe.
+   */
+  it('a host celilo tried and failed to verify WARNS, with the reason', () => {
+    const finding = checkHostLiveness(
+      inputs({
+        placements: [
+          { moduleId: 'lunacycle', hostname: 'luna', infraType: 'container_service', vmid: 202 },
+        ],
+        // The cluster was unreachable, so nothing came back about vmid 202.
+      }),
+    );
+    expect(finding.status).toBe('warn');
+    expect(finding.detail.join('\n')).toContain('lunacycle');
+    expect(finding.detail.join('\n')).toContain("not present in the cluster's resources");
+    expect(finding.remediation).toBeTruthy();
+  });
+
+  it('an unprobed machine warns, never assumed reachable', () => {
+    const finding = checkHostLiveness(
+      inputs({
+        placements: [{ moduleId: 'homebridge', hostname: 'iot', infraType: 'machine', vmid: null }],
+        machines: [{ hostname: 'somethingelse', reachable: true }],
+      }),
+    );
+    expect(finding.status).toBe('warn');
+    expect(finding.detail.join('\n')).toContain('no probe result for this machine');
+  });
+
+  /**
+   * The reason is per host, not one blanket sentence: "could not verify" tells
+   * an operator nothing about whether to go and look at a cluster, a machine,
+   * or a stale row.
+   */
+  it('names a different reason for each way verification can fail', () => {
+    const finding = checkHostLiveness(
+      inputs({
+        placements: [
+          { moduleId: 'homebridge', hostname: 'iot', infraType: 'machine', vmid: null },
+          { moduleId: 'droplet-app', hostname: 'vps', infraType: 'container_service', vmid: null },
+        ],
+      }),
+    );
+    expect(finding.status).toBe('warn');
+    const detail = finding.detail.join('\n');
+    expect(detail).toContain('no probe result for this machine');
+    // The shape a non-Proxmox provider takes today, until celilo can read it.
+    expect(detail).toContain('no liveness source for this provider');
+  });
+
+  it('a down host still fails when a sibling host is unverified', () => {
+    const finding = checkHostLiveness(
+      inputs({
+        placements: [
+          { moduleId: 'homebridge', hostname: 'iot', infraType: 'machine', vmid: null },
+          { moduleId: 'lunacycle', hostname: 'luna', infraType: 'container_service', vmid: 202 },
+        ],
+        machines: [{ hostname: 'iot', reachable: false }],
+      }),
+    );
+    expect(finding.status).toBe('fail');
+    expect(finding.detail.join('\n')).toContain('DOWN iot: homebridge');
+    expect(finding.detail.join('\n')).toContain('unverified');
+  });
+
+  it('is silent on a fleet with nothing deployed', () => {
+    const finding = checkHostLiveness(inputs());
+    expect(finding.status).toBe('ok');
+    expect(finding.detail).toEqual([]);
+  });
+});
+
+/**
+ * The wiring, which is what actually fixes celilo#728. A pure check nothing
+ * calls changes nothing: on `main` today `runFleetChecks` returns no
+ * host-liveness finding at all, which is precisely why doctor said
+ * "OK with warnings" over an offline node.
+ */
+describe('runFleetChecks includes host liveness (#728)', () => {
+  let dir: string;
+  let db: DbClient;
+  let bus: Bus;
+
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), 'fleet-liveness-'));
+    process.env.CELILO_DB_PATH = join(dir, 'celilo.db');
+    process.env.EVENT_BUS_DB = join(dir, 'events.db');
+    db = await setupTestDatabase(join(dir, 'celilo.db'));
+    bus = openBus({ dbPath: join(dir, 'events.db'), events: defineEvents({}) });
+  });
+
+  afterEach(() => {
+    bus.close();
+    db.$client.close();
+    process.env.CELILO_DB_PATH = undefined;
+    process.env.EVENT_BUS_DB = undefined;
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      /* ignore */
+    }
+  });
+
+  it('surfaces an offline node through the doctor findings, not just the checker', async () => {
+    const findings = await runFleetChecks(bus, db, {
+      hostLiveness: async () => ({
+        placements: [
+          {
+            moduleId: 'celilo-apt-repo',
+            hostname: 'apt',
+            infraType: 'container_service',
+            vmid: 205,
+          },
+        ],
+        machines: [],
+        nodes: [{ node: 'node2', online: false }],
+        guestNodes: [{ vmid: 205, node: 'node2' }],
+      }),
+    });
+
+    const liveness = findings.find((f) => f.id === 'host-liveness');
+    // Against main this is `undefined` — the check does not exist in the list.
+    expect(liveness).toBeDefined();
+    expect(liveness?.status).toBe('fail');
+    expect(liveness?.summary).toContain('node2');
+  });
+
+  it('does not add a standing warning to a healthy fleet', async () => {
+    const findings = await runFleetChecks(bus, db, {
+      hostLiveness: async () => ({
+        placements: [{ moduleId: 'homebridge', hostname: 'iot', infraType: 'machine', vmid: null }],
+        machines: [{ hostname: 'iot', reachable: true }],
+        nodes: [],
+        guestNodes: [],
+      }),
+    });
+    const liveness = findings.find((f) => f.id === 'host-liveness');
+    expect(liveness?.status).toBe('ok');
   });
 });
