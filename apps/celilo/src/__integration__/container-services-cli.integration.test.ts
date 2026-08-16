@@ -151,7 +151,6 @@ describe('Container Services and Machine Pool CLI Integration', () => {
         sshUser: 'ubuntu',
         sshKeyEncrypted: JSON.stringify(sshKey),
         hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 128 },
-        assignedModuleIds: [],
         createdAt: new Date(),
         updatedAt: new Date(),
       });
@@ -187,7 +186,6 @@ describe('Container Services and Machine Pool CLI Integration', () => {
           sshUser: 'root',
           sshKeyEncrypted: JSON.stringify(sshKey),
           hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 64 },
-          assignedModuleIds: [],
           createdAt: new Date(),
           updatedAt: new Date(),
         },
@@ -199,7 +197,6 @@ describe('Container Services and Machine Pool CLI Integration', () => {
           sshUser: 'ubuntu',
           sshKeyEncrypted: JSON.stringify(sshKey),
           hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 128 },
-          assignedModuleIds: [],
           createdAt: new Date(),
           updatedAt: new Date(),
         },
@@ -232,7 +229,6 @@ describe('Container Services and Machine Pool CLI Integration', () => {
         sshUser: 'root',
         sshKeyEncrypted: JSON.stringify(sshKey),
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 64 },
-        assignedModuleIds: [],
         createdAt: new Date(),
         updatedAt: new Date(),
       });

@@ -55,7 +55,6 @@ describe('a machine with no stored SSH key fails loudly, not silently', () => {
       hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 100 },
       role: 'host',
       interfaces: [],
-      assignedModuleIds: [],
     });
 
     await expect(writeTemporarySshKey(machine.id)).rejects.toThrow(/has no SSH key stored/);
@@ -114,7 +113,6 @@ describe('ssh-key-manager', () => {
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
         role: 'host',
         interfaces: [],
-        assignedModuleIds: [],
       });
 
       const keyPath = await writeTemporarySshKey(machine.id);
@@ -142,7 +140,6 @@ describe('ssh-key-manager', () => {
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
         role: 'host',
         interfaces: [],
-        assignedModuleIds: [],
       });
 
       const keyPath = await writeTemporarySshKey(machine.id);
@@ -163,7 +160,6 @@ describe('ssh-key-manager', () => {
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
         role: 'host',
         interfaces: [],
-        assignedModuleIds: [],
       });
 
       const keyPath = await writeTemporarySshKey(machine.id);
@@ -189,7 +185,6 @@ describe('ssh-key-manager', () => {
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
         role: 'host',
         interfaces: [],
-        assignedModuleIds: [],
       });
 
       const machine2 = await addMachine({
@@ -201,7 +196,6 @@ describe('ssh-key-manager', () => {
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
         role: 'host',
         interfaces: [],
-        assignedModuleIds: [],
       });
 
       const keyPath1 = await writeTemporarySshKey(machine1.id);
@@ -232,7 +226,6 @@ describe('ssh-key-manager', () => {
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
         role: 'host',
         interfaces: [],
-        assignedModuleIds: [],
       });
 
       const managedKey = new ManagedSshKey(machine.id);
@@ -252,7 +245,6 @@ describe('ssh-key-manager', () => {
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
         role: 'host',
         interfaces: [],
-        assignedModuleIds: [],
       });
 
       const managedKey = new ManagedSshKey(machine.id);
@@ -274,7 +266,6 @@ describe('ssh-key-manager', () => {
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
         role: 'host',
         interfaces: [],
-        assignedModuleIds: [],
       });
 
       const managedKey = new ManagedSshKey(machine.id);
@@ -301,7 +292,6 @@ describe('ssh-key-manager', () => {
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
         role: 'host',
         interfaces: [],
-        assignedModuleIds: [],
       });
 
       const managedKey = new ManagedSshKey(machine.id);

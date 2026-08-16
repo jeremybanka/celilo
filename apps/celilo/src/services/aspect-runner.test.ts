@@ -54,7 +54,6 @@ async function seedMachine(opts: {
     sshUser: 'root',
     sshKey: 'ssh-key-placeholder',
     hardware: { cpu_cores: 1, memory_mb: 512, disk_gb: 5, arch: 'amd64' },
-    assignedModuleIds: [],
     earmarkedModule: null,
   });
   if (opts.apiOnly) {

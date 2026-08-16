@@ -96,7 +96,6 @@ describe('resolveInfrastructureVariables - Machine Infrastructure', () => {
       sshKeyEncrypted: 'encrypted-key',
       hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
       zone: 'external',
-      assignedModuleIds: [],
     });
 
     // Create module infrastructure selection
@@ -169,7 +168,6 @@ describe('resolveInfrastructureVariables - Machine Infrastructure', () => {
       sshKeyEncrypted: 'encrypted',
       hardware: { cpu_cores: 1, memory_mb: 1024, disk_gb: 10 },
       zone: 'internal',
-      assignedModuleIds: [],
     });
 
     await db.insert(moduleInfrastructure).values({
@@ -468,7 +466,6 @@ describe('resolveInfrastructureVariables - User Override', () => {
       sshKeyEncrypted: 'encrypted',
       hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
       zone: 'external',
-      assignedModuleIds: [],
     });
 
     await db.insert(moduleInfrastructure).values({
@@ -526,7 +523,6 @@ describe('resolveInfrastructureVariables - Required vs Optional', () => {
       sshKeyEncrypted: 'encrypted',
       hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
       zone: 'internal',
-      assignedModuleIds: [],
     });
 
     await db.insert(moduleInfrastructure).values({
@@ -583,7 +579,6 @@ describe('resolveInfrastructureVariables - Required vs Optional', () => {
       sshKeyEncrypted: 'encrypted',
       hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
       zone: 'internal',
-      assignedModuleIds: [],
     });
 
     await db.insert(moduleInfrastructure).values({
@@ -694,7 +689,6 @@ describe('resolveInfrastructureVariables - Edge Cases', () => {
       sshKeyEncrypted: 'encrypted',
       hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 20 },
       zone: 'internal',
-      assignedModuleIds: [],
     });
 
     await db.insert(moduleInfrastructure).values({

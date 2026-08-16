@@ -428,10 +428,12 @@ export const machines = sqliteTable('machines', {
     .$type<Array<{ name: string; ipAddress: string; zone: string }>>()
     .notNull()
     .default(sql`'[]'`),
-  assignedModuleIds: text('assigned_module_ids', { mode: 'json' })
-    .$type<string[]>()
-    .notNull()
-    .default(sql`'[]'`),
+  // No `assigned_module_ids` (celilo#773). Occupancy is derived from
+  // `module_infrastructure` / `module_systems` at the point of use — both are
+  // written by the deploy path and both cascade on module removal, so a machine
+  // frees itself. The dropped column had one append-only writer, no removal
+  // path, and no reader that reconciled it, and it had already diverged in both
+  // directions on the live fleet.
   /** Module ID this machine is earmarked for. If set, only this module can use this machine. */
   earmarkedModule: text('earmarked_module'),
   /**

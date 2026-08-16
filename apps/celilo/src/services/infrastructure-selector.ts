@@ -7,7 +7,7 @@ import type {
   ResourceRequirements,
 } from '../types/infrastructure';
 import { listContainerServices } from './container-service';
-import { getModuleResourcesOnMachine, listMachines } from './machine-pool';
+import { getModulesOnMachine, listMachines } from './machine-pool';
 
 /**
  * Infrastructure selection error
@@ -49,25 +49,24 @@ function getResourceRequirements(module: Module): ResourceRequirements {
 }
 
 /**
- * Check if a machine has capacity for the given requirements
+ * Is this machine big enough for the module at all?
+ *
+ * Deliberately NOT multi-tenant capacity accounting (celilo#773). It used to
+ * subtract an "already allocated" figure that was hard-coded to zero behind a
+ * TODO, so the subtraction never changed an answer and the check has always
+ * been exactly this comparison. Saying so is the honest version; a gate that
+ * cannot fail reads as protection that is not there (Rule 7.6).
+ *
+ * Real accounting needs a decision nobody has made — whether a module's draw is
+ * its manifest MINIMUM (`requires.system`) or its deployed size, which on a
+ * pool machine celilo does not own. Until then the occupancy filter, which IS
+ * now correct, is what keeps two modules off one box.
  */
-async function machineHasCapacity(
-  machine: Machine,
-  requirements: ResourceRequirements,
-): Promise<boolean> {
-  // Get already-allocated resources
-  const allocated = await getModuleResourcesOnMachine(machine.id);
-
-  // Calculate remaining capacity
-  const remainingCpu = machine.hardware.cpu_cores - allocated.cpu;
-  const remainingMemory = machine.hardware.memory_mb - allocated.memory;
-  const remainingDisk = machine.hardware.disk_gb - allocated.disk;
-
-  // Check if machine has enough remaining resources
+function machineHasCapacity(machine: Machine, requirements: ResourceRequirements): boolean {
   return (
-    remainingCpu >= requirements.cpu &&
-    remainingMemory >= requirements.memory &&
-    remainingDisk >= requirements.disk
+    machine.hardware.cpu_cores >= requirements.cpu &&
+    machine.hardware.memory_mb >= requirements.memory &&
+    machine.hardware.disk_gb >= requirements.disk
   );
 }
 
@@ -181,11 +180,12 @@ export async function selectInfrastructure(module: Module): Promise<Infrastructu
       continue;
     }
     // Skip machines already assigned to other modules
-    if (machine.assignedModuleIds.length > 0 && !machine.assignedModuleIds.includes(moduleId)) {
+    const occupants = getModulesOnMachine(machine.id);
+    if (occupants.length > 0 && !occupants.includes(moduleId)) {
       rejections.push({
         hostname: machine.hostname,
         ipAddress: machine.ipAddress,
-        reason: `already assigned to module(s): ${machine.assignedModuleIds.join(', ')}`,
+        reason: `already assigned to module(s): ${occupants.join(', ')}`,
       });
       continue;
     }
@@ -208,14 +208,13 @@ export async function selectInfrastructure(module: Module): Promise<Infrastructu
       });
       continue;
     }
-    if (await machineHasCapacity(machine, requirements)) {
+    if (machineHasCapacity(machine, requirements)) {
       availableMachines.push(machine);
     } else {
-      const allocated = await getModuleResourcesOnMachine(machine.id);
       const shortfalls: string[] = [];
-      const remainingCpu = machine.hardware.cpu_cores - allocated.cpu;
-      const remainingMemory = machine.hardware.memory_mb - allocated.memory;
-      const remainingDisk = machine.hardware.disk_gb - allocated.disk;
+      const remainingCpu = machine.hardware.cpu_cores;
+      const remainingMemory = machine.hardware.memory_mb;
+      const remainingDisk = machine.hardware.disk_gb;
 
       if (remainingCpu < requirements.cpu) {
         shortfalls.push(`CPU: ${remainingCpu} available, ${requirements.cpu} required`);

@@ -90,7 +90,17 @@ export interface Machine {
   hardware: MachineHardware;
   role: MachineRole;
   interfaces: NetworkInterface[];
-  assignedModuleIds: string[];
+  // No `assignedModuleIds` (celilo#773). Occupancy is DERIVED — call
+  // `getModulesOnMachine(machineId)` in machine-pool.ts. It used to be a stored
+  // array with an append-only writer and no removal path, which diverged in
+  // both directions on the live fleet: a removed module's id stranded forever
+  // so placement rejected an empty box citing a module that no longer existed,
+  // and a machine genuinely hosting `iptables` reported "None (available)" so a
+  // second module could be placed on top of it.
+  //
+  // It is gone from the TYPE rather than merely unused, so nothing can read it
+  // back: leaving the field is what would let a new call site compile clean
+  // against a value nobody maintains (Rule 3.9).
   /** Module ID this machine is earmarked for, or null/undefined */
   earmarkedModule?: string | null;
   /**

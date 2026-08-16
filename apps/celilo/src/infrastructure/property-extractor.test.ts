@@ -26,7 +26,6 @@ describe('extractMachineProperties', () => {
       zone: 'external',
       role: 'host',
       interfaces: [],
-      assignedModuleIds: [],
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -51,7 +50,6 @@ describe('extractMachineProperties', () => {
       zone: 'internal',
       role: 'host',
       interfaces: [],
-      assignedModuleIds: [],
       createdAt: new Date(),
       updatedAt: new Date(),
     };
