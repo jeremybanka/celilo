@@ -54,7 +54,13 @@ describe('celilo#699 — stdout is undecorated', () => {
     // an empty roster would pass every assertion below without testing them.
     const imported = celilo('module import ../../modules/celilo-mgmt');
     expect(imported.status, `module import failed:\n${imported.stderr}`).toBe(0);
-  });
+    // The spawn above is budgeted 60s, but bun's DEFAULT hook timeout is 5s, so
+    // the hook killed the import at 5001ms and the failure surfaced as
+    // `status: null` with an empty stderr — which reads as "module import is
+    // broken" rather than "this hook is not allowed to take as long as the work
+    // inside it". `module import` runs ansible-galaxy, measured at ~7s here; CI
+    // is under 5s, so the suite is green there and red on a slower machine.
+  }, 90_000);
 
   afterAll(async () => {
     await ctx.cleanup();
