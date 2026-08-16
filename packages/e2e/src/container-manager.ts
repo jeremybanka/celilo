@@ -593,6 +593,74 @@ function buildNetworkHandle(
       return Promise.resolve(dockerExec(projectName, composeDir, container, cmd, timeoutMs));
     },
 
+    async registerControlPlane(options = {}): Promise<void> {
+      const moduleDir =
+        options.moduleDir ?? join(celiloRoot ?? PACKAGE_ROOT, 'modules', 'celilo-mgmt');
+
+      await handle.publishModule(moduleDir);
+      // Tolerant: this box may already be in the pool depending on how the
+      // network came up, and "already there" satisfies the point of the step.
+      await handle.celilo('machine add 127.0.0.1 --zone secure-mgmt --earmark celilo-mgmt', {
+        check: false,
+      });
+      await handle.celilo('module import celilo-mgmt');
+      // Docker and terraform are already in the management image; installing
+      // them again costs minutes and proves nothing here.
+      await handle.celilo('module config set celilo-mgmt install_docker false');
+      await handle.celilo('module config set celilo-mgmt install_terraform false');
+      await handle.celilo(
+        'module config set celilo-mgmt db_path /root/.local/share/celilo/celilo.db',
+      );
+      // Give the box its fleet key BEFORE deploying, using the harness keypair.
+      //
+      // `ensureFleetKey` (modules/celilo-mgmt/scripts/discovery.ts) mints a new
+      // `celilo-fleet` key under the state dir when none exists, and the deploy
+      // then sets `ssh.public_key` to it. In a real fleet that is right. In the
+      // rig it is not survivable: every target container trusts the HARNESS key,
+      // baked into authorized_keys at boot, and a freshly minted key is trusted
+      // by nothing. celilo would hold a key no machine accepts, and the next
+      // `machine add` fails with "no matching private key was found in ~/.ssh/"
+      // — which reads as a missing fixture and is actually a rotated key.
+      //
+      // `ensureFleetKey` is idempotent and REUSES an existing key, so seeding it
+      // with the harness pair means the deploy runs its real code path and
+      // arrives at the key the fleet already trusts. This models an operator
+      // whose management box already has its fleet key, which is the ordinary
+      // case after the first deploy.
+      const stateSshDir = '/root/.local/share/celilo/.ssh';
+      dockerExec(
+        projectName,
+        composeDir,
+        'management',
+        `mkdir -p ${stateSshDir} && chmod 700 ${stateSshDir} && ` +
+          `cp /ssh-keys/id_ed25519 ${stateSshDir}/id_ed25519 && ` +
+          `cp /ssh-keys/id_ed25519.pub ${stateSshDir}/id_ed25519.pub && ` +
+          `chmod 600 ${stateSshDir}/id_ed25519`,
+      );
+
+      await handle.celilo('module deploy celilo-mgmt', 300_000);
+
+      // Deploying celilo-mgmt onto the management box REWRITES that box's own
+      // ~/.ssh. A `machine add` landing in that window fails with "Cannot find
+      // SSH private key", which reads as a missing fixture rather than as a
+      // race against the deploy that just ran. Wait for the key to be back and
+      // readable before handing control to the caller, so no suite has to know
+      // this happens.
+      await waitFor(
+        async () => {
+          const probe = dockerExec(
+            projectName,
+            composeDir,
+            'management',
+            'test -r /root/.ssh/id_ed25519 && echo ok',
+          );
+          return probe.stdout.trim() === 'ok';
+        },
+        60_000,
+        "the management box's SSH private key to be readable after celilo-mgmt deploy",
+      );
+    },
+
     async moduleHost(moduleId: string): Promise<ModuleHost> {
       const status = dockerExec(
         projectName,
