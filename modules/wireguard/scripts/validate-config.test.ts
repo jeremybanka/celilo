@@ -89,3 +89,68 @@ describe('validateWireguardConfig', () => {
     ).not.toThrow();
   });
 });
+
+/**
+ * The pool split (design D4).
+ *
+ * The capability's allocator and the operator's hand cannot see each other, so
+ * the client subnet is DIVIDED rather than negotiated — and this check is the
+ * only place a bad division is caught. D4 is explicit that it must exist before
+ * the first deploy rather than after: by the time a collision surfaces, a client
+ * is already holding a downloaded config for an address that belongs to someone
+ * else, and the symptom is a third party's tunnel breaking.
+ */
+describe('validateWireguardConfig — the client pool', () => {
+  const pooled: WireguardConfig = { ...base, client_pool: '10.255.255.128/25' };
+
+  test('accepts a pool inside the client subnet with peers outside it', () => {
+    expect(() =>
+      validateWireguardConfig({
+        ...pooled,
+        peers: [{ name: 'laptop', public_key: PEER_A, allowed_ips: '10.255.255.10/32' }],
+      }),
+    ).not.toThrow();
+  });
+
+  test('REFUSES a declared peer inside the pool, naming the peer and the pool', () => {
+    expect(() =>
+      validateWireguardConfig({
+        ...pooled,
+        peers: [{ name: 'laptop', public_key: PEER_A, allowed_ips: '10.255.255.130/32' }],
+      }),
+    ).toThrow(/peer 'laptop'.*inside client_pool 10\.255\.255\.128\/25/s);
+  });
+
+  // The boundary is where an octet comparison would get it wrong, so it is
+  // asserted on both sides rather than in the middle of the range.
+  test('is exact at the pool boundary', () => {
+    const at = (ip: string) => () =>
+      validateWireguardConfig({
+        ...pooled,
+        peers: [{ name: 'edge', public_key: PEER_A, allowed_ips: `${ip}/32` }],
+      });
+    expect(at('10.255.255.127')).not.toThrow();
+    expect(at('10.255.255.128')).toThrow(/inside client_pool/);
+  });
+
+  test('refuses a pool that is not inside the client subnet', () => {
+    expect(() => validateWireguardConfig({ ...pooled, client_pool: '10.99.99.0/25' })).toThrow(
+      /not inside the tunnel's client subnet/,
+    );
+  });
+
+  test('refuses a pool that is not a CIDR', () => {
+    expect(() => validateWireguardConfig({ ...pooled, client_pool: '10.255.255.128' })).toThrow(
+      /client_pool must be a CIDR/,
+    );
+  });
+
+  test('no pool is a supported state — nothing has to register clients', () => {
+    expect(() =>
+      validateWireguardConfig({
+        ...base,
+        peers: [{ name: 'laptop', public_key: PEER_A, allowed_ips: '10.255.255.130/32' }],
+      }),
+    ).not.toThrow();
+  });
+});

@@ -36,6 +36,8 @@ export type WireguardConfig = {
   post_down: unknown[];
   /** VPN peers as RECORDS — {name, public_key, allowed_ips, enabled} — not a rendered config blob, so peers can later be added by something other than an operator editing module config. Private keys are never listed here: the server's key lives only on the host, and each client holds its own. Leave UNSET on the first deploy of an existing tunnel and the running peers are imported into celilo. Set it to `[]` to declare that the tunnel should have no peers at all — on a tunnel celilo has not yet claimed and that is running peers, that is refused rather than obeyed, because celilo's own seeding wrote an empty list for installs of the previous version and it cannot be told from a decision. */
   peers?: unknown[];
+  /** CIDR the `control_plane_vpn` capability may allocate client addresses from — a STRICT SUBSET of the control-plane-vpn subnet, reserved away from the addresses declared by hand in `peers`. Splitting the range is what stops a self-service consumer and an operator from choosing the same address; the two allocators cannot see each other, so the range is divided rather than negotiated. `validate_config` refuses any declared peer that falls inside it, which is where a bad split is caught. Leave unset if nothing registers clients through the capability. */
+  client_pool?: string;
   /** Peers celilo itself holds — imported from a running tunnel when celilo first claims it, and later written by the self-service manager. Written by celilo, not the operator. Kept separate from `peers` so a machine can never rewrite a peer an operator declared. The rendered peer set is `peers` ∪ `registered_peers`; anything on the box in neither is drift. */
   registered_peers?: unknown[];
 };

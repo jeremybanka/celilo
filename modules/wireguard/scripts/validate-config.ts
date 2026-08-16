@@ -5,7 +5,7 @@
  * is applied to the host that the operator reaches the fleet through.
  */
 
-import { defineHook, execRunner, probe } from '@celilo/capabilities';
+import { defineHook, execRunner, isInSubnet, probe } from '@celilo/capabilities';
 import type { HookLogger, Runner } from '@celilo/capabilities';
 import type { WireguardConfig } from '../celilo/types';
 import { type WireguardPeer, deriveServerAddress } from './wireguard-config';
@@ -44,6 +44,28 @@ export function validateWireguardConfig(config: WireguardConfig): void {
   // Fails here rather than at render time on the firewall.
   deriveServerAddress(config.client_subnet);
 
+  // THE POOL SPLIT, checked before anything is applied (design D4).
+  //
+  // `client_pool` is the range the `control_plane_vpn` capability allocates
+  // from. The two allocators — a consuming module's, and the operator's hand —
+  // cannot see each other, so the range is divided rather than negotiated, and
+  // this is the only place a bad division is caught. It has to refuse at
+  // validate time: by the time a collision shows up, a client is holding a
+  // config for an address that belongs to someone else, and the symptom is
+  // someone else's tunnel breaking.
+  if (config.client_pool) {
+    if (!CIDR.test(config.client_pool)) {
+      throw new Error(
+        `client_pool must be a CIDR, e.g. 10.255.255.128/25 (got ${JSON.stringify(config.client_pool)})`,
+      );
+    }
+    if (config.client_subnet && !isInSubnet(config.client_pool, config.client_subnet)) {
+      throw new Error(
+        `client_pool ${config.client_pool} is not inside the tunnel's client subnet ${config.client_subnet}. The pool is a carve-out of the subnet the tunnel serves; an address outside it is not reachable over the tunnel at all.`,
+      );
+    }
+  }
+
   const seen = new Set<string>();
   for (const peer of (config.peers ?? []) as WireguardPeer[]) {
     if (!peer.name) throw new Error('every peer needs a name');
@@ -57,6 +79,12 @@ export function validateWireguardConfig(config: WireguardConfig): void {
       );
     }
     if (!peer.allowed_ips) throw new Error(`peer '${peer.name}' has no allowed_ips`);
+    // A declared peer inside the pool is the bad split, named concretely.
+    if (config.client_pool && isInSubnet(peer.allowed_ips, config.client_pool)) {
+      throw new Error(
+        `peer '${peer.name}' has allowed_ips ${peer.allowed_ips}, which is inside client_pool ${config.client_pool}. That range is reserved for clients registered through the control_plane_vpn capability, which allocates from it without seeing this file — so the two would eventually pick the same address. Move this peer outside the pool, or narrow the pool.`,
+      );
+    }
     if (seen.has(peer.public_key)) {
       throw new Error(`peer '${peer.name}' reuses a public_key already assigned to another peer`);
     }

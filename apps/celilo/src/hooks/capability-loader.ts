@@ -109,6 +109,10 @@ export const CAPABILITY_MODULE_MAP: Record<string, { script: string; legacyFacto
       script: 'scripts/publish-functions.ts',
       legacyFactoryName: 'default',
     },
+    control_plane_vpn: {
+      script: 'scripts/control-plane-vpn-functions.ts',
+      legacyFactoryName: 'default',
+    },
   };
 
 /**
