@@ -69,6 +69,14 @@ const META: Record<string, CapabilityMeta> = {
       'Enrol a client on the control-plane VPN by public key — which grants it administrative reach into every managed zone.',
     providers: ['wireguard'],
   },
+  private_web: {
+    // Names the boundary, because that is the whole reason to pick this over
+    // public_web: it serves the fleet and nothing else, and its certificate
+    // comes from an internal CA rather than ACME.
+    summary:
+      'Front an HTTP service to the FLEET ONLY — internal DNS, an internally-issued certificate, and no public ingress.',
+    providers: ['caddy-internal'],
+  },
   cross_module_read: {
     summary: "Framework privilege: read other modules' state during backup/restore (allow-listed).",
     providers: [],

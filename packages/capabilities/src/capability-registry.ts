@@ -20,6 +20,7 @@ import type { ExternalWebCapability } from './external-web';
 import type { FirewallCapability } from './firewall';
 import type { IdpCapability } from './idp';
 import type { NotificationCapability } from './notification';
+import type { PrivateWebCapability } from './private-web';
 import type { PublicWebCapability } from './public-web';
 import type { RegistryPublishCapability } from './registry-publish';
 import type { SourceForgeCapability } from './source-forge';
@@ -42,6 +43,7 @@ export interface CapabilityRegistry {
   external_web: ExternalWebCapability;
   notification: NotificationCapability;
   control_plane_vpn: ControlPlaneVpnCapability;
+  private_web: PrivateWebCapability;
   /**
    * Framework-granted privilege, not a module-provided capability. Carries
    * an empty marker shape — the live cross-module data is delivered via
@@ -101,6 +103,7 @@ export const KNOWN_CAPABILITY_NAMES = [
   'external_web',
   'notification',
   'control_plane_vpn',
+  'private_web',
   'cross_module_read',
 ] as const satisfies readonly (keyof CapabilityRegistry)[];
 
