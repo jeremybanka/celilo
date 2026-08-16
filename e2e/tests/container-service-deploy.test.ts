@@ -172,6 +172,36 @@ describe('deploying through a container service', () => {
     );
     expect(ssh.stdout.trim()).toBeTruthy();
 
-    progress.done('module deployed onto a container the simulator provisioned');
-  }, 900_000);
+    // 4. TEARDOWN. `terraform destroy` and the provisioner's `destroyGuest` have
+    //    no coverage anywhere else: on the machine pool `module remove` tears
+    //    down no infrastructure, because the deploy never created any. Here the
+    //    container must actually stop existing.
+    //
+    //    Asked of the SIMULATOR rather than the host, because the simulator is
+    //    the thing holding the Docker socket — and it is also the honest place
+    //    to ask, since it is what created the container in the first place.
+    progress('reading the provisioned vmid', 'vmid known');
+    const placement = await net.celilo(`module status ${MODULE}`, 60_000);
+    const vmid = /vmid (\d+)/.exec(placement.stdout)?.[1];
+    expect(vmid).toBeTruthy();
+
+    const before = await net.exec(
+      'proxmox-sim',
+      `docker ps -a --filter name=celilo-e2e-lxc-${vmid} --format {{.Names}}`,
+    );
+    // Pre-assert, so "it is gone afterwards" cannot pass vacuously.
+    expect(before.stdout).toContain(`celilo-e2e-lxc-${vmid}`);
+
+    progress('removing the module', 'module removed');
+    await net.celilo(`module remove ${MODULE} --force`, 300_000);
+
+    progress('checking the container is gone', 'container destroyed');
+    const after = await net.exec(
+      'proxmox-sim',
+      `docker ps -a --filter name=celilo-e2e-lxc-${vmid} --format {{.Names}}`,
+    );
+    expect(after.stdout).not.toContain(`celilo-e2e-lxc-${vmid}`);
+
+    progress.done('container provisioned, deployed onto, and destroyed');
+  }, 1_200_000);
 });
