@@ -1,12 +1,15 @@
 # Release pipeline — runs on the builder (Docker VM). Phase 2 of
 # apps/celilo/designs/FORGEJO_CI_PUBLISH.md.
 #
-# Two-phase changesets flow:
-#   1. No pending "Version Packages" PR → changesets action creates/updates it
-#      (bumps CHANGELOG + package.json).
-#   2. When the "Version Packages" PR merges → changesets action publishes to npm
-#      and the celilo module registry, then this workflow builds the .deb and
-#      calls apt_publish, then cuts a Forgejo release.
+# Two-phase changesets flow, and BOTH PHASES ARE DISPATCHED BY HAND (see the
+# `on:` block — there is no push trigger):
+#   1. dispatch → changesets action creates/updates the "Version Packages" PR
+#      (bumps CHANGELOG + package.json). Merge that PR.
+#   2. dispatch AGAIN → publishes to npm and the celilo module registry, then
+#      builds the .deb, calls apt_publish, and cuts a Forgejo release.
+#
+# Merging the Version Packages PR does NOT publish on its own. It used to, via
+# the push trigger; that is gone, so step 2 is a thing a person does.
 #
 # Every build step runs in a fresh Docker container (hermetic). Secrets are
 # org-level and never touch the light runner.
@@ -21,27 +24,43 @@
 # whose path filter DOES match the package.json bumps — run on their own merits
 # and the PR merges without hand-holding. Seen on release run 949 / PR #369.
 #
-# TRIGGER: manual (workflow_dispatch) only, for now. The push-to-main trigger is
-# intentionally disabled: bring-up published @celilo/cli 0.5.0 (and the alphas)
-# MANUALLY, bypassing changesets, so an auto-run would see no changesets and
-# attempt a publish out of sync with the manual state. Re-enable the push
-# trigger once the changesets flow is reconciled with the manual releases
-# (reconcile changesets with manual alpha publishing, celilo#215).
 name: release
 
 on:
-  workflow_dispatch:
-  # Re-enabled 2026-08-14. While this was commented out the release only ran when
-  # somebody remembered to dispatch it, and nobody did: 21 changesets accumulated
-  # unreleased, so merged work sat in `main` looking shipped and never reached
-  # npm, the module registry, or the fleet.
+  # MANUAL ONLY (2026-08-16, operator's call). Every merge to `main` used to
+  # start a full release run — the heaviest workflow in the repo, on the single
+  # `docker` builder — and it regenerated the Version Packages PR under any
+  # branch being worked on, so an in-flight change had its base moving
+  # constantly.
   #
-  # It also broke the two-phase flow in a way that reads as the pipeline being
-  # finished. Phase 1 opens the Version Packages PR; phase 2 is supposed to fire
-  # when that PR MERGES — which is a push to main, and so raised nothing. The
-  # release therefore stopped halfway with a merged version bump and no publish.
-  push:
-    branches: [main]
+  # ⚠️ READ THIS BEFORE RE-ENABLING `push:`, AND BEFORE ASSUMING A MERGE SHIPS.
+  #
+  # The push trigger was itself added on 2026-08-14 to fix a real failure, and
+  # that failure is still possible — the automation was what made it unlikely,
+  # not impossible. While the release ran only on dispatch, nobody dispatched:
+  # 21 changesets accumulated unreleased, so merged work sat in `main` looking
+  # shipped while never reaching npm, the module registry, or the fleet.
+  #
+  # So RELEASING IS NOW TWO DISPATCHES, and the second one is the one that gets
+  # forgotten:
+  #
+  #   1. dispatch  -> opens/updates the "Version Packages" PR (phase 1)
+  #   2. merge that PR
+  #   3. dispatch AGAIN -> publishes (phase 2)
+  #
+  # Step 3 used to happen by itself, because merging the version PR is a push to
+  # `main`. It no longer does. A merged version bump with no publish is the
+  # halfway state that reads as a finished pipeline: `main` says 1.4.0, the
+  # registry says 1.3.0, and nothing is red.
+  #
+  # What makes this safe enough to choose deliberately is `scripts/release-state.ts`
+  # (the Detect-release-state step below). It asks whether every published
+  # surface matches `main` and publishes whatever is stranded, INDEPENDENTLY of
+  # whether changesets are pending — so a dispatch is no longer a race you have
+  # to win inside a gap between merges, and a late dispatch still ships
+  # everything that accumulated. Weaken that step and manual dispatch stops
+  # being a safe default.
+  workflow_dispatch:
 
 jobs:
   release:
