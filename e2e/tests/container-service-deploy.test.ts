@@ -172,6 +172,18 @@ describe('deploying through a container service', () => {
     );
     expect(ssh.stdout.trim()).toBeTruthy();
 
+    // 3b. …and the same host is reachable WITHOUT the test knowing how it came
+    //     to exist. `exec('<name>', …)` would fail here: there is no compose
+    //     service for a host celilo provisioned. This is what lets a suite run
+    //     either way, which is the prerequisite for celilo#815's conversions.
+    progress('reaching the host without knowing its provenance', 'host resolved');
+    const host = await net.moduleHost(MODULE);
+    expect(host.reach).toBe('plain');
+    expect(host.vmid).toBeGreaterThan(0);
+
+    const viaHelper = await net.execOnModuleHost(MODULE, 'hostname');
+    expect(viaHelper.stdout.trim()).toBe(ssh.stdout.trim());
+
     // 4. TEARDOWN. `terraform destroy` and the provisioner's `destroyGuest` have
     //    no coverage anywhere else: on the machine pool `module remove` tears
     //    down no infrastructure, because the deploy never created any. Here the

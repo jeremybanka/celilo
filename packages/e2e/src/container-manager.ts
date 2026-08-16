@@ -12,6 +12,7 @@ import {
   getAllMachines,
 } from './docker-compose-generator';
 import { explainBuildFailure } from './doctor';
+import { type ModuleHost, parseModuleHost } from './module-host';
 import { ensureSharedInfra } from './shared-infra';
 import { SIMULATOR_IPS } from './simulator-ips';
 import { startSocksProxy } from './socks-proxy';
@@ -369,6 +370,29 @@ function assertCliVersion(projectName: string, composeDir: string): void {
   if (problem) throw new Error(problem);
 }
 
+/**
+ * Exec into a container that is NOT part of the compose project.
+ *
+ * A guest the Proxmox simulator provisioned is a real container, but compose
+ * knows nothing about it, so `docker compose exec` cannot see it. Same wrapping
+ * as `dockerExec` so both behave identically from a test's point of view.
+ */
+function plainDockerExec(container: string, cmd: string, timeoutMs = 60_000): ExecResult {
+  try {
+    const stdout = run(`docker exec ${container} bash -c ${JSON.stringify(cmd)}`, {
+      timeout: timeoutMs,
+    });
+    return { stdout, stderr: '', exitCode: 0 };
+  } catch (err: unknown) {
+    const e = err as { stdout?: string; stderr?: string; status?: number };
+    return {
+      stdout: e.stdout ?? '',
+      stderr: e.stderr ?? String(err),
+      exitCode: e.status ?? 1,
+    };
+  }
+}
+
 function dockerExecAsync(
   projectName: string,
   composeDir: string,
@@ -567,6 +591,29 @@ function buildNetworkHandle(
 
     exec(container: string, cmd: string, timeoutMs = 60_000): Promise<ExecResult> {
       return Promise.resolve(dockerExec(projectName, composeDir, container, cmd, timeoutMs));
+    },
+
+    async moduleHost(moduleId: string): Promise<ModuleHost> {
+      const status = dockerExec(
+        projectName,
+        composeDir,
+        'management',
+        `celilo module status ${moduleId}`,
+      );
+      const host = parseModuleHost(status.stdout);
+      if (!host) {
+        throw new Error(
+          `Could not find where '${moduleId}' is deployed. Is it deployed yet? \`module status\` reported no placement:\n${status.stdout.slice(0, 400)}`,
+        );
+      }
+      return host;
+    },
+
+    async execOnModuleHost(moduleId, cmd, timeoutMs = 60_000): Promise<ExecResult> {
+      const host = await this.moduleHost(moduleId);
+      return host.reach === 'plain'
+        ? plainDockerExec(host.container, cmd, timeoutMs)
+        : dockerExec(projectName, composeDir, host.container, cmd, timeoutMs);
     },
 
     async respondWith(values): Promise<void> {
