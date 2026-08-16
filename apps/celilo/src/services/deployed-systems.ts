@@ -99,6 +99,37 @@ export function getProvisionedSystems(db: DbClient): ProvisionedSystem[] {
     .sort((a, b) => (a.vmid ?? 0) - (b.vmid ?? 0));
 }
 
+/** One deployed system, with the module on it — the whole fleet, both infra types. */
+export interface ModulePlacementRow {
+  moduleId: string;
+  hostname: string;
+  infraType: 'machine' | 'container_service';
+  vmid: number | null;
+}
+
+/**
+ * Every module deployment across the fleet, machine-pool and container alike.
+ *
+ * The complement to `getModuleSystems` (one module) and `getProvisionedSystems`
+ * (containers only). Added for the doctor's host-liveness check (celilo#728),
+ * which has to ask about EVERY host something is running on — the defect there
+ * was precisely that no fleet-wide view of "what runs where" was being
+ * consulted.
+ */
+export function listAllModuleSystems(db: DbClient): ModulePlacementRow[] {
+  return db
+    .select()
+    .from(moduleSystems)
+    .all()
+    .map((r) => ({
+      moduleId: r.moduleId,
+      hostname: r.hostname,
+      infraType: r.infraType,
+      vmid: r.vmid ?? null,
+    }))
+    .sort((a, b) => a.moduleId.localeCompare(b.moduleId));
+}
+
 /**
  * All container_service systems (Proxmox LXCs, droplets, …) whose zone is in
  * `zones`, across every module — the LXC complement to machine-pool's
