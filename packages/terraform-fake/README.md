@@ -119,9 +119,26 @@ before doing anything, with an error naming neither.
 Supported: the `proxmox_lxc` lifecycle (create, read, update, delete, start,
 stop), cluster resources, nodes, storage, tasks, access and pools.
 
-Not yet: `proxmox_vm_qemu`. Its config parser has its own type map and, in all
-likelihood, its own `cpulimit`-shaped surprise; it should be extracted from the
-provider source the same way rather than guessed.
+`proxmox_vm_qemu` is supported for clone-from-template, which is the only way
+a VM gets created in practice: create and destroy are clean, and a re-apply has
+two known residual diffs (`disk.format` and a synthesized `startup_shutdown`
+block) that are provider-schema artifacts rather than read-back errors.
+
+It did have its own type map and its own `cpulimit`-shaped surprise, exactly as
+predicted: **`agent` reads as a STRING** even though its value is `1`, because
+Proxmox packs options into it. Coercing it panics in
+`config__qemu__guestagent.go` the same way not coercing `cores` panics in
+`config__qemu__cpu.go`.
+
+Two more VM-only behaviours worth knowing if you build this yourself:
+
+- **A VM's address is discovered through the guest agent**
+  (`/agent/network-get-interfaces`), not from `net0`. The provider polls it
+  after start and blocks until it answers.
+- **Proxmox reads disks back differently than they are written.** `local-lvm:20`
+  on the way in is an allocation request; on the way out it is
+  `local-lvm:vm-9200-disk-0,size=20G`. Echo the request form and the provider
+  reads a 20GB disk as `0T` and proposes a change on every plan.
 
 Verified against `telmate/proxmox@3.0.2-rc07` and Terraform 1.7.1. Newer provider
 versions may assert different types — re-extract rather than assume.

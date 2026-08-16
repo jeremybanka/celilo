@@ -54,3 +54,132 @@ export function typeLxcConfig(config: Record<string, string>): Record<string, st
   }
   return typed;
 }
+
+/**
+ * QEMU config keys the provider reads as NUMBERS.
+ *
+ * A separate map from the LXC one, and it has to be: `config__qemu__cpu.go`
+ * parses CPU settings with its own assertions, so re-typing a VM's config
+ * through `NUMERIC_LXC_CONFIG_KEYS` leaves `sockets`, `numa`, `agent`,
+ * `balloon`, `kvm` and `tablet` as strings and panics the plugin:
+ *
+ *     panic: interface conversion: interface {} is string, not float64
+ *       proxmox/config__qemu__cpu.go:644
+ *
+ * Extracted from the config body the provider actually PUTs for a
+ * `proxmox_vm_qemu` (group 6 spike), not from the docs. Everything absent here
+ * stays a string on purpose — `cpu` is a CPU TYPE ("host"), `bios`, `scsihw`,
+ * `ipconfig0`, `net0`, `scsi0` and `ide2` are packed strings the provider
+ * parses itself, and `delete` is a comma-separated key list.
+ */
+export const NUMERIC_QEMU_CONFIG_KEYS = new Set([
+  // `agent` is deliberately ABSENT, and it is QEMU's `cpulimit`: the value looks
+  // like a number (`1`) but Proxmox packs options into it
+  // (`1,fstrim_cloned_disks=1`), so `config__qemu__guestagent.go` reads a
+  // string. Coercing it panics the other way —
+  //   panic: interface conversion: interface {} is float64, not string
+  // which is the same trap the LXC map documents, one struct over.
+  'balloon',
+  'ciupgrade',
+  'cores',
+  'cpuunits',
+  'freeze',
+  'kvm',
+  'memory',
+  'numa',
+  'onboot',
+  'protection',
+  'shares',
+  'sockets',
+  'tablet',
+  'template',
+  'vcpus',
+]);
+
+/**
+ * Re-type a QEMU config read-back, the same way `typeLxcConfig` does for LXC and
+ * for the same reason: the provider type-asserts without the comma-ok form, so a
+ * verbatim echo of the form-encoded body takes the plugin down rather than
+ * producing an error.
+ */
+export function typeQemuConfig(config: Record<string, string>): Record<string, string | number> {
+  const typed: Record<string, string | number> = {};
+  for (const [key, value] of Object.entries(config)) {
+    typed[key] =
+      NUMERIC_QEMU_CONFIG_KEYS.has(key) && value !== '' && !Number.isNaN(Number(value))
+        ? Number(value)
+        : value;
+  }
+  return typed;
+}
+
+/** QEMU disk slots the provider tracks as ordered blocks. */
+const QEMU_DISK_SLOT = /^(scsi|virtio|sata|ide)\d+$/;
+
+/**
+ * Turn a QEMU config as WRITTEN into the shape Proxmox reads BACK.
+ *
+ * Proxmox is asymmetric here and the difference is not cosmetic. A create sends
+ * an allocation REQUEST — `local-lvm:20` meaning "give me 20GB" — while a read
+ * returns a volume REFERENCE with an explicit size: `local-lvm:vm-9200-disk-0,size=20G`.
+ * Echo the request form back and the provider parses a 20GB disk as `0T`,
+ * proposes a change on every plan, and a redeploy churns forever. Same for
+ * `net0`: written as `virtio,bridge=vmbr0`, read back as
+ * `virtio=<MAC>,bridge=vmbr0`, and without the MAC the provider sees `model` as
+ * absent and diffs on it.
+ *
+ * The provider also tracks disks as an ORDERED LIST diffed BY POSITION, which is
+ * why `modules/vm-smoke/terraform/main.tf.tpl` declares ide2 before scsi0 — so
+ * the read-back must preserve slot identity rather than invent an order.
+ */
+export function qemuReadBackConfig(
+  config: Record<string, string>,
+  vmid: number,
+): Record<string, string> {
+  const readBack: Record<string, string> = {};
+  let dataDiskIndex = 0;
+
+  for (const [key, value] of Object.entries(config)) {
+    if (!QEMU_DISK_SLOT.test(key) || !value.includes(':')) {
+      readBack[key] = value;
+      continue;
+    }
+
+    const [storage, spec, ...rest] = value.split(',');
+    const [storageName, allocation] = (storage ?? '').split(':');
+    // `format=` is dropped: Proxmox omits it on read-back when it matches the
+    // storage default, and reporting it makes the provider diff `raw -> null`
+    // on every plan against a config that never declared it.
+    const options = [spec, ...rest].filter(
+      (o): o is string => Boolean(o) && !o.startsWith('size=') && !o.startsWith('format='),
+    );
+
+    if (allocation === 'cloudinit') {
+      readBack[key] = [`${storageName}:vm-${vmid}-cloudinit`, 'media=cdrom', ...options].join(',');
+      continue;
+    }
+
+    // A bare number is a size in GB; anything else is already a volume name.
+    if (allocation && /^\d+$/.test(allocation)) {
+      const volume = `${storageName}:vm-${vmid}-disk-${dataDiskIndex}`;
+      dataDiskIndex += 1;
+      readBack[key] = [volume, `size=${allocation}G`, ...options].join(',');
+      continue;
+    }
+
+    readBack[key] = value;
+  }
+
+  // A NIC reads back with its MAC attached to the model.
+  const net0 = readBack.net0;
+  if (typeof net0 === 'string' && net0 && !net0.includes('=')) {
+    readBack.net0 = `${net0}=AA:BB:CC:00:00:01`;
+  } else if (typeof net0 === 'string' && net0) {
+    const [model, ...rest] = net0.split(',');
+    if (model && !model.includes('=')) {
+      readBack.net0 = [`${model}=AA:BB:CC:00:00:01`, ...rest].join(',');
+    }
+  }
+
+  return readBack;
+}
