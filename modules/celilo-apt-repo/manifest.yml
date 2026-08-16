@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: celilo-apt-repo
 name: Celilo apt Repository
-version: 1.0.0
+version: 1.0.1
 description: |
   Debian apt repository serving the celilo package at apt.celilo.computer.
   Runs reprepro + a small Bun HTTP server exposing the apt_publish capability
