@@ -33,6 +33,7 @@
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
+import { log } from '../cli/prompts';
 import { getDb } from '../db/client';
 import { type ModuleOperation, type ModuleOperationKind, moduleOperations } from '../db/schema';
 
@@ -55,21 +56,59 @@ export function startOperation(moduleId: string, operation: ModuleOperationKind)
   return id;
 }
 
+/**
+ * Write an operation's outcome without ever being able to break the flow that
+ * is reporting it (celilo#737).
+ *
+ * Recording an outcome is BOOKKEEPING; the caller's error is the information.
+ * On celilo-mgr a `SQLITE_BUSY` inside `failOperation` propagated out of the
+ * catch block that called it and REPLACED the deploy's own error, so the
+ * operator was shown a database-locking problem and never learned what the
+ * deploy actually did wrong. That error was destroyed and is unrecoverable —
+ * the whole cost of the bug. It also skipped the `emitDeployFailed` that
+ * follows the call, so the event bus never learned the deploy had failed at
+ * all, and the module was left `INSTALLED` while in fact verified.
+ *
+ * `getDb()` is inside the try on purpose: opening the database is one of the
+ * things that can throw here.
+ *
+ * ⚠️ `startOperation` deliberately does NOT get this treatment. Its row IS the
+ * in-flight lock `checkInFlight` reads to refuse a backup during a deploy, so a
+ * silently-missing row would let the two run together against the same module.
+ * Failing before any work happens is honest; failing after it is what #737 is
+ * about.
+ */
+function recordOutcome(outcome: 'completed' | 'failed', operationId: string, write: () => void) {
+  try {
+    write();
+  } catch (persistError) {
+    // Rule 6.2: never a bare catch. Secondary to whatever the caller is already
+    // reporting, so it is a warning rather than the headline — the caller's own
+    // error is what the operator needs to read.
+    const reason = persistError instanceof Error ? persistError.message : String(persistError);
+    log.warn(`Could not record operation ${operationId} as ${outcome}: ${reason}`);
+  }
+}
+
 export function completeOperation(operationId: string): void {
-  const db = getDb();
-  db.update(moduleOperations)
-    .set({ status: 'completed', completedAt: new Date() })
-    .where(eq(moduleOperations.id, operationId))
-    .run();
+  recordOutcome('completed', operationId, () => {
+    getDb()
+      .update(moduleOperations)
+      .set({ status: 'completed', completedAt: new Date() })
+      .where(eq(moduleOperations.id, operationId))
+      .run();
+  });
 }
 
 export function failOperation(operationId: string, error: unknown): void {
-  const db = getDb();
   const message = error instanceof Error ? error.message : String(error);
-  db.update(moduleOperations)
-    .set({ status: 'failed', completedAt: new Date(), errorMessage: message })
-    .where(eq(moduleOperations.id, operationId))
-    .run();
+  recordOutcome('failed', operationId, () => {
+    getDb()
+      .update(moduleOperations)
+      .set({ status: 'failed', completedAt: new Date(), errorMessage: message })
+      .where(eq(moduleOperations.id, operationId))
+      .run();
+  });
 }
 
 /**
