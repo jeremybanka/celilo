@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: homebridge
 name: Homebridge
-version: 1.0.0
+version: 1.0.1
 description: HomeKit bridge for smart home devices (VeSync, Leviton, Lutron, TP-Link, Tuya)
 
 requires:

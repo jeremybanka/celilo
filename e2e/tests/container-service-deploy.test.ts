@@ -128,6 +128,50 @@ describe('deploying through a container service', () => {
     progress('deploying through the container service', 'deployed onto a provisioned container');
     await net.celilo(`module deploy ${MODULE}`, 300_000);
 
+    // --- what the machine-pool path structurally cannot assert ---------------
+    //
+    // Everything below is only true if a container was ALLOCATED and PROVISIONED.
+    // On the machine pool these values are the ones the deploy reports as "not
+    // applicable", so no existing suite can check any of them.
+
+    // 1. The deployed-system record. `module status` reads placement LIVE from
+    //    Proxmox, so this asserts the full round trip: celilo asks the
+    //    simulator where the guest lives and is told the truth.
+    progress('checking the deployed-system record', 'placement recorded');
+    const status = await net.celilo(`module status ${MODULE}`, 60_000);
+    expect(status.stdout).toContain('INSTALLED');
+    expect(status.stdout).toMatch(/vmid \d+/);
+    expect(status.stdout).toContain(`zone ${ZONE}`);
+
+    // 2. `target_ip` reached the generated Ansible inventory. This is the value
+    //    IPAM allocated before Terraform ran, carried through the
+    //    infrastructure-variable resolver into host_vars — the chain that
+    //    `IPAM allocation not found` reports the loss of.
+    progress('checking target_ip reached host_vars', 'inventory carries the address');
+    // NO `$(...)` here on purpose: dockerExec wraps the command for an outer
+    // host shell, which would evaluate the substitution before it ever reached
+    // the container — the documented foot-gun, and it returned an empty string
+    // rather than an error, which read as "target_ip is missing".
+    const hostVars = await net.exec(
+      'management',
+      `grep -rh "^target_ip:" /root/.local/share/celilo/modules/${MODULE}/generated`,
+    );
+    const targetIp = hostVars.stdout.replace('target_ip:', '').trim();
+    expect(targetIp).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
+    // Inside the zone it was placed in, not merely any address.
+    expect(targetIp.startsWith(subnet.split('.').slice(0, 3).join('.'))).toBe(true);
+
+    // 3. Ansible genuinely reached the host. The deploy succeeding already
+    //    implies it, but only by inference; SSHing to the same address from the
+    //    same box Ansible used proves the provisioned container is a real,
+    //    reachable machine rather than a bookkeeping entry.
+    progress('checking the provisioned host is reachable', 'host answers over SSH');
+    const ssh = await net.exec(
+      'management',
+      `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=10 root@${targetIp} 'hostname'`,
+    );
+    expect(ssh.stdout.trim()).toBeTruthy();
+
     progress.done('module deployed onto a container the simulator provisioned');
   }, 900_000);
 });
