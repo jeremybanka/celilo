@@ -323,6 +323,56 @@ describe('wireguard admin VPN', () => {
     expect(link.stdout).toContain('UP');
   }, 60_000);
 
+  /**
+   * celilo#765 — REVOKING THE LAST PEER.
+   *
+   * The one case that was impossible before, and the one most likely to regress.
+   * The module branched on `peers.length > 0` and, seeing an empty list, appended
+   * the running config's `[Peer]` blocks back onto the render. So deleting the
+   * second-to-last peer worked and deleting the LAST one silently did nothing —
+   * the operator saw a clean deploy and the revoked client kept its tunnel.
+   *
+   * Asserted on the LIVE interface (`wg show wg0 peers`), not on the rendered
+   * file: a peer removed from the config but still loaded in the kernel is still
+   * connected, and that is the whole defect.
+   *
+   * Deliberately last before the uninstall — it disconnects the client the
+   * earlier tests dial in with, so nothing after it can use the tunnel.
+   */
+  test('revoking the LAST peer removes it from the running interface', async () => {
+    const before = (await net.exec('fw-main', 'wg show wg0 peers')).stdout;
+    expect(before).toContain(clientPublicKey);
+
+    // celilo CLAIMED the tunnel on the first deploy, and that claim is what
+    // makes the revocation below unambiguous. Asserted rather than assumed: if
+    // the key is missing, the deploy would refuse instead of revoking, and the
+    // failure would point at the revocation rather than at the missing claim.
+    const claim = await net.celilo('module config get wireguard registered_peers');
+    expect(claim.stdout).toContain('registered_peers');
+
+    progress('revoking the only peer', 'peer revoked');
+    await net.celilo(`module config set wireguard peers '[]'`);
+    await net.celilo('module run-hook wireguard on_install', 240_000);
+
+    const after = (await net.exec('fw-main', 'wg show wg0 peers')).stdout.trim();
+    expect(after).not.toContain(clientPublicKey);
+    expect(after).toBe('');
+
+    // The interface itself survives the revocation — it is still the operator's
+    // recovery path, and `wg syncconf` must not have torn it down.
+    expect((await net.exec('fw-main', 'ip -o link show wg0')).stdout).toContain('UP');
+
+    // And the revocation is real: the client can no longer reach the dmz host it
+    // was reaching two tests ago. `|| true` on the ping so a non-zero exit is the
+    // assertion rather than a thrown command.
+    const ping = await net.exec(
+      'observer-public',
+      `ping -c 2 -W 5 -I wg0 ${CADDY_IP} >/dev/null 2>&1 && echo REACHED || echo BLOCKED`,
+      60_000,
+    );
+    expect(ping.stdout).toContain('BLOCKED');
+  }, 300_000);
+
   // 7.4 — withdrawal removes the reach, and the converge stops emitting it.
   test('uninstalling withdraws the reach and restores the no-op baseline', async () => {
     progress('removing wireguard', 'reach withdrawn');

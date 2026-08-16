@@ -8,7 +8,11 @@
  *   1. CHECK that the active firewall provider can grant zone-wide reach —
  *      before touching anything. A provider that cannot (a consumer router with
  *      no ruleset to render) fails here, loudly, naming itself and the subnet.
- *   2. APPLY the tunnel, adopting existing keys and peers in place.
+ *   2. APPLY the tunnel, adopting the existing key in place and IMPORTING the
+ *      running peers on the first deploy. After that import the render is
+ *      closed-world: celilo's record is the peer set, and an unaccounted-for
+ *      `[Peer]` on the box is reported and removed rather than carried forward
+ *      (celilo#765).
  *   3. EXPOSE the listen port and REGISTER the client subnet as a trusted
  *      source, so the reach is in the registry and every converge re-emits it.
  *
@@ -25,6 +29,7 @@
  * declaration predates the hook rather than racing inside it (celilo#759).
  */
 
+import { execFileSync } from 'node:child_process';
 import {
   type HookLogger,
   type Runner,
@@ -47,8 +52,41 @@ import {
   buildApplyTunnelCommand,
   buildEnsureKeyCommand,
   buildEnsureToolsCommand,
+  buildReadPeersCommand,
+  parseDeclaredPeers,
+  parsePeerBlocks,
+  planPeers,
   renderTunnelBody,
 } from './wireguard-config';
+
+/**
+ * Persist celilo's own peer record, in `registered_peers` — kept separate from
+ * the operator's `peers` so a machine can never rewrite what an operator typed.
+ *
+ * escape-hatch: reaches celilo itself, and no capability models "persist my own
+ * module config". Same route `iptables` takes for `interface_baseline`
+ * (`modules/iptables/scripts/firewall-functions.ts`).
+ *
+ * It THROWS, and that is deliberate. Persisting the import is not bookkeeping
+ * about work already done — it IS what ends adoption. A warn-and-continue here
+ * would leave the box as the source of truth indefinitely while every deploy
+ * reported success, which is the exact shape of the defect this replaces. The
+ * same mistake made `interface_baseline` inert for a whole implementation.
+ */
+function realPersistRegisteredPeers(peers: WireguardPeer[]): void {
+  // The key is a literal, not a constant, on purpose: the gate that checks a
+  // module only writes keys its manifest declares
+  // (`test-integration/module/module-writes-declared-config-keys.test.ts`) reads
+  // this argv shape out of the source, and cannot follow an indirection.
+  execFileSync('celilo', [
+    'module',
+    'config',
+    'set',
+    'wireguard',
+    'registered_peers',
+    JSON.stringify(peers),
+  ]);
+}
 
 /** Generous: the firewall may be under load and wg-quick can take a moment. */
 const SSH_TIMEOUT_MS = 30_000;
@@ -78,10 +116,20 @@ export interface WireguardInstallDeps {
    * no internal DNS still wants the public name.
    */
   dnsInternal?: DnsInternalCapability;
+  /** Writes celilo's peer record. Injected so the import is testable. */
+  persistRegisteredPeers?: (peers: WireguardPeer[]) => void;
 }
 
 export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ success: boolean }> {
-  const { config, firewall, dnsRegistrar, dnsInternal, logger, run = execRunner } = deps;
+  const {
+    config,
+    firewall,
+    dnsRegistrar,
+    dnsInternal,
+    logger,
+    run = execRunner,
+    persistRegisteredPeers = realPersistRegisteredPeers,
+  } = deps;
 
   // `client_subnet` is DERIVED from `network.control-plane-vpn.subnet`, and the
   // deploy ensures that network is defined before any hook runs. Absent here
@@ -111,16 +159,6 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
   });
 
   const target = { ipv4_address: config.host_ip };
-  const peers = (config.peers ?? []) as WireguardPeer[];
-  const tunnel: WireguardTunnelConfig = {
-    interface: config.interface,
-    listen_port: config.listen_port,
-    client_subnet: config.client_subnet,
-    server_address: config.server_address,
-    post_up: (config.post_up ?? []) as string[],
-    post_down: (config.post_down ?? []) as string[],
-    peers,
-  };
 
   // 1. Ensure the software is present BEFORE anything needs it.
   //
@@ -155,7 +193,80 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
     logger.info(`wireguard: adopted the existing key for ${config.interface} (not regenerated)`);
   }
 
-  // 3. Push the rendered body (addressing + peers; no key).
+  // 3. Decide the peer set, and END adoption if this is the first deploy.
+  //
+  // The box is read ONCE, and only two things are done with it: imported on the
+  // adoption deploy, and compared for drift on every deploy after. It is never
+  // spliced into the rendered config — that is what made the last peer
+  // unrevokable and a hand-added peer permanent (celilo#765).
+  //
+  // A FAILED READ IS NOT AN EMPTY BOX. `buildReadPeersCommand` already turns a
+  // missing conf into empty output, so a non-ok result means the host did not
+  // answer. Treating that as "no peers on the box" would, on the adoption
+  // deploy, render an empty peer set over a live tunnel and disconnect every
+  // client — so it throws instead.
+  const onBoxResult = runAppCommand(target, buildReadPeersCommand(config.interface), run, {
+    timeoutMs: SSH_TIMEOUT_MS,
+  });
+  if (!onBoxResult.ok) {
+    throw new Error(
+      `wireguard: could not read the running config for ${config.interface} on ${config.host_ip}, so celilo cannot tell an un-adopted tunnel from an empty one and will not render either: ${onBoxResult.stderr || onBoxResult.stdout}`,
+    );
+  }
+
+  const plan = planPeers({
+    declared: parseDeclaredPeers(config.peers),
+    registered: parseDeclaredPeers(config.registered_peers),
+    onBox: parsePeerBlocks(onBoxResult.stdout),
+  });
+
+  if (plan.status === 'ambiguous-empty-declaration') {
+    throw new Error(
+      `wireguard: \`peers\` is empty and celilo has never held a peer record for ${config.interface}, but the tunnel is running ${plan.onBox.length} peer(s). celilo will not guess which you meant. Under the previous version of this module an empty list meant "adopt what is running", and celilo's own default-seeding wrote that empty list for you — so this may be a stored default rather than a decision, and acting on it would disconnect every client on the tunnel you reach this box through. Adopt the running peers with \`celilo module config unset wireguard peers\`, or confirm you want none with \`celilo module config set wireguard registered_peers '[]'\`. Either way this is asked once: the next deploy records celilo's ownership and the question cannot arise again.`,
+    );
+  }
+
+  if (plan.claim !== null) {
+    // Written even when empty — the key EXISTING is what claims the tunnel, and
+    // is the only thing that distinguishes "celilo has never owned this" from
+    // "celilo owns it and it has no peers".
+    //
+    // BEFORE the render, not after: this throws, so a failed write stops the
+    // deploy while the tunnel is still untouched. Writing afterwards would mean
+    // an interface rendered closed-world that celilo has no record of owning.
+    persistRegisteredPeers(plan.claim);
+    logger.success(
+      plan.claim.length > 0
+        ? `wireguard: adopted ${plan.claim.length} running peer(s) into celilo (${plan.claim
+            .map((p) => p.name)
+            .join(', ')}) — celilo is now authoritative for ${config.interface}'s peers`
+        : `wireguard: celilo is now authoritative for ${config.interface}'s peers`,
+    );
+  }
+
+  // Says what celilo KNOWS — that the peer is on the interface and in neither
+  // source — and not how it got there. The common case is an operator who just
+  // revoked it, and telling them it "was added outside celilo" sends them
+  // hunting for an intruder they are actually looking at in the mirror. A peer
+  // someone really did add by hand reads the same way here, and is caught by
+  // `health_check`'s `unknown_peers` between deploys.
+  for (const peer of plan.drift) {
+    logger.warn(
+      `wireguard: ${config.interface} is running a peer celilo does not account for (${peer.public_key}, AllowedIPs ${peer.allowed_ips}) — this deploy REMOVES it. That is expected if you just revoked it; if it belongs, add it with \`celilo module config set wireguard peers\` before deploying again.`,
+    );
+  }
+
+  const tunnel: WireguardTunnelConfig = {
+    interface: config.interface,
+    listen_port: config.listen_port,
+    client_subnet: config.client_subnet,
+    server_address: config.server_address,
+    post_up: (config.post_up ?? []) as string[],
+    post_down: (config.post_down ?? []) as string[],
+    peers: plan.render,
+  };
+
+  // 4. Push the rendered body (addressing + peers; no key).
   const bodyResult = applyRenderedConfig({
     target,
     path: bodyPath(config.interface),
@@ -171,16 +282,13 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
     );
   }
 
-  // 4. Splice key + body and activate. `wg syncconf` on a live interface keeps
+  // 5. Splice key + body and activate. `wg syncconf` on a live interface keeps
   // established sessions — including the one this deploy may be running over.
   // escape-hatch: activating a wireguard interface is neither a service action
   // nor a desired-state converge celilo models; wg-quick/wg own it.
-  const applyResult = runAppCommand(
-    target,
-    buildApplyTunnelCommand(config.interface, peers.length > 0),
-    run,
-    { timeoutMs: SSH_TIMEOUT_MS },
-  );
+  const applyResult = runAppCommand(target, buildApplyTunnelCommand(config.interface), run, {
+    timeoutMs: SSH_TIMEOUT_MS,
+  });
   if (!applyResult.ok) {
     throw new Error(
       `wireguard: could not apply ${config.interface}: ${applyResult.stderr || applyResult.stdout}`,
@@ -192,7 +300,7 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
       : `wireguard: ${config.interface} brought up`,
   );
 
-  // 5. The listen port, exposed like any other service.
+  // 6. The listen port, exposed like any other service.
   const exposed = await trustedFirewall.exposeService({
     internalIp: config.host_ip,
     ports: [config.listen_port],
@@ -259,7 +367,7 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
     );
   }
 
-  // 6. The reach itself — in the registry, so every converge re-emits it.
+  // 7. The reach itself — in the registry, so every converge re-emits it.
   await trustedFirewall.registerTrustedSource({
     subnet: config.client_subnet,
     description: `WireGuard admin VPN clients (${config.interface})`,

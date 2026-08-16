@@ -3,15 +3,27 @@ import { createMockRunner } from '@celilo/capabilities';
 import type { FirewallCapability, HookLogger } from '@celilo/capabilities';
 import type { WireguardConfig } from '../celilo/types';
 import { wireguardInstall } from './on_install';
+import type { WireguardPeer } from './wireguard-config';
 
 const PEER_A = 'AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=';
 
+/**
+ * A tunnel celilo ALREADY owns — `registered_peers` present, so the install
+ * takes no ownership claim and writes no config.
+ *
+ * That matters for more than realism. The claim's production path shells out to
+ * the real `celilo` binary, which resolves the real DB: a fixture with
+ * `registered_peers` absent makes every test that forgets to inject a stub
+ * attempt a write against the operator's live fleet state. Tests that exercise
+ * the claim inject `persistRegisteredPeers` explicitly.
+ */
 const config: WireguardConfig = {
   host_ip: '192.168.0.254',
   interface: 'wg0',
   listen_port: 51820,
   client_subnet: '10.255.255.0/24',
   peers: [{ name: 'laptop', public_key: PEER_A, allowed_ips: '10.255.255.2/32' }],
+  registered_peers: [],
   post_up: [],
   post_down: [],
 };
@@ -30,16 +42,31 @@ function hostMock(
   keyOutcome = 'CELILO_KEY_PRESENT',
   applyOutcome = 'CELILO_WG_SYNCED',
   toolsOutcome = 'CELILO_WG_PRESENT',
+  /** What the running `wg0.conf` holds. Empty = a box with nothing on it yet. */
+  boxConf = '',
 ) {
   return createMockRunner([
     // The tools check runs first and must match before `wg genkey`, whose
     // matcher would otherwise not see it at all.
     { match: 'command -v wg', result: { ok: true, stdout: toolsOutcome, stderr: '' } },
     { match: 'wg genkey', result: { ok: true, stdout: keyOutcome, stderr: '' } },
+    { match: 'cat /etc/wireguard/wg0.conf', result: { ok: true, stdout: boxConf, stderr: '' } },
     { match: 'CELILO_APPLY_OK', result: { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '' } },
     { match: 'wg syncconf', result: { ok: true, stdout: applyOutcome, stderr: '' } },
   ]);
 }
+
+/** A running tunnel with one peer on it, as `parsePeerBlocks` will read it. */
+const BOX_CONF_WITH_PEER = [
+  '[Interface]',
+  'PrivateKey = secret',
+  'Address = 10.255.255.1/24',
+  '',
+  '[Peer]',
+  '# already-here',
+  `PublicKey = ${PEER_A}`,
+  'AllowedIPs = 10.255.255.2/32',
+].join('\n');
 
 function capableFirewall() {
   const registered: Array<{ subnet: string; description: string }> = [];
@@ -176,6 +203,7 @@ describe('wireguard on_install', () => {
     const { run } = createMockRunner([
       { match: 'command -v wg', result: { ok: true, stdout: 'CELILO_WG_PRESENT', stderr: '' } },
       { match: 'wg genkey', result: { ok: true, stdout: 'CELILO_KEY_PRESENT', stderr: '' } },
+      { match: 'cat /etc/wireguard/wg0.conf', result: { ok: true, stdout: '', stderr: '' } },
       { match: 'CELILO_APPLY_OK', result: { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '' } },
       { match: 'wg syncconf', result: { ok: false, stdout: '', stderr: 'CELILO_WG_INVALID' } },
     ]);
@@ -189,6 +217,186 @@ describe('wireguard on_install', () => {
         run,
       }),
     ).rejects.toThrow(/could not apply wg0/);
+    expect(registered).toEqual([]);
+  });
+});
+
+/**
+ * celilo#765. The module used to append the running config's `[Peer]` blocks
+ * whenever module config declared none, which left the BOX the source of truth
+ * forever: the last peer could not be revoked, and a hand-added peer rode along
+ * on every deploy unreported. Adoption is a one-time IMPORT now.
+ */
+describe('wireguard adopts a running tunnel once, then owns it', () => {
+  /**
+   * A first deploy: nobody has said anything about peers, and celilo holds no
+   * record — `registered_peers` ABSENT, which is what marks the tunnel as one
+   * celilo has not yet claimed.
+   */
+  const undeclared: WireguardConfig = {
+    ...config,
+    peers: undefined,
+    registered_peers: undefined,
+  };
+
+  function persistSpy() {
+    const written: WireguardPeer[][] = [];
+    return { written, persistRegisteredPeers: (peers: WireguardPeer[]) => written.push(peers) };
+  }
+
+  test('the first deploy imports the running peers into celilo', async () => {
+    const { run } = hostMock(
+      'CELILO_KEY_ADOPTED',
+      'CELILO_WG_SYNCED',
+      'CELILO_WG_PRESENT',
+      BOX_CONF_WITH_PEER,
+    );
+    const { firewall } = capableFirewall();
+    const spy = persistSpy();
+
+    await wireguardInstall({
+      config: undeclared,
+      firewall,
+      logger: silentLogger(),
+      run,
+      persistRegisteredPeers: spy.persistRegisteredPeers,
+    });
+
+    // Whole peers, not just keys: an import that lost `AllowedIPs` would render
+    // the peer back with no route, so the client connects and reaches nothing.
+    expect(spy.written).toEqual([
+      [{ name: 'already-here', public_key: PEER_A, allowed_ips: '10.255.255.2/32' }],
+    ]);
+  });
+
+  /**
+   * THE INSTALLED-BASE GUARD. The live fleet's wireguard has a stored
+   * `peers = []` right now, written by celilo's own variable-default seeding
+   * because the previous manifest declared `default: []` — not by the operator.
+   * Obeying it would `wg syncconf` the admin tunnel down to zero peers, and that
+   * tunnel is the way into the box being deployed to.
+   */
+  test('refuses an empty list on a tunnel it has never owned, rather than wiping it', async () => {
+    const { run } = hostMock(
+      'CELILO_KEY_PRESENT',
+      'CELILO_WG_SYNCED',
+      'CELILO_WG_PRESENT',
+      BOX_CONF_WITH_PEER,
+    );
+    const { firewall, registered } = capableFirewall();
+    const spy = persistSpy();
+
+    await expect(
+      wireguardInstall({
+        config: { ...undeclared, peers: [] },
+        firewall,
+        logger: silentLogger(),
+        run,
+        persistRegisteredPeers: spy.persistRegisteredPeers,
+      }),
+    ).rejects.toThrow(/celilo will not guess which you meant/);
+
+    // Nothing was written and nothing was claimed — the deploy stopped before
+    // the render, so the running tunnel is untouched.
+    expect(spy.written).toEqual([]);
+    expect(registered).toEqual([]);
+  });
+
+  test('claims the tunnel even when there is nothing to import', async () => {
+    // The key EXISTING is what ends adoption. Without this write, the guard
+    // above would fire on every deploy forever instead of exactly once.
+    const { run } = hostMock();
+    const { firewall } = capableFirewall();
+    const spy = persistSpy();
+
+    await wireguardInstall({
+      config: { ...config, registered_peers: undefined },
+      firewall,
+      logger: silentLogger(),
+      run,
+      persistRegisteredPeers: spy.persistRegisteredPeers,
+    });
+
+    expect(spy.written).toEqual([[]]);
+  });
+
+  test('the second deploy imports nothing — celilo already holds the record', async () => {
+    const { run } = hostMock(
+      'CELILO_KEY_PRESENT',
+      'CELILO_WG_SYNCED',
+      'CELILO_WG_PRESENT',
+      BOX_CONF_WITH_PEER,
+    );
+    const { firewall } = capableFirewall();
+    const spy = persistSpy();
+
+    await wireguardInstall({
+      config: {
+        ...undeclared,
+        registered_peers: [
+          { name: 'already-here', public_key: PEER_A, allowed_ips: '10.255.255.2/32' },
+        ],
+      },
+      firewall,
+      logger: silentLogger(),
+      run,
+      persistRegisteredPeers: spy.persistRegisteredPeers,
+    });
+
+    expect(spy.written).toEqual([]);
+  });
+
+  test('on an OWNED tunnel, a declared-empty list revokes and reports the box as drift', async () => {
+    const { run } = hostMock(
+      'CELILO_KEY_PRESENT',
+      'CELILO_WG_SYNCED',
+      'CELILO_WG_PRESENT',
+      BOX_CONF_WITH_PEER,
+    );
+    const { firewall } = capableFirewall();
+    const spy = persistSpy();
+    const warnings: string[] = [];
+    const logger = { ...silentLogger(), warn: (m: string) => warnings.push(m) } as HookLogger;
+
+    await wireguardInstall({
+      config: { ...config, peers: [] },
+      firewall,
+      logger,
+      run,
+      persistRegisteredPeers: spy.persistRegisteredPeers,
+    });
+
+    expect(spy.written).toEqual([]);
+    expect(warnings.join('\n')).toContain(PEER_A);
+    expect(warnings.join('\n')).toContain('does not account for');
+  });
+
+  /**
+   * D6's shape, applied to the one read that can destroy a tunnel. A missing
+   * config already comes back as empty output, so a non-ok result means the host
+   * did not answer — and on the adoption deploy, treating that as "no peers"
+   * renders an empty peer set over a live tunnel and disconnects every client.
+   */
+  test('a host that does not answer is not a host with no peers', async () => {
+    const { run } = createMockRunner([
+      { match: 'command -v wg', result: { ok: true, stdout: 'CELILO_WG_PRESENT', stderr: '' } },
+      { match: 'wg genkey', result: { ok: true, stdout: 'CELILO_KEY_PRESENT', stderr: '' } },
+      {
+        match: 'cat /etc/wireguard/wg0.conf',
+        result: { ok: false, stdout: '', stderr: 'Connection timed out' },
+      },
+    ]);
+    const { firewall, registered } = capableFirewall();
+
+    await expect(
+      wireguardInstall({
+        config: undeclared,
+        firewall,
+        logger: silentLogger(),
+        run,
+        persistRegisteredPeers: () => {},
+      }),
+    ).rejects.toThrow(/could not read the running config/);
     expect(registered).toEqual([]);
   });
 });

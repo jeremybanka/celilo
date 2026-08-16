@@ -12,9 +12,16 @@
  * 2. **Adoption must not sever the tunnel.** The module takes over a running
  *    tunnel that is also the operator's recovery path, and may be the channel
  *    the change is applied over. So: an existing key is adopted, never
- *    regenerated; existing peers are preserved when config declares none; and
- *    changes reach a live interface via `wg syncconf`, which does not tear the
+ *    regenerated; existing peers are IMPORTED on the first deploy; and changes
+ *    reach a live interface via `wg syncconf`, which does not tear the
  *    interface down and does not drop established sessions.
+ *
+ * 3. **Adoption ENDS.** Importing is a one-time transition, not a standing
+ *    behaviour. Once the running peers are in celilo's record the render is
+ *    CLOSED-WORLD: what celilo holds is what the interface gets, and a `[Peer]`
+ *    block on the box that celilo does not account for is drift to report, not
+ *    state to carry forward. See `planPeers`, and celilo#765 for what the
+ *    open-world version cost.
  */
 
 /** One VPN peer, modelled as a RECORD rather than rendered config prose. */
@@ -125,9 +132,163 @@ export function renderTunnelBody(config: WireguardTunnelConfig): string {
   return `${lines.join('\n')}\n`;
 }
 
-/** Peer public keys present in a rendered/live wireguard config. */
+/**
+ * Peer public keys present in a rendered/live wireguard config.
+ *
+ * Deliberately NOT `parsePeerBlocks(...).map(...)`: this one also runs over
+ * massaged `wg show` output, which has no `[Peer]` headers at all. Keeping it a
+ * flat scan over `PublicKey =` lines is what lets it read both shapes.
+ */
 export function parsePeerPublicKeys(confText: string): string[] {
   return [...confText.matchAll(/^\s*PublicKey\s*=\s*(\S+)/gm)].map((m) => m[1]);
+}
+
+/**
+ * The `[Peer]` blocks of a wireguard CONFIG FILE, as records.
+ *
+ * Import-on-adopt needs whole peers, not just their keys: a peer imported
+ * without its `AllowedIPs` renders back with no route, so the client stays
+ * "connected" and reaches nothing. The name comes from the `# comment` celilo
+ * itself writes, falling back to the key's first characters for a peer someone
+ * added by hand.
+ */
+export function parsePeerBlocks(confText: string): WireguardPeer[] {
+  const peers: WireguardPeer[] = [];
+  // `slice(1)`: everything before the first `[Peer]` is the interface section.
+  for (const block of confText.split(/^\s*\[Peer\]\s*$/m).slice(1)) {
+    // Another section header ends the peer — a conf may hold `[Interface]`
+    // blocks for interfaces this module does not manage.
+    const body = block.split(/^\s*\[(?!Peer\])/m)[0];
+    const publicKey = /^\s*PublicKey\s*=\s*(\S+)/m.exec(body)?.[1];
+    const allowedIps = /^\s*AllowedIPs\s*=\s*(.+)$/m.exec(body)?.[1]?.trim();
+    // A block with no key is not a peer wireguard would load either — skipping
+    // it keeps a malformed conf from becoming a malformed import.
+    if (!publicKey || !allowedIps) continue;
+    const keepalive = /^\s*PersistentKeepalive\s*=\s*(\d+)/m.exec(body)?.[1];
+    const peer: WireguardPeer = {
+      name: /^\s*#\s*(.+)$/m.exec(body)?.[1]?.trim() || publicKey.slice(0, 8),
+      public_key: publicKey,
+      allowed_ips: allowedIps,
+    };
+    if (keepalive !== undefined) peer.persistent_keepalive = Number(keepalive);
+    peers.push(peer);
+  }
+  return peers;
+}
+
+/** Reads the running config so its peers can be imported and compared. */
+export function buildReadPeersCommand(iface: string): string {
+  return `cat ${confPath(iface)} 2>/dev/null || true`;
+}
+
+/**
+ * A peer declaration as stored in module config: a list, or ABSENT.
+ *
+ * Absent and empty are DIFFERENT answers here, and conflating them is celilo#765:
+ * `[]` meant both "I have said nothing" and "I want zero peers", the module read
+ * every `[]` as the first, and so the last peer could not be revoked. Absent is
+ * `undefined`; a declared empty list stays an empty list.
+ *
+ * Same shape as `parseInterfaceBaseline` (`apps/celilo/src/hooks/capability-loader.ts`)
+ * but the OPPOSITE collapse — a firewall with zero interfaces cannot exist, so
+ * there an empty list can only be an unwritten value. A VPN with zero peers is
+ * an ordinary, reachable state, so here the empty list is real and load-bearing.
+ */
+export type DeclaredPeers = WireguardPeer[] | undefined;
+
+export function parseDeclaredPeers(raw: unknown): DeclaredPeers {
+  return Array.isArray(raw) ? (raw as WireguardPeer[]) : undefined;
+}
+
+export type PeerPlan =
+  | {
+      status: 'plan';
+      /** The peer set to render. Closed-world once celilo owns the tunnel. */
+      render: WireguardPeer[];
+      /**
+       * What to write into `registered_peers`, or `null` when celilo already
+       * holds a record and nothing needs writing.
+       *
+       * An EMPTY array is still a write, and that is the point: writing the key
+       * is what CLAIMS the tunnel. Until it exists, celilo cannot tell a fleet
+       * it has never owned from one it owns and that has no peers.
+       */
+      claim: WireguardPeer[] | null;
+      /** On-box peers that neither source accounts for. Reported, never rendered. */
+      drift: WireguardPeer[];
+    }
+  | {
+      /**
+       * An empty `peers` on a tunnel celilo has never owned, which is running
+       * peers. Cannot be told apart from a stored default — refuse, never guess.
+       */
+      status: 'ambiguous-empty-declaration';
+      onBox: WireguardPeer[];
+    };
+
+/**
+ * Decide the peer set, from the three places peers can come from.
+ *
+ * `declared` is the operator's list; `registered` is celilo's own record
+ * (`registered_peers` — written by celilo, and later by the self-service
+ * manager; see wireguard-manager design D2); `onBox` is what the running config
+ * actually holds.
+ *
+ * OWNERSHIP is the axis, and celilo's own marker is what carries it: while
+ * `registered_peers` has never been written, the tunnel is not yet celilo's, and
+ * the running peers may be state no one has told celilo about. Writing that key
+ * — even as `[]` — claims the tunnel, and from then on the render is
+ * closed-world and the box is never consulted for it again. That is what gives
+ * adoption an END; the old module had none, so the box stayed the source of
+ * truth forever (celilo#765).
+ *
+ * On the claiming deploy an ABSENT declaration adopts what is running, so an
+ * operator does not have to transcribe the live peer list before celilo may own
+ * the tunnel.
+ *
+ * An EMPTY declaration on that same deploy is REFUSED rather than obeyed, and
+ * this is not defensiveness. celilo's own variable-default seeding wrote a real
+ * `peers = []` row for every install of the previous module version that never
+ * set one — which is precisely the adoption case. So on the installed base an
+ * empty list is genuinely ambiguous: it means "adopt what is running" under the
+ * version that stored it and "revoke everything" under this one. Guessing
+ * "revoke" disconnects every client on a tunnel that is the operator's way into
+ * a remote firewall. Guessing "adopt" silently keeps a peer the operator may
+ * have meant to remove. Neither is celilo's to choose, and the ambiguity is
+ * one-time: any deploy that claims the tunnel ends it.
+ */
+export function planPeers(input: {
+  declared: DeclaredPeers;
+  registered: DeclaredPeers;
+  onBox: WireguardPeer[];
+}): PeerPlan {
+  const { declared, registered, onBox } = input;
+  const claiming = registered === undefined;
+
+  if (claiming && declared === undefined) {
+    return { status: 'plan', render: onBox, claim: onBox, drift: [] };
+  }
+  if (claiming && declared?.length === 0 && onBox.length > 0) {
+    return { status: 'ambiguous-empty-declaration', onBox };
+  }
+
+  // The operator's list wins over celilo's record for the same key: two keys
+  // exist so a machine can never rewrite what an operator typed (design D2).
+  const known = [...(declared ?? [])];
+  const byKey = new Set(known.map((p) => p.public_key));
+  for (const peer of registered ?? []) {
+    if (!byKey.has(peer.public_key)) {
+      known.push(peer);
+      byKey.add(peer.public_key);
+    }
+  }
+
+  return {
+    status: 'plan',
+    render: known,
+    claim: claiming ? [] : null,
+    drift: onBox.filter((p) => !byKey.has(p.public_key)),
+  };
 }
 
 /**
@@ -205,12 +366,15 @@ export function buildEnsureKeyCommand(iface: string): string {
  * when the interface is not already present, so a deploy over the tunnel does
  * not cut the connection carrying it.
  *
- * `hasDeclaredPeers` false means module config declares no peers: the existing
- * `[Peer]` blocks are carried over instead of being wiped. That is what makes
- * the first adoption deploy safe — an operator does not have to transcribe the
- * running peer list into config before celilo may own the tunnel.
+ * The rendered body is the WHOLE peer set. This used to append the previous
+ * config's `[Peer]` blocks whenever module config declared none, which made the
+ * box the standing source of truth for peers: the last peer could not be
+ * revoked, and a hand-added peer was carried across every deploy forever
+ * (celilo#765). Adoption is now an IMPORT done before the render — see
+ * `planPeers` — so by the time this runs, celilo already holds every peer that
+ * should survive.
  */
-export function buildApplyTunnelCommand(iface: string, hasDeclaredPeers: boolean): string {
+export function buildApplyTunnelCommand(iface: string): string {
   const conf = confPath(iface);
   const key = keyPath(iface);
   const body = bodyPath(iface);
@@ -229,14 +393,6 @@ export function buildApplyTunnelCommand(iface: string, hasDeclaredPeers: boolean
     'printf "[Interface]\\n" > "$TMP"',
     `printf "PrivateKey = %s\\n" "$(cat ${key})" >> "$TMP"`,
     `cat ${body} >> "$TMP"`,
-    // No declared peers → preserve whatever the running config already had.
-    ...(hasDeclaredPeers
-      ? []
-      : [
-          `if [ -f ${conf} ]; then`,
-          `  sed -n '/^[[:space:]]*\\[Peer\\]/,$p' ${conf} >> "$TMP" || true`,
-          'fi',
-        ]),
     // Validate before activating — a config wg-quick cannot parse must never
     // reach a live interface. Surface its stderr: the failure mode this guard
     // itself hit was a NAMING error reported as an invalid config.

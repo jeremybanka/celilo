@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse } from 'yaml';
 
@@ -22,6 +22,11 @@ const REPO_ROOT = join(import.meta.dir, '../../../..');
 /** Every `celilo module config set <module> <key>` a module's scripts perform. */
 const CONFIG_WRITES: ReadonlyArray<{ module: string; sourceFile: string }> = [
   { module: 'iptables', sourceFile: 'scripts/firewall-functions.ts' },
+  // `registered_peers` — the peers celilo imports off a running tunnel on the
+  // adoption deploy (celilo#765). Same failure mode if it goes undeclared: the
+  // write is rejected on the box, adoption never ends, and the tunnel's own
+  // config stays the source of truth for who may reach the fleet.
+  { module: 'wireguard', sourceFile: 'scripts/on_install.ts' },
 ];
 
 function keysWrittenBy(module: string, sourceFile: string): string[] {
@@ -46,8 +51,17 @@ function declaredKeys(module: string): Set<string> {
   return new Set([...declares, ...owns].flatMap((v) => (v.name ? [v.name] : [])));
 }
 
-function schemaProperties(module: string): Set<string> {
+/**
+ * The module's JSON schema, or null when it ships none.
+ *
+ * `schema/user_config.json` is optional — `celilo module config set` validates
+ * against the MANIFEST (`module-config.ts`), so a module without a schema is
+ * fully checked by the assertion above this one. Returning null rather than
+ * throwing keeps such a module in the gate instead of out of it.
+ */
+function schemaProperties(module: string): Set<string> | null {
   const schemaPath = join(REPO_ROOT, 'modules', module, 'schema/user_config.json');
+  if (!existsSync(schemaPath)) return null;
   const schema = JSON.parse(readFileSync(schemaPath, 'utf-8')) as {
     properties?: Record<string, unknown>;
   };
@@ -67,10 +81,12 @@ describe('a module only writes config keys it declares', () => {
           key,
           declaredInManifest: true,
         });
-        expect({ key, presentInSchema: inSchema.has(key) }).toEqual({
-          key,
-          presentInSchema: true,
-        });
+        if (inSchema) {
+          expect({ key, presentInSchema: inSchema.has(key) }).toEqual({
+            key,
+            presentInSchema: true,
+          });
+        }
       }
     });
   }
