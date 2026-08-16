@@ -170,6 +170,11 @@ export type {
 export { registrableDomain } from './dns-internal';
 export { isInSubnet } from './subnet';
 export type {
+  PrivateWebCapability,
+  PrivateWebValidationResult,
+} from './private-web';
+export { validateRegisterPrivateProxyRequest } from './private-web';
+export type {
   ControlPlaneVpnCapability,
   ControlPlaneVpnEndpoint,
   RegisterClientRequest,
