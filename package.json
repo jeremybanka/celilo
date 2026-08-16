@@ -11,8 +11,8 @@
   "scripts": {
     "setup": "bash scripts/setup-dev.sh",
     "wellspring:reinstall": "bun run --cwd apps/wellspring reinstall",
-    "test": "bun run --filter '@celilo/*' --filter './modules/*/server' test && bun test ./scripts/",
-    "test:unit": "CELILO_UNIT_ONLY=1 bun run --filter '@celilo/*' --filter './modules/*/server' test && bun test ./scripts/",
+    "test": "bun run --filter '@celilo/*' test && bun run --filter './modules/*/server' test && bun test ./scripts/",
+    "test:unit": "CELILO_UNIT_ONLY=1 bun run --filter '@celilo/*' test && bun run --filter './modules/*/server' test && bun test ./scripts/",
     "test:integration": "bun run --filter '@celilo/*' test && bun run --filter '@celilo/cli' test:integration && bun test ./scripts/",
     "publish": "bun scripts/publish.ts",
     "check:modules": "bash scripts/check-modules.sh",
