@@ -15,7 +15,7 @@
     },
     "apps/celilo": {
       "name": "@celilo/cli",
-      "version": "0.24.1",
+      "version": "0.25.0",
       "bin": {
         "celilo": "./bin/celilo",
       },
@@ -196,7 +196,7 @@
     },
     "packages/e2e": {
       "name": "@celilo/e2e",
-      "version": "0.13.1",
+      "version": "0.14.0",
       "bin": {
         "cele2e": "./bin/cele2e",
         "cele2e-wait": "./bin/cele2e-wait",
@@ -209,7 +209,7 @@
         "@celilo/capabilities": "^1.2.0",
         "@celilo/cli-display": "^0.2.0",
         "@celilo/event-bus": "^0.5.0",
-        "@celilo/terraform-fake": "^0.1.0",
+        "@celilo/terraform-fake": "^0.2.0",
         "yaml": "^2.8.0",
         "zod": "^3.24.1",
       },
@@ -284,7 +284,7 @@
     },
     "packages/terraform-fake": {
       "name": "@celilo/terraform-fake",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "dependencies": {
         "@mswjs/http-middleware": "^0.10.3",
         "express": "^4.21.2",

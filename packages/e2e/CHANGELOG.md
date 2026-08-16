@@ -1,5 +1,75 @@
 # @celilo/e2e
 
+## 0.14.0
+
+### Minor Changes
+
+- 9286474: The rig can turn a fake Proxmox LXC into a real, SSH-able container.
+
+  `createDockerProvisioner` is the callback `@celilo/terraform-fake` invokes on
+  create and destroy. It runs the SAME `target-machine` image and honours the SAME
+  boot contract the machine pool already uses, so a container-service deploy and a
+  machine-pool deploy differ only in how the host came to exist — rather than
+  being two separately-maintained notions of "a host".
+
+  That reuse is most of the work not done here: `target-setup.service` inside the
+  image already installs the fleet key from the mounted `ssh-keys` volume, sets the
+  default route from `GATEWAY` and points DNS at the resolver, and readiness is the
+  same `systemctl is-active target-setup` the harness already waits on. Zone is
+  resolved from the gateway Terraform was given via `ZONE_GATEWAYS`, so it cannot
+  drift from the rig's addressing the way a second tag-to-zone table would.
+
+  Every container carries the `celilo-e2e-` prefix and the provisioner refuses to
+  act on one that lacks it. Both halves matter: the prefix is what the debris sweep
+  finds, and the refusal is the containment that made mounting the host Docker
+  socket acceptable in the first place.
+
+  `@celilo/terraform-fake` becomes a dependency, which puts it in the published
+  install closure — so `build-infra` now packs it and the registry sim serves it.
+
+- d14bcd3: A test can now drive `service add` headlessly, and ask for the Proxmox simulator.
+
+  Two small things that were missing rather than broken:
+
+  `ResponderValues` gained `interview`. The programmatic responder has answered
+  `interview.required.<scope>.<key>` since ISS-0127, but the rig's type never
+  exposed it, so no test could use the capability that already existed. That is
+  what makes `celilo service add proxmox` — which is entirely bus-interview driven
+  — drivable without a TTY, settling an open question (D7) without any change to
+  celilo's interview plumbing and without a test-only bypass, which would have
+  been a prohibited cheat.
+
+  `network().withProxmoxSim()` turns on the only path in the suite that deploys
+  through a `container_service` rather than the machine pool.
+
+- cf74b15: Wire the Proxmox simulator into the rig.
+
+  `Dockerfile.proxmox-sim` is the only place that holds both halves — the fake,
+  which knows Proxmox and nothing about this rig, and the provisioner, which knows
+  this rig and nothing about Proxmox — and the only place that holds the host
+  Docker socket. That is why it is an image here rather than anything the
+  published package ships.
+
+  It lives on `secure-mgmt` with celilo-mgr rather than a data-plane tier: Proxmox
+  creates the fleet rather than being consumed by it. Its address is derived from
+  `zoneIp` and kept out of `SIMULATOR_IPS`, which is the internet-external set the
+  drift-check scans.
+
+  The service is emitted from BOTH compose generators via one shared helper, with
+  a test over both, because adding it to one is how you get a simulator that works
+  in exactly half the suites. Enabling it also brings up the `secure-mgmt` network
+  in either generator, since a service on an undeclared network is a compose error
+  at `up` rather than a missing feature at deploy.
+
+  Two of the planned tasks turned out to need no code: `cele2e doctor` enumerates
+  `docker/Dockerfile.*` and already sees the new image and its base, and CLAUDE.md's
+  build-infra trigger list already covers both `docker/` and `simulators/`.
+
+### Patch Changes
+
+- Updated dependencies [391f5bd]
+  - @celilo/terraform-fake@0.2.0
+
 ## 0.13.1
 
 ### Patch Changes
