@@ -579,7 +579,16 @@ export function generateTestComposeYaml(config: NetworkConfig, celiloRoot?: stri
       // Tmpfs the bun *cache* subdir too: the copy-up + fsync storm is the
       // overlay upper layer under /root/.bun/install/cache. RAM-backing it (cold
       // → re-fetch over the fast sim/net) keeps the CLI intact. Ephemeral e2e.
-      tmpfs: ['/root/.local/share/celilo', '/root/.bun/install/cache'],
+      // `:exec` on the celilo data dir, because compose's default tmpfs options
+      // include noexec and terraform EXECUTES the provider plugin it unpacks
+      // into `<module>/generated/terraform/.terraform/providers/...`. Without it
+      // the deploy dies with
+      //   fork/exec .../terraform-provider-proxmox_v3.0.2-rc07: permission denied
+      // on a file that is `-rwxr-xr-x` and owned by the root running it — which
+      // reads as a file-permission bug and is a mount-option one. The tmpfs
+      // itself stays: it is what keeps `module import` inside its timeout
+      // (ISS-0157), and that reason is unaffected by allowing exec.
+      tmpfs: ['/root/.local/share/celilo:exec', '/root/.bun/install/cache'],
       volumes: [
         ...(celiloRoot ? [`${celiloRoot}:/celilo`] : []),
         'ssh-keys:/ssh-keys',

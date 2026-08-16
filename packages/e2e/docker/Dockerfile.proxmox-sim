@@ -4,9 +4,17 @@ WORKDIR /app
 
 # The Docker CLI is the whole point of this image: creating an LXC means
 # starting a real container on the host daemon, via the socket mounted at run
-# time (D2). `docker-cli` alone — no daemon, nothing to run in here.
+# time (D2).
+#
+# `docker-cli`, NOT `docker.io`: the latter Depends on containerd, runc and
+# iptables — a whole daemon this image never runs — while the CLI binary itself
+# arrives only as a RECOMMENDS, so `docker.io --no-install-recommends` installs
+# the daemon's dependencies and not the one program we need. That failed at the
+# worst possible moment: the image built clean, started clean, served the API
+# clean, and only when Terraform actually created a container did the provisioner
+# die with `Executable not found in $PATH: "docker"`.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    docker.io \
+    docker-cli \
     openssl \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*

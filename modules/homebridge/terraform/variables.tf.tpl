@@ -1,3 +1,8 @@
+variable "proxmox_api_url" {
+  description = "Proxmox API URL"
+  type        = string
+}
+
 variable "proxmox_token_id" {
   description = "Proxmox API token ID"
   type        = string
