@@ -2,6 +2,7 @@ import { Database } from 'bun:sqlite';
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { BUSY_TIMEOUT_MS, ensureWalMode } from '@celilo/event-bus/wal';
 import { drizzle } from 'drizzle-orm/bun-sqlite';
 import { migrate } from 'drizzle-orm/bun-sqlite/migrator';
 import { getDbPath } from '../config/paths';
@@ -60,12 +61,18 @@ export function createDbClient(config?: Partial<DatabaseConfig>) {
     create: true,
   });
 
+  // Set FIRST so it covers every statement below, including the migrations. A
+  // command that opens the db while a deploy still holds it used to die on
+  // SQLITE_BUSY immediately instead of waiting (#798).
+  sqlite.run(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`);
+
   // Enable foreign keys
   sqlite.run('PRAGMA foreign_keys = ON');
 
-  // Enable WAL mode for better concurrency
+  // Enable WAL mode for better concurrency. busy_timeout does NOT cover this
+  // transition, so the switch needs its own retry — see ensureWalMode.
   if (!readonly) {
-    sqlite.run('PRAGMA journal_mode = WAL');
+    ensureWalMode(sqlite);
   }
 
   const db = drizzle(sqlite, { schema });
