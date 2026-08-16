@@ -1,5 +1,12 @@
 # @celilo/mcp-server
 
+## 0.1.5
+
+### Patch Changes
+
+- Updated dependencies [be72866]
+  - @celilo/event-bus@0.6.0
+
 ## 0.1.4
 
 ### Patch Changes

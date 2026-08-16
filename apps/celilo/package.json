@@ -1,7 +1,7 @@
 {
   "name": "@celilo/cli",
-  "version": "0.25.0",
-  "description": "Celilo \u2014 home lab orchestration CLI",
+  "version": "0.25.1",
+  "description": "Celilo — home lab orchestration CLI",
   "type": "module",
   "bin": {
     "celilo": "./bin/celilo"
@@ -58,10 +58,10 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1109.0",
     "@aws-sdk/lib-storage": "^3.1101.0",
-    "@celilo/capabilities": "^1.2.0",
+    "@celilo/capabilities": "^1.3.0",
     "@celilo/cli-display": "^0.2.0",
     "@celilo/core": "^0.8.0",
-    "@celilo/event-bus": "^0.5.0",
+    "@celilo/event-bus": "^0.6.0",
     "ajv": "^8.18.0",
     "drizzle-orm": "^0.36.4",
     "ink": "^7.0.1",

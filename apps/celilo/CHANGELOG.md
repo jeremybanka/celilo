@@ -1,5 +1,70 @@
 # @celilo/cli
 
+## 0.25.1
+
+### Patch Changes
+
+- be72866: fix(db): the celilo db client waits for a lock instead of dying on it (#798)
+
+  `createDbClient` opened SQLite with no busy timeout and switched to WAL with no
+  retry, so any command that ran while a deploy still held the database failed
+  outright: `SQLITE_BUSY_RECOVERY: database is locked`. Seen in the wild as
+  `module show-config` dying immediately after a `module deploy` finished.
+
+  `@celilo/event-bus` had already measured and solved this race. Its
+  `ensureWalMode` moves to `@celilo/event-bus/wal` (new subpath export) so the
+  CLI uses that one copy rather than a second, subtly different version — the
+  retry matters because `busy_timeout` does **not** cover a `journal_mode`
+  transition.
+
+- e79556d: Give the DNS-ingress allocate-and-reserve guard a test, by making it callable.
+
+  `dns_ingress_ip` is allocated once and reused on every later `module generate`.
+  Losing that is not a crash: it re-allocates a different address each run,
+  silently moving the address internal clients use to reach DNS, while every
+  command still reports success. `module generate` runs repeatedly over a module's
+  life, so "on the second run" is the normal case, not an edge one.
+
+  It had no test at all, because the logic was a branch inside a 900-line
+  function — an invariant nothing can call is an invariant nothing can test. It is
+  now `ensureDnsIngressIp`, behaviour unchanged, with eight tests covering reuse,
+  reservation, per-module isolation, opt-in by `source: infrastructure`, and the
+  actionable failure when the internal subnet is unset.
+
+  Proven to fail (Rule 7.6): removing the guard reddens exactly the two stability
+  tests and nothing else.
+
+- 1aad5d7: Test the Proxmox client over the wire, against the same handlers the rig serves.
+
+  `proxmox.ts` hand-rolls `node:https` across 1,169 lines and its existing
+  240-line test covers only the pure helpers — not one assertion reached the wire.
+  The auth header, the `{data}` envelope, the 401 path, every non-2xx branch and
+  the form-encoded POST body were all unasserted, in the file that talks to the
+  hypervisor.
+
+  Fourteen tests now cover them, driven against `@celilo/terraform-fake` — the same
+  handler set `Dockerfile.proxmox-sim` serves to Terraform, so the unit tests and
+  the e2e cannot come to believe different things about what Proxmox returns.
+
+  Proven to fail rather than assumed: breaking the auth header and the POST
+  content-type reddens exactly the two tests that assert them.
+
+- c94a865: Give the `stdout-is-undecorated` setup hook a budget as large as the work inside it.
+
+  The hook spawns `module import`, budgeted 60s, but bun's DEFAULT hook timeout is
+  5s — so the hook killed the import at 5001ms. The failure surfaced as
+  `status: null` with an empty stderr, which reads as "module import is broken"
+  rather than "this hook is not allowed to take as long as the work inside it".
+
+  `module import` runs ansible-galaxy, measured at ~7s locally. CI is under 5s, so
+  the suite was green there and red on any slower machine.
+
+- Updated dependencies [b299127]
+- Updated dependencies [be72866]
+- Updated dependencies [04f1265]
+  - @celilo/capabilities@1.3.0
+  - @celilo/event-bus@0.6.0
+
 ## 0.25.0
 
 ### Minor Changes

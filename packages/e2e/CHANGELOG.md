@@ -1,5 +1,15 @@
 # @celilo/e2e
 
+## 0.14.1
+
+### Patch Changes
+
+- Updated dependencies [b299127]
+- Updated dependencies [be72866]
+- Updated dependencies [04f1265]
+  - @celilo/capabilities@1.3.0
+  - @celilo/event-bus@0.6.0
+
 ## 0.14.0
 
 ### Minor Changes
