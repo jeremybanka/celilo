@@ -44,6 +44,7 @@ const BUILD_STAGED_PREFIXES = new Set([
   '.npm-registry-cache',
   'netapps',
   'registry-server',
+  'terraform-fake',
 ]);
 
 /**

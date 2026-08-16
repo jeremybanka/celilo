@@ -1,3 +1,5 @@
+import { zoneIp } from './types';
+
 /**
  * Single source of truth for the IPs of e2e simulator containers on
  * the `internet-external` Docker network.
@@ -70,6 +72,22 @@ export const SIMULATOR_IPS = {
 } as const;
 
 export type SimulatorIpName = keyof typeof SIMULATOR_IPS;
+
+/**
+ * Proxmox API simulator — the one simulator NOT on `internet-external`, and so
+ * deliberately not a member of `SIMULATOR_IPS` above.
+ *
+ * It lives on `secure-mgmt` with celilo-mgr (D6): Proxmox *creates* the fleet
+ * rather than being consumed by it, which makes it control-plane, not a public
+ * internet service. Putting it in the map would also hand it to
+ * `check-simulator-ips.sh`, which scans for the internet-external address
+ * space and would be checking the wrong thing.
+ *
+ * Derived from `zoneIp` rather than written out, so it cannot drift from the
+ * zone plan. `.1` is the gateway and `.100` is celilo-mgr; `90` follows the
+ * convention the other zone-resident simulators use.
+ */
+export const PROXMOX_SIM_IP = zoneIp('secure-mgmt', 90);
 
 /**
  * Iterable list of `[name, ip]` pairs — useful for the sanity check

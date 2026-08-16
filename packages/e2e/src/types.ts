@@ -69,6 +69,19 @@ export interface NetworkConfig {
   /** Include a DHCP client container on the internal network */
   dhcpClient: boolean;
   /**
+   * Include the Proxmox API simulator on `secure-mgmt`.
+   *
+   * Turns on the ONLY path in the suite that deploys a module through a
+   * `container_service` rather than the machine pool — IPAM allocation, the
+   * deployed-system recording, the infrastructure-variable resolver and the
+   * DNS-ingress reservation. Optional because it costs a container and a
+   * `service add`, and every existing suite deploys onto the machine pool.
+   *
+   * On `secure-mgmt` with celilo-mgr rather than a data-plane tier: Proxmox
+   * creates the fleet rather than being consumed by it (D6).
+   */
+  proxmoxSim?: boolean;
+  /**
    * Include a REAL signal-cli daemon on the internal network.
    *
    * Never linked to a Signal account — the JSON-RPC interface is served
@@ -454,6 +467,17 @@ export interface ResponderValues {
    * silently approved). Passed straight through to `celilo events respond`.
    */
   aspects?: Record<string, boolean>;
+  /**
+   * Generic interview answers, keyed `<scope>.<key>` (ISS-0127).
+   *
+   * The value's shape follows the question: string for text/select, string[]
+   * for multiselect, boolean for confirm. This is how a command that is neither
+   * a deploy nor a module — `service add proxmox`, say — gets driven headlessly.
+   *
+   * The responder has supported this family since ISS-0127; only this type was
+   * missing it, which made the capability unreachable from a test.
+   */
+  interview?: Record<string, unknown>;
 }
 
 /**

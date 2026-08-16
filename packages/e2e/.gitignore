@@ -11,6 +11,8 @@ results/
 # `cele2e build-infra` and on every shared-infra startup; published to
 # npm via the `files:` allowlist so npm-installed cele2e is self-contained.
 registry-server/
+# Bundled at build time from packages/terraform-fake (see src/registry-bundle.ts).
+terraform-fake/
 
 # Live DNS zones for the test domains. Bind-mounted into namecheap-dns
 # and rewritten every test run: scrubDnsZones() copies from

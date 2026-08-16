@@ -54,6 +54,7 @@ const EVERYTHING: NetworkConfig = {
   signalCli: true,
   signalSim: true,
   signalRelease: true,
+  proxmoxSim: true,
 };
 
 function publicSimulators(yaml: string): Array<{ name: string; dockerfile: string }> {

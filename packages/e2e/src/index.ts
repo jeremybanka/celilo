@@ -88,7 +88,7 @@ export {
 
 // Simulator addresses on `internet-external` — canonical for code, so a test
 // asserting against the authoritative DNS server never hardcodes its IP.
-export { SIMULATOR_IPS, SIMULATOR_IP_ENTRIES } from './simulator-ips';
+export { PROXMOX_SIM_IP, SIMULATOR_IPS, SIMULATOR_IP_ENTRIES } from './simulator-ips';
 export type { SimulatorIpName } from './simulator-ips';
 
 // Shared infrastructure management (for test runners)

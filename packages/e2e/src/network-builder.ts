@@ -141,6 +141,20 @@ export class NetworkBuilder {
   }
 
   /**
+   * Add the Proxmox API simulator on `secure-mgmt`.
+   *
+   * Turns on the only path in the suite that deploys a module through a
+   * `container_service` rather than the machine pool: IPAM allocation, the
+   * deployed-system recording, the infrastructure-variable resolver and the
+   * DNS-ingress reservation. Creating an LXC against it starts a real
+   * container, so what Ansible then configures is a genuinely reachable host.
+   */
+  withProxmoxSim(): this {
+    this.config.proxmoxSim = true;
+    return this;
+  }
+
+  /**
    * Add a real, UNLINKED signal-cli daemon on the internal network.
    *
    * For verifying the JSON-RPC contract against the actual binary. It cannot

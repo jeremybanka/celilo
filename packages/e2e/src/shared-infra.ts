@@ -18,7 +18,7 @@ import {
   SHARED_PROJECT_NAME,
   generateSharedInfraYaml,
 } from './docker-compose-generator';
-import { ensureRegistryServerBundle } from './registry-bundle';
+import { ensureRegistryServerBundle, ensureTerraformFakeBundle } from './registry-bundle';
 
 const SHARED_COMPOSE_FILE = 'docker-compose.shared.yml';
 const COMPOSE_TIMEOUT = 120_000;
@@ -153,6 +153,9 @@ export async function ensureSharedInfra(): Promise<void> {
   // COPY resolves whether we're in the monorepo (regenerated from the
   // sibling) or installed from npm (already bundled in the tarball).
   ensureRegistryServerBundle(e2eDir);
+  // Same reason, for Dockerfile.proxmox-sim: the simulator runs the fake from
+  // this checkout rather than whatever npm last published.
+  ensureTerraformFakeBundle(e2eDir);
 
   // Generate and write compose file
   const yaml = generateSharedInfraYaml();
