@@ -244,9 +244,15 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
     );
   }
 
+  // Says what celilo KNOWS — that the peer is on the interface and in neither
+  // source — and not how it got there. The common case is an operator who just
+  // revoked it, and telling them it "was added outside celilo" sends them
+  // hunting for an intruder they are actually looking at in the mirror. A peer
+  // someone really did add by hand reads the same way here, and is caught by
+  // `health_check`'s `unknown_peers` between deploys.
   for (const peer of plan.drift) {
     logger.warn(
-      `wireguard: ${config.interface} carries a peer celilo does not account for (${peer.public_key}, AllowedIPs ${peer.allowed_ips}) — it was added outside celilo and this deploy REMOVES it. Add it to \`celilo module config set wireguard peers\` if it belongs.`,
+      `wireguard: ${config.interface} is running a peer celilo does not account for (${peer.public_key}, AllowedIPs ${peer.allowed_ips}) — this deploy REMOVES it. That is expected if you just revoked it; if it belongs, add it with \`celilo module config set wireguard peers\` before deploying again.`,
     );
   }
 
