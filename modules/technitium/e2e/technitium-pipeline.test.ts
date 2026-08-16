@@ -232,11 +232,20 @@ describe('technitium DNS pipeline', () => {
 
       // Discover the IPAM-allocated DNS-ingress IP — internal-zone clients query
       // the dmz resolver through this address (they cannot route the raw dmz IP).
-      const cfg = await net.celilo('module show-config technitium', { check: false });
+      // No `check: false`: this command is expected to succeed. Swallowing its
+      // exit code turned a fatal SQLITE_BUSY into an empty string that only
+      // failed 200 lines later, as a DNS assertion that looked like a resolver
+      // bug and was not one (#798).
+      const cfg = await net.celilo('module show-config technitium');
       dnsIngressIp = (
         cfg.stdout.match(/dns_ingress_ip[^\n]*?(\d+\.\d+\.\d+\.\d+)/)?.[1] ?? ''
       ).trim();
-      console.log(`[dns_ingress_ip] ${dnsIngressIp || '(not found)'}`);
+      if (!dnsIngressIp) {
+        throw new Error(
+          `module show-config technitium reported no dns_ingress_ip. Its output was:\n${cfg.stdout}`,
+        );
+      }
+      console.log(`[dns_ingress_ip] ${dnsIngressIp}`);
 
       // Verify service is running
       progress('verifying technitium service', 'technitium service active');
