@@ -163,7 +163,7 @@ surface as an unanswerable prompt mid-suite, which reads as a plumbing bug rathe
 fixture. Verify before writing the suite. If a gap exists, the fix belongs in celilo's interview
 plumbing, not in a test-only bypass.
 
-### D8 — MSW and `@mswjs/data`. **DECIDED: one set of MSW handlers over an `@mswjs/data` model, served two ways.**
+### D8 — MSW and the model layer. **DECIDED: one set of MSW handlers, served two ways. AMENDED in implementation: a typed store, not `@mswjs/data`.**
 
 Raised in review: *"I am a big fan of MSW and @msw/data — can we use this as a fake for
 proxmox's REST API?"*
@@ -181,7 +181,26 @@ The claim being wrong matters beyond the correction, because it was load-bearing
 reason this document proposed two separate fakes. With it removed, the design gets simpler and
 stronger.
 
-**The decision.** One set of MSW handlers, over one `@mswjs/data` model, served through two
+**Amendment, 2026-08-16 (implemented in celilo#795, confirmed by the operator).** MSW itself is
+used exactly as proposed, and carried further than this document first claimed — the same
+handlers serve the rig over HTTPS *and* back the client's unit tests, so the two cannot come to
+believe different things.
+
+`@mswjs/data` is **not** used. Two things make it the wrong fit here, both found by trying it:
+
+- Its `ModelValueType` is string / number / boolean / Date, so a guest's `config` — the arbitrary
+  bag of create parameters — cannot be a model field at all. It would have to be a JSON string,
+  serialised on write and parsed on every read. That is the single most important thing this fake
+  stores faithfully: `config` carries `net0`, and therefore the address Terraform was given.
+- `getAll()` returns loosely-typed entities, so every field read needs a cast, trading away the
+  type safety that was the reason to reach for a model layer in the first place.
+
+What it offered in exchange was a query API this fake never needs — the only queries are
+find-by-vmid and list-all — and primary-key uniqueness, which IS genuinely useful and did catch a
+real duplicate-vmid bug. That one is kept as an explicit check in `addGuest`. The replacement is a
+~90-line typed store with no dependency.
+
+**The decision.** One set of MSW handlers, over one state model, served through two
 transports:
 
 | consumer | transport |
@@ -282,3 +301,19 @@ it needs a README written for someone who has never heard of celilo.
 - `modules/homebridge/terraform/main.tf.tpl` — representative LXC template.
 - `packages/e2e/src/docker-compose-generator.ts` — wiring, **two** blocks.
 - `packages/e2e/docker/Dockerfile.target-machine` — the SSH-able container image to reuse.
+
+### D10 — The sim image bundles the fake; it does not install it. **DECIDED in implementation (celilo#795).**
+
+Found by CI going red: `Dockerfile.proxmox-sim` ran `bun install`, which resolved
+`@celilo/terraform-fake@*` against registry.npmjs.org and got a 404 — the package had never been
+released, and that PR was what would release it.
+
+Publishing it first would have made the error disappear and left the actual defect in place. The
+image would then install whatever npm last published, so a PR that changes the fake would be
+tested against code it does not touch — the "modules run their bundled copy" trap (celilo#173) in
+a new place, and one that fails silently rather than with a 404.
+
+So the fake is bundled from the checkout, reusing the mechanism `registry-server` already had, and
+placed AT `node_modules/@celilo/terraform-fake` in the image so the import specifier is the same
+one that resolves against the workspace at typecheck time. A relative path into the bundle works at
+runtime and drags a dependency-less copy of the fake into `tsc`, which then cannot resolve `msw`.
