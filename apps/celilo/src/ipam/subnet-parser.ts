@@ -76,22 +76,19 @@ export function addCIDR(ip: string, maskBits: number): string {
 }
 
 /**
- * Check if an IP address belongs to a subnet
- * Example: isInSubnet("10.0.10.50/24", "10.0.10.0/24") → true
+ * Check if an IP address belongs to a subnet.
+ *
+ * Re-exported from `@celilo/capabilities` rather than implemented here, so the
+ * one answer serves both celilo and module scripts — which cannot import from
+ * the backend and would otherwise carry a second copy (celilo#809).
+ *
+ * The implementation that used to live here compared the first three octets and
+ * threw away the prefix it had parsed, so it was right for /24 and wrong in both
+ * directions for anything else. It also routed through `parseSubnet`, which
+ * REFUSES anything smaller than a /24 — an allocation rule that has no business
+ * constraining a containment question.
  */
-export function isInSubnet(ipWithMask: string, subnet: string): boolean {
-  const ip = stripCIDR(ipWithMask);
-  const subnetInfo = parseSubnet(subnet);
-
-  const ipOctets = ip.split('.').map((o) => Number.parseInt(o, 10));
-
-  // For /24 subnet, just check first 3 octets
-  return (
-    ipOctets[0] === subnetInfo.octets[0] &&
-    ipOctets[1] === subnetInfo.octets[1] &&
-    ipOctets[2] === subnetInfo.octets[2]
-  );
-}
+export { isInSubnet } from '@celilo/capabilities';
 
 /**
  * Generate all possible IPs in a subnet range
