@@ -170,6 +170,13 @@
         "@celilo/e2e": "workspace:*",
       },
     },
+    "modules/wireguard-manager/server": {
+      "name": "wireguard-manager-server",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@types/bun": "latest",
+      },
+    },
     "modules/wireguard/e2e": {
       "name": "wireguard-e2e",
       "dependencies": {
@@ -1994,6 +2001,8 @@
     "widest-line": ["widest-line@6.0.0", "", { "dependencies": { "string-width": "^8.1.0" } }, "sha512-U89AsyEeAsyoF0zVJBkG9zBgekjgjK7yk9sje3F4IQpXBJ10TF6ByLlIfjMhcmHMJgHZI4KHt4rdNfktzxIAMA=="],
 
     "wireguard-e2e": ["wireguard-e2e@workspace:modules/wireguard/e2e"],
+
+    "wireguard-manager-server": ["wireguard-manager-server@workspace:modules/wireguard-manager/server"],
 
     "wordwrap": ["wordwrap@1.0.0", "", {}, "sha512-gvVzJFlPycKc5dZN4yPkP8w7Dc37BtP1yczEneOb4uq34pXZcvrtRTmWV8W+Ume+XCxKgbjM+nevkyFPMybd4Q=="],
 
