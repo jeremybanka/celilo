@@ -11,7 +11,14 @@ description: >-
   managed zones is in the firewall registry and survives every converge.
 
 provides:
-  capabilities: []
+  # Lets another module enrol clients onto the admin tunnel without an operator
+  # editing YAML. Registrations are stored in this module's own config under
+  # `registered_peers` — celilo grows no table for them. Note what granting this
+  # means: the tunnel's client subnet is a registered trusted source, so every
+  # client enrolled through the capability has reach into every managed zone.
+  capabilities:
+    - name: control_plane_vpn
+      version: 1.0.0
 
 requires:
   # The VPN is only useful if its clients can reach the managed zones, and that
@@ -119,6 +126,20 @@ variables:
         claimed and that is running peers, that is refused rather than obeyed,
         because celilo's own seeding wrote an empty list for installs of the
         previous version and it cannot be told from a decision.
+      source: user
+
+    - name: client_pool
+      type: string
+      required: false
+      description: >-
+        CIDR the `control_plane_vpn` capability may allocate client addresses
+        from — a STRICT SUBSET of the control-plane-vpn subnet, reserved away
+        from the addresses declared by hand in `peers`. Splitting the range is
+        what stops a self-service consumer and an operator from choosing the
+        same address; the two allocators cannot see each other, so the range is
+        divided rather than negotiated. `validate_config` refuses any declared
+        peer that falls inside it, which is where a bad split is caught. Leave
+        unset if nothing registers clients through the capability.
       source: user
 
     - name: registered_peers

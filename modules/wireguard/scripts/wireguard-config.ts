@@ -40,6 +40,16 @@ export interface WireguardPeer {
    * how an existing client holds its tunnel open.
    */
   persistent_keepalive?: number;
+  /**
+   * ISO 8601, set when a peer arrives through the `control_plane_vpn`
+   * capability rather than an operator's hand. Absent on a declared or adopted
+   * peer, which is the honest answer — celilo does not know when someone typed
+   * a line into config, and inventing a time would read as though it did.
+   *
+   * Whoever holds this device has had reach into every managed zone since then,
+   * which is the reason it is worth recording at all.
+   */
+  registered_at?: string;
 }
 
 export interface WireguardTunnelConfig {
