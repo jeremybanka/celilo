@@ -90,9 +90,6 @@ export async function resolveInfrastructureVariables(
       hardware: machineRow.hardware || { cpu_cores: 0, memory_mb: 0, disk_gb: 0 },
       role: (machineRow.role as Machine['role']) || 'host',
       interfaces: (machineRow.interfaces || []) as Machine['interfaces'],
-      assignedModuleIds: Array.isArray(machineRow.assignedModuleIds)
-        ? machineRow.assignedModuleIds
-        : [],
       earmarkedModule: machineRow.earmarkedModule ?? undefined,
       createdAt: new Date(machineRow.createdAt),
       updatedAt: new Date(machineRow.updatedAt),

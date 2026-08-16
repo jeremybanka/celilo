@@ -4,7 +4,7 @@
  */
 
 import { detectMachineInfo, testSshConnection } from '../../services/machine-detector';
-import { getMachineByHostname, getModuleResourcesOnMachine } from '../../services/machine-pool';
+import { getMachineByHostname, getModulesOnMachine } from '../../services/machine-pool';
 import { ManagedSshKey } from '../../services/ssh-key-manager';
 import { celiloIntro } from '../prompts';
 import type { CommandResult } from '../types';
@@ -57,21 +57,19 @@ export async function handleMachineStatus(
 
     console.log('Assigned Modules');
     console.log('───────────────');
-    if (machine.assignedModuleIds.length === 0) {
+    const occupants = getModulesOnMachine(machine.id);
+    if (occupants.length === 0) {
       console.log('None (available)');
     } else {
-      for (const moduleId of machine.assignedModuleIds) {
+      for (const moduleId of occupants) {
         console.log(`  - ${moduleId}`);
       }
 
-      // Show resource allocation
-      const allocated = await getModuleResourcesOnMachine(machine.id);
-      console.log('');
-      console.log('Resource Allocation');
-      console.log('──────────────────');
-      console.log(`CPU:    ${allocated.cpu} / ${machine.hardware.cpu_cores} cores`);
-      console.log(`Memory: ${allocated.memory} / ${machine.hardware.memory_mb} MB`);
-      console.log(`Disk:   ${allocated.disk} / ${machine.hardware.disk_gb} GB`);
+      // No "Resource Allocation" block (celilo#773). It printed
+      // `0 / <total>` for every resource on every machine, because its source
+      // returned hard-coded zeros behind a TODO — an operator reading it would
+      // conclude a fully-committed box was entirely free. The machine's own
+      // hardware is already printed above; that part is real.
     }
     console.log('');
 

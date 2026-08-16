@@ -4,7 +4,11 @@
  */
 
 import type { NetworkZone } from '../../db/schema';
-import { type MachineFilters, listMachines } from '../../services/machine-pool';
+import {
+  type MachineFilters,
+  getModulesOnMachine,
+  listMachines,
+} from '../../services/machine-pool';
 import { celiloIntro } from '../prompts';
 import type { CommandResult } from '../types';
 
@@ -38,9 +42,11 @@ export async function handleMachineList(
 
     console.log('');
     for (const machine of machines) {
-      const assignedCount = machine.assignedModuleIds.length;
-      const assignedText =
-        assignedCount === 0 ? 'None (available)' : machine.assignedModuleIds.join(', ');
+      // Derived, not a stored snapshot (celilo#773): this line reported
+      // "None (available)" for a machine that was in fact hosting a VERIFIED
+      // module, which is the one place an operator would look to check.
+      const occupants = getModulesOnMachine(machine.id);
+      const assignedText = occupants.length === 0 ? 'None (available)' : occupants.join(', ');
 
       const roleLabel = machine.role === 'router' ? ' [router]' : '';
       console.log(`${machine.hostname} (${machine.zone})${roleLabel}`);

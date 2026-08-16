@@ -298,7 +298,6 @@ export async function handleMachineAdd(
         hardware: detectedInfo.hardware,
         role,
         interfaces,
-        assignedModuleIds: [],
         earmarkedModule: earmark || null,
       });
 

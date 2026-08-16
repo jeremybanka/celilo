@@ -59,38 +59,18 @@ export interface DeployResult {
   };
 }
 
-/**
- * Update machine's assigned module IDs after successful deployment
- * Execution function - updates database
- *
- * @param moduleId - Module identifier
- * @param machineId - Machine identifier
- * @param db - Database connection
- */
-async function updateMachineAssignment(
-  moduleId: string,
-  machineId: string,
-  db: DbClient,
-): Promise<void> {
-  // Get current machine record
-  const machine = await db.select().from(machines).where(eq(machines.id, machineId)).get();
-
-  if (!machine) {
-    throw new Error(`Machine not found: ${machineId}`);
-  }
-
-  // Add module ID if not already assigned
-  const assignedIds = machine.assignedModuleIds || [];
-  if (!assignedIds.includes(moduleId)) {
-    const updatedIds = [...assignedIds, moduleId];
-    await db
-      .update(machines)
-      .set({ assignedModuleIds: updatedIds })
-      .where(eq(machines.id, machineId))
-      .run();
-    log.success(`Machine ${machineId} updated with module assignment`);
-  }
-}
+// `updateMachineAssignment` is deleted (celilo#773).
+//
+// It was the sole writer of `machines.assigned_module_ids`, it only ever
+// APPENDED, and nothing ever removed an entry — `module remove` deletes the
+// module row and never touches `machines`. So a machine accumulated the ids of
+// modules that no longer existed and could never be freed except by editing the
+// database.
+//
+// Nothing replaces it. Occupancy is now derived from `module_infrastructure`
+// and `module_systems` at the point of use (`getModulesOnMachine`), both of
+// which the deploy path already writes and both of which cascade on module
+// removal — so the machine frees itself with no bookkeeping step to forget.
 
 export interface DeployOptions {
   debug?: boolean;
@@ -1203,13 +1183,11 @@ async function deployModuleImpl(
         };
       }
 
-      if (plan.infrastructure?.type === 'machine' && plan.infrastructure.machineId) {
-        // Update machine's assigned_module_ids
-        await updateMachineAssignment(moduleId, plan.infrastructure.machineId, db);
-      } else if (
-        plan.infrastructure?.type === 'container_service' &&
-        plan.infrastructure.serviceId
-      ) {
+      if (plan.infrastructure?.type === 'container_service' && plan.infrastructure.serviceId) {
+        // Placeholder branch retained below; the machine branch is gone because
+        // occupancy is no longer a stored fact to update (celilo#773).
+      }
+      if (plan.infrastructure?.type === 'container_service' && plan.infrastructure.serviceId) {
         // TODO: extract Terraform outputs and persist them on
         // module_infrastructure.containerMetadata. Until that lands,
         // the deploy still succeeds — we just don't track which

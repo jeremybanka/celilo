@@ -7,18 +7,17 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { closeDb, createDbClient } from '../db/client';
+import { closeDb, createDbClient, getDb } from '../db/client';
 import { runMigrations } from '../db/migrate';
-import { machines } from '../db/schema';
+import { machines, moduleInfrastructure, modules } from '../db/schema';
 import {
   addMachine,
-  assignModuleToMachine,
   getMachine,
   getMachineByHostname,
   getMachineSshKey,
+  getModulesOnMachine,
   listMachines,
   removeMachine,
-  unassignModuleFromMachine,
 } from './machine-pool';
 
 describe('machine-pool', () => {
@@ -72,7 +71,6 @@ describe('machine-pool', () => {
         },
         role: 'host',
         interfaces: [],
-        assignedModuleIds: [],
       });
 
       expect(machine.id).toBeDefined();
@@ -80,7 +78,6 @@ describe('machine-pool', () => {
       expect(machine.zone).toBe('internal');
       expect(machine.ipAddress).toBe('192.168.1.100');
       expect(machine.hardware.cpu_cores).toBe(4);
-      expect(machine.assignedModuleIds).toEqual([]);
       expect(machine.createdAt).toBeInstanceOf(Date);
     });
 
@@ -94,7 +91,6 @@ describe('machine-pool', () => {
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 64 },
         role: 'host',
         interfaces: [],
-        assignedModuleIds: [],
       });
 
       // Verify key is encrypted in database
@@ -115,7 +111,6 @@ describe('machine-pool', () => {
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 64 },
         role: 'host',
         interfaces: [],
-        assignedModuleIds: [],
       });
 
       const externalMachine = await addMachine({
@@ -127,7 +122,6 @@ describe('machine-pool', () => {
         hardware: { cpu_cores: 1, memory_mb: 1024, disk_gb: 25 },
         role: 'host',
         interfaces: [],
-        assignedModuleIds: [],
       });
 
       expect(dmzMachine.zone).toBe('dmz');
@@ -146,7 +140,6 @@ describe('machine-pool', () => {
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 64 },
         role: 'host',
         interfaces: [],
-        assignedModuleIds: [],
       });
 
       const retrieved = await getMachine(created.id);
@@ -173,7 +166,6 @@ describe('machine-pool', () => {
         hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 128 },
         role: 'host',
         interfaces: [],
-        assignedModuleIds: [],
       });
 
       const retrieved = await getMachineByHostname('unique-hostname');
@@ -204,7 +196,6 @@ describe('machine-pool', () => {
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 64 },
         role: 'host',
         interfaces: [],
-        assignedModuleIds: [],
       });
 
       await addMachine({
@@ -216,7 +207,6 @@ describe('machine-pool', () => {
         hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 128 },
         role: 'host',
         interfaces: [],
-        assignedModuleIds: [],
       });
 
       const result = await listMachines();
@@ -233,7 +223,6 @@ describe('machine-pool', () => {
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 64 },
         role: 'host',
         interfaces: [],
-        assignedModuleIds: [],
       });
 
       await addMachine({
@@ -245,7 +234,6 @@ describe('machine-pool', () => {
         hardware: { cpu_cores: 1, memory_mb: 1024, disk_gb: 25 },
         role: 'host',
         interfaces: [],
-        assignedModuleIds: [],
       });
 
       const dmzMachines = await listMachines({ zone: 'dmz' });
@@ -269,7 +257,6 @@ describe('machine-pool', () => {
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 64 },
         role: 'host',
         interfaces: [],
-        assignedModuleIds: [],
       });
 
       const decryptedKey = await getMachineSshKey(machine.id);
@@ -281,10 +268,19 @@ describe('machine-pool', () => {
     });
   });
 
-  describe('assignModuleToMachine', () => {
-    it('assigns module to machine', async () => {
+  /**
+   * celilo#773. `assignModuleToMachine` / `unassignModuleFromMachine` are gone
+   * along with the column they wrote — both were exported, neither had a single
+   * caller, and the column they maintained had an append-only writer elsewhere
+   * with no removal path at all.
+   *
+   * Occupancy is derived now, so these assert the two divergences that actually
+   * bit the fleet rather than that a setter sets.
+   */
+  describe('getModulesOnMachine', () => {
+    async function machineWithModuleDeployed(hostname: string, moduleId: string) {
       const machine = await addMachine({
-        hostname: 'test-machine',
+        hostname,
         zone: 'internal',
         ipAddress: '192.168.1.100',
         sshUser: 'ubuntu',
@@ -292,86 +288,59 @@ describe('machine-pool', () => {
         hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 128 },
         role: 'host',
         interfaces: [],
-        assignedModuleIds: [],
       });
+      const db = getDb();
+      db.insert(modules)
+        .values({
+          id: moduleId,
+          name: moduleId,
+          version: '1.0.0',
+          manifestData: {},
+          sourcePath: `/tmp/${moduleId}`,
+        })
+        .run();
+      db.insert(moduleInfrastructure)
+        .values({
+          id: `infra-${moduleId}`,
+          moduleId,
+          infrastructureType: 'machine',
+          machineId: machine.id,
+        })
+        .run();
+      return machine;
+    }
 
-      await assignModuleToMachine(machine.id, 'homebridge');
-
-      const updated = await getMachine(machine.id);
-      expect(updated?.assignedModuleIds).toEqual(['homebridge']);
+    it('reports a machine that is hosting a module as occupied', async () => {
+      // The live case: briq hosted a VERIFIED iptables and reported
+      // "None (available)", so a second module could be placed on top of it.
+      const machine = await machineWithModuleDeployed('briq', 'iptables');
+      expect(getModulesOnMachine(machine.id)).toEqual(['iptables']);
     });
 
-    it('supports multiple modules on same machine', async () => {
+    it('frees the machine when the module is removed, with no manual step', async () => {
+      // The other direction: the id used to survive the module forever, so
+      // placement rejected an empty box citing a module that no longer existed
+      // and `machine remove` refused to remove it. Nothing could clear it.
+      const machine = await machineWithModuleDeployed('rpi4-lr', 'homebridge');
+      expect(getModulesOnMachine(machine.id)).toEqual(['homebridge']);
+
+      getDb().delete(modules).where(eq(modules.id, 'homebridge')).run();
+
+      expect(getModulesOnMachine(machine.id)).toEqual([]);
+    });
+
+    it('reports an empty machine as empty', async () => {
       const machine = await addMachine({
-        hostname: 'multi-module-machine',
+        hostname: 'spare',
         zone: 'internal',
-        ipAddress: '192.168.1.100',
+        ipAddress: '192.168.1.101',
         sshUser: 'ubuntu',
         sshKey: 'test-key',
-        hardware: { cpu_cores: 8, memory_mb: 16384, disk_gb: 256 },
+        hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 64 },
         role: 'host',
         interfaces: [],
-        assignedModuleIds: [],
       });
-
-      await assignModuleToMachine(machine.id, 'module-1');
-      await assignModuleToMachine(machine.id, 'module-2');
-      await assignModuleToMachine(machine.id, 'module-3');
-
-      const updated = await getMachine(machine.id);
-      expect(updated?.assignedModuleIds).toEqual(['module-1', 'module-2', 'module-3']);
-    });
-
-    it('throws error for non-existent machine', async () => {
-      await expect(assignModuleToMachine('non-existent-id', 'module-id')).rejects.toThrow(
-        /Machine not found/,
-      );
-    });
-  });
-
-  describe('unassignModuleFromMachine', () => {
-    it('removes module from machine', async () => {
-      const machine = await addMachine({
-        hostname: 'test-machine',
-        zone: 'internal',
-        ipAddress: '192.168.1.100',
-        sshUser: 'ubuntu',
-        sshKey: 'test-key',
-        hardware: { cpu_cores: 4, memory_mb: 4096, disk_gb: 128 },
-        role: 'host',
-        interfaces: [],
-        assignedModuleIds: ['homebridge'],
-      });
-
-      await unassignModuleFromMachine(machine.id, 'homebridge');
-
-      const updated = await getMachine(machine.id);
-      expect(updated?.assignedModuleIds).toEqual([]);
-    });
-
-    it('removes specific module from multiple assignments', async () => {
-      const machine = await addMachine({
-        hostname: 'test-machine',
-        zone: 'internal',
-        ipAddress: '192.168.1.100',
-        sshUser: 'ubuntu',
-        sshKey: 'test-key',
-        hardware: { cpu_cores: 8, memory_mb: 16384, disk_gb: 256 },
-        role: 'host',
-        interfaces: [],
-        assignedModuleIds: ['module-1', 'module-2', 'module-3'],
-      });
-
-      await unassignModuleFromMachine(machine.id, 'module-2');
-
-      const updated = await getMachine(machine.id);
-      expect(updated?.assignedModuleIds).toEqual(['module-1', 'module-3']);
-    });
-
-    it('throws error for non-existent machine', async () => {
-      await expect(unassignModuleFromMachine('non-existent-id', 'module-id')).rejects.toThrow(
-        /Machine not found/,
-      );
+      expect(getModulesOnMachine(machine.id)).toEqual([]);
     });
   });
 
@@ -386,7 +355,6 @@ describe('machine-pool', () => {
         hardware: { cpu_cores: 2, memory_mb: 2048, disk_gb: 64 },
         role: 'host',
         interfaces: [],
-        assignedModuleIds: [],
       });
 
       await removeMachine(machine.id);

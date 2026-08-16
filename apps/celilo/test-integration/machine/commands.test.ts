@@ -4,7 +4,37 @@
 
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { getDb } from '../../src/db/client';
-import { machines } from '../../src/db/schema';
+import { machines, moduleInfrastructure, modules } from '../../src/db/schema';
+
+/**
+ * Put a module ONTO a machine the way a deploy does.
+ *
+ * These tests used to set `machines.assigned_module_ids` directly. That column
+ * is gone (celilo#773) — occupancy is derived from `module_infrastructure` /
+ * `module_systems` — and seeding the old snapshot is what let the tests pass
+ * while the real fleet reported an occupied `briq` as "None (available)". A
+ * test that seeds the thing under test rather than its cause proves nothing.
+ */
+function deployModuleOnMachine(moduleId: string, machineId: string): void {
+  const db = getDb();
+  db.insert(modules)
+    .values({
+      id: moduleId,
+      name: moduleId,
+      version: '1.0.0',
+      manifestData: {},
+      sourcePath: `/tmp/${moduleId}`,
+    })
+    .run();
+  db.insert(moduleInfrastructure)
+    .values({
+      id: `infra-${moduleId}`,
+      moduleId,
+      infrastructureType: 'machine',
+      machineId,
+    })
+    .run();
+}
 import { runCli } from '../../src/test-utils/cli';
 import type { IntegrationTestContext } from '../../src/test-utils/integration';
 import { setupIntegrationTest } from '../../src/test-utils/integration';
@@ -53,7 +83,6 @@ describe('Machine Commands', () => {
               memory_mb: 8192,
               disk_gb: 128,
             },
-            assignedModuleIds: [],
             createdAt: new Date(),
             updatedAt: new Date(),
           },
@@ -73,11 +102,12 @@ describe('Machine Commands', () => {
               memory_mb: 2048,
               disk_gb: 50,
             },
-            assignedModuleIds: ['dns-external'],
             createdAt: new Date(),
             updatedAt: new Date(),
           },
         ]);
+
+        deployModuleOnMachine('dns-external', 'test-machine-2');
 
         const output = runCli(ctx.cli, 'machine list');
 
@@ -126,7 +156,6 @@ describe('Machine Commands', () => {
               memory_mb: 8192,
               disk_gb: 128,
             },
-            assignedModuleIds: [],
             createdAt: new Date(),
             updatedAt: new Date(),
           },
@@ -146,7 +175,6 @@ describe('Machine Commands', () => {
               memory_mb: 2048,
               disk_gb: 50,
             },
-            assignedModuleIds: [],
             createdAt: new Date(),
             updatedAt: new Date(),
           },
@@ -205,10 +233,11 @@ describe('Machine Commands', () => {
             memory_mb: 8192,
             disk_gb: 128,
           },
-          assignedModuleIds: ['homebridge'],
           createdAt: new Date(),
           updatedAt: new Date(),
         });
+
+        deployModuleOnMachine('homebridge', 'test-machine-assigned');
 
         expect(() => {
           runCli(ctx.cli, 'machine remove test-host --force');
@@ -247,7 +276,6 @@ describe('Machine Commands', () => {
             memory_mb: 8192,
             disk_gb: 128,
           },
-          assignedModuleIds: [],
           createdAt: new Date(),
           updatedAt: new Date(),
         });
@@ -312,7 +340,6 @@ describe('Machine Commands', () => {
             memory_mb: 8192,
             disk_gb: 128,
           },
-          assignedModuleIds: [],
           createdAt: new Date(),
           updatedAt: new Date(),
         });

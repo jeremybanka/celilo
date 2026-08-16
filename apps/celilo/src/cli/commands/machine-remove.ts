@@ -4,7 +4,12 @@
  */
 
 import { askConfirm, withInterviewSession } from '../../services/bus-interview';
-import { getMachineByHostname, getMachineByIp, removeMachine } from '../../services/machine-pool';
+import {
+  getMachineByHostname,
+  getMachineByIp,
+  getModulesOnMachine,
+  removeMachine,
+} from '../../services/machine-pool';
 import { celiloIntro, celiloOutro } from '../prompts';
 import type { CommandResult } from '../types';
 
@@ -43,12 +48,13 @@ export async function handleMachineRemove(
     }
     const hostname = machine.hostname;
 
-    // Check for assigned modules
-    if (machine.assignedModuleIds.length > 0) {
-      console.log(
-        `\nError: Machine '${hostname}' has ${machine.assignedModuleIds.length} assigned module(s):`,
-      );
-      for (const moduleId of machine.assignedModuleIds) {
+    // Derived from the same source placement uses (celilo#773), so the two
+    // cannot disagree. Previously this refused to remove an empty machine over
+    // a module that no longer existed, and let an occupied one be removed.
+    const occupants = getModulesOnMachine(machine.id);
+    if (occupants.length > 0) {
+      console.log(`\nError: Machine '${hostname}' has ${occupants.length} assigned module(s):`);
+      for (const moduleId of occupants) {
         console.log(`  - ${moduleId}`);
       }
       console.log('\nModules must be unassigned or shut down before removing the machine.\n');
