@@ -7,12 +7,23 @@ import type { WireguardPeer } from './wireguard-config';
 
 const PEER_A = 'AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=';
 
+/**
+ * A tunnel celilo ALREADY owns — `registered_peers` present, so the install
+ * takes no ownership claim and writes no config.
+ *
+ * That matters for more than realism. The claim's production path shells out to
+ * the real `celilo` binary, which resolves the real DB: a fixture with
+ * `registered_peers` absent makes every test that forgets to inject a stub
+ * attempt a write against the operator's live fleet state. Tests that exercise
+ * the claim inject `persistRegisteredPeers` explicitly.
+ */
 const config: WireguardConfig = {
   host_ip: '192.168.0.254',
   interface: 'wg0',
   listen_port: 51820,
   client_subnet: '10.255.255.0/24',
   peers: [{ name: 'laptop', public_key: PEER_A, allowed_ips: '10.255.255.2/32' }],
+  registered_peers: [],
   post_up: [],
   post_down: [],
 };
@@ -217,8 +228,16 @@ describe('wireguard on_install', () => {
  * on every deploy unreported. Adoption is a one-time IMPORT now.
  */
 describe('wireguard adopts a running tunnel once, then owns it', () => {
-  /** The config as it is on a first deploy: nobody has said anything about peers. */
-  const undeclared: WireguardConfig = { ...config, peers: undefined };
+  /**
+   * A first deploy: nobody has said anything about peers, and celilo holds no
+   * record — `registered_peers` ABSENT, which is what marks the tunnel as one
+   * celilo has not yet claimed.
+   */
+  const undeclared: WireguardConfig = {
+    ...config,
+    peers: undefined,
+    registered_peers: undefined,
+  };
 
   function persistSpy() {
     const written: WireguardPeer[][] = [];
@@ -250,6 +269,57 @@ describe('wireguard adopts a running tunnel once, then owns it', () => {
     ]);
   });
 
+  /**
+   * THE INSTALLED-BASE GUARD. The live fleet's wireguard has a stored
+   * `peers = []` right now, written by celilo's own variable-default seeding
+   * because the previous manifest declared `default: []` — not by the operator.
+   * Obeying it would `wg syncconf` the admin tunnel down to zero peers, and that
+   * tunnel is the way into the box being deployed to.
+   */
+  test('refuses an empty list on a tunnel it has never owned, rather than wiping it', async () => {
+    const { run } = hostMock(
+      'CELILO_KEY_PRESENT',
+      'CELILO_WG_SYNCED',
+      'CELILO_WG_PRESENT',
+      BOX_CONF_WITH_PEER,
+    );
+    const { firewall, registered } = capableFirewall();
+    const spy = persistSpy();
+
+    await expect(
+      wireguardInstall({
+        config: { ...undeclared, peers: [] },
+        firewall,
+        logger: silentLogger(),
+        run,
+        persistRegisteredPeers: spy.persistRegisteredPeers,
+      }),
+    ).rejects.toThrow(/celilo will not guess which you meant/);
+
+    // Nothing was written and nothing was claimed — the deploy stopped before
+    // the render, so the running tunnel is untouched.
+    expect(spy.written).toEqual([]);
+    expect(registered).toEqual([]);
+  });
+
+  test('claims the tunnel even when there is nothing to import', async () => {
+    // The key EXISTING is what ends adoption. Without this write, the guard
+    // above would fire on every deploy forever instead of exactly once.
+    const { run } = hostMock();
+    const { firewall } = capableFirewall();
+    const spy = persistSpy();
+
+    await wireguardInstall({
+      config: { ...config, registered_peers: undefined },
+      firewall,
+      logger: silentLogger(),
+      run,
+      persistRegisteredPeers: spy.persistRegisteredPeers,
+    });
+
+    expect(spy.written).toEqual([[]]);
+  });
+
   test('the second deploy imports nothing — celilo already holds the record', async () => {
     const { run } = hostMock(
       'CELILO_KEY_PRESENT',
@@ -276,7 +346,7 @@ describe('wireguard adopts a running tunnel once, then owns it', () => {
     expect(spy.written).toEqual([]);
   });
 
-  test('a declared-empty peer list imports nothing and reports the box as drift', async () => {
+  test('on an OWNED tunnel, a declared-empty list revokes and reports the box as drift', async () => {
     const { run } = hostMock(
       'CELILO_KEY_PRESENT',
       'CELILO_WG_SYNCED',

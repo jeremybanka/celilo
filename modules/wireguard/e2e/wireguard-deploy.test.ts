@@ -343,6 +343,13 @@ describe('wireguard admin VPN', () => {
     const before = (await net.exec('fw-main', 'wg show wg0 peers')).stdout;
     expect(before).toContain(clientPublicKey);
 
+    // celilo CLAIMED the tunnel on the first deploy, and that claim is what
+    // makes the revocation below unambiguous. Asserted rather than assumed: if
+    // the key is missing, the deploy would refuse instead of revoking, and the
+    // failure would point at the revocation rather than at the missing claim.
+    const claim = await net.celilo('module config get wireguard registered_peers');
+    expect(claim.stdout).toContain('registered_peers');
+
     progress('revoking the only peer', 'peer revoked');
     await net.celilo(`module config set wireguard peers '[]'`);
     await net.celilo('module run-hook wireguard on_install', 240_000);

@@ -173,26 +173,38 @@ describe('planPeers', () => {
   const laptop = { name: 'laptop', public_key: PEER_A, allowed_ips: '10.255.255.10/32' };
   const phone = { name: 'phone', public_key: PEER_B, allowed_ips: '10.255.255.11/32' };
 
+  /** Narrows to the rendering branch, failing loudly instead of `as`-casting. */
+  function planned(plan: ReturnType<typeof planPeers>) {
+    if (plan.status !== 'plan') throw new Error(`expected a plan, got ${plan.status}`);
+    return plan;
+  }
+
   /**
    * THE RECURRENCE GATE for celilo#765.
    *
-   * These two inputs differ only in absent-vs-empty, and they must produce
-   * different rendered peer sets. Give `peers` a `default: []` in the manifest,
-   * or write `config.peers ?? []` anywhere on the way here, and both cases
-   * become the first one: the tunnel keeps its peers forever and the last one
-   * cannot be revoked.
+   * These two inputs differ only in absent-vs-empty, and they must not be
+   * treated the same. Give `peers` a `default: []` in the manifest, or write
+   * `config.peers ?? []` anywhere on the way here, and both collapse into the
+   * first: the tunnel keeps its peers forever and the last one cannot be
+   * revoked.
    */
-  test('an ABSENT declaration adopts the box; a DECLARED-EMPTY one wipes it', () => {
-    const absent = planPeers({ declared: undefined, registered: [], onBox: [laptop] });
+  test('an ABSENT declaration adopts the box; a DECLARED-EMPTY one does not', () => {
+    const absent = planned(
+      planPeers({ declared: undefined, registered: undefined, onBox: [laptop] }),
+    );
     expect(absent.render).toEqual([laptop]);
-    expect(absent.toImport).toEqual([laptop]);
+    expect(absent.claim).toEqual([laptop]);
     expect(absent.drift).toEqual([]);
 
-    const empty = planPeers({ declared: [], registered: [], onBox: [laptop] });
-    expect(empty.render).toEqual([]);
-    expect(empty.toImport).toEqual([]);
-    expect(empty.drift).toEqual([laptop]);
+    // Not rendered as an adoption — and on a tunnel celilo has never owned, not
+    // silently obeyed either. See the ambiguity test below.
+    const empty = planPeers({ declared: [], registered: undefined, onBox: [laptop] });
+    expect(empty.status).toBe('ambiguous-empty-declaration');
 
+    // Once celilo owns the tunnel the two are still different: absent renders
+    // celilo's record, empty renders nothing beyond it.
+    const owned = planned(planPeers({ declared: [], registered: [], onBox: [laptop] }));
+    expect(owned.render).toEqual([]);
     expect(
       renderTunnelBody({
         interface: 'wg0',
@@ -205,36 +217,73 @@ describe('planPeers', () => {
         interface: 'wg0',
         listen_port: 51820,
         client_subnet: '10.255.255.0/24',
-        peers: empty.render,
+        peers: owned.render,
       }),
     );
   });
 
   test('revoking the LAST peer actually removes it', () => {
-    // The operator deletes the final entry. Nothing is left to render, and the
-    // box's copy is drift rather than something to carry forward. This is the
-    // case that was impossible before: it rendered `[laptop]` forever.
-    const plan = planPeers({ declared: [], registered: [], onBox: [laptop] });
+    // The operator deletes the final entry from a tunnel celilo owns. Nothing is
+    // left to render, and the box's copy is drift rather than something to carry
+    // forward. This is the case that was impossible before: it rendered
+    // `[laptop]` forever, and the operator saw a clean deploy.
+    const plan = planned(planPeers({ declared: [], registered: [], onBox: [laptop] }));
     expect(plan.render).toEqual([]);
     expect(plan.drift).toEqual([laptop]);
   });
 
-  test('adoption ENDS — the second deploy renders from celilo, not the box', () => {
+  /**
+   * THE INSTALLED-BASE GUARD, and it is not hypothetical: the live fleet's
+   * wireguard has a stored `peers = []` right now.
+   *
+   * celilo's own variable-default seeding (`variables/context.ts`) persists a
+   * real config row for any declared `default:`, and the previous manifest gave
+   * `peers` a `default: []`. So every install that never set peers — which is
+   * exactly the adoption case — has an empty list on record that the OPERATOR
+   * never typed. Reading it as "revoke everything" would take down the admin
+   * tunnel on the next deploy, which is the way into the box being deployed to.
+   */
+  test('an empty list on a tunnel celilo has never owned is refused, not obeyed', () => {
+    const plan = planPeers({ declared: [], registered: undefined, onBox: [laptop] });
+    expect(plan.status).toBe('ambiguous-empty-declaration');
+    if (plan.status !== 'ambiguous-empty-declaration') throw new Error('unreachable');
+    expect(plan.onBox).toEqual([laptop]);
+  });
+
+  test('...but an empty list on an EMPTY un-owned tunnel is not ambiguous', () => {
+    // Nothing to lose, so nothing to ask about.
+    const plan = planned(planPeers({ declared: [], registered: undefined, onBox: [] }));
+    expect(plan.render).toEqual([]);
+    expect(plan.claim).toEqual([]);
+  });
+
+  test('claiming writes the key even when there is nothing to import', () => {
+    // The key EXISTING is what ends adoption. Skip the write when the import is
+    // empty and celilo can never tell "never owned" from "owned, no peers" —
+    // which is the ambiguity above, made permanent.
+    const plan = planned(planPeers({ declared: [laptop], registered: undefined, onBox: [] }));
+    expect(plan.claim).toEqual([]);
+  });
+
+  test('adoption ENDS — a later deploy renders from celilo, not the box', () => {
     // Same absent declaration as the adoption deploy, but celilo now holds a
-    // record, so the box is no longer consulted for the render.
-    const plan = planPeers({ declared: undefined, registered: [laptop], onBox: [laptop] });
+    // record, so the box is no longer consulted for the render and nothing is
+    // written back.
+    const plan = planned(planPeers({ declared: undefined, registered: [laptop], onBox: [laptop] }));
     expect(plan.render).toEqual([laptop]);
-    expect(plan.toImport).toEqual([]);
+    expect(plan.claim).toBeNull();
   });
 
   test('a peer added by hand on the box is drift, not state', () => {
-    const plan = planPeers({ declared: [laptop], registered: [], onBox: [laptop, phone] });
+    const plan = planned(planPeers({ declared: [laptop], registered: [], onBox: [laptop, phone] }));
     expect(plan.render).toEqual([laptop]);
     expect(plan.drift).toEqual([phone]);
   });
 
   test('renders the union of what the operator declared and what celilo holds', () => {
-    const plan = planPeers({ declared: [laptop], registered: [phone], onBox: [laptop, phone] });
+    const plan = planned(
+      planPeers({ declared: [laptop], registered: [phone], onBox: [laptop, phone] }),
+    );
     expect(plan.render).toEqual([laptop, phone]);
     expect(plan.drift).toEqual([]);
   });
@@ -242,13 +291,13 @@ describe('planPeers', () => {
   test('the operator wins over celilo for the same key, and it is rendered once', () => {
     // Two keys exist so a machine can never rewrite what an operator typed (D2).
     const renamed = { ...laptop, name: 'operator-says-this' };
-    const plan = planPeers({ declared: [renamed], registered: [laptop], onBox: [] });
+    const plan = planned(planPeers({ declared: [renamed], registered: [laptop], onBox: [] }));
     expect(plan.render).toEqual([renamed]);
   });
 
-  test('an empty tunnel with nothing declared stays empty and imports nothing', () => {
+  test('an owned, empty tunnel with nothing declared stays empty and writes nothing', () => {
     const plan = planPeers({ declared: undefined, registered: [], onBox: [] });
-    expect(plan).toEqual({ render: [], toImport: [], drift: [] });
+    expect(plan).toEqual({ status: 'plan', render: [], claim: null, drift: [] });
   });
 });
 

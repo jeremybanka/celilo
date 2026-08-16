@@ -126,9 +126,10 @@ export async function wireguardHealthCheck(deps: WireguardHealthDeps): Promise<H
   // The module used to carry such a peer across every deploy in silence
   // (celilo#765); a deploy now removes it, and this reports it in between.
   //
-  // Only meaningful once celilo HAS a record: with neither key set the tunnel
-  // has not been adopted yet, and every running peer would read as drift.
-  const adopted = config.peers !== undefined || config.registered_peers !== undefined;
+  // Only meaningful once celilo has CLAIMED the tunnel, which `registered_peers`
+  // existing is the marker for. Before that every running peer would read as
+  // drift, on exactly the tunnel this is meant to help an operator take over.
+  const adopted = config.registered_peers !== undefined;
   const unknown = [...live].filter((key) => !accountedFor.some((p) => p.public_key === key));
   checks.push({
     name: 'unknown_peers',

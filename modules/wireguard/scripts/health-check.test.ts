@@ -184,7 +184,9 @@ describe('wireguard health_check — peers celilo does not account for', () => {
   test('fails, and names the key, when a peer is loaded that neither source holds', async () => {
     const { run } = runner(twoPeersLive);
     const out = await wireguardHealthCheck({
-      config,
+      // `registered_peers` present — celilo has claimed this tunnel, so a peer
+      // it does not account for really is drift rather than un-adopted state.
+      config: { ...config, registered_peers: [] },
       logger: silentLogger(),
       run,
       readSystemConfig: declaredSubnet(),
@@ -215,7 +217,7 @@ describe('wireguard health_check — peers celilo does not account for', () => {
   test('an un-adopted tunnel is not drift, and says what to do', async () => {
     const { run } = runner(twoPeersLive);
     const out = await wireguardHealthCheck({
-      config: { ...config, peers: undefined },
+      config: { ...config, peers: undefined, registered_peers: undefined },
       logger: silentLogger(),
       run,
       readSystemConfig: declaredSubnet(),

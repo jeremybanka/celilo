@@ -216,16 +216,27 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
 
   const plan = planPeers({
     declared: parseDeclaredPeers(config.peers),
-    registered: parseDeclaredPeers(config.registered_peers) ?? [],
+    registered: parseDeclaredPeers(config.registered_peers),
     onBox: parsePeerBlocks(onBoxResult.stdout),
   });
 
-  if (plan.toImport.length > 0) {
-    persistRegisteredPeers(plan.toImport);
+  if (plan.status === 'ambiguous-empty-declaration') {
+    throw new Error(
+      `wireguard: \`peers\` is empty and celilo has never held a peer record for ${config.interface}, but the tunnel is running ${plan.onBox.length} peer(s). celilo will not guess which you meant. Under the previous version of this module an empty list meant "adopt what is running", and celilo's own default-seeding wrote that empty list for you — so this may be a stored default rather than a decision, and acting on it would disconnect every client on the tunnel you reach this box through. Adopt the running peers with \`celilo module config unset wireguard peers\`, or confirm you want none with \`celilo module config set wireguard registered_peers '[]'\`. Either way this is asked once: the next deploy records celilo's ownership and the question cannot arise again.`,
+    );
+  }
+
+  if (plan.claim !== null) {
+    // Written even when empty — the key EXISTING is what claims the tunnel, and
+    // is the only thing that distinguishes "celilo has never owned this" from
+    // "celilo owns it and it has no peers".
+    persistRegisteredPeers(plan.claim);
     logger.success(
-      `wireguard: adopted ${plan.toImport.length} running peer(s) into celilo (${plan.toImport
-        .map((p) => p.name)
-        .join(', ')}) — celilo is now authoritative for ${config.interface}'s peers`,
+      plan.claim.length > 0
+        ? `wireguard: adopted ${plan.claim.length} running peer(s) into celilo (${plan.claim
+            .map((p) => p.name)
+            .join(', ')}) — celilo is now authoritative for ${config.interface}'s peers`
+        : `wireguard: celilo is now authoritative for ${config.interface}'s peers`,
     );
   }
 

@@ -200,53 +200,83 @@ export function parseDeclaredPeers(raw: unknown): DeclaredPeers {
   return Array.isArray(raw) ? (raw as WireguardPeer[]) : undefined;
 }
 
-export interface PeerPlan {
-  /** The peer set to render. Closed-world once adoption is over. */
-  render: WireguardPeer[];
-  /**
-   * Peers to write into celilo's record. Non-empty ONLY on the adoption deploy —
-   * this is what ends adoption, so the box is never the source of truth again.
-   */
-  toImport: WireguardPeer[];
-  /** On-box peers that neither source accounts for. Reported, never rendered. */
-  drift: WireguardPeer[];
-}
+export type PeerPlan =
+  | {
+      status: 'plan';
+      /** The peer set to render. Closed-world once celilo owns the tunnel. */
+      render: WireguardPeer[];
+      /**
+       * What to write into `registered_peers`, or `null` when celilo already
+       * holds a record and nothing needs writing.
+       *
+       * An EMPTY array is still a write, and that is the point: writing the key
+       * is what CLAIMS the tunnel. Until it exists, celilo cannot tell a fleet
+       * it has never owned from one it owns and that has no peers.
+       */
+      claim: WireguardPeer[] | null;
+      /** On-box peers that neither source accounts for. Reported, never rendered. */
+      drift: WireguardPeer[];
+    }
+  | {
+      /**
+       * An empty `peers` on a tunnel celilo has never owned, which is running
+       * peers. Cannot be told apart from a stored default — refuse, never guess.
+       */
+      status: 'ambiguous-empty-declaration';
+      onBox: WireguardPeer[];
+    };
 
 /**
  * Decide the peer set, from the three places peers can come from.
  *
- * `declared` is the operator's list and `registered` is celilo's own record
+ * `declared` is the operator's list; `registered` is celilo's own record
  * (`registered_peers` — written by celilo, and later by the self-service
- * manager; see wireguard-manager design D2). `onBox` is what the running config
+ * manager; see wireguard-manager design D2); `onBox` is what the running config
  * actually holds.
  *
- * ADOPTION is the one case where the box wins, and it is narrow: nobody has said
- * anything about peers yet — the declaration is ABSENT and celilo's record is
- * empty. Then the running peers are imported wholesale, so a first deploy over a
- * live tunnel does not require the operator to transcribe the peer list before
- * celilo may own it.
+ * OWNERSHIP is the axis, and celilo's own marker is what carries it: while
+ * `registered_peers` has never been written, the tunnel is not yet celilo's, and
+ * the running peers may be state no one has told celilo about. Writing that key
+ * — even as `[]` — claims the tunnel, and from then on the render is
+ * closed-world and the box is never consulted for it again. That is what gives
+ * adoption an END; the old module had none, so the box stayed the source of
+ * truth forever (celilo#765).
  *
- * Every other case is closed-world. In particular a declaration of `[]` means
- * zero peers, and the on-box peers become drift — that is the case the old
- * `hasDeclaredPeers` boolean could not express, and why the last peer could not
- * be revoked.
+ * On the claiming deploy an ABSENT declaration adopts what is running, so an
+ * operator does not have to transcribe the live peer list before celilo may own
+ * the tunnel.
+ *
+ * An EMPTY declaration on that same deploy is REFUSED rather than obeyed, and
+ * this is not defensiveness. celilo's own variable-default seeding wrote a real
+ * `peers = []` row for every install of the previous module version that never
+ * set one — which is precisely the adoption case. So on the installed base an
+ * empty list is genuinely ambiguous: it means "adopt what is running" under the
+ * version that stored it and "revoke everything" under this one. Guessing
+ * "revoke" disconnects every client on a tunnel that is the operator's way into
+ * a remote firewall. Guessing "adopt" silently keeps a peer the operator may
+ * have meant to remove. Neither is celilo's to choose, and the ambiguity is
+ * one-time: any deploy that claims the tunnel ends it.
  */
 export function planPeers(input: {
   declared: DeclaredPeers;
-  registered: WireguardPeer[];
+  registered: DeclaredPeers;
   onBox: WireguardPeer[];
 }): PeerPlan {
   const { declared, registered, onBox } = input;
+  const claiming = registered === undefined;
 
-  if (declared === undefined && registered.length === 0) {
-    return { render: onBox, toImport: onBox, drift: [] };
+  if (claiming && declared === undefined) {
+    return { status: 'plan', render: onBox, claim: onBox, drift: [] };
+  }
+  if (claiming && declared?.length === 0 && onBox.length > 0) {
+    return { status: 'ambiguous-empty-declaration', onBox };
   }
 
   // The operator's list wins over celilo's record for the same key: two keys
   // exist so a machine can never rewrite what an operator typed (design D2).
   const known = [...(declared ?? [])];
   const byKey = new Set(known.map((p) => p.public_key));
-  for (const peer of registered) {
+  for (const peer of registered ?? []) {
     if (!byKey.has(peer.public_key)) {
       known.push(peer);
       byKey.add(peer.public_key);
@@ -254,8 +284,9 @@ export function planPeers(input: {
   }
 
   return {
+    status: 'plan',
     render: known,
-    toImport: [],
+    claim: claiming ? [] : null,
     drift: onBox.filter((p) => !byKey.has(p.public_key)),
   };
 }
