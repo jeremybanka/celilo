@@ -169,6 +169,15 @@ export type {
 } from './dns-internal';
 export { registrableDomain } from './dns-internal';
 export type {
+  ControlPlaneVpnCapability,
+  ControlPlaneVpnEndpoint,
+  RegisterClientRequest,
+  RegisterClientResult,
+  RegisteredClient,
+  RevokeClientRequest,
+  RevokeClientResult,
+} from './control-plane-vpn';
+export type {
   NotificationCapability,
   SendNotificationRequest,
   SendNotificationResult,

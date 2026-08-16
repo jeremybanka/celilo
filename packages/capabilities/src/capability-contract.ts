@@ -50,6 +50,7 @@ export const CAPABILITY_CONTRACT_VERSIONS = {
   dns_internal: '1.0.0',
   external_web: '1.0.0',
   notification: '1.0.0',
+  control_plane_vpn: '1.0.0',
   cross_module_read: '1.0.0',
 } as const satisfies Record<KnownCapabilityName, string>;
 
