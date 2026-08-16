@@ -60,6 +60,15 @@ const META: Record<string, CapabilityMeta> = {
     summary: 'Page a person and collect their reply (the operator notification transport).',
     providers: ['signal'],
   },
+  control_plane_vpn: {
+    // Says what enrolling actually grants, because that is the part a module
+    // author browsing this list needs to know before reaching for it: the
+    // tunnel's client subnet is a registered trusted source, so a registered
+    // client reaches every managed zone (design D9).
+    summary:
+      'Enrol a client on the control-plane VPN by public key — which grants it administrative reach into every managed zone.',
+    providers: ['wireguard'],
+  },
   cross_module_read: {
     summary: "Framework privilege: read other modules' state during backup/restore (allow-listed).",
     providers: [],
