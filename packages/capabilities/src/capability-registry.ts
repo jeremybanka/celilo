@@ -11,6 +11,7 @@
  * explicitly a non-goal (see HOOK_API_V2.md Non-Goals).
  */
 
+import type { ControlPlaneVpnCapability } from './control-plane-vpn';
 import type { CrossModuleReadCapability } from './cross-module-read';
 import type { DhcpServerCapability } from './dhcp-server';
 import type { DnsInternalCapability } from './dns-internal';
@@ -40,6 +41,7 @@ export interface CapabilityRegistry {
   dns_internal: DnsInternalCapability;
   external_web: ExternalWebCapability;
   notification: NotificationCapability;
+  control_plane_vpn: ControlPlaneVpnCapability;
   /**
    * Framework-granted privilege, not a module-provided capability. Carries
    * an empty marker shape — the live cross-module data is delivered via
@@ -98,6 +100,7 @@ export const KNOWN_CAPABILITY_NAMES = [
   'dns_internal',
   'external_web',
   'notification',
+  'control_plane_vpn',
   'cross_module_read',
 ] as const satisfies readonly (keyof CapabilityRegistry)[];
 
