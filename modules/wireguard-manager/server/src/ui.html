@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VPN devices</title>
+<!--
+  Deliberately one self-contained page with no build step and no framework.
+
+  The whole surface is: list your devices, add one, download its config, revoke
+  one. A bundler and a component tree would be more machinery than behaviour,
+  and this file has to be served by a module that ships without a build
+  pipeline. If this grows a second screen, revisit it.
+
+  The keypair is generated HERE, in the browser (see keypair.ts for why). The
+  private key is written into the downloaded file and into nothing else — it is
+  never sent to the server, never stored, and is gone when this page closes.
+  That is why the page warns before you navigate away from an undownloaded one.
+-->
+<style>
+  :root { color-scheme: dark; }
+  body {
+    background: #000; color: #fff; margin: 0;
+    font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, sans-serif;
+  }
+  main { max-width: 46rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+  h1 { font-size: 1.35rem; font-weight: 600; margin: 0 0 .25rem; }
+  .sub { color: #9a9a9a; margin: 0 0 2rem; }
+  .warn { border-left: 2px solid #b58900; padding: .6rem .9rem; margin: 0 0 2rem; color: #d8d0bc; }
+  form { display: flex; gap: .5rem; margin: 0 0 2rem; }
+  input, button {
+    font: inherit; border-radius: 4px; border: 1px solid #333;
+    background: #0d0d0d; color: #fff; padding: .5rem .7rem;
+  }
+  input { flex: 1; }
+  button { cursor: pointer; }
+  button:hover:not(:disabled) { border-color: #666; }
+  button:disabled { opacity: .5; cursor: default; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: .55rem .5rem; border-bottom: 1px solid #1c1c1c; }
+  th { color: #9a9a9a; font-weight: 500; font-size: .82rem; }
+  td.addr { font-family: ui-monospace, monospace; color: #cfcfcf; }
+  .state { font-size: .82rem; }
+  .pending { color: #b58900; }
+  .provisioned { color: #6a9955; }
+  .failed { color: #cc6666; }
+  .err { color: #cc6666; margin: 0 0 1rem; }
+  .empty { color: #6a6a6a; padding: 1.5rem 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>VPN devices</h1>
+  <p class="sub">Enrol a device on the control-plane VPN.</p>
+
+  <p class="warn">
+    A device enrolled here can reach every managed zone. Its configuration
+    contains a private key that is generated in this browser and shown to you
+    once — it is never sent to the server and cannot be recovered. If you lose
+    it, revoke the device and enrol a new one.
+  </p>
+
+  <p class="err" id="error" hidden></p>
+
+  <form id="add">
+    <input id="label" placeholder="Device name, e.g. work laptop" required maxlength="60">
+    <button type="submit" id="submit">Add device</button>
+  </form>
+
+  <table>
+    <thead>
+      <tr><th>Device</th><th>Address</th><th>Status</th><th></th></tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <p class="empty" id="empty" hidden>No devices yet.</p>
+</main>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const showError = (message) => { const e = $('error'); e.textContent = message; e.hidden = !message; };
+
+/** Set while a freshly generated config has not been downloaded yet. */
+let undownloaded = null;
+addEventListener('beforeunload', (event) => {
+  // The private key exists only in this tab. Leaving without downloading loses
+  // it for good, and the device would have to be revoked and re-enrolled.
+  if (undownloaded) event.preventDefault();
+});
+
+const toBase64 = (bytes) => btoa(String.fromCharCode(...bytes));
+
+async function generateKeypair() {
+  if (!globalThis.crypto?.subtle?.generateKey) {
+    throw new Error('This browser has no WebCrypto, so a key cannot be generated here.');
+  }
+  let pair;
+  try {
+    pair = await crypto.subtle.generateKey({ name: 'X25519' }, true, ['deriveBits']);
+  } catch {
+    throw new Error(
+      'This browser cannot generate X25519 keys. Use a current Firefox, Chrome or Safari — ' +
+      'the key must be generated here so that it never leaves your device.',
+    );
+  }
+  const rawPublic = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey));
+  const pkcs8 = new Uint8Array(await crypto.subtle.exportKey('pkcs8', pair.privateKey));
+  // RFC 8410: a 32-byte X25519 key inside a 16-byte PKCS#8 wrapper. Checked
+  // rather than assumed — slicing a different encoding yields a key that looks
+  // right and never handshakes.
+  if (rawPublic.length !== 32 || pkcs8.length !== 48) {
+    throw new Error('Unexpected key encoding from this browser; refusing to guess.');
+  }
+  return { publicKey: toBase64(rawPublic), privateKey: toBase64(pkcs8.slice(16)) };
+}
+
+function renderConfig(privateKey, device, tunnel) {
+  const lines = [
+    '[Interface]',
+    `PrivateKey = ${privateKey}`,
+    `Address = ${device.address}/32`,
+  ];
+  if (tunnel.dns) lines.push(`DNS = ${tunnel.dns}`);
+  lines.push(
+    '',
+    '[Peer]',
+    `PublicKey = ${tunnel.serverPublicKey}`,
+    `Endpoint = ${tunnel.endpoint}`,
+    `AllowedIPs = ${tunnel.allowedIps.join(', ')}`,
+  );
+  if (tunnel.persistentKeepalive !== undefined && tunnel.persistentKeepalive !== null) {
+    lines.push(`PersistentKeepalive = ${tunnel.persistentKeepalive}`);
+  }
+  return lines.join('\n') + '\n';
+}
+
+function filenameFor(label) {
+  const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 15).replace(/^-+|-+$/g, '');
+  return `${slug || 'celilo-vpn'}.conf`;
+}
+
+function download(text, filename) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: filename });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+async function api(path, init) {
+  const res = await fetch(path, init);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || `${res.status} ${res.statusText}`);
+  return body;
+}
+
+function render(devices) {
+  const rows = $('rows');
+  rows.replaceChildren();
+  const live = devices.filter((d) => d.state !== 'revoked');
+  $('empty').hidden = live.length > 0;
+
+  for (const device of live) {
+    const tr = document.createElement('tr');
+
+    const label = document.createElement('td');
+    label.textContent = device.label;
+
+    const address = document.createElement('td');
+    address.className = 'addr';
+    address.textContent = device.address;
+
+    const state = document.createElement('td');
+    state.className = `state ${device.state}`;
+    state.textContent =
+      device.state === 'pending' ? 'waiting for the tunnel'
+      : device.state === 'provisioned' ? 'active'
+      : device.failureReason || 'failed';
+
+    const actions = document.createElement('td');
+    const revoke = document.createElement('button');
+    revoke.textContent = 'Revoke';
+    revoke.addEventListener('click', async () => {
+      revoke.disabled = true;
+      try {
+        await api(`/api/me/devices/${encodeURIComponent(device.id)}`, { method: 'DELETE' });
+        await refresh();
+      } catch (error) {
+        showError(error.message);
+        revoke.disabled = false;
+      }
+    });
+    actions.append(revoke);
+
+    tr.append(label, address, state, actions);
+    rows.append(tr);
+  }
+}
+
+async function refresh() {
+  const { devices } = await api('/api/me/devices');
+  render(devices);
+}
+
+$('add').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  showError('');
+  const button = $('submit');
+  button.disabled = true;
+  try {
+    const label = $('label').value.trim();
+    if (!label) return;
+
+    // Generated BEFORE the request, so the server is only ever told the public
+    // half. The private key stays in this closure and reaches only the file.
+    const { publicKey, privateKey } = await generateKeypair();
+    const [{ device }, tunnel] = await Promise.all([
+      api('/api/me/devices', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ label, publicKey }),
+      }),
+      api('/api/me/tunnel'),
+    ]);
+
+    undownloaded = device.id;
+    download(renderConfig(privateKey, device, tunnel), filenameFor(label));
+    undownloaded = null;
+
+    $('label').value = '';
+    await refresh();
+  } catch (error) {
+    showError(error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+refresh().catch((error) => showError(error.message));
+</script>
+</body>
+</html>

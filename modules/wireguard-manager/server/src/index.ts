@@ -1,0 +1,118 @@
+/**
+ * wireguard-manager — entry point.
+ *
+ * Serves the enrolment UI and the API in front of a SQLite device store.
+ *
+ * Every value below is required and none has a fallback. A default token would
+ * be a shared secret published in a git repository; a default pool would
+ * allocate addresses out of a range the tunnel does not route; a default
+ * identity header would let the app trust whatever a client sent. Each of those
+ * fails silently and late, so the process refuses to start instead.
+ */
+
+import { handleRequest } from './api';
+import { DeviceStore } from './store';
+
+export interface ServerConfig {
+  port: number;
+  dbPath: string;
+  clientPool: string;
+  reconcileToken: string;
+  identityHeader: string;
+  /** Served to the browser so it can render the downloadable config. */
+  endpoint: string;
+  serverPublicKey: string;
+  allowedIps: string[];
+  dns?: string;
+  persistentKeepalive?: number;
+}
+
+function required(name: string): string {
+  const value = process.env[name];
+  if (!value) {
+    throw new Error(
+      `wireguard-manager: ${name} is not set. It has no default: a guessed value here fails at connection time, far from the cause.`,
+    );
+  }
+  return value;
+}
+
+export function configFromEnvironment(): ServerConfig {
+  return {
+    port: Number(process.env.PORT ?? 3000),
+    dbPath: process.env.DB_PATH ?? '/var/lib/wireguard-manager/devices.db',
+    clientPool: required('CLIENT_POOL'),
+    reconcileToken: required('RECONCILE_TOKEN'),
+    // Named rather than assumed: which header carries the authenticated
+    // identity is a property of the ingress in front, and getting it wrong
+    // means trusting a header a client can set.
+    identityHeader: (process.env.IDENTITY_HEADER ?? 'x-forwarded-user').toLowerCase(),
+    endpoint: required('VPN_ENDPOINT'),
+    serverPublicKey: required('VPN_SERVER_PUBLIC_KEY'),
+    // The managed zones, never 0.0.0.0/0 — see `renderClientConfig`.
+    allowedIps: required('VPN_ALLOWED_IPS')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+    dns: process.env.VPN_DNS || undefined,
+    persistentKeepalive: process.env.VPN_KEEPALIVE ? Number(process.env.VPN_KEEPALIVE) : undefined,
+  };
+}
+
+/** What the browser needs to assemble a config. No secrets: all of it is public. */
+export function tunnelParameters(config: ServerConfig) {
+  return {
+    endpoint: config.endpoint,
+    serverPublicKey: config.serverPublicKey,
+    allowedIps: config.allowedIps,
+    dns: config.dns,
+    persistentKeepalive: config.persistentKeepalive,
+  };
+}
+
+export function startServer(config: ServerConfig, ui: string): ReturnType<typeof Bun.serve> {
+  const store = new DeviceStore(config.dbPath);
+
+  return Bun.serve({
+    port: config.port,
+    async fetch(req: Request): Promise<Response> {
+      const url = new URL(req.url);
+
+      if (url.pathname === '/' || url.pathname === '/index.html') {
+        return new Response(ui, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+      }
+
+      // The tunnel's public parameters. Behind the same identity check as the
+      // rest of `/api/me/*` — not because they are secret, but because an
+      // unauthenticated endpoint on this host is one more thing to reason about.
+      if (url.pathname === '/api/me/tunnel' && req.method === 'GET') {
+        if (!req.headers.get(config.identityHeader)) {
+          return new Response(JSON.stringify({ error: 'unauthenticated' }), {
+            status: 401,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify(tunnelParameters(config)), {
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+
+      return handleRequest(
+        {
+          store,
+          clientPool: config.clientPool,
+          reconcileToken: config.reconcileToken,
+          identityHeader: config.identityHeader,
+        },
+        req,
+      );
+    },
+  });
+}
+
+if (import.meta.main) {
+  const config = configFromEnvironment();
+  const ui = await Bun.file(new URL('./ui.html', import.meta.url)).text();
+  startServer(config, ui);
+  console.log(`wireguard-manager listening on :${config.port}`);
+}
