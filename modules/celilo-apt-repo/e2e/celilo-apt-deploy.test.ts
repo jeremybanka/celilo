@@ -9,8 +9,14 @@
  * Topology: default — greenwave owns the WAN, fw-main is downstream with only
  * RFC1918 legs and delegates exposure upstream. The production shape.
  *   fw-main      10.226.1.254   iptables NAT + external routing
- *   caddy        10.226.10.10      DMZ — TLS terminator + reverse proxy
- *   apt-repo     10.226.20.50      app zone — reprepro + apt-publish Bun server
+ *   caddy        dmz  — TLS terminator + reverse proxy      PROVISIONED
+ *   apt-repo     app  — reprepro + apt-publish Bun server   PROVISIONED
+ *
+ * **Neither host is declared here; celilo creates both.** This suite runs on the
+ * CONTAINER-SERVICE path (celilo#815), and it is the one that proves the path in
+ * TWO zones at once — dmz and app — where a single-zone suite cannot see
+ * zone-specific breakage in gateways, VLAN tags or IPAM ranges. No machine is
+ * added, and the absence of one is what selects the container path.
  *
  * The "fresh Ubuntu install client" is fw-ext (the firewall's external-
  * side container, Ubuntu 22.04 with apt). Using fw-ext sidesteps
@@ -48,7 +54,14 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { execSync } from 'node:child_process';
 import { join } from 'node:path';
-import { assertFrontedServicePositives, network, progress } from '@celilo/e2e';
+import {
+  PROXMOX_SIM_IP,
+  ZONE_GATEWAYS,
+  ZONE_SUBNETS,
+  assertFrontedServicePositives,
+  network,
+  progress,
+} from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
 const MODULE_DIR = join(import.meta.dir, '..');
@@ -57,6 +70,11 @@ const DOMAIN = 'iamtheinternet.org';
 const APT_HOSTNAME = `apt.${DOMAIN}`;
 const UPLOAD_TOKEN = 'test-upload-token-celilo-apt-e2e';
 const PEBBLE_CERT = '/usr/local/share/ca-certificates/pebble-acme-root.crt';
+/** The zones this suite provisions into — the point of the suite is that it is more than one. */
+const ZONES = ['dmz', 'app'] as const;
+/** Credentials are flag/env only by design; the fake reports whoever the token claims to be. */
+const TOKEN_ID = 'celilo@pve!e2e';
+const TOKEN_SECRET = '00000000-0000-0000-0000-000000000000';
 
 // Pick the .deb matching THIS host's arch. The build can emit BOTH amd64 and
 // arm64 into dist/; the target (fw-ext) installs for its own arch with an
@@ -109,8 +127,8 @@ describe('celilo-apt-repo deploy', () => {
 
       net = await network()
         .topology('default')
-        .dmz({ caddy: '10.226.10.10' })
-        .app({ 'apt-repo': '10.226.20.50' })
+        .managementZone('secure-mgmt')
+        .withProxmoxSim()
         .observe('publicInternet')
         .start();
 
@@ -120,6 +138,12 @@ describe('celilo-apt-repo deploy', () => {
       // Honest model: the firewall provides the dmz + app zones before any
       // service is placed in them.
       progress('deploying firewall (provides dmz, app)', 'firewall deployed');
+      // Before the firewall: its trusted sources are derived from where
+      // celilo-mgmt is deployed, and celilo-mgr is on `secure-mgmt` here because
+      // that is where the simulator lives.
+      progress('registering the control plane', 'control plane registered');
+      await net.registerControlPlane();
+
       await net.deployFirewall();
 
       // The UPSTREAM firewall. On the `default` topology fw-main holds only RFC1918
@@ -128,8 +152,41 @@ describe('celilo-apt-repo deploy', () => {
       await net.deployGreenwave();
 
       progress('adding machines', 'machines added');
-      await net.celilo('machine add 10.226.10.10 --ssh-user root');
-      await net.celilo('machine add 10.226.20.50 --ssh-user root --earmark celilo-apt-repo');
+      // No machines. Placement prefers a container service, so each module's
+      // declared zone decides where celilo provisions its host.
+      progress('staging interview answers', 'responder attached');
+      await net.respondWith({
+        interview: {
+          'service-add:proxmox.name': 'Proxmox E2E',
+          // BOTH zones: caddy lands in dmz, celilo-apt-repo in app.
+          'service-add:proxmox.zones': ZONES,
+          'service-add:proxmox.ip_address': PROXMOX_SIM_IP,
+          'service-add:proxmox.port': '8006',
+          'service-add:proxmox.default_target_node': 'pve1',
+          'service-add:proxmox.storage': 'local-lvm',
+          'service-add:proxmox.lxc_template': 'ubuntu-22.04-standard_22.04-1_amd64.tar.zst',
+          'service-add:proxmox.vm_template_build': false,
+          'service-add:proxmox.vm_template_manual': '',
+        },
+      });
+
+      progress('adding the proxmox container service', 'service added');
+      await net.celilo(
+        `service add proxmox --api-token-id '${TOKEN_ID}' --api-token-secret '${TOKEN_SECRET}'`,
+        120_000,
+      );
+
+      progress('configuring the zone networks', 'zones configured');
+      await net.celilo('system config set network.bridge vmbr0', 60_000);
+      for (const zone of ZONES) {
+        const subnet = ZONE_SUBNETS[zone];
+        await net.celilo(`system config set network.${zone}.subnet "${subnet}"`, 60_000);
+        await net.celilo(
+          `system config set network.${zone}.gateway "${ZONE_GATEWAYS[zone]}"`,
+          60_000,
+        );
+        await net.celilo(`system config set network.${zone}.vlan ${subnet.split('.')[2]}`, 60_000);
+      }
 
       progress('importing modules', 'modules imported');
       await net.celilo('module import namecheap');
@@ -186,7 +243,10 @@ describe('celilo-apt-repo deploy', () => {
       await net.celilo('module deploy celilo-apt-repo', 240_000);
 
       progress('verifying apt-publish systemd unit is active', 'unit active');
-      const unit = await net.exec('apt-repo', 'systemctl is-active apt-publish.service');
+      const unit = await net.execOnModuleHost(
+        'celilo-apt-repo',
+        'systemctl is-active apt-publish.service',
+      );
       expect(unit.stdout.trim()).toBe('active');
 
       progress.done('all modules deployed');
@@ -217,7 +277,7 @@ describe('celilo-apt-repo deploy', () => {
         // Pebble issues per-hostname certs; Caddy stores them under
         // its data dir. Use a glob so we don't care about Caddy's
         // internal layout shifts.
-        const r = await net.exec(
+        const r = await net.execOnModuleHost(
           'caddy',
           `find /var/lib/caddy -path '*${APT_HOSTNAME}*' -name '*.crt' 2>/dev/null`,
         );
@@ -305,8 +365,8 @@ describe('celilo-apt-repo deploy', () => {
     progress('verifying reprepro populated pool/', 'pool populated');
     await net.waitFor(
       async () => {
-        const r = await net.exec(
-          'apt-repo',
+        const r = await net.execOnModuleHost(
+          'celilo-apt-repo',
           `find /var/celilo-apt-repo/pool -name '${deb.filename}' 2>/dev/null`,
         );
         return r.stdout.trim().length > 0;
@@ -316,8 +376,8 @@ describe('celilo-apt-repo deploy', () => {
     );
 
     progress('verifying dists/stable index references the new package', 'index updated');
-    const packages = await net.exec(
-      'apt-repo',
+    const packages = await net.execOnModuleHost(
+      'celilo-apt-repo',
       `cat /var/celilo-apt-repo/dists/stable/main/binary-*/Packages 2>/dev/null | grep -c 'Package: celilo' || true`,
     );
     expect(Number.parseInt(packages.stdout.trim(), 10)).toBeGreaterThan(0);
@@ -338,7 +398,7 @@ describe('celilo-apt-repo deploy', () => {
       'fw-ext',
       'apt-get update -qq && apt-get install -y -qq curl ca-certificates gnupg >/dev/null',
     );
-    const pebbleCertB64 = await net.exec('caddy', `base64 -w 0 < ${PEBBLE_CERT}`);
+    const pebbleCertB64 = await net.execOnModuleHost('caddy', `base64 -w 0 < ${PEBBLE_CERT}`);
     expect(pebbleCertB64.exitCode).toBe(0);
     await net.exec(
       'fw-ext',
@@ -424,7 +484,7 @@ describe('celilo-apt-repo deploy', () => {
     // Structural check: a route-bearing Caddyfile has reverse_proxy directives.
     // Pre-fix the redeploy produces placeholder-only blocks (zero reverse_proxy).
     progress('verifying caddy still proxies registered routes', 'routes preserved');
-    const caddyfile = await net.exec('caddy', 'cat /etc/caddy/Caddyfile');
+    const caddyfile = await net.execOnModuleHost('caddy', 'cat /etc/caddy/Caddyfile');
     expect(caddyfile.stdout).toContain('reverse_proxy');
 
     // End-to-end proof: apt.<domain>/gpg must still serve the PGP block through
