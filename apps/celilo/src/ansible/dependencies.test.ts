@@ -15,7 +15,11 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type InstalledCollection, verifyCollectionIntegrity } from './dependencies';
+import {
+  type InstalledCollection,
+  reportIntegrity,
+  verifyCollectionIntegrity,
+} from './dependencies';
 
 const NAME = 'community.general';
 const [NAMESPACE, COLLECTION] = NAME.split('.');
@@ -200,5 +204,50 @@ describe('verifyCollectionIntegrity', () => {
       const outcome = await verifyCollectionIntegrity(info);
       expect(`${label}: ${outcome.status}`).not.toBe(`${label}: verified`);
     }
+  });
+});
+
+/**
+ * celilo#524, policy half. A refuted collection now REFUSES the import; an
+ * uncheckable one warns.
+ *
+ * Refusing is cheap exactly here: `installCollectionsForModule` is called only
+ * from `module/import.ts`, and nothing installs collections in the deploy path,
+ * so a false positive means "this module did not import" rather than "the fleet
+ * stopped deploying". No module row exists yet either, so there is nothing left
+ * half-created — which is why this is an import refusal and not an ERROR state.
+ */
+describe('reportIntegrity — what each outcome does to the import', () => {
+  test('a MISMATCH refuses, and the message says what and why', () => {
+    const refusal = reportIntegrity('community.general', {
+      status: 'mismatch',
+      detail: 'plugins.yml does not match its checksum',
+    });
+    expect(refusal).toBeTruthy();
+    expect(refusal).toContain('community.general');
+    expect(refusal).toContain('plugins.yml does not match its checksum');
+    // The operator needs to know this is refutation, not a missing checksum.
+    expect(refusal).toContain('corruption or tampering');
+  });
+
+  /**
+   * The distinction that keeps this from becoming a false-positive machine. A
+   * collection shipping no `file_manifest_file` is telling you about its
+   * publisher, not about tampering — blocking on it would refuse ordinary
+   * collections forever, which is how a check gets disabled wholesale.
+   */
+  test('an UNVERIFIABLE outcome does NOT refuse', () => {
+    expect(
+      reportIntegrity('community.general', {
+        status: 'unverifiable',
+        reason: 'MANIFEST.json declares no FILES.json checksum',
+      }),
+    ).toBeNull();
+  });
+
+  test('a verified collection refuses nothing', () => {
+    expect(
+      reportIntegrity('community.general', { status: 'verified', filesChecked: 5 }),
+    ).toBeNull();
   });
 });
