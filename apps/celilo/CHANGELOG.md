@@ -1,5 +1,88 @@
 # @celilo/cli
 
+## 0.26.0
+
+### Minor Changes
+
+- 1ea31fa: Add the `reconcile_clients` lifecycle hook name.
+
+  A module can now declare a hook that reconciles the clients a self-service app
+  has enrolled against what a VPN provider actually carries. A hook rather than a
+  bus `handler` subscription because it needs capability injection — a handler
+  gets none, and this must call `control_plane_vpn`.
+
+  Name only: no module declares it yet, and the executor already dispatches any
+  declared hook generically.
+
+- 0d34751: Load `control_plane_vpn` from its provider module.
+
+  Adds the `CAPABILITY_MODULE_MAP` entry pointing at
+  `scripts/control-plane-vpn-functions.ts`. Without it the loader skips the
+  capability entirely and a consumer is told the provider "does not provide" a
+  capability it demonstrably does — the failure mode that gate
+  (`capability-map-coverage.test.ts`) exists to catch.
+
+  The `wireguard` module change that ships alongside is a registry release, not an
+  npm one, and carries its own `manifest.yml#version` bump.
+
+### Patch Changes
+
+- 2a7188d: Record `control_plane_vpn` and `private_web` in the capability inventory, and
+  `wireguard`'s new `provides` in the module inventory.
+
+  Both docs ship inside the `@celilo/cli` package, and `control_plane_vpn` is
+  already published — so the inventory was stale for a shipped capability.
+
+- a9467f9: An alert reply that follows the page's own instruction is accepted (celilo#500).
+
+  Every page ends with the literal line `reply <TOKEN>`, and `parseInbound`
+  rejected exactly that: `reply` was neither an ack synonym nor a recognised
+  leading word, so the message parsed as a two-word sentence and was discarded as
+  `unrecognised` while the alert kept firing. Two consecutive real operator
+  replies were lost this way.
+
+  A leading `reply` is now dropped as instruction-echo, and trailing punctuation
+  is stripped before the token is shape-tested — iOS inserts a full stop on a
+  double space by default, and a one-word reply is exactly where that fires.
+
+  The guard that matters is unchanged and now has its own cases: `<token> resolve`
+  and `<token> silence 2h` are still refused rather than silently acknowledged,
+  including when a `reply` precedes them.
+
+- c3160e1: `machines_reachable` findings are keyed by hostname, so suppression can match
+  them (celilo#596).
+
+  The check subjected its findings on the machine's database UUID, producing
+  `builtin:machines_reachable/machine:<uuid>`, while the suppression engine
+  resolves a machine's ancestor key from its hostname
+  (`builtin:machines_reachable/machine:<hostname>`). The two could never match, so
+  an unreachable machine suppressed nothing and every module deployed on it paged
+  independently — the exact cascade suppression exists to prevent.
+
+  The UUID field is deleted from `MachineReachableResult` rather than left unused:
+  its only reader was the defect. `disk-space.ts` already keyed on hostname and
+  cites this issue as the reason.
+
+- 50216d6: Recording a module operation's outcome can no longer destroy the error it was
+  called to record (celilo#737).
+
+  `failOperation` and `completeOperation` wrote to `module_operations` with no
+  guard. On celilo-mgr a `SQLITE_BUSY` inside `failOperation` propagated out of the
+  catch block that called it and REPLACED the deploy's own error, so the operator
+  was shown a database-locking problem and never learned what the deploy actually
+  did wrong — that error was destroyed and is unrecoverable. It also skipped the
+  `emitDeployFailed` that follows the call, so the event bus never learned the
+  deploy had failed, and the module was left `INSTALLED` while in fact verified.
+
+  Both writers now record through one guarded helper that logs a persistence
+  failure as a secondary warning and returns. `startOperation` deliberately still
+  throws: its row IS the in-flight lock `checkInFlight` reads to refuse a backup
+  during a deploy, so a silently-missing row would let the two run together.
+
+- Updated dependencies [4c61166]
+- Updated dependencies [1ea31fa]
+  - @celilo/capabilities@1.4.0
+
 ## 0.25.1
 
 ### Patch Changes

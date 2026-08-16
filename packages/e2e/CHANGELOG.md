@@ -1,5 +1,51 @@
 # @celilo/e2e
 
+## 0.15.0
+
+### Minor Changes
+
+- 17bab4f: The rig can deploy a module through a container service.
+
+  All 44 e2e suites placed modules on the machine pool, so the entire Proxmox path
+  — IPAM allocation, the deployed-system record, the infrastructure-variable
+  resolver, the DNS-ingress reservation — had never been executed by a test. It is
+  now, end to end: a module deploys onto a container the simulator provisions, at
+  the address IPAM allocated, and Ansible configures a genuinely reachable host.
+
+  Two harness changes were required, both because the machine-pool path never
+  needs them: the management image now carries terraform plus an OFFLINE provider
+  mirror (a real `terraform init` would reach registry.terraform.io, which does
+  not resolve inside a simulated internet), and its celilo data dir is mounted
+  `exec` (compose's default tmpfs options are noexec, and terraform executes the
+  provider plugin it unpacks there).
+
+### Patch Changes
+
+- f9f96b2: Cover `terraform destroy` — the container must actually stop existing.
+
+  `module remove` on the machine pool tears down no infrastructure, because the
+  deploy never created any, so the destroy path had no coverage anywhere. The
+  container-service suite now removes the module it deployed and asserts the
+  container is gone, asking the simulator (which holds the Docker socket, and
+  created it in the first place) rather than the host.
+
+  Proven to fail: with `destroyGuest` neutered so destroy reports success and
+  leaks the container, the suite goes red naming the surviving container.
+
+- 17bab4f: Static gate: every Terraform variable a module references must be declared.
+
+  Terraform fails the entire plan on an undeclared input, and only when it
+  actually runs — which, until the Proxmox simulator existed, nothing did.
+  `homebridge` shipped referencing `var.proxmox_api_url` without declaring it, and
+  no gate anywhere could see it. This one needs no rig and runs in milliseconds.
+
+- Updated dependencies [4c61166]
+- Updated dependencies [1ea31fa]
+- Updated dependencies [0c30ec5]
+- Updated dependencies [d756b1c]
+  - @celilo/capabilities@1.4.0
+  - @celilo/terraform-fake@0.3.0
+
 ## 0.14.1
 
 ### Patch Changes

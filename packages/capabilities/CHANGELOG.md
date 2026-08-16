@@ -1,5 +1,33 @@
 # @celilo/capabilities
 
+## 1.4.0
+
+### Minor Changes
+
+- 4c61166: Add the `private_web` capability contract — HTTP ingress served to the fleet and
+  not to the public internet, with an internally-issued certificate whose CA a
+  consumer can obtain and bundle.
+
+  A sibling of `public_web` rather than a flag on it: `public_web` treats an
+  unreachable route as a deploy failure and publishes a public record to prevent
+  one, so a `private: true` option would invert its central invariant. The request
+  types are `public_web`'s own, so a consumer can write
+  `private_web ?? public_web` and call through the union without branching.
+
+  Contract only. The `caddy-internal` provider follows separately — a module
+  resolves `@celilo/capabilities` from its own bundled copy (celilo#173), so a
+  provider cannot typecheck against a capability that is not on the registry yet.
+
+- 1ea31fa: Add the `reconcile_clients` lifecycle hook name.
+
+  A module can now declare a hook that reconciles the clients a self-service app
+  has enrolled against what a VPN provider actually carries. A hook rather than a
+  bus `handler` subscription because it needs capability injection — a handler
+  gets none, and this must call `control_plane_vpn`.
+
+  Name only: no module declares it yet, and the executor already dispatches any
+  declared hook generically.
+
 ## 1.3.0
 
 ### Minor Changes
