@@ -674,6 +674,7 @@ export const ModuleManifestSchema = z
          * client can be handed the wrong resolver. See celilo#739.
          */
         reassert_dhcp_dns: LifecycleHookSchema.optional(),
+        reconcile_clients: LifecycleHookSchema.optional(),
         /**
          * Build-bus upstream publish hooks. Array (a module can react
          * to multiple upstream packages with different actions). See
