@@ -575,7 +575,17 @@ export async function getInstalledCollections(): Promise<Map<string, InstalledCo
               version: parseSemanticVersion(versionStr),
               path: path as string,
             });
-          } catch {}
+          } catch (error) {
+            // Rule 6.2: never a bare catch. An unparseable version dropped the
+            // collection from the map entirely, so it read as NOT INSTALLED —
+            // and the installer would then try to install it again, every time,
+            // reporting success while nothing changed.
+            console.warn(
+              `  ⚠ Ignoring installed collection '${name}': unparseable version '${versionStr}' (${
+                error instanceof Error ? error.message : String(error)
+              })`,
+            );
+          }
         }
       }
     }
@@ -584,6 +594,29 @@ export async function getInstalledCollections(): Promise<Map<string, InstalledCo
   } catch (_error) {
     // If ansible-galaxy not found or other error, return empty map
     return new Map();
+  }
+}
+
+/**
+ * Render an integrity outcome for the operator.
+ *
+ * ⚠️ DELIBERATELY still non-fatal (celilo#524). Whether a failed integrity
+ * check should ABORT the install is a policy decision this change does not
+ * make: the check has never been able to fail, so nobody has evidence about its
+ * false-positive rate, and turning a never-firing check into a deploy-blocker
+ * in the same change that first lets it fire would be reckless.
+ *
+ * What changes is that the two failure states are now distinguishable and
+ * actually reach the operator. Escalating to a hard failure is a one-line
+ * change here, made by someone who can see how often each state occurs.
+ */
+function reportIntegrity(name: string, outcome: IntegrityOutcome): void {
+  if (outcome.status === 'mismatch') {
+    // Refuted, not merely unproven: something on disk does not match what the
+    // collection says it should be.
+    console.warn(`  ⚠ Integrity FAILED for ${name}: ${outcome.detail} (non-fatal)`);
+  } else if (outcome.status === 'unverifiable') {
+    console.warn(`  ⚠ Integrity could not be checked for ${name}: ${outcome.reason} (non-fatal)`);
   }
 }
 
@@ -599,16 +632,22 @@ export interface InstallResult {
 }
 
 /**
- * Verify checksum of a file
+ * The three things checking one file's checksum can tell you.
  *
- * @param filePath - Path to file
- * @param expectedChecksum - Expected SHA256 checksum
- * @returns True if checksum matches, null if file doesn't exist
+ * Named states rather than `boolean | null` (celilo#524). The tri-state was
+ * right — a file that is not on disk is genuinely neither a match nor a
+ * mismatch — but spelled as `null` it read as "nothing to worry about", and
+ * every caller duly treated it as one. `absent` cannot be misread.
  */
-async function verifyFileChecksum(
-  filePath: string,
-  expectedChecksum: string,
-): Promise<boolean | null> {
+export type FileCheck = 'match' | 'mismatch' | 'absent';
+
+/**
+ * Verify one file against its expected SHA-256.
+ *
+ * `absent` means the file could not be read at all, which is a statement about
+ * our knowledge, not about the file's integrity.
+ */
+async function verifyFileChecksum(filePath: string, expectedChecksum: string): Promise<FileCheck> {
   const { createHash } = await import('node:crypto');
   const { readFile, access } = await import('node:fs/promises');
   const { constants } = await import('node:fs');
@@ -621,112 +660,130 @@ async function verifyFileChecksum(
     const hash = createHash('sha256');
     hash.update(content);
     const actualChecksum = hash.digest('hex');
-    return actualChecksum === expectedChecksum;
+    return actualChecksum === expectedChecksum ? 'match' : 'mismatch';
   } catch (_error: unknown) {
-    // File doesn't exist or can't be read - this is OK, not all files are installed
-    return null;
+    // Unreadable. NOT evidence of integrity — see the type's note.
+    return 'absent';
   }
 }
 
 /**
- * Verify integrity of installed collection
+ * What a verification run actually established.
  *
- * @param collectionInfo - Collection installation info
- * @returns True if integrity checks pass
+ * Three states, because there are three (celilo#524). The function used to
+ * return `boolean` and could not, in practice, return `false`: three
+ * independent paths reported "integrity verified" for a collection that had
+ * been tampered with, and no constructible input reached the failure return.
+ *
+ * `unverifiable` is the state that was missing. A manifest that declares no
+ * checksum, or a file set with nothing on disk to sample, tells you NOTHING
+ * about integrity — and folding that into `verified` is what let the one thing
+ * an attacker fully controls (the manifest they ship) switch the check off.
+ * Same absent-vs-empty distinction as `parseInterfaceBaseline`.
  */
-async function verifyCollectionIntegrity(collectionInfo: InstalledCollection): Promise<boolean> {
+export type IntegrityOutcome =
+  | { status: 'verified'; filesChecked: number }
+  /** Something was checked and did not match. Integrity is refuted. */
+  | { status: 'mismatch'; detail: string }
+  /** Nothing could be checked. Integrity is unknown — NOT confirmed. */
+  | { status: 'unverifiable'; reason: string };
+
+/**
+ * Verify an installed Galaxy collection against the checksums in its own
+ * MANIFEST.json / FILES.json.
+ *
+ * ⚠️ This is self-attestation, not provenance: the checksums live inside the
+ * artifact being checked. It detects corruption and post-install modification,
+ * and it CANNOT detect a coherently re-signed tampered collection. That is a
+ * reason to be precise about what it reports, not a reason to report a
+ * comforting answer.
+ */
+export async function verifyCollectionIntegrity(
+  collectionInfo: InstalledCollection,
+): Promise<IntegrityOutcome> {
   const { readFile } = await import('node:fs/promises');
   const { join } = await import('node:path');
 
+  const [namespace, collection] = collectionInfo.name.split('.');
+  const dir = join(collectionInfo.path, namespace, collection);
+
   try {
-    // Read MANIFEST.json
-    const manifestPath = join(
-      collectionInfo.path,
-      collectionInfo.name.split('.')[0],
-      collectionInfo.name.split('.')[1],
-      'MANIFEST.json',
-    );
-    const manifestContent = await readFile(manifestPath, 'utf-8');
     const manifest = parseJsonWithValidation(
-      manifestContent,
+      await readFile(join(dir, 'MANIFEST.json'), 'utf-8'),
       GalaxyManifestSchema,
       'Ansible Galaxy MANIFEST.json',
     );
 
-    // Verify FILES.json checksum
-    const filesJsonPath = join(
-      collectionInfo.path,
-      collectionInfo.name.split('.')[0],
-      collectionInfo.name.split('.')[1],
-      'FILES.json',
-    );
-
     const expectedFilesChecksum = manifest.file_manifest_file?.chksum_sha256;
     if (!expectedFilesChecksum) {
-      // No checksum to verify
-      return true;
+      // Was `return true`. Stripping `file_manifest_file` from the manifest was
+      // enough to report a tampered collection as verified.
+      return {
+        status: 'unverifiable',
+        reason: 'MANIFEST.json declares no FILES.json checksum',
+      };
     }
 
-    const filesChecksumValid = await verifyFileChecksum(filesJsonPath, expectedFilesChecksum);
-    if (!filesChecksumValid) {
-      console.warn(`  ⚠ Checksum mismatch for FILES.json in ${collectionInfo.name}`);
-      return false;
+    const filesJsonPath = join(dir, 'FILES.json');
+    switch (await verifyFileChecksum(filesJsonPath, expectedFilesChecksum)) {
+      case 'mismatch':
+        return { status: 'mismatch', detail: 'FILES.json does not match its manifest checksum' };
+      case 'absent':
+        return { status: 'unverifiable', reason: 'FILES.json is missing or unreadable' };
     }
 
-    // Sample verify a few files from FILES.json
-    const filesContent = await readFile(filesJsonPath, 'utf-8');
     const filesData = parseJsonWithValidation(
-      filesContent,
+      await readFile(filesJsonPath, 'utf-8'),
       GalaxyFilesSchema,
       'Ansible Galaxy FILES.json',
     );
     const files = filesData.files.filter(
       (f: { ftype: string; chksum_sha256?: string }) => f.ftype === 'file' && f.chksum_sha256,
     );
+    if (files.length === 0) {
+      return { status: 'unverifiable', reason: 'FILES.json lists no checksummed files' };
+    }
 
-    // Verify up to 5 random files that exist
+    // Sample rather than verify everything: a large collection is thousands of
+    // files and this runs on every deploy. Sampling bounds the cost; what it
+    // must never do is report a sample of ZERO as a pass.
     let verified = 0;
     let attempts = 0;
     const maxAttempts = Math.min(20, files.length);
 
     while (verified < 5 && attempts < maxAttempts) {
-      const file = files[Math.floor(Math.random() * files.length)];
-
-      // Skip files without checksums
-      if (!file.chksum_sha256) {
-        attempts++;
-        continue;
-      }
-
-      const filePath = join(
-        collectionInfo.path,
-        collectionInfo.name.split('.')[0],
-        collectionInfo.name.split('.')[1],
-        file.name,
-      );
-
-      const fileChecksumValid = await verifyFileChecksum(filePath, file.chksum_sha256);
-
-      if (fileChecksumValid === false) {
-        // File exists but checksum mismatch - this is a real error
-        console.warn(`  ⚠ Checksum mismatch for ${file.name} in ${collectionInfo.name}`);
-        return false;
-      }
-
-      if (fileChecksumValid === true) {
-        // File exists and checksum matches
-        verified++;
-      }
-
-      // If fileChecksumValid === null, file doesn't exist, try another
-
       attempts++;
+      const file = files[Math.floor(Math.random() * files.length)];
+      if (!file.chksum_sha256) continue;
+
+      const result = await verifyFileChecksum(join(dir, file.name), file.chksum_sha256);
+      if (result === 'mismatch') {
+        return { status: 'mismatch', detail: `${file.name} does not match its checksum` };
+      }
+      if (result === 'match') verified++;
+      // 'absent' — try another. Bounded by maxAttempts, and a run that finds
+      // nothing present is reported as unverifiable below, not as a pass.
     }
 
-    return true;
-  } catch {
-    // If verification fails, log warning but don't fail install
-    return true;
+    if (verified === 0) {
+      // Was `return true`. A collection whose every listed file was missing
+      // from disk verified clean.
+      return {
+        status: 'unverifiable',
+        reason: `none of the ${attempts} sampled file(s) were present on disk`,
+      };
+    }
+
+    return { status: 'verified', filesChecked: verified };
+  } catch (error) {
+    // Was `return true` behind a comment claiming it logged, which it did not —
+    // so ANY exception in the body above (unreadable manifest, schema
+    // violation, malformed JSON) was reported as integrity verified. Rule 6.2:
+    // the caller renders this, and it is now a distinct outcome from success.
+    return {
+      status: 'unverifiable',
+      reason: error instanceof Error ? error.message : String(error),
+    };
   }
 }
 
@@ -778,10 +835,7 @@ export async function installAnsibleCollections(
           const freshInstalled = await getInstalledCollections();
           const installedCollection = freshInstalled.get(req.name);
           if (installedCollection) {
-            const integrityOk = await verifyCollectionIntegrity(installedCollection);
-            if (!integrityOk) {
-              console.warn(`  ⚠ Integrity check failed for ${req.name} (non-fatal)`);
-            }
+            reportIntegrity(req.name, await verifyCollectionIntegrity(installedCollection));
           }
         } catch (installError) {
           // Installation failed
@@ -800,10 +854,7 @@ export async function installAnsibleCollections(
         skipped.push(`${req.name} ${existingVersionStr}`);
 
         // Verify integrity of existing collection
-        const integrityOk = await verifyCollectionIntegrity(existing);
-        if (!integrityOk) {
-          console.warn(`  ⚠ Integrity check failed for ${req.name} (non-fatal)`);
-        }
+        reportIntegrity(req.name, await verifyCollectionIntegrity(existing));
       }
     }
 
