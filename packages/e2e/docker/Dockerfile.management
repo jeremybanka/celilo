@@ -37,6 +37,52 @@ RUN apt-get update && apt-get install -y \
     gnupg \
     && rm -rf /var/lib/apt/lists/*
 
+# --- Terraform, plus an OFFLINE provider mirror -------------------------------
+#
+# celilo runs `terraform apply` on the management box for any module placed on a
+# container_service. Until the Proxmox simulator existed, no suite could reach
+# that path — every test used the machine pool, where there is no infrastructure
+# to create — so the rig never needed terraform at all, and the deploy failed
+# with a bare `/bin/sh: 1: terraform: not found`.
+#
+# The provider is MIRRORED into the image rather than fetched at deploy time.
+# `terraform init` would otherwise reach registry.terraform.io, and the rig
+# simulates the whole internet: that name does not resolve inside the topology,
+# and making it resolve would mean pointing a public name at a private address —
+# the exact model violation the e2e rules prohibit. A filesystem mirror is how
+# real airgapped installs do this, so the rig is if anything more faithful.
+#
+# Version pinned to what the module templates declare. If a module ever moves off
+# `telmate/proxmox@3.0.2-rc07`, `terraform init` fails in the rig with a clear
+# "provider not available in mirror" rather than silently reaching outward.
+ARG TERRAFORM_VERSION=1.7.1
+ARG PROXMOX_PROVIDER_VERSION=3.0.2-rc07
+RUN set -eux; \
+    arch="$(dpkg --print-architecture)"; \
+    case "$arch" in \
+      amd64) tf_arch=amd64 ;; \
+      arm64) tf_arch=arm64 ;; \
+      *) echo "unsupported arch: $arch" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_${tf_arch}.zip" -o /tmp/terraform.zip; \
+    unzip -q /tmp/terraform.zip -d /usr/local/bin; \
+    rm /tmp/terraform.zip; \
+    terraform version
+
+# Populate the mirror for the platform this image runs on.
+RUN set -eux; \
+    mkdir -p /opt/terraform-mirror /tmp/tfmirror; \
+    cd /tmp/tfmirror; \
+    printf 'terraform {\n  required_providers {\n    proxmox = {\n      source  = "telmate/proxmox"\n      version = "%s"\n    }\n  }\n}\n' "${PROXMOX_PROVIDER_VERSION}" > main.tf; \
+    terraform providers mirror /opt/terraform-mirror; \
+    rm -rf /tmp/tfmirror
+
+# `direct` is excluded on purpose: if the mirror is missing a provider we want a
+# loud failure, not a silent reach for the real internet from inside a simulated
+# one.
+RUN printf 'provider_installation {\n  filesystem_mirror {\n    path    = "/opt/terraform-mirror"\n    include = ["registry.terraform.io/*/*"]\n  }\n  direct {\n    exclude = ["registry.terraform.io/*/*"]\n  }\n}\n' > /etc/terraform.rc
+ENV TF_CLI_CONFIG_FILE=/etc/terraform.rc
+
 # Set zsh as default shell
 RUN chsh -s /bin/zsh root
 
