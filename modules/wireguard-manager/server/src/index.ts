@@ -11,6 +11,7 @@
  */
 
 import { handleRequest } from './api';
+import { poolBounds } from './pool';
 import { DeviceStore } from './store';
 
 export interface ServerConfig {
@@ -37,11 +38,32 @@ function required(name: string): string {
   return value;
 }
 
+/**
+ * A CIDR, checked AT STARTUP rather than when someone first clicks.
+ *
+ * `allocateAddress` would reject a malformed pool anyway, but at request time
+ * and as a 507 — which reads as "the pool is full" when the pool is in fact
+ * unparseable. Refusing to start says which variable is wrong, once, to whoever
+ * deployed it, instead of once per user to people who cannot fix it.
+ */
+function requireCidr(name: string): string {
+  const value = required(name);
+  try {
+    poolBounds(value);
+  } catch (cause) {
+    throw new Error(
+      `wireguard-manager: ${name} is not a CIDR (got ${JSON.stringify(value)}). It must be the range the VPN provider reserved for this app to allocate from — \`celilo module config get wireguard client_pool\`.`,
+      { cause },
+    );
+  }
+  return value;
+}
+
 export function configFromEnvironment(): ServerConfig {
   return {
     port: Number(process.env.PORT ?? 3000),
     dbPath: process.env.DB_PATH ?? '/var/lib/wireguard-manager/devices.db',
-    clientPool: required('CLIENT_POOL'),
+    clientPool: requireCidr('CLIENT_POOL'),
     reconcileToken: required('RECONCILE_TOKEN'),
     // Named rather than assumed: which header carries the authenticated
     // identity is a property of the ingress in front, and getting it wrong
