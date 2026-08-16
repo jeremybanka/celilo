@@ -121,7 +121,8 @@ export type HookName =
   | 'on_restore'
   | 'on_system_event'
   | 'refresh_registrations'
-  | 'reassert_dhcp_dns';
+  | 'reassert_dhcp_dns'
+  | 'reconcile_clients';
 
 /**
  * Hook manifest section - maps hook names to definitions

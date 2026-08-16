@@ -71,6 +71,70 @@ describe('module-operations', () => {
     });
   });
 
+  /**
+   * celilo#737. Recording an outcome is BOOKKEEPING; the caller's error is the
+   * information. On celilo-mgr a `SQLITE_BUSY` inside `failOperation` propagated
+   * out of the catch block that called it and REPLACED the deploy's own error,
+   * so the operator was shown a database-locking problem and never learned what
+   * the deploy did wrong — the original was destroyed and is unrecoverable.
+   *
+   * `breakOperationsTable` stands in for any write failure. The mechanism does
+   * not matter; what matters is that no failure of the write can reach the
+   * caller.
+   */
+  describe('recording an outcome cannot destroy what it records (#737)', () => {
+    function breakOperationsTable(): void {
+      const { getDb } = require('../db/client');
+      getDb().$client.run('DROP TABLE module_operations');
+    }
+
+    it('failOperation does not replace the error it was called to record', () => {
+      const id = startOperation('caddy', 'deploy');
+      breakOperationsTable();
+
+      const original = new Error('ansible task failed on step 7');
+      let surfaced: unknown;
+
+      // Exactly the shape every call site uses (module-deploy.ts,
+      // module-remove.ts): record the failure, then rethrow the original.
+      try {
+        try {
+          throw original;
+        } catch (err) {
+          failOperation(id, err);
+          throw err;
+        }
+      } catch (err) {
+        surfaced = err;
+      }
+
+      expect(surfaced).toBe(original);
+    });
+
+    it('failOperation does not throw when the write fails', () => {
+      const id = startOperation('caddy', 'deploy');
+      breakOperationsTable();
+      expect(() => failOperation(id, new Error('original'))).not.toThrow();
+    });
+
+    it('completeOperation does not throw when the write fails', () => {
+      // The mirror bug: a deploy that SUCCEEDED reporting a database error, and
+      // skipping the `emitDeployCompleted` that follows the call.
+      const id = startOperation('caddy', 'deploy');
+      breakOperationsTable();
+      expect(() => completeOperation(id)).not.toThrow();
+    });
+
+    it('startOperation still throws — its row IS the in-flight lock', () => {
+      // Deliberately NOT swallowed. `checkInFlight` reads this row to refuse a
+      // backup during a deploy, so a silently-missing row would let the two run
+      // together. Failing before any work happens is honest; failing after it
+      // is what #737 is about.
+      breakOperationsTable();
+      expect(() => startOperation('caddy', 'deploy')).toThrow();
+    });
+  });
+
   describe('checkInFlight', () => {
     it('returns empty when no operations are in flight', () => {
       expect(checkInFlight()).toHaveLength(0);
@@ -96,7 +160,14 @@ describe('module-operations', () => {
 
     it('ignores rows whose pid is no longer alive', () => {
       // Spawn a short-lived process, capture its pid, wait for it to exit.
-      const child = spawnSync('node', ['-e', 'process.exit(0)']);
+      //
+      // `process.execPath` (the bun binary running this suite), NOT a bare
+      // `node`: this repo is bun-based and nothing guarantees a node on PATH.
+      // Where there was none, spawnSync returned `pid: undefined` and the
+      // assertion below failed with "Expected and actual values must be numbers
+      // or bigints" — which reads as a broken pid check rather than a missing
+      // interpreter.
+      const child = spawnSync(process.execPath, ['-e', 'process.exit(0)']);
       const deadPid = child.pid;
       expect(deadPid).toBeGreaterThan(0);
       expect(isPidRunnable(deadPid)).toBe(false);
