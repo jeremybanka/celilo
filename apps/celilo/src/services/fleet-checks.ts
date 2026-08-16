@@ -945,24 +945,51 @@ export interface HostLivenessInputs {
 
 type HostState = 'up' | 'down' | 'unknown';
 
-function resolveHostState(
-  placement: HostPlacement,
-  inputs: HostLivenessInputs,
-): { host: string; state: HostState } {
+interface HostVerdict {
+  host: string;
+  state: HostState;
+  /** Why the state could not be determined. Set only when state is 'unknown'. */
+  reason?: string;
+}
+
+function resolveHostState(placement: HostPlacement, inputs: HostLivenessInputs): HostVerdict {
   if (placement.infraType === 'machine') {
     const probe = inputs.machines.find((m) => m.hostname === placement.hostname);
-    if (!probe) return { host: placement.hostname, state: 'unknown' };
+    if (!probe) {
+      return {
+        host: placement.hostname,
+        state: 'unknown',
+        // Either the SSH probe did not run at all, or this hostname is no
+        // longer in the machine pool — a stale `module_systems` row, which is
+        // its own defect and worth surfacing rather than rounding off.
+        reason: 'no probe result for this machine',
+      };
+    }
     return { host: placement.hostname, state: probe.reachable ? 'up' : 'down' };
   }
 
   // A container's liveness is its NODE's liveness. The guest being stopped is a
   // different condition with a different owner (`module pause --stop-infra`
   // stops guests deliberately), so this deliberately reads the node only.
-  if (placement.vmid === null) return { host: placement.hostname, state: 'unknown' };
+  if (placement.vmid === null) {
+    return {
+      host: placement.hostname,
+      state: 'unknown',
+      reason: 'no VMID recorded — celilo has no liveness source for this provider',
+    };
+  }
   const guest = inputs.guestNodes.find((g) => g.vmid === placement.vmid);
-  if (!guest) return { host: placement.hostname, state: 'unknown' };
+  if (!guest) {
+    return {
+      host: placement.hostname,
+      state: 'unknown',
+      reason: `VMID ${placement.vmid} not present in the cluster's resources`,
+    };
+  }
   const node = inputs.nodes.find((n) => n.node === guest.node);
-  if (!node) return { host: guest.node, state: 'unknown' };
+  if (!node) {
+    return { host: guest.node, state: 'unknown', reason: 'the cluster reported no such node' };
+  }
   return { host: guest.node, state: node.online ? 'up' : 'down' };
 }
 
@@ -982,12 +1009,23 @@ function resolveHostState(
  * conditions already reported as failures here, and every module on it is down
  * with it.
  *
- * An UNKNOWN host is reported as detail on an `ok` finding, never as a warning.
- * Not squeamishness — a permanent warning is what trains an operator to skim
- * the whole report (celilo#723), and "no container service configured" is a
- * normal steady state for a machine-only fleet. Stating the coverage keeps the
- * check honest without nagging: the summary says what was actually verified,
- * so nobody reads silence as proof.
+ * A host celilo TRIED to verify and could not is a WARNING, and the reason is
+ * named per host. This is not the same as "quiet because it might be fine": a
+ * cluster that will not answer its own API is not obviously healthier than one
+ * reporting a node offline, and the failure to answer may BE the outage this
+ * check exists to catch. Reporting it as ok-with-a-note would rebuild the
+ * defect one level down — a report reading healthy over something unmeasured.
+ *
+ * ⚠️ The thing that makes the warning safe to have is that it is not
+ * permanent. A machine-only fleet produces NO unverified hosts at all: every
+ * placement takes the probe path and resolves. The one standing source would be
+ * a provider celilo cannot interrogate — today a DigitalOcean droplet, whose
+ * client can verify the token but never reads droplet status. That is a gap to
+ * close (its own change), not a reason to soften the signal here. A warning
+ * that fires forever is what trains an operator to skim the whole report
+ * (celilo#723, whose false positive was competing for attention in the very
+ * output that missed the offline node) — so if this one ever becomes standing,
+ * the fix is to teach celilo the missing provider, not to quieten it.
  */
 export function checkHostLiveness(inputs: HostLivenessInputs): FleetFinding {
   const base = {
@@ -1006,19 +1044,29 @@ export function checkHostLiveness(inputs: HostLivenessInputs): FleetFinding {
     };
   }
 
-  const modulesByHost = new Map<string, { state: HostState; modules: Set<string> }>();
+  interface HostEntry {
+    state: HostState;
+    modules: Set<string>;
+    reason?: string;
+  }
+
+  const modulesByHost = new Map<string, HostEntry>();
   for (const placement of inputs.placements) {
-    const { host, state } = resolveHostState(placement, inputs);
-    const entry = modulesByHost.get(host) ?? { state, modules: new Set<string>() };
+    const { host, state, reason } = resolveHostState(placement, inputs);
+    const entry = modulesByHost.get(host) ?? { state, modules: new Set<string>(), reason };
     // A host resolved 'down' by any placement stays down — one authoritative
     // negative outranks an unknown from a sibling placement.
-    if (state === 'down' || entry.state === 'unknown') entry.state = state;
+    if (state === 'down' || entry.state === 'unknown') {
+      entry.state = state;
+      entry.reason = reason;
+    }
     entry.modules.add(placement.moduleId);
     modulesByHost.set(host, entry);
   }
 
-  const describe = (host: string, e: { modules: Set<string> }) =>
-    `${host}: ${[...e.modules].sort().join(', ')}`;
+  const describe = (host: string, e: HostEntry) => `${host}: ${[...e.modules].sort().join(', ')}`;
+  const describeUnverified = (host: string, e: HostEntry) =>
+    `unverified — ${describe(host, e)}${e.reason ? ` (${e.reason})` : ''}`;
 
   const down = [...modulesByHost].filter(([, e]) => e.state === 'down');
   const unknown = [...modulesByHost].filter(([, e]) => e.state === 'unknown');
@@ -1034,7 +1082,7 @@ export function checkHostLiveness(inputs: HostLivenessInputs): FleetFinding {
         .join(', ')}`,
       detail: [
         ...down.map(([host, e]) => `DOWN ${describe(host, e)}`),
-        ...unknown.map(([host, e]) => `unverified ${describe(host, e)}`),
+        ...unknown.map(([host, e]) => describeUnverified(host, e)),
         'every module listed against a down host is down with it, whatever its own status says',
       ],
       remediation:
@@ -1042,16 +1090,29 @@ export function checkHostLiveness(inputs: HostLivenessInputs): FleetFinding {
     };
   }
 
+  if (unknown.length > 0) {
+    // WARN, not ok-with-a-note. celilo tried and could not find out, and the
+    // reason it could not may be the outage itself — a cluster that will not
+    // answer its own API is not evidence of health. Reporting this quietly
+    // would rebuild #728 one level down.
+    const affected = unknown.reduce((n, [, e]) => n + e.modules.size, 0);
+    return {
+      ...base,
+      status: 'warn',
+      summary: `${up.length} host(s) up, ${unknown.length} could not be verified (${affected} module(s))`,
+      // Named and reasoned, never counted: "1 not verified" tells an operator
+      // neither which host nor what to do about it.
+      detail: unknown.map(([host, e]) => describeUnverified(host, e)),
+      remediation:
+        'check the host directly — "celilo proxmox node list" for a container service, "celilo machine status <hostname>" for a pool machine; a host celilo cannot reach is not a host known to be healthy',
+    };
+  }
+
   return {
     ...base,
     status: 'ok',
-    summary:
-      unknown.length === 0
-        ? `${up.length} host(s) up`
-        : `${up.length} host(s) up, ${unknown.length} not verified`,
-    // Named rather than counted: an operator who cannot see WHICH hosts went
-    // unchecked cannot tell this check apart from one that verified everything.
-    detail: unknown.map(([host, e]) => `not verified — ${describe(host, e)}`),
+    summary: `${up.length} host(s) up`,
+    detail: [],
     remediation: null,
   };
 }

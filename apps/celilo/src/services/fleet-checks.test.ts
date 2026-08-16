@@ -851,35 +851,61 @@ describe('checkHostLiveness', () => {
   });
 
   /**
-   * The absent-vs-empty rule, one level down. "No container service is
-   * configured" must not read as "every node is healthy" — but it must not
-   * become a standing warning either, which is what trains an operator to skim
-   * the report (celilo#723). Reported as detail on an ok finding: honest about
-   * coverage, silent as a signal.
+   * The absent-vs-empty rule, one level down: "the cluster did not answer" must
+   * never read as "every node is healthy".
+   *
+   * It WARNS rather than passing quietly. A cluster that will not answer its
+   * own API is not evidence of health, and the failure to answer may be the
+   * outage this check exists to catch — so reporting it as ok-with-a-note would
+   * rebuild #728 one level down. The warning is safe to have precisely because
+   * it is not permanent: a machine-only fleet produces no unverified hosts at
+   * all, every placement resolving through the probe.
    */
-  it('an unverifiable host is named, but does not warn', () => {
+  it('a host celilo tried and failed to verify WARNS, with the reason', () => {
     const finding = checkHostLiveness(
       inputs({
         placements: [
           { moduleId: 'lunacycle', hostname: 'luna', infraType: 'container_service', vmid: 202 },
         ],
-        // No proxmox service configured: nothing was queried.
+        // The cluster was unreachable, so nothing came back about vmid 202.
       }),
     );
-    expect(finding.status).toBe('ok');
-    expect(finding.summary).toContain('not verified');
+    expect(finding.status).toBe('warn');
     expect(finding.detail.join('\n')).toContain('lunacycle');
+    expect(finding.detail.join('\n')).toContain("not present in the cluster's resources");
+    expect(finding.remediation).toBeTruthy();
   });
 
-  it('an unprobed machine is unverified, never assumed reachable', () => {
+  it('an unprobed machine warns, never assumed reachable', () => {
     const finding = checkHostLiveness(
       inputs({
         placements: [{ moduleId: 'homebridge', hostname: 'iot', infraType: 'machine', vmid: null }],
         machines: [{ hostname: 'somethingelse', reachable: true }],
       }),
     );
-    expect(finding.status).toBe('ok');
-    expect(finding.summary).toContain('not verified');
+    expect(finding.status).toBe('warn');
+    expect(finding.detail.join('\n')).toContain('no probe result for this machine');
+  });
+
+  /**
+   * The reason is per host, not one blanket sentence: "could not verify" tells
+   * an operator nothing about whether to go and look at a cluster, a machine,
+   * or a stale row.
+   */
+  it('names a different reason for each way verification can fail', () => {
+    const finding = checkHostLiveness(
+      inputs({
+        placements: [
+          { moduleId: 'homebridge', hostname: 'iot', infraType: 'machine', vmid: null },
+          { moduleId: 'droplet-app', hostname: 'vps', infraType: 'container_service', vmid: null },
+        ],
+      }),
+    );
+    expect(finding.status).toBe('warn');
+    const detail = finding.detail.join('\n');
+    expect(detail).toContain('no probe result for this machine');
+    // The shape a non-Proxmox provider takes today, until celilo can read it.
+    expect(detail).toContain('no liveness source for this provider');
   });
 
   it('a down host still fails when a sibling host is unverified', () => {
