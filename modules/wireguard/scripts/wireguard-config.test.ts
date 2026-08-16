@@ -150,6 +150,39 @@ describe('parsePeerBlocks', () => {
     ]);
   });
 
+  // The shape a HAND-BUILT tunnel actually has, which is the only kind that gets
+  // adopted: CRLF line endings, an interface section full of PostUp/PostDown
+  // lines, multi-value AllowedIPs, and a peer nobody bothered to comment.
+  test('reads a hand-built config: CRLF, PostUp lines, multi-value AllowedIPs', () => {
+    const conf = [
+      '[Interface]',
+      'Address = 10.255.255.1/24',
+      'PrivateKey = secret',
+      'PostUp = sysctl -w net.ipv4.ip_forward=1',
+      'PostDown = iptables -D FORWARD -i wg0 -j ACCEPT',
+      '',
+      '[Peer]',
+      '# peba laptop',
+      `PublicKey = ${PEER_A}`,
+      'AllowedIPs = 10.255.255.10/32, 10.255.255.99/32',
+      '',
+      '[Peer]',
+      `PublicKey = ${PEER_B}`,
+      'AllowedIPs = 10.255.255.11/32',
+    ].join('\r\n');
+
+    expect(parsePeerBlocks(conf)).toEqual([
+      // No stray `\r` on either field — a carriage return smuggled into
+      // AllowedIPs renders a config wg-quick rejects.
+      {
+        name: 'peba laptop',
+        public_key: PEER_A,
+        allowed_ips: '10.255.255.10/32, 10.255.255.99/32',
+      },
+      { name: PEER_B.slice(0, 8), public_key: PEER_B, allowed_ips: '10.255.255.11/32' },
+    ]);
+  });
+
   test('an empty or peerless config yields no peers', () => {
     expect(parsePeerBlocks('')).toEqual([]);
     expect(parsePeerBlocks('[Interface]\nPrivateKey = secret\n')).toEqual([]);

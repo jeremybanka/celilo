@@ -230,6 +230,10 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
     // Written even when empty — the key EXISTING is what claims the tunnel, and
     // is the only thing that distinguishes "celilo has never owned this" from
     // "celilo owns it and it has no peers".
+    //
+    // BEFORE the render, not after: this throws, so a failed write stops the
+    // deploy while the tunnel is still untouched. Writing afterwards would mean
+    // an interface rendered closed-world that celilo has no record of owning.
     persistRegisteredPeers(plan.claim);
     logger.success(
       plan.claim.length > 0
