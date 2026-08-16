@@ -467,6 +467,17 @@ export interface ResponderValues {
    * silently approved). Passed straight through to `celilo events respond`.
    */
   aspects?: Record<string, boolean>;
+  /**
+   * Generic interview answers, keyed `<scope>.<key>` (ISS-0127).
+   *
+   * The value's shape follows the question: string for text/select, string[]
+   * for multiselect, boolean for confirm. This is how a command that is neither
+   * a deploy nor a module — `service add proxmox`, say — gets driven headlessly.
+   *
+   * The responder has supported this family since ISS-0127; only this type was
+   * missing it, which made the capability unreachable from a test.
+   */
+  interview?: Record<string, unknown>;
 }
 
 /**
