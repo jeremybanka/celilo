@@ -78,14 +78,20 @@ export interface SweepReport {
    */
   noPolicy: { alertKey: string; monitor: string }[];
   /**
-   * Deliveries escalation declined, keyed by its reason (`within_grace`,
-   * `no_eligible_route`, …).
+   * Deliveries escalation declined — the reason AND the alert it applies to.
    *
-   * `notifyAlert` returns the reason precisely so the caller can record it — its
-   * own contract says a silent skip is indistinguishable from a bug. Dropping it
-   * here is what made a firing-but-undelivered alert undebuggable (#450).
+   * `notifyAlert` returns the reason precisely so the caller can record it: its
+   * own contract says a silent skip is indistinguishable from a bug, and
+   * dropping it here is what made a firing-but-undelivered alert undebuggable
+   * (#450).
+   *
+   * The alert key is carried too, because a bare `within_grace×2` still does not
+   * answer "why was I not paged" for the alert the operator is actually looking
+   * at — they cannot tell which of their live alerts each count refers to. Same
+   * reasoning `noPolicy` already applies, and the same failure it was fixing.
+   * Counts are derived at render time so there is one source for both.
    */
-  skipped: Record<string, number>;
+  skipped: { alertKey: string; reason: string }[];
   /**
    * Why each failed delivery failed, as `<alert key>: <error>`.
    *
@@ -121,7 +127,7 @@ export async function runSweep(
     deferredDelivered: 0,
     failed: 0,
     noPolicy: [],
-    skipped: {},
+    skipped: [],
     failures: [],
   };
 
@@ -282,7 +288,7 @@ export async function runSweep(
       report.failed++;
       report.failures.push(`${alert.key}: ${outcome.error}`);
     } else if (outcome.result === 'skipped') {
-      report.skipped[outcome.reason] = (report.skipped[outcome.reason] ?? 0) + 1;
+      report.skipped.push({ alertKey: alert.key, reason: outcome.reason });
     }
   }
 

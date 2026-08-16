@@ -329,7 +329,11 @@ describe('runSweep', () => {
 
       expect(report.notified).toBe(0);
       expect(report.noPolicy).toEqual([]);
-      expect(report.skipped.within_grace).toBe(1);
+      // The alert is named, not just counted — an operator asking "why was I
+      // not paged" is asking about a specific alert (#450).
+      expect(report.skipped).toEqual([
+        { alertKey: 'module:homebridge/check:port', reason: 'within_grace' },
+      ]);
     });
 
     test('a transport that cannot be loaded records the error, not just a count', async () => {
