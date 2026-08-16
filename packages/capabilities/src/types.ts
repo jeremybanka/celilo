@@ -128,7 +128,8 @@ export type HookName =
   | 'on_system_event'
   | 'reconcile_routes'
   | 'refresh_registrations'
-  | 'reassert_dhcp_dns';
+  | 'reassert_dhcp_dns'
+  | 'reconcile_clients';
 
 /**
  * A registered web route (matches the web_routes DB table shape).

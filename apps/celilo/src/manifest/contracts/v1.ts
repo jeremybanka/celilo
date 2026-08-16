@@ -211,6 +211,25 @@ export const V1_HOOKS: ContractHooks = {
     outputs: {},
   },
   /**
+   * Reconcile the clients a self-service app has enrolled against what the
+   * VPN provider actually carries (openspec/changes/wireguard-manager, D1).
+   *
+   * The hook, rather than a bus `handler` subscription, because it needs
+   * CAPABILITY INJECTION: it calls `control_plane_vpn.registerClient` and
+   * `revokeClient`, and a handler gets no capabilities. No framework inputs —
+   * it reads the app's address from its own `systems` and holds a token it
+   * minted for itself at install.
+   *
+   * Typically driven by a `timer.tick.*` subscription, and the tick interval IS
+   * the window in which a revoked device still has reach — which is why the
+   * design requires the UI to show the pending state rather than imply
+   * revocation is instant (D12).
+   */
+  reconcile_clients: {
+    inputs: {},
+    outputs: {},
+  },
+  /**
    * Build-bus upstream publish hook. The executor passes the
    * PublishEvent fields as env vars (CELILO_EVENT_PAYLOAD,
    * CELILO_EVENT_PACKAGE_NAME, etc.) rather than as named inputs
