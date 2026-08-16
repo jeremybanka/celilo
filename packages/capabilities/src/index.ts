@@ -168,6 +168,7 @@ export type {
   ViewOverride,
 } from './dns-internal';
 export { registrableDomain } from './dns-internal';
+export { isInSubnet } from './subnet';
 export type {
   ControlPlaneVpnCapability,
   ControlPlaneVpnEndpoint,
