@@ -6,6 +6,7 @@
  *
  *   1. the interface is up;
  *   2. the peers config declares are actually loaded;
+ *   2a. and NOTHING ELSE is loaded — no peer celilo cannot account for;
  *   3. the firewall's RENDERED ruleset still grants the client subnet reach;
  *   4. the VPN's network is still DECLARED, so the interface stays accounted for.
  *
@@ -33,7 +34,7 @@ import { execFileSync } from 'node:child_process';
 import { defineHook, execRunner, runAppCommand } from '@celilo/capabilities';
 import type { HealthCheckItem, HealthCheckOutput, HookLogger, Runner } from '@celilo/capabilities';
 import type { WireguardConfig } from '../celilo/types';
-import { type WireguardPeer, parsePeerPublicKeys } from './wireguard-config';
+import { parseDeclaredPeers, parsePeerPublicKeys } from './wireguard-config';
 
 const SSH_TIMEOUT_MS = 30_000;
 
@@ -100,7 +101,13 @@ export async function wireguardHealthCheck(deps: WireguardHealthDeps): Promise<H
     return { status: 'unhealthy', checks };
   }
 
-  const declared = ((config.peers ?? []) as WireguardPeer[]).filter((p) => p.enabled !== false);
+  // Both sources celilo accounts for: the operator's list and celilo's own
+  // record. `registered_peers` is where an adopted or self-service peer lives.
+  const accountedFor = [
+    ...(parseDeclaredPeers(config.peers) ?? []),
+    ...(parseDeclaredPeers(config.registered_peers) ?? []),
+  ];
+  const declared = accountedFor.filter((p) => p.enabled !== false);
   const live = new Set(parsePeerPublicKeys(show.stdout.replace(/^\s*peer:\s*/gm, 'PublicKey = ')));
   const missing = declared.filter((p) => !live.has(p.public_key));
   checks.push({
@@ -110,6 +117,27 @@ export async function wireguardHealthCheck(deps: WireguardHealthDeps): Promise<H
       missing.length === 0
         ? `${declared.length} declared peer(s) present`
         : `peers declared but not loaded: ${missing.map((p) => p.name).join(', ')}`,
+  });
+
+  // The OTHER direction, and the one nothing used to watch. A peer loaded on the
+  // interface that celilo does not account for was added outside celilo — and
+  // this tunnel's clients are a trusted source reaching every managed zone, so
+  // an unaccounted-for peer is an unaccounted-for route into the control plane.
+  // The module used to carry such a peer across every deploy in silence
+  // (celilo#765); a deploy now removes it, and this reports it in between.
+  //
+  // Only meaningful once celilo HAS a record: with neither key set the tunnel
+  // has not been adopted yet, and every running peer would read as drift.
+  const adopted = config.peers !== undefined || config.registered_peers !== undefined;
+  const unknown = [...live].filter((key) => !accountedFor.some((p) => p.public_key === key));
+  checks.push({
+    name: 'unknown_peers',
+    status: !adopted || unknown.length === 0 ? 'pass' : 'fail',
+    message: !adopted
+      ? `${config.interface} has not been adopted yet — deploy wireguard to import its ${live.size} running peer(s)`
+      : unknown.length === 0
+        ? `no peers on ${config.interface} beyond the ${accountedFor.length} celilo accounts for`
+        : `${config.interface} carries ${unknown.length} peer(s) celilo does not account for (${unknown.join(', ')}). They were added outside celilo and reach every managed zone. Add them to \`celilo module config set wireguard peers\` if they belong; redeploying removes them.`,
   });
 
   // escape-hatch: reads the running filter table; the rendered ruleset is the

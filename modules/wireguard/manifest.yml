@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: wireguard
 name: WireGuard Admin VPN
-version: 0.4.0
+version: 0.5.0
 description: >-
   Owns the admin WireGuard tunnel — interface, listen port and peers become
   module config instead of hand-maintained state on the firewall. The client
@@ -103,14 +103,30 @@ variables:
     - name: peers
       type: array
       required: false
-      default: []
+      # NO `default: []`. An absent declaration and a declared-empty one are
+      # DIFFERENT states and a default collapses them: with one, the module
+      # could not tell "I have said nothing about peers" (adopt what is running)
+      # from "I want zero peers" (revoke them), read every empty list as the
+      # first, and so could never revoke the last peer — celilo#765.
       description: >-
         VPN peers as RECORDS — {name, public_key, allowed_ips, enabled} — not a
         rendered config blob, so peers can later be added by something other
         than an operator editing module config. Private keys are never listed
         here: the server's key lives only on the host, and each client holds
-        its own. Leave empty on the first deploy of an existing tunnel and the
-        running peers are adopted in place.
+        its own. Leave UNSET on the first deploy of an existing tunnel and the
+        running peers are imported into celilo. Set it to `[]` to declare that
+        the tunnel should have no peers at all.
+      source: user
+
+    - name: registered_peers
+      type: array
+      required: false
+      description: >-
+        Peers celilo itself holds — imported from a running tunnel on the first
+        deploy, and later written by the self-service manager. Written by
+        celilo, not the operator. Kept separate from `peers` so a machine can
+        never rewrite a peer an operator declared. The rendered peer set is
+        `peers` ∪ `registered_peers`; anything on the box in neither is drift.
       source: user
 
   imports: []

@@ -2,8 +2,12 @@ import { describe, expect, test } from 'bun:test';
 import {
   buildApplyTunnelCommand,
   buildEnsureKeyCommand,
+  buildReadPeersCommand,
   deriveServerAddress,
+  parseDeclaredPeers,
+  parsePeerBlocks,
   parsePeerPublicKeys,
+  planPeers,
   renderTunnelBody,
 } from './wireguard-config';
 
@@ -116,6 +120,144 @@ describe('parsePeerPublicKeys', () => {
   });
 });
 
+describe('parsePeerBlocks', () => {
+  test('reads whole peers, so an import does not lose the route', () => {
+    const conf = [
+      '[Interface]',
+      'PrivateKey = secret',
+      'Address = 10.255.255.1/24',
+      '',
+      '[Peer]',
+      '# admin-laptop',
+      `PublicKey = ${PEER_A}`,
+      'AllowedIPs = 10.255.255.10/32',
+      'PersistentKeepalive = 25',
+      '',
+      '[Peer]',
+      `PublicKey = ${PEER_B}`,
+      'AllowedIPs = 10.255.255.11/32',
+    ].join('\n');
+
+    expect(parsePeerBlocks(conf)).toEqual([
+      {
+        name: 'admin-laptop',
+        public_key: PEER_A,
+        allowed_ips: '10.255.255.10/32',
+        persistent_keepalive: 25,
+      },
+      // A peer added by hand has no comment to name it, so it is named by key.
+      { name: PEER_B.slice(0, 8), public_key: PEER_B, allowed_ips: '10.255.255.11/32' },
+    ]);
+  });
+
+  test('an empty or peerless config yields no peers', () => {
+    expect(parsePeerBlocks('')).toEqual([]);
+    expect(parsePeerBlocks('[Interface]\nPrivateKey = secret\n')).toEqual([]);
+  });
+
+  test('skips a block with no key or no AllowedIPs rather than importing a broken peer', () => {
+    expect(parsePeerBlocks('[Peer]\nAllowedIPs = 10.255.255.2/32\n')).toEqual([]);
+    expect(parsePeerBlocks(`[Peer]\nPublicKey = ${PEER_A}\n`)).toEqual([]);
+  });
+});
+
+describe('parseDeclaredPeers — absent is not empty (celilo#765)', () => {
+  test('an unset key is undefined, and a declared empty list stays an empty list', () => {
+    expect(parseDeclaredPeers(undefined)).toBeUndefined();
+    expect(parseDeclaredPeers(null)).toBeUndefined();
+    expect(parseDeclaredPeers([])).toEqual([]);
+  });
+});
+
+describe('planPeers', () => {
+  const laptop = { name: 'laptop', public_key: PEER_A, allowed_ips: '10.255.255.10/32' };
+  const phone = { name: 'phone', public_key: PEER_B, allowed_ips: '10.255.255.11/32' };
+
+  /**
+   * THE RECURRENCE GATE for celilo#765.
+   *
+   * These two inputs differ only in absent-vs-empty, and they must produce
+   * different rendered peer sets. Give `peers` a `default: []` in the manifest,
+   * or write `config.peers ?? []` anywhere on the way here, and both cases
+   * become the first one: the tunnel keeps its peers forever and the last one
+   * cannot be revoked.
+   */
+  test('an ABSENT declaration adopts the box; a DECLARED-EMPTY one wipes it', () => {
+    const absent = planPeers({ declared: undefined, registered: [], onBox: [laptop] });
+    expect(absent.render).toEqual([laptop]);
+    expect(absent.toImport).toEqual([laptop]);
+    expect(absent.drift).toEqual([]);
+
+    const empty = planPeers({ declared: [], registered: [], onBox: [laptop] });
+    expect(empty.render).toEqual([]);
+    expect(empty.toImport).toEqual([]);
+    expect(empty.drift).toEqual([laptop]);
+
+    expect(
+      renderTunnelBody({
+        interface: 'wg0',
+        listen_port: 51820,
+        client_subnet: '10.255.255.0/24',
+        peers: absent.render,
+      }),
+    ).not.toBe(
+      renderTunnelBody({
+        interface: 'wg0',
+        listen_port: 51820,
+        client_subnet: '10.255.255.0/24',
+        peers: empty.render,
+      }),
+    );
+  });
+
+  test('revoking the LAST peer actually removes it', () => {
+    // The operator deletes the final entry. Nothing is left to render, and the
+    // box's copy is drift rather than something to carry forward. This is the
+    // case that was impossible before: it rendered `[laptop]` forever.
+    const plan = planPeers({ declared: [], registered: [], onBox: [laptop] });
+    expect(plan.render).toEqual([]);
+    expect(plan.drift).toEqual([laptop]);
+  });
+
+  test('adoption ENDS — the second deploy renders from celilo, not the box', () => {
+    // Same absent declaration as the adoption deploy, but celilo now holds a
+    // record, so the box is no longer consulted for the render.
+    const plan = planPeers({ declared: undefined, registered: [laptop], onBox: [laptop] });
+    expect(plan.render).toEqual([laptop]);
+    expect(plan.toImport).toEqual([]);
+  });
+
+  test('a peer added by hand on the box is drift, not state', () => {
+    const plan = planPeers({ declared: [laptop], registered: [], onBox: [laptop, phone] });
+    expect(plan.render).toEqual([laptop]);
+    expect(plan.drift).toEqual([phone]);
+  });
+
+  test('renders the union of what the operator declared and what celilo holds', () => {
+    const plan = planPeers({ declared: [laptop], registered: [phone], onBox: [laptop, phone] });
+    expect(plan.render).toEqual([laptop, phone]);
+    expect(plan.drift).toEqual([]);
+  });
+
+  test('the operator wins over celilo for the same key, and it is rendered once', () => {
+    // Two keys exist so a machine can never rewrite what an operator typed (D2).
+    const renamed = { ...laptop, name: 'operator-says-this' };
+    const plan = planPeers({ declared: [renamed], registered: [laptop], onBox: [] });
+    expect(plan.render).toEqual([renamed]);
+  });
+
+  test('an empty tunnel with nothing declared stays empty and imports nothing', () => {
+    const plan = planPeers({ declared: undefined, registered: [], onBox: [] });
+    expect(plan).toEqual({ render: [], toImport: [], drift: [] });
+  });
+});
+
+describe('buildReadPeersCommand', () => {
+  test('a missing config is not an error — there is simply nothing to adopt', () => {
+    expect(buildReadPeersCommand('wg0')).toBe('cat /etc/wireguard/wg0.conf 2>/dev/null || true');
+  });
+});
+
 describe('buildEnsureKeyCommand — adoption, not regeneration', () => {
   const cmd = buildEnsureKeyCommand('wg0');
 
@@ -139,20 +281,20 @@ describe('buildEnsureKeyCommand — adoption, not regeneration', () => {
 
 describe('buildApplyTunnelCommand — adoption must not sever the tunnel', () => {
   test('syncs a live interface rather than bringing it down', () => {
-    const cmd = buildApplyTunnelCommand('wg0', true);
+    const cmd = buildApplyTunnelCommand('wg0');
     expect(cmd).toContain('wg syncconf wg0');
     // `wg-quick down` would drop the session this deploy may be running over.
     expect(cmd).not.toContain('wg-quick down');
   });
 
   test('brings the interface up only when it is not already present', () => {
-    const cmd = buildApplyTunnelCommand('wg0', true);
+    const cmd = buildApplyTunnelCommand('wg0');
     expect(cmd).toContain('if ip link show wg0 > /dev/null 2>&1; then');
     expect(cmd).toContain('wg-quick up wg0');
   });
 
   test('validates before activating', () => {
-    const cmd = buildApplyTunnelCommand('wg0', true);
+    const cmd = buildApplyTunnelCommand('wg0');
     expect(cmd).toContain('wg-quick strip');
     expect(cmd).toContain('CELILO_WG_INVALID');
   });
@@ -162,43 +304,44 @@ describe('buildApplyTunnelCommand — adoption must not sever the tunnel', () =>
   // failed validation before the config was even parsed — reported as
   // "your config is invalid" when the config was fine.
   test('stages into a file named <interface>.conf, which wg-quick requires', () => {
-    const cmd = buildApplyTunnelCommand('wg0', true);
+    const cmd = buildApplyTunnelCommand('wg0');
     expect(cmd).toContain('TMP="$TMPD/wg0.conf"');
     expect(cmd).toContain('mktemp -d');
   });
 
   test('keeps the staged private key out of /tmp', () => {
     // The staging directory holds a file containing the server private key.
-    const cmd = buildApplyTunnelCommand('wg0', true);
+    const cmd = buildApplyTunnelCommand('wg0');
     expect(cmd).toContain('mktemp -d /etc/wireguard/');
   });
 
   test('reports what wg-quick actually said, not just that it failed', () => {
-    const cmd = buildApplyTunnelCommand('wg0', true);
+    const cmd = buildApplyTunnelCommand('wg0');
     expect(cmd).toContain('WG_ERR=');
     expect(cmd).toContain('CELILO_WG_INVALID: $WG_ERR');
   });
 
   test('cleans up the staging directory on both paths', () => {
-    const cmd = buildApplyTunnelCommand('wg0', true);
+    const cmd = buildApplyTunnelCommand('wg0');
     expect(cmd.match(/rm -rf "\$TMPD"/g)).toHaveLength(2);
   });
 
-  test('with no declared peers, carries the running peers over', () => {
-    // The first adoption deploy: an operator must not have to transcribe the
-    // live peer list into config before celilo may own the tunnel.
-    const cmd = buildApplyTunnelCommand('wg0', false);
-    expect(cmd).toContain('sed -n');
-    expect(cmd).toContain('/etc/wireguard/wg0.conf >> "$TMP"');
-  });
-
-  test('with declared peers, config is authoritative and the old peers are dropped', () => {
-    const cmd = buildApplyTunnelCommand('wg0', true);
+  // celilo#765. The command used to splice the previous config's `[Peer]` blocks
+  // onto the rendered body whenever module config declared none — which made the
+  // BOX the standing source of truth: the last peer could not be revoked, and a
+  // peer added by hand on the firewall survived every deploy forever. Adoption
+  // is an import now (`planPeers`), done before the render, so there is nothing
+  // left for this command to decide.
+  test('never splices the running config back in — the render is the whole peer set', () => {
+    const cmd = buildApplyTunnelCommand('wg0');
     expect(cmd).not.toContain('sed -n');
+    expect(cmd).not.toContain('[Peer]');
+    // The body is the only thing appended to the staged config.
+    expect(cmd.match(/>> "\$TMP"/g)).toHaveLength(2);
   });
 
   test('touches no interface other than the declared one', () => {
-    const cmd = buildApplyTunnelCommand('wg0', true);
+    const cmd = buildApplyTunnelCommand('wg0');
     expect(cmd).not.toContain('wg1');
   });
 });

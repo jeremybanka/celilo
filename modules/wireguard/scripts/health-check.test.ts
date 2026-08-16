@@ -162,6 +162,71 @@ describe('wireguard health_check', () => {
  * the network changed after wireguard last resolved its config, and the tunnel
  * is serving a range no longer on record.
  */
+/**
+ * The direction nothing used to watch (celilo#765). The old module carried a
+ * hand-added `[Peer]` across every deploy in silence — and this tunnel's clients
+ * are a trusted source reaching every managed zone, so that peer was an
+ * unaccounted-for route into the control plane that no check ever named.
+ */
+describe('wireguard health_check — peers celilo does not account for', () => {
+  const twoPeersLive = `${WG_SHOW}\npeer: ${PEER_B}\n  allowed ips: 10.255.255.3/32\n`;
+
+  function runner(show: string) {
+    return createMockRunner([
+      { match: 'wg show wg0', result: { ok: true, stdout: show, stderr: '' } },
+      {
+        match: 'iptables-save',
+        result: { ok: true, stdout: '-A FORWARD -s 10.255.255.0/24 -d x -j ACCEPT', stderr: '' },
+      },
+    ]);
+  }
+
+  test('fails, and names the key, when a peer is loaded that neither source holds', async () => {
+    const { run } = runner(twoPeersLive);
+    const out = await wireguardHealthCheck({
+      config,
+      logger: silentLogger(),
+      run,
+      readSystemConfig: declaredSubnet(),
+    });
+    expect(statusOf(out, 'unknown_peers')).toBe('fail');
+    expect(out.checks.find((c) => c.name === 'unknown_peers')?.message).toContain(PEER_B);
+    expect(out.status).toBe('unhealthy');
+  });
+
+  test('a peer in celilo’s own record is accounted for, not drift', async () => {
+    const { run } = runner(twoPeersLive);
+    const out = await wireguardHealthCheck({
+      config: {
+        ...config,
+        registered_peers: [{ name: 'phone', public_key: PEER_B, allowed_ips: '10.255.255.3/32' }],
+      },
+      logger: silentLogger(),
+      run,
+      readSystemConfig: declaredSubnet(),
+    });
+    expect(statusOf(out, 'unknown_peers')).toBe('pass');
+    expect(out.status).toBe('healthy');
+  });
+
+  // Before adoption celilo holds nothing, so every running peer would read as
+  // drift — which would fail the check on exactly the tunnel it is meant to help
+  // an operator take over.
+  test('an un-adopted tunnel is not drift, and says what to do', async () => {
+    const { run } = runner(twoPeersLive);
+    const out = await wireguardHealthCheck({
+      config: { ...config, peers: undefined },
+      logger: silentLogger(),
+      run,
+      readSystemConfig: declaredSubnet(),
+    });
+    expect(statusOf(out, 'unknown_peers')).toBe('pass');
+    expect(out.checks.find((c) => c.name === 'unknown_peers')?.message).toContain(
+      'has not been adopted yet',
+    );
+  });
+});
+
 describe('wireguard health_check — the network declaration', () => {
   function healthyRunner() {
     return createMockRunner([
