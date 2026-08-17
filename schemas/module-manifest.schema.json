@@ -572,6 +572,9 @@
         "reconcile_routes": {
           "$ref": "#/properties/hooks/properties/container_created"
         },
+        "reconcile_clients": {
+          "$ref": "#/properties/hooks/properties/container_created"
+        },
         "refresh_registrations": {
           "$ref": "#/properties/hooks/properties/container_created"
         },
