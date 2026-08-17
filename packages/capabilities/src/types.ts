@@ -111,25 +111,48 @@ export interface HookDefinition {
 }
 
 /**
- * Supported lifecycle hook names.
+ * Supported lifecycle hook names — THE list. Adding a hook means adding it here
+ * and nowhere else.
  *
- * Must stay in sync with `apps/celilo/src/hooks/types.ts` and with the
- * hook signatures in `apps/celilo/src/manifest/contracts/v1.ts`.
+ * This used to be four hand-maintained lists that each said "must stay in sync"
+ * with the others, with nothing checking. They had drifted (celilo#821):
+ * `reconcile_routes` was missing from the celilo-side union, so a hook that
+ * demonstrably existed was rejected as unknown by half the codebase.
+ *
+ * Everything else now derives from this tuple, and the derivations are typed so
+ * the compiler enumerates them:
+ *
+ *   - `apps/celilo/src/hooks/types.ts` re-exports `HookName` rather than
+ *     redeclaring it.
+ *   - `apps/celilo/src/manifest/contracts/v1.ts` keys its signature table by
+ *     `HookName`, so a missing entry is a type error.
+ *   - `apps/celilo/src/manifest/schema.ts` declares its `hooks` block
+ *     `satisfies Record<HookName, …>`, so a missing key AND an unknown one are
+ *     both type errors.
+ *
+ * `on_upstream_publish` is deliberately NOT here. It lives under
+ * `manifest.hooks` but is an ARRAY of match-rule hooks dispatched by the
+ * build-bus receiver daemon, not a hook `runNamedHook` can invoke. The contract
+ * table and the manifest schema each name it explicitly, next to their
+ * `HookName`-derived entries.
  */
-export type HookName =
-  | 'container_created'
-  | 'on_install'
-  | 'on_uninstall'
-  | 'health_check'
-  | 'validate_config'
-  | 'on_backup'
-  | 'on_backup_analyze'
-  | 'on_restore'
-  | 'on_system_event'
-  | 'reconcile_routes'
-  | 'refresh_registrations'
-  | 'reassert_dhcp_dns'
-  | 'reconcile_clients';
+export const HOOK_NAMES = [
+  'container_created',
+  'on_install',
+  'on_uninstall',
+  'health_check',
+  'validate_config',
+  'on_backup',
+  'on_backup_analyze',
+  'on_restore',
+  'on_system_event',
+  'reconcile_routes',
+  'refresh_registrations',
+  'reassert_dhcp_dns',
+  'reconcile_clients',
+] as const;
+
+export type HookName = (typeof HOOK_NAMES)[number];
 
 /**
  * A registered web route (matches the web_routes DB table shape).

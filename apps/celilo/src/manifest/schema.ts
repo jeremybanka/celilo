@@ -1,3 +1,4 @@
+import type { HookName } from '@celilo/capabilities';
 import { z } from 'zod';
 import { NETWORK_ZONES } from '../db/schema';
 import {
@@ -333,6 +334,51 @@ export const UpstreamPublishHookSchema = z.object({
 });
 
 /**
+ * The manifest schema for every invokable lifecycle hook, derived from the one
+ * list (celilo#821).
+ *
+ * `satisfies Record<HookName, …>` is doing the enforcement, in both directions:
+ * a name in `HOOK_NAMES` with no entry here is a type error, and an entry here
+ * that is not a `HookName` is a type error too. That is why this is a literal
+ * rather than something built with `Object.fromEntries` — a computed object
+ * would widen the keys to `string` and take `ModuleManifest['hooks']` down with
+ * it, trading one silent drift for another.
+ *
+ * Per-hook prose lives in `contracts/v1.ts`, which documents the same names.
+ * Two copies of that commentary is how they came to disagree.
+ */
+const LIFECYCLE_HOOK_SCHEMAS = {
+  container_created: LifecycleHookSchema.optional(),
+  on_install: LifecycleHookSchema.optional(),
+  on_uninstall: LifecycleHookSchema.optional(),
+  health_check: HealthCheckHookSchema.optional().describe(
+    "Health check hook. `interval` is the module's SUGGESTED monitoring cadence; the operator's monitor row is the effective schedule and always wins.",
+  ),
+  validate_config: LifecycleHookSchema.optional(),
+  on_backup: LifecycleHookSchema.optional(),
+  on_backup_analyze: LifecycleHookSchema.optional(),
+  on_restore: LifecycleHookSchema.optional(),
+  on_system_event: LifecycleHookSchema.optional(),
+  reconcile_routes: LifecycleHookSchema.optional(),
+  refresh_registrations: LifecycleHookSchema.optional(),
+  reassert_dhcp_dns: LifecycleHookSchema.optional(),
+  reconcile_clients: LifecycleHookSchema.optional(),
+} satisfies Record<HookName, z.ZodTypeAny>;
+
+/**
+ * What `manifest.hooks` accepts: every lifecycle hook, plus
+ * `on_upstream_publish`, which is deliberately not a `HookName` — an ARRAY of
+ * build-bus match rules dispatched by the receiver daemon rather than a hook
+ * `runNamedHook` can invoke. It is spread in here rather than living in
+ * `LIFECYCLE_HOOK_SCHEMAS` so the `satisfies` above stays exact.
+ * See [[openspec/changes/build-bus-poll-cd/proposal.md]] Phase 4.
+ */
+const HOOK_SCHEMAS = {
+  ...LIFECYCLE_HOOK_SCHEMAS,
+  on_upstream_publish: z.array(UpstreamPublishHookSchema).optional(),
+};
+
+/**
  * Machine resource recommendations
  * Module declares recommended machine resources (CPU, memory, disk, storage)
  */
@@ -626,64 +672,7 @@ export const ModuleManifestSchema = z
       })
       .optional(),
 
-    hooks: z
-      .object({
-        container_created: LifecycleHookSchema.optional(),
-        on_install: LifecycleHookSchema.optional(),
-        on_uninstall: LifecycleHookSchema.optional(),
-        health_check: HealthCheckHookSchema.optional().describe(
-          "Health check hook. `interval` is the module's SUGGESTED monitoring cadence; the operator's monitor row is the effective schedule and always wins.",
-        ),
-        validate_config: LifecycleHookSchema.optional(),
-        on_backup: LifecycleHookSchema.optional(),
-        on_backup_analyze: LifecycleHookSchema.optional(),
-        on_restore: LifecycleHookSchema.optional(),
-        /**
-         * Per-system lifecycle hook. A dns_internal provider declares this
-         * to (de)register a single host's A records when celilo's bridge
-         * delivers a system.created/destroyed event. Inputs (hostname,
-         * target_ip, op) come from the contract — see contracts/v1.ts and
-         * [[openspec/specs/internal-dns-split-horizon/spec.md]] D5.
-         */
-        on_system_event: LifecycleHookSchema.optional(),
-        /**
-         * Reconcile the provider's running config from a celilo registry on a
-         * change event. The caddy `public_web` provider declares this to
-         * re-render its Caddyfile from web_routes when a consumer registers or
-         * unregisters a route (ISS-0035). See
-         * [[openspec/specs/public-web-provider-reconcile/spec.md]].
-         */
-        reconcile_routes: LifecycleHookSchema.optional(),
-        /**
-         * Periodic re-assertion of a dns_registrar provider's registered
-         * records. The framework injects the provider's dns_registrations
-         * ledger rows as the `registrations` input; the hook re-sends each
-         * one to the underlying DNS API and fails loudly if any cannot be
-         * re-asserted. Providers subscribe it to a `timer.tick.*` event.
-         * Part of the dns_registrar capability contract — see
-         * designs/DISPATCHER_DAEMON_AND_TIMER_EVENTS.md (B3).
-         */
-        refresh_registrations: LifecycleHookSchema.optional(),
-        /**
-         * Periodic re-assertion of the resolver a dns_internal provider
-         * hands out over DHCP. Some routers regenerate that value from
-         * their own upstream list on a timer, silently undoing what
-         * on_install set. The hook reads the device before writing, so a
-         * quiet minute costs one query. Subscribe it to `timer.tick.1m` —
-         * the tick interval IS the worst-case window in which a renewing
-         * client can be handed the wrong resolver. See celilo#739.
-         */
-        reassert_dhcp_dns: LifecycleHookSchema.optional(),
-        reconcile_clients: LifecycleHookSchema.optional(),
-        /**
-         * Build-bus upstream publish hooks. Array (a module can react
-         * to multiple upstream packages with different actions). See
-         * [[openspec/changes/build-bus-poll-cd/proposal.md]] Phase 4.
-         */
-        on_upstream_publish: z.array(UpstreamPublishHookSchema).optional(),
-      })
-      .strict()
-      .optional(),
+    hooks: z.object(HOOK_SCHEMAS).strict().optional(),
 
     build: z
       .object({

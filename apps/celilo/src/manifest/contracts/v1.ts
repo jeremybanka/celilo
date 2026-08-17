@@ -22,6 +22,8 @@
  * change and requires a v2.0 contract.
  */
 
+import type { HookName } from '@celilo/capabilities';
+
 /**
  * Per-input/output metadata.
  *
@@ -47,8 +49,21 @@ export interface ContractHookSignature {
  * Full contract for a version: a map of canonical hook name → signature.
  * Only hook names listed here are valid; declaring a hook not in this map is
  * a manifest validation error.
+ *
+ * Keyed by `HookName` rather than `string` (celilo#821). That single change is
+ * what turns this table from a fourth hand-maintained list into a derivation:
+ * a name added to `HOOK_NAMES` without an entry here is a type error, and an
+ * entry here for a name that is not a hook is one too. It was `Record<string,
+ * …>`, which is why the drift went unnoticed for months.
+ *
+ * `on_upstream_publish` is named explicitly because it is NOT a `HookName` — an
+ * array of build-bus match rules rather than an invokable hook. It has a
+ * signature here because the executor passes its payload as env vars and the
+ * contract is where that is written down.
  */
-export type ContractHooks = Record<string, ContractHookSignature>;
+export type ContractHooks = Record<HookName, ContractHookSignature> & {
+  on_upstream_publish: ContractHookSignature;
+};
 
 /**
  * Contract v1.0 — current canonical hook signatures.

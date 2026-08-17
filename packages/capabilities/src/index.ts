@@ -19,6 +19,10 @@ export type {
   RouteReadView,
 } from './types';
 
+// The one hook-name list (celilo#821). A VALUE export, not a type — callers
+// need to enumerate it at runtime.
+export { HOOK_NAMES } from './types';
+
 // Utilities
 export {
   companionHostname,
