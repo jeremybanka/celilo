@@ -1,0 +1,242 @@
+# yaml-language-server: $schema=../../schemas/module-manifest.schema.json
+celilo_contract: "1.0"
+id: wireguard-manager
+name: WireGuard Client Manager
+version: 0.1.0
+description: >-
+  Self-service enrolment for the control-plane VPN. An administrator signs in,
+  their browser generates a keypair, and the app allocates an address and
+  registers the peer through the control_plane_vpn capability. The private key
+  is generated in the browser and never leaves it.
+
+requires:
+  capabilities:
+    # How peers actually reach the tunnel. The app never edits wireguard's
+    # config: it calls registerClient/revokeClient, and the provider owns what
+    # ends up on the box (design D2).
+    - name: control_plane_vpn
+      version: 1.0.0
+
+    # Enrolment is authenticated, and the identity has to come from in front of
+    # the app — the app trusts an identity HEADER, which is only safe when
+    # something upstream sets it and strips a client-supplied one. D9: everyone
+    # who can enrol gains fleet-wide reach, so this is a real gate, not a login
+    # form for convenience.
+    - name: idp
+      version: 1.2.0
+
+    # NOT public_web. `register_route` on a hostname caddy does not already
+    # serve REQUIRES a dns_registrar and publishes a public A record, throwing
+    # when it cannot — that is the capability being correct, and it is the exact
+    # outcome this module must not have (design D10). private_web is the sibling
+    # that routes without publishing: internal DNS, internal CA, no port
+    # forward, no ACME.
+    - name: private_web
+      version: 1.0.0
+
+  system:
+    cpu: 1
+    memory: 512
+    disk: 10
+    storage: local-lvm
+    # D11: enrolment happens from the `internal` zone. A device that is not yet
+    # on the VPN cannot reach a manager that is only reachable over the VPN, and
+    # opening an internet-facing enrolment path would give back everything D10
+    # buys. Stated as a limitation in the README rather than discovered by the
+    # first remote administrator.
+    zone: internal
+
+variables:
+  owns:
+    - name: target_node
+      type: string
+      required: false
+      description: Proxmox node for LXC deployment (auto-derived from container service)
+      source: infrastructure
+
+    - name: lxc_template
+      type: string
+      required: false
+      description: LXC template path (auto-derived from container service)
+      source: infrastructure
+
+    - name: hostname
+      type: string
+      required: false
+      default: vpn-manager
+      source: user
+      description: Container hostname
+      pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+
+    - name: domain
+      type: string
+      required: false
+      default: "celilo.computer"
+      source: user
+      description: >-
+        The domain the enrolment UI is served under. Resolved by internal DNS
+        only — no public record is ever published for it.
+
+    - name: port
+      type: number
+      required: false
+      default: 3000
+      source: user
+      description: Port the enrolment app listens on behind the private reverse proxy
+
+    # Required, and deliberately without a default. The app refuses to start
+    # without it for the same reason: the plausible default is 0.0.0.0/0, which
+    # would route ALL of a client's traffic over the tunnel rather than the
+    # zones celilo manages. That is a silent, total change to an administrator's
+    # machine, and it is not this module's call to make.
+    - name: allowed_ips
+      type: array
+      required: true
+      source: user
+      description: >-
+        The managed zone CIDRs a client routes over the tunnel, as a list.
+        Never 0.0.0.0/0 — see the README.
+
+    # D9 in one setting. The tunnel's client subnet is a registered TRUSTED
+    # SOURCE — every peer enrolled here can initiate into every managed zone —
+    # so this group is the whole access-control story for the fleet's control
+    # plane. An ungated application would let anyone who can sign in grant
+    # themselves administrator reach.
+    - name: admin_group
+      type: string
+      required: false
+      default: vpn-administrators
+      source: user
+      description: >-
+        The idp group permitted to enrol. Membership grants fleet-wide reach —
+        see the README before adding anyone.
+
+    - name: vpn_dns
+      type: string
+      required: false
+      source: user
+      description: >-
+        Resolver a connected client should use. Leave unset to keep the
+        client's own resolver.
+
+    - name: keepalive_seconds
+      type: number
+      required: false
+      default: 25
+      source: user
+      description: PersistentKeepalive for clients behind NAT
+
+    # --- Written by on_install, not by the operator ---
+    #
+    # `control_plane_vpn` exposes these through getEndpoint(), read LIVE off the
+    # host rather than stored, so they cannot drift from the tunnel that is
+    # actually running. The hook copies them here so the Ansible template has
+    # something to render; the copy is refreshed on every install. Each is
+    # declared because celilo rejects a write to an undeclared key ON THE BOX,
+    # where nothing the test suite runs would see it.
+    - name: vpn_endpoint
+      type: string
+      required: false
+      source: user
+      description: "What a client dials (host:port). Written by on_install from control_plane_vpn.getEndpoint()."
+
+    - name: vpn_server_public_key
+      type: string
+      required: false
+      source: user
+      description: "The tunnel's public key. Written by on_install from control_plane_vpn.getEndpoint()."
+
+    - name: client_pool
+      type: string
+      required: false
+      source: user
+      description: >-
+        The CIDR this app may allocate client addresses from (design D4).
+        Written by on_install from control_plane_vpn.getEndpoint() — it is the
+        provider's reservation, not a value to set here.
+
+    - name: identity_header
+      type: string
+      required: false
+      default: x-forwarded-user
+      source: user
+      description: >-
+        The header the private reverse proxy sets to the authenticated user.
+        Named rather than assumed: getting it wrong means trusting a header a
+        client can set.
+
+  imports: []
+
+secrets:
+  declares:
+    # How celilo's reconcile_clients hook authenticates to the app. Generated
+    # rather than operator-supplied: it is a machine-to-machine credential that
+    # no human ever types.
+    - name: reconcile_token
+      type: string
+      required: true
+      description: "Bearer token the reconcile hook presents to the app."
+      sensitive: true
+      generate:
+        method: random
+        length: 32
+
+    # Provisioned by on_install via idp.create_oidc_client, kept for rotation
+    # and diagnostics. Same pattern as celilo-registry.
+    - name: oidc_client_id
+      type: string
+      required: false
+      description: "OIDC client_id for the enrolment UI (provisioned on install)."
+      sensitive: true
+
+    - name: oidc_client_secret
+      type: string
+      required: false
+      description: "OIDC client_secret for the enrolment UI (provisioned on install)."
+      sensitive: true
+
+build:
+  # Compile the app into single-file bun binaries — one per target
+  # architecture — and drop them into the Ansible role's files/ dir, so the
+  # target needs no bun install. Same shape as celilo-registry; the source
+  # lives inside this module rather than in packages/, so the path is local.
+  command: >-
+    STAGE="$(pwd)" &&
+    cd "$CELILO_MODULE_SOURCE_DIR/server" && bun install &&
+    mkdir -p "$STAGE/ansible/roles/wireguard-manager/files" &&
+    bun build --compile --target=bun-linux-x64
+    --outfile="$STAGE/ansible/roles/wireguard-manager/files/wireguard-manager-linux-x86_64"
+    src/index.ts &&
+    bun build --compile --target=bun-linux-arm64
+    --outfile="$STAGE/ansible/roles/wireguard-manager/files/wireguard-manager-linux-aarch64"
+    src/index.ts &&
+    cp src/ui.html "$STAGE/ansible/roles/wireguard-manager/files/ui.html"
+  artifacts:
+    - ansible/roles/wireguard-manager/files/wireguard-manager-linux-x86_64
+    - ansible/roles/wireguard-manager/files/wireguard-manager-linux-aarch64
+    - ansible/roles/wireguard-manager/files/ui.html
+
+hooks:
+  on_install:
+    script: ./scripts/setup.ts
+    timeout: 120000
+  reconcile_clients:
+    script: ./scripts/reconcile-clients.ts
+    timeout: 60000
+  health_check:
+    script: ./scripts/health-check.ts
+    timeout: 60000
+
+subscriptions:
+  # D12: the poll interval IS the window in which a revoked device still has
+  # access, so it is short and the UI says so. `celilo module run-hook
+  # wireguard-manager reconcile_clients` is the on-demand path for an urgent
+  # revocation.
+  - name: wireguard-manager-reconcile
+    pattern: timer.tick.1m
+    hook: reconcile_clients
+    max_attempts: 2
+    timeout_ms: 60000
+
+e2e:
+  tests_dir: e2e

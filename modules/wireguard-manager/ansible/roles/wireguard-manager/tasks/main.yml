@@ -1,0 +1,90 @@
+---
+- name: Update apt cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install base packages
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      # The on_install hook validates the internal CA it converges with
+      # `openssl x509`. Without this the validate step fails and the CA is
+      # rolled back, so the app would serve configs with no bundle.
+      - openssl
+    state: present
+
+# Dedicated system user. The app serves on an unprivileged port and every
+# piece of persistent state lives under /var/lib/wireguard-manager. It holds
+# the device list — which public keys have fleet-wide reach — so confining a
+# hypothetical RCE to this user's write scope is worth the four lines.
+- name: Create wireguard-manager system user
+  ansible.builtin.user:
+    name: wireguard-manager
+    system: true
+    shell: /usr/sbin/nologin
+    home: /var/lib/wireguard-manager
+    create_home: false
+    state: present
+
+- name: Create data directory
+  ansible.builtin.file:
+    path: /var/lib/wireguard-manager
+    state: directory
+    owner: wireguard-manager
+    group: wireguard-manager
+    mode: "0750"
+
+- name: Create application directory
+  ansible.builtin.file:
+    path: /opt/wireguard-manager
+    state: directory
+    owner: root
+    group: wireguard-manager
+    mode: "0750"
+
+# Single-file bun binary, one per arch from the module build step. Root-owned
+# and group-executable: the service user can run it but not modify it.
+- name: Install the manager binary
+  ansible.builtin.copy:
+    src: "wireguard-manager-linux-{{ ansible_architecture }}"
+    dest: /opt/wireguard-manager/wireguard-manager
+    owner: root
+    group: wireguard-manager
+    mode: "0750"
+  notify: Restart wireguard-manager
+
+- name: Install the enrolment UI
+  ansible.builtin.copy:
+    src: ui.html
+    dest: /opt/wireguard-manager/ui.html
+    owner: root
+    group: wireguard-manager
+    mode: "0640"
+  notify: Restart wireguard-manager
+
+# Holds RECONCILE_TOKEN — readable by the service user only.
+- name: Deploy environment file
+  ansible.builtin.template:
+    src: wireguard-manager.env.j2
+    dest: /etc/wireguard-manager.env
+    owner: root
+    group: wireguard-manager
+    mode: "0640"
+  notify: Restart wireguard-manager
+
+- name: Deploy systemd service
+  ansible.builtin.template:
+    src: wireguard-manager.service.j2
+    dest: /etc/systemd/system/wireguard-manager.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart wireguard-manager
+
+- name: Enable and start wireguard-manager
+  ansible.builtin.systemd:
+    name: wireguard-manager
+    enabled: true
+    state: started
+    daemon_reload: true
