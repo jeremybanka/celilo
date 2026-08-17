@@ -573,7 +573,11 @@ export async function handleSystemUpdate(
     },
     abandonedOperations: { records: loadAbandonedOperations(db) },
     undeployedModules: {
-      modules: installed.map((m) => ({ id: m.id, state: m.state })),
+      modules: installed.map((m) => ({
+        id: m.id,
+        state: m.state,
+        errorMessage: m.errorMessage,
+      })),
     },
     unconfiguredModules: {
       modules: installed.map((m) => ({
@@ -801,7 +805,11 @@ export function rebuildAuditDepsForRerun(
       })),
     },
     undeployedModules: {
-      modules: installed.map((m) => ({ id: m.id, state: m.state })),
+      modules: installed.map((m) => ({
+        id: m.id,
+        state: m.state,
+        errorMessage: m.errorMessage,
+      })),
     },
     unconfiguredModules: {
       modules: installed.map((m) => ({

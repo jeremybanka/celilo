@@ -1,0 +1,27 @@
+celilo_contract: "1.0"
+id: cleanup-test-consumer
+name: Cleanup Test Consumer
+version: 1.0.0
+description: >-
+  Consumes both cleanup-test providers' capabilities, so removing it dispatches
+  `on_consumer_removed` to each. No hooks of its own: the gate is about what the
+  PROVIDERS are told, and a consumer teardown would only add a second thing that
+  could fail.
+
+requires:
+  capabilities:
+    - name: notification
+      version: 1.0.0
+
+optional:
+  capabilities:
+    - name: dhcp_server
+      version: 1.0.0
+
+variables:
+  owns: []
+
+secrets:
+  declares: []
+
+hooks: {}

@@ -140,6 +140,7 @@ export const HOOK_NAMES = [
   'container_created',
   'on_install',
   'on_uninstall',
+  'on_consumer_removed',
   'health_check',
   'validate_config',
   'on_backup',

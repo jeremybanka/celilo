@@ -1,0 +1,31 @@
+celilo_contract: "1.0"
+id: cleanup-test-provider
+name: Cleanup Test Provider (always fails)
+version: 1.0.0
+description: >-
+  Provider fixture whose `on_consumer_removed` hook UNCONDITIONALLY THROWS.
+  Exists so the recurrence gate for openspec/changes/consumer-removal-cleanup can
+  assert what happens when a withdrawal fails: the removal still succeeds, and
+  the PROVIDER carries the record (design D6). No infrastructure, so it deploys
+  in milliseconds.
+
+provides:
+  capabilities:
+    - name: notification
+      version: 1.0.0
+      data:
+        provider: cleanup-test-provider
+
+requires:
+  capabilities: []
+
+variables:
+  owns: []
+
+secrets:
+  declares: []
+
+hooks:
+  on_consumer_removed:
+    script: ./scripts/withdraw.ts
+    timeout: 10000

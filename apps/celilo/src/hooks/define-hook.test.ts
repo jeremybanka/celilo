@@ -70,9 +70,6 @@ const fakePublicWeb: PublicWebCapability = {
   async upload_static_assets() {
     return { success: true, filesUploaded: 0, contentHash: 'fake' };
   },
-  async unregister_routes() {
-    return undefined;
-  },
   async getServerIp() {
     return '10.0.10.10';
   },
@@ -297,9 +294,6 @@ describe('defineCapabilityFunction', () => {
         },
         async upload_static_assets() {
           return { success: true, filesUploaded: 0, contentHash: 'x' };
-        },
-        async unregister_routes() {
-          return undefined;
         },
         async getServerIp() {
           return '10.0.10.10';

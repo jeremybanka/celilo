@@ -38,29 +38,39 @@ export function buildTrustedSourceStore(db: DbClient, registeredBy: string): Tru
         }));
     },
 
-    add(firewallIp: string, source: RegisterTrustedSourceRequest): void {
-      // Idempotent upsert on (firewall, subnet) — matches buildPortForwardStore.
+    replace(firewallIp: string, source: RegisterTrustedSourceRequest): void {
+      // The consumer's COMPLETE set for this firewall (D5b), scoped to its own
+      // rows: a subnet it trusted before and omits now loses its reach, and a
+      // subnet another module also trusts keeps it. Changing an admin VPN's
+      // client subnet used to leave the old one reaching every zone forever.
       db.delete(trustedSources)
         .where(
-          and(eq(trustedSources.firewallIp, firewallIp), eq(trustedSources.subnet, source.subnet)),
+          and(
+            eq(trustedSources.firewallIp, firewallIp),
+            eq(trustedSources.registeredBy, registeredBy),
+          ),
         )
         .run();
-      db.insert(trustedSources)
-        .values({
-          firewallIp,
-          subnet: source.subnet,
-          description: source.description,
-          registeredBy,
-        })
-        .run();
-    },
 
-    remove(firewallIp: string, subnet: string): void {
-      db.delete(trustedSources)
-        .where(and(eq(trustedSources.firewallIp, firewallIp), eq(trustedSources.subnet, subnet)))
+      if (source.subnets.length === 0) return;
+
+      db.insert(trustedSources)
+        .values(
+          source.subnets.map((subnet) => ({
+            firewallIp,
+            subnet,
+            description: source.description,
+            registeredBy,
+          })),
+        )
         .run();
     },
   };
+}
+
+/** Drop every trusted source a departing module owns, across every firewall. */
+export function deleteTrustedSourcesForModule(db: DbClient, moduleId: string): void {
+  db.delete(trustedSources).where(eq(trustedSources.registeredBy, moduleId)).run();
 }
 
 /** Where a trusted subnet came from — reach into every tier must be attributable. */

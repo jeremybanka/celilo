@@ -591,19 +591,34 @@ export const portForwards = sqliteTable(
     /** Dedicated INTERNAL ingress IP (ISS-0156); NULL for the normal public path. */
     ingressIp: text('ingress_ip'),
     description: text('description').notNull().default(''),
+    /**
+     * The CONSUMER that registered it, stamped by the store from the calling
+     * module (openspec/changes/consumer-removal-cleanup, D5a). `''` for rows
+     * written before this column existed — unattributed, so no consumer removal
+     * withdraws them.
+     */
+    registeredBy: text('registered_by').notNull().default(''),
     createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
   },
   (table) => ({
-    // One row per (firewall, backend, port, protocol, ingress). The store also
-    // delete-then-inserts on this tuple so a re-expose is an idempotent upsert
-    // (NULL ingress_ip is compared with `is null` there, since SQLite treats
-    // NULLs as distinct in a unique index).
+    // One row per (OWNER, firewall, backend, port, protocol, ingress). The
+    // owner is IN the index, not merely alongside it, and that is the whole
+    // point: without it, consumer B exposing a forward A already has silently
+    // REPLACES A's row, and B leaving then deletes a rule A still needs. Two
+    // owners of one forward are two rows — the set, denormalised into the
+    // table that already exists rather than a second table. `renderRuleset`
+    // dedupes on the rule tuple so the duplicate renders once.
+    //
+    // This is the `dns_registration_consumers` lesson (see below): a single
+    // overwritten owner column is not a label, because what cascades on it
+    // decides when a LIVE record is forgotten.
     forwardUnique: uniqueIndex('port_forwards_unique_idx').on(
       table.firewallIp,
       table.internalIp,
       table.port,
       table.protocol,
       table.ingressIp,
+      table.registeredBy,
     ),
   }),
 );
@@ -632,11 +647,14 @@ export const trustedSources = sqliteTable(
     createdAt: integer('created_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
   },
   (table) => ({
-    // One row per (firewall, subnet) — the store delete-then-inserts on this
-    // tuple so re-registering the same subnet is an idempotent upsert.
+    // One row per (OWNER, firewall, subnet) — same reason the owner is in
+    // `port_forwards_unique_idx`. Two modules trusting the same subnet are two
+    // rows, so one leaving does not revoke the other's reach. The renderer
+    // already dedupes trusted subnets (`new Set`), so the pair renders once.
     trustedSourceUnique: uniqueIndex('trusted_sources_unique_idx').on(
       table.firewallIp,
       table.subnet,
+      table.registeredBy,
     ),
   }),
 );

@@ -176,6 +176,13 @@
       "when": 1784000000000,
       "tag": "0024_module_pause",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1784100000000,
+      "tag": "0025_port_forward_owner",
+      "breakpoints": true
     }
   ]
 }

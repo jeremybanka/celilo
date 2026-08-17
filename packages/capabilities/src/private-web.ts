@@ -77,9 +77,6 @@ export interface PrivateWebCapability {
    */
   registerReverseProxy(request: RegisterReverseProxyRequest): Promise<RegisterReverseProxyResult>;
 
-  /** Unregister every route owned by THIS module (the one captured at factory time). */
-  unregisterRoutes(): Promise<void>;
-
   /**
    * The internal CA's certificate, PEM-encoded, so a consumer can hand it to
    * whoever must trust this ingress.

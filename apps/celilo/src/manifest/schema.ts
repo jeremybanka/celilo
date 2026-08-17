@@ -351,6 +351,7 @@ const LIFECYCLE_HOOK_SCHEMAS = {
   container_created: LifecycleHookSchema.optional(),
   on_install: LifecycleHookSchema.optional(),
   on_uninstall: LifecycleHookSchema.optional(),
+  on_consumer_removed: LifecycleHookSchema.optional(),
   health_check: HealthCheckHookSchema.optional().describe(
     "Health check hook. `interval` is the module's SUGGESTED monitoring cadence; the operator's monitor row is the effective schedule and always wins.",
   ),

@@ -371,7 +371,11 @@ async function buildAuditDeps(onProgress?: (msg: string) => void) {
     backups: { modules: installedBackupInfo },
     abandonedOperations: { records: loadAbandonedOperations(db) },
     undeployedModules: {
-      modules: installed.map((m) => ({ id: m.id, state: m.state })),
+      modules: installed.map((m) => ({
+        id: m.id,
+        state: m.state,
+        errorMessage: m.errorMessage,
+      })),
     },
     unconfiguredModules: {
       modules: installed.map((m) => ({
