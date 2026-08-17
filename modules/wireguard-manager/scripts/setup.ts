@@ -19,7 +19,14 @@
  */
 
 import { execFileSync, execSync } from 'node:child_process';
-import { applyRenderedConfig, defineHook, execRunner, shellEscape } from '@celilo/capabilities';
+import {
+  applyRenderedConfig,
+  defineHook,
+  execRunner,
+  probe,
+  shellEscape,
+  waitFor,
+} from '@celilo/capabilities';
 import type {
   ControlPlaneVpnCapability,
   DeployedSystem,
@@ -163,9 +170,9 @@ export async function managerSetup(deps: ManagerSetupDeps): Promise<void> {
     path: '/',
     hostname: managerFqdn(config),
     targetHost: system.ipv4_address,
-    targetPort: config.port,
+    targetPort: config.app_port,
   });
-  logger.info(`${managerFqdn(config)} routed privately → :${config.port}`);
+  logger.info(`${managerFqdn(config)} routed privately → :${config.app_port}`);
 
   // --- 4. The CA the client will not otherwise trust (D10) --------------
   // The UI is served under the internal CA, so a freshly enrolled device has
@@ -217,6 +224,34 @@ export async function managerSetup(deps: ManagerSetupDeps): Promise<void> {
   if (!envWrite.ok) {
     throw new Error(
       `wireguard-manager: could not converge discovered config onto ${system.ipv4_address}: ${envWrite.stderr || envWrite.stdout}`,
+    );
+  }
+
+  // The restart above returns as soon as systemd has FORKED the process, not
+  // when the app has bound its port — so returning here would report a
+  // successful install a second or two before the thing exists. The framework
+  // runs `health_check` immediately after this hook, and it read that gap as
+  // "the app did not answer", failing the deploy over a service that was fine.
+  //
+  // Waited on rather than slept through: the condition is observable, so this
+  // returns the moment the app answers and only spends the full budget when
+  // something is actually wrong.
+  const listening = await waitFor(
+    () =>
+      probe(
+        { ipv4_address: system.ipv4_address },
+        { kind: 'http', url: `http://127.0.0.1:${config.app_port}/` },
+        run,
+      ).healthy,
+    {
+      attempts: 12,
+      intervalMs: 5_000,
+      onAttempt: (n) => logger.info(`waiting for the app… ${n * 5}s`),
+    },
+  );
+  if (!listening) {
+    throw new Error(
+      `wireguard-manager: the app did not start listening on :${config.app_port} within 60s. Check \`journalctl -u ${MANAGER_UNIT}\` on ${system.ipv4_address} — it refuses to start when a required value is missing, and names the one it wants.`,
     );
   }
 

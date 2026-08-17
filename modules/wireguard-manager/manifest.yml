@@ -77,7 +77,10 @@ variables:
         The domain the enrolment UI is served under. Resolved by internal DNS
         only — no public record is ever published for it.
 
-    - name: port
+    # NOT `port`: Ansible reserves that name, and a module variable becomes a
+    # host_var, so declaring it produces "Found variable using reserved name
+    # 'port'" on every deploy and risks shadowing Ansible's own.
+    - name: app_port
       type: number
       required: false
       default: 3000
@@ -209,12 +212,10 @@ build:
     src/index.ts &&
     bun build --compile --target=bun-linux-arm64
     --outfile="$STAGE/ansible/roles/wireguard-manager/files/wireguard-manager-linux-aarch64"
-    src/index.ts &&
-    cp src/ui.html "$STAGE/ansible/roles/wireguard-manager/files/ui.html"
+    src/index.ts
   artifacts:
     - ansible/roles/wireguard-manager/files/wireguard-manager-linux-x86_64
     - ansible/roles/wireguard-manager/files/wireguard-manager-linux-aarch64
-    - ansible/roles/wireguard-manager/files/ui.html
 
 hooks:
   on_install:

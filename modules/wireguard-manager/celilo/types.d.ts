@@ -27,7 +27,7 @@ export type WireguardManagerConfig = {
   /** The domain the enrolment UI is served under. Resolved by internal DNS only — no public record is ever published for it. */
   domain: string;
   /** Port the enrolment app listens on behind the private reverse proxy */
-  port: number;
+  app_port: number;
   /** The managed zone CIDRs a client routes over the tunnel, as a list. Never 0.0.0.0/0 — see the README. */
   allowed_ips: unknown[];
   /** The idp group permitted to enrol. Membership grants fleet-wide reach — see the README before adding anyone. */
