@@ -17,12 +17,19 @@ import { DeviceStore } from './store';
 // `bun build --compile` binary, and inside one `import.meta.url` resolves into
 // the BUNDLED filesystem (`/$bunfs/root/`) rather than the directory the binary
 // sits in. Reading the page at runtime therefore crash-looped on
-// `ENOENT: /$bunfs/root/ui.html` even though Ansible had placed ui.html
+// `ENOENT: /$bunfs/root/ui.html` even though Ansible had placed the file
 // correctly beside the binary — the process could not see its own asset, and
 // the only symptom upstream was a health check reporting the app unreachable.
 // A text import resolves at BUILD time, so the page travels inside the binary
 // and a dev run (`bun run src/index.ts`) still works unchanged.
-import ui from './ui.html' with { type: 'text' };
+//
+// The file is `.txt` rather than `.html`, and the extension is doing real work:
+// Bun types EVERY `*.html` import as `HTMLBundle` — its bundler entry-point
+// type — regardless of `with { type: 'text' }`, so importing it as HTML gives
+// `Argument of type 'HTMLBundle' is not assignable to parameter of type
+// 'string'`. Renaming is the only fix here that needs no cast and no
+// `@ts-expect-error`; the content is still HTML.
+import ui from './ui.page.txt' with { type: 'text' };
 
 export interface ServerConfig {
   port: number;
