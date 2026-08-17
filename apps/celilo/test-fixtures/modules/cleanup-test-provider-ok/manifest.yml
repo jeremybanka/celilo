@@ -1,0 +1,30 @@
+celilo_contract: "1.0"
+id: cleanup-test-provider-ok
+name: Cleanup Test Provider (healthy)
+version: 1.0.0
+description: >-
+  A SECOND provider of a capability the cleanup-test-consumer uses, whose
+  `on_consumer_removed` succeeds. Its whole job is to prove dispatch continues
+  past a failure (design D13) — without it, "the failing provider was told"
+  and "every provider was told" look identical.
+
+provides:
+  capabilities:
+    - name: dhcp_server
+      version: 1.0.0
+      data:
+        provider: cleanup-test-provider-ok
+
+requires:
+  capabilities: []
+
+variables:
+  owns: []
+
+secrets:
+  declares: []
+
+hooks:
+  on_consumer_removed:
+    script: ./scripts/withdraw.ts
+    timeout: 10000

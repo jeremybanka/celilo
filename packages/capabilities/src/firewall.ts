@@ -52,11 +52,6 @@ export interface ExposeServiceResult {
   natIp: string;
 }
 
-export interface UnexposeServiceRequest {
-  internalIp: string;
-  ports: number[];
-}
-
 export interface ExposedService {
   externalPort: number;
   internalIp: string;
@@ -79,27 +74,55 @@ export interface PortForward {
   /** Dedicated INTERNAL ingress IP (ISS-0156); omitted for the normal public path. */
   ingressIp?: string;
   description: string;
+  /**
+   * The CONSUMER that registered it. Stamped by the store from the calling
+   * module — never supplied by a caller, so a forward cannot be attributed to
+   * the wrong module (openspec/changes/consumer-removal-cleanup, D2).
+   *
+   * Read-side only: it is what lets a provider's `on_consumer_removed` render
+   * the ruleset a departing consumer no longer owns, and what makes two
+   * consumers of the same forward two rows rather than one that the second
+   * silently takes over (D5a).
+   *
+   * Empty string for rows written before the column existed — unattributed, so
+   * no consumer removal withdraws them.
+   */
+  registeredBy: string;
+}
+
+/** The (consumer, backend, protocol, ingress) tuple a declared port set belongs to. */
+export interface PortForwardTarget {
+  /** Backend (destination) IP the forwards target. */
+  internalIp: string;
+  protocol: Protocol;
+  /** Dedicated INTERNAL ingress IP (ISS-0156); omitted for the normal public path. */
+  ingressIp?: string;
+  /** Human-readable description, stamped onto every row in the set. */
+  description: string;
 }
 
 /**
  * The desired-state port-forward store, injected framework-side into a firewall
  * provider (the DB-backed shared-core registry — openspec/changes/unified-management-no-ssh/proposal.md).
- * `exposeService` upserts, `unexposeService` removes, and converge `list`s to
- * render the complete ruleset. Keyed by `firewallIp` (the converge target).
+ * Converge `list`s to render the complete ruleset. Keyed by `firewallIp` (the
+ * converge target) and bound to the CONSUMING module.
  */
 export interface PortForwardStore {
-  /** All forwards for one firewall — drives converge's render. */
+  /** All forwards for one firewall, each carrying its owner — drives converge's render. */
   list(firewallIp: string): PortForward[];
-  /** Idempotent upsert of one forward. */
-  add(firewallIp: string, forward: PortForward): void;
-  /** Remove one forward by its tuple. `ingressIp` omitted matches the NULL (public) rows. */
-  remove(
-    firewallIp: string,
-    internalIp: string,
-    port: number,
-    protocol: Protocol,
-    ingressIp?: string,
-  ): void;
+  /**
+   * Declare the calling consumer's COMPLETE set of ports for one target
+   * (openspec/changes/consumer-removal-cleanup, D5b / celilo#855).
+   *
+   * REPLACES rather than adds: a port the consumer previously registered for
+   * this target and leaves out of `ports` is withdrawn. That is what makes a
+   * redeploy exposing `:9090` instead of `:8080` stop rendering `:8080`, which
+   * an upsert-only store never could. Scoped to this consumer, so it can never
+   * withdraw another module's forward for the same target.
+   *
+   * An empty `ports` withdraws the consumer's whole set for that target.
+   */
+  replace(firewallIp: string, target: PortForwardTarget, ports: number[]): void;
 }
 
 /**
@@ -125,7 +148,13 @@ export interface TrustedSource {
 }
 
 export interface RegisterTrustedSourceRequest {
-  subnet: string;
+  /**
+   * The consumer's COMPLETE set of trusted subnets on this firewall — a
+   * declaration, not an addition (D5b). A subnet the consumer registered before
+   * and leaves out here loses its reach. Without that, changing an admin VPN's
+   * client subnet left the old one reaching every zone forever.
+   */
+  subnets: string[];
   description: string;
 }
 
@@ -139,18 +168,30 @@ export interface TrustedSourceStore {
   /** All trusted sources for one firewall — a converge render input. */
   list(firewallIp: string): TrustedSource[];
   /**
-   * Idempotent upsert of one source, keyed by subnet. `registeredBy` is stamped
-   * by the store (the framework knows the calling module); the provider never
-   * supplies it, so a registration cannot be attributed to the wrong module.
+   * Declare the calling consumer's COMPLETE trusted-source set for this
+   * firewall (D5b). `registeredBy` is stamped by the store (the framework knows
+   * the calling module); the provider never supplies it, so a registration
+   * cannot be attributed to the wrong module.
+   *
+   * REPLACES the consumer's own rows and touches nobody else's — two modules
+   * trusting the same subnet are two rows, so one leaving does not revoke the
+   * other's reach.
    */
-  add(firewallIp: string, source: RegisterTrustedSourceRequest): void;
-  /** Remove one source by subnet. */
-  remove(firewallIp: string, subnet: string): void;
+  replace(firewallIp: string, source: RegisterTrustedSourceRequest): void;
 }
 
 /**
  * Public interface exposed by the `firewall` capability to consuming
  * modules.
+ *
+ * WITHDRAWAL IS NOT HERE, and that is the contract rather than an omission
+ * (openspec/changes/consumer-removal-cleanup, D11). A consumer acquires state
+ * and never withdraws it: `exposeService` and `registerTrustedSource` DECLARE
+ * the consumer's complete set, so narrowing a declaration withdraws what it
+ * leaves out, and departing entirely is handled by the provider's
+ * `on_consumer_removed` hook. Two withdrawal paths that can disagree is what
+ * left orphaned DNAT rules on the box with nothing in the registry to explain
+ * them.
  */
 export interface FirewallCapability {
   /**
@@ -161,17 +202,12 @@ export interface FirewallCapability {
   readonly providerModuleId?: string;
 
   /**
-   * Open an external-to-internal port forward for a service. Handles
-   * DNAT, FORWARD, and upstream delegation transparently. Idempotent.
+   * DECLARE this module's complete set of forwarded ports for one backend.
+   * Handles DNAT, FORWARD, and upstream delegation transparently. Idempotent —
+   * and, since D5b, subtractive: a port this module forwarded to the same
+   * backend before and omits now is withdrawn.
    */
   exposeService(request: ExposeServiceRequest): Promise<ExposeServiceResult>;
-
-  /**
-   * Remove a port forward previously created by `exposeService`. May be a
-   * no-op on providers that don't support programmatic removal yet (e.g.
-   * greenwave currently leaves rules in place; see its TODO).
-   */
-  unexposeService(request: UnexposeServiceRequest): Promise<void>;
 
   /** List currently active port forwards, across all modules. */
   listExposedServices(): Promise<ExposedService[]>;
@@ -193,18 +229,34 @@ export interface FirewallCapability {
    */
   registerTrustedSource?(request: RegisterTrustedSourceRequest): Promise<void>;
 
-  /** Withdraw a registration made by `registerTrustedSource`. Idempotent. */
-  withdrawTrustedSource?(subnet: string): Promise<void>;
-
   /** List the registered trusted sources and what registered each. */
   listTrustedSources?(): Promise<TrustedSource[]>;
 }
 
-/** A firewall provider that implements the optional trusted-source trio. */
+/** A firewall provider that implements the optional trusted-source pair. */
 export interface TrustedSourceCapableFirewall extends FirewallCapability {
   registerTrustedSource(request: RegisterTrustedSourceRequest): Promise<void>;
-  withdrawTrustedSource(subnet: string): Promise<void>;
   listTrustedSources(): Promise<TrustedSource[]>;
+}
+
+/**
+ * The firewall registry as its PROVIDER sees it — injected into a firewall
+ * provider's OWN hooks and into nobody else's, the sibling of `RouteReadView`
+ * for `public_web`.
+ *
+ * `withdrawConsumer` is where the withdrawal D11 took off the consumer surface
+ * actually lives. It re-renders and applies this firewall's complete ruleset
+ * with the departing consumer's rows excluded — a converge, not a targeted
+ * delete, so a forward another consumer still owns survives because someone
+ * still claims it rather than because a provider remembered to check (D3/D4).
+ *
+ * It does NOT delete the rows: core deletes those after the hook returns,
+ * mostly via the FK cascade on `modules.id`. Deleting first and reconciling
+ * after would leave the registry saying a forward is gone while the box still
+ * has it, with no operator-visible cause.
+ */
+export interface FirewallProviderView {
+  withdrawConsumer(consumer: string): Promise<void>;
 }
 
 /**
@@ -216,7 +268,6 @@ export function supportsTrustedSources(
 ): firewall is TrustedSourceCapableFirewall {
   return (
     typeof firewall.registerTrustedSource === 'function' &&
-    typeof firewall.withdrawTrustedSource === 'function' &&
     typeof firewall.listTrustedSources === 'function'
   );
 }
@@ -231,11 +282,11 @@ export function supportsTrustedSources(
  */
 export function requireTrustedSources(
   firewall: FirewallCapability,
-  context: { subnet: string; consumer: string },
+  context: { subnets: string[]; consumer: string },
 ): TrustedSourceCapableFirewall {
   if (supportsTrustedSources(firewall)) return firewall;
   const provider = firewall.providerModuleId ?? 'unknown';
   throw new Error(
-    `Firewall provider '${provider}' does not support trusted-source registration, so ${context.subnet} cannot be granted reach into the managed zones (required by '${context.consumer}'). Deploy a firewall module that renders its own ruleset (e.g. iptables) for the zones this network must reach.`,
+    `Firewall provider '${provider}' does not support trusted-source registration, so ${context.subnets.join(', ')} cannot be granted reach into the managed zones (required by '${context.consumer}'). Deploy a firewall module that renders its own ruleset (e.g. iptables) for the zones this network must reach.`,
   );
 }

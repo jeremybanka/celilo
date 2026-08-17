@@ -313,6 +313,26 @@ every manifest's `provides` / `requires` / `optional`:
 | authentik | `idp` | the OIDC client. Needs a new `idp` teardown method — the motivating case in celilo#847 |
 | forgejo | `source_forge` | the **registered runner** (`issue_runner_token` → forgejo-runner / forgejo-builder) and `registerRepo` state. This is celilo#631, which already notes "the API exists; the capability function does not" |
 | generic-cpanel-hosting-provider | `external_web` | the consumer's published docroot on the cPanel host |
+| caddy-internal | `private_web` | route rows in its OWN config, `/srv/www/<slug>`, the Caddyfile block — **AMENDED, see below** |
+
+> **AMENDMENT (post-merge): caddy-internal joins the list.**
+>
+> celilo#857 landed AFTER this design was approved, and it adds a provider the
+> table above could not have named. `caddy-internal` provides `private_web` and
+> keeps its route table in its OWN module config rather than celilo's
+> `web_routes` — deliberately (celilo#846), because the public caddy derives its
+> served hostnames from every row of that table, so a private route stored there
+> would be picked up and served publicly.
+>
+> That storage choice is exactly why it needs the hook: no core cleanup can see
+> those routes, so only this module can withdraw them. Its `unregisterRoutes()`
+> was already scoped by `consumerModuleId`, so the provider side was a short hop
+> — the method is renamed `withdrawConsumer()`, taken off `PrivateWebCapability`
+> (D11), and called from its own `on_consumer_removed`.
+>
+> The change's Non-Goals excluded `modules/caddy-internal/` because another agent
+> was working there at the time. That work has merged; the operator confirmed the
+> exclusion is lifted.
 
 Verified to need **nothing**, rather than assumed:
 
@@ -320,9 +340,25 @@ Verified to need **nothing**, rather than assumed:
   `services/dns-registrations.ts:52` already prunes registrations left with zero
   consumers on read. The remote record cannot be deleted (no Namecheap DDNS delete
   API, `schema.ts:661`). Nothing left for a hook to do.
-- **knot-unbound-internal, technitium / `dns_internal`** — no module declares it
-  under `requires`/`optional`; per-host records are already withdrawn by the
-  `system.destroyed` event path in `performModuleRemove`.
+- **knot-unbound-internal, technitium / `dns_internal`** — no hook needed, but
+  **the reason given here was wrong**, and correcting it matters more than the
+  conclusion does.
+  >
+  > **AMENDMENT (post-merge): the stated reason is wrong; the conclusion holds.**
+  >
+  > This said the `system.destroyed` path covers it. That path covers per-SYSTEM
+  > records. caddy-internal registers records for its own configured
+  > `hostnames` (`scripts/setup-network.ts:69`), which are consumer-minted FQDNs
+  > that `system.destroyed` does not touch — so the stated reason does not
+  > support the conclusion.
+  >
+  > The conclusion survives on a different fact: caddy-internal deletes those
+  > records itself, in its own `on_uninstall`
+  > (`scripts/teardown.ts:39`), and they are its OWN ingress names rather than
+  > anything minted on another module's behalf. Nothing is orphaned today, and
+  > adding a provider hook would duplicate a deletion that already works —
+  > which D12 explicitly warns against. Operator's call, taken with these facts
+  > in front of him.
 - **greenwave, axon, knot-unbound-internal, technitium / `dhcp_server`** — consumed
   optionally, and nothing is minted per consumer.
 - **signal / `notification`**, **celilo-registry / `registry_publish`** — no module
@@ -344,7 +380,16 @@ and `packages/`: the remaining hits are the provider-side *implementations*, the
 
 So the methods are removed from `FirewallCapability` and `PublicWebCapability`.
 The implementations stay, demoted to internal functions the provider's own
-`on_consumer_removed` calls. A consumer can *acquire* state and never withdraw it;
+`on_consumer_removed` calls.
+
+> **AMENDMENT (post-merge): `PrivateWebCapability.unregisterRoutes` goes too.**
+>
+> Same rule, same reason, on the sibling capability celilo#857 added after this
+> was approved. Leaving it would make `private_web` the one ingress where a
+> consumer withdraws its own routes — and since the provider now also withdraws
+> them on removal, the withdrawal would run twice, which is the thing D12 exists
+> to prevent. `wireguard-manager` consumes `private_web` and never called it, so
+> nothing outside this change breaks. A consumer can *acquire* state and never withdraw it;
 withdrawal is the provider's, which is the rule stated as a type rather than as
 prose nobody reads.
 
@@ -365,6 +410,22 @@ from these five. Leaving them would run every withdrawal twice.
 | `forgejo` | `teardown.ts` | `firewall.unexposeService`, `public_web.unregister_routes` | iptables + caddy |
 | `authentik` | `teardown.ts` | `public_web.unregister_routes` | caddy |
 | `npm-cache-node` | `teardown.ts` | `public_web.unregister_routes` | caddy |
+| `hello-private-foo` | `withdraw.ts` | `private_web.unregisterRoutes`, `public_web.unregister_routes` | caddy-internal + caddy — **AMENDED** |
+| `hello-private-bar` | `withdraw.ts` | `private_web.unregisterRoutes`, `public_web.unregister_routes` | caddy-internal + caddy — **AMENDED** |
+
+> **AMENDMENT (post-merge): the five are seven.**
+>
+> celilo#857 added two `private_web` consumers whose `withdraw.ts` calls BOTH
+> withdrawal methods (`private_web ?? public_web`). They are not optional to
+> touch: D11 deletes `unregister_routes` from `PublicWebCapability`, so these
+> hooks would not compile — which is the migration-cannot-be-half-done property
+> below, working as intended.
+>
+> Their teardowns did nothing else, so the hooks are deleted outright rather than
+> emptied. The same turned out to be true of `forgejo`, `authentik` and
+> `npm-cache-node`: each `on_uninstall` existed only to withdraw, so each file
+> and its `on_uninstall` manifest entry are gone. `wireguard` and `caddy` keep
+> theirs, which still do real work.
 
 Each keeps everything else its teardown does. `wireguard`'s hook is left with only
 its "the interface stays running, it is the recovery path" logic, which is
@@ -415,6 +476,24 @@ bearing and unverified.
 0.3 Prove it: adding a name to the contract table without the tuple is a type
     error. Close celilo#821.
 
+> **AMENDMENT (post-merge): there is a FIFTH list, and the compiler cannot see it.**
+>
+> celilo#821 merged and `HOOK_NAMES` is one list, as D9 says. But
+> `schemas/module-manifest.schema.json` enumerates every hook name as an explicit
+> property under `hooks` with `additionalProperties: false`, nothing derives it
+> from `HOOK_NAMES`, and nothing compares the two. So adding a hook name is TWO
+> edits, and the second one the type-checker cannot demand.
+>
+> The failure is nastier than a missing name: the local `celilo module check`
+> validates with Zod and passes, while CI validates against the JSON Schema and
+> fails with `must NOT have additional properties`. Neither message mentions the
+> other validator. `on_consumer_removed` is hand-added there, alongside the
+> others.
+>
+> Tracked as celilo#863 (generate that block from `HOOK_NAMES`; make `module
+> check` run what CI runs). Deliberately NOT fixed here — it is a separate defect
+> with its own gate.
+
 **1. Consumer identity (D2)**
 
 1.1 **Nothing to do** — `CapabilityFactoryContext.consumerModuleId` already exists
@@ -457,7 +536,30 @@ bearing and unverified.
 4.2 authentik — new `idp` teardown method + hook.
 4.3 forgejo — runner deregistration (closes/overlaps celilo#631).
 4.4 generic-cpanel-hosting-provider — remove the consumer's docroot.
-4.5 Every touched module bumps `manifest.yml#version` (patch).
+4.5 caddy-internal — converge excluding the consumer (amended D10).
+4.6 Every touched module bumps `manifest.yml#version` (patch).
+
+> **AMENDMENT (post-merge): 4.3 needed a contract change this design did not decide.**
+>
+> "forgejo — runner deregistration" assumed forgejo could find a departing
+> module's runner. It cannot. `issue_runner_token` mints a token that is
+> per-SCOPE and rotating — two modules registering at the same org share it — and
+> the runner then registers ITSELF under a name from operator config that never
+> reaches the forge as anything attributable. The runner list API returns id,
+> name, labels and status, and nothing about who asked. So a hook told
+> "forgejo-runner is leaving" can see the runners at that scope and cannot tell
+> which is its.
+>
+> Every other provider here attributes at mint time (D2). This one could not,
+> because the minted thing is a shared token rather than the runner. Put to the
+> operator with three options; he chose to extend the contract:
+> `IssueRunnerTokenRequest` gains a required `runnerName`, forgejo records
+> `(consumer → runner name)` in its own module config, and the hook deregisters
+> by name. `forgejo-runner`, `forgejo-builder` and `source-forge-probe` pass it.
+>
+> celilo#632 supersedes this: Forgejo 15's `POST .../actions/runners` returns a
+> revocable runner id directly, at which point the ledger can go. Deliberately
+> not folded in here — it is a version-gated rewrite of the registration path.
 
 **5. The five consumers (D12)**
 

@@ -557,6 +557,9 @@
         "validate_config": {
           "$ref": "#/properties/hooks/properties/container_created"
         },
+        "on_consumer_removed": {
+          "$ref": "#/properties/hooks/properties/container_created"
+        },
         "on_backup": {
           "$ref": "#/properties/hooks/properties/container_created"
         },

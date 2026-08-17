@@ -40,27 +40,63 @@ describe('trusted-source store', () => {
 
   it('stamps registeredBy from the binding, not the caller', () => {
     const store = buildTrustedSourceStore(db, 'wireguard');
-    store.add(FW, { subnet: VPN, description: 'admin VPN clients' });
+    store.replace(FW, { subnets: [VPN], description: 'admin VPN clients' });
 
     expect(store.list(FW)).toEqual([
       { subnet: VPN, description: 'admin VPN clients', registeredBy: 'wireguard' },
     ]);
   });
 
-  it('upserts by subnet — registering twice yields one row', () => {
+  it('replace is idempotent — declaring the same set twice yields one row', () => {
     const store = buildTrustedSourceStore(db, 'wireguard');
-    store.add(FW, { subnet: VPN, description: 'first' });
-    store.add(FW, { subnet: VPN, description: 'second' });
+    store.replace(FW, { subnets: [VPN], description: 'first' });
+    store.replace(FW, { subnets: [VPN], description: 'second' });
 
     expect(store.list(FW)).toHaveLength(1);
     expect(store.list(FW)[0].description).toBe('second');
   });
 
-  it('removes by subnet and leaves other firewalls alone', () => {
-    buildTrustedSourceStore(db, 'wireguard').add(FW, { subnet: VPN, description: 'vpn' });
-    buildTrustedSourceStore(db, 'other').add('10.0.0.1', { subnet: VPN, description: 'elsewhere' });
+  // D5b: the set is DECLARED, so changing an admin VPN's client subnet revokes
+  // the old one's reach. It used to keep reaching every zone forever.
+  it('a subnet left out of a later declaration loses its reach', () => {
+    const store = buildTrustedSourceStore(db, 'wireguard');
+    store.replace(FW, { subnets: [VPN, '10.9.9.0/24'], description: 'vpn' });
+    store.replace(FW, { subnets: [VPN], description: 'vpn' });
 
-    buildTrustedSourceStore(db, 'wireguard').remove(FW, VPN);
+    expect(store.list(FW).map((s) => s.subnet)).toEqual([VPN]);
+  });
+
+  it('an empty declaration withdraws the consumer’s whole set', () => {
+    const store = buildTrustedSourceStore(db, 'wireguard');
+    store.replace(FW, { subnets: [VPN], description: 'vpn' });
+    store.replace(FW, { subnets: [], description: 'vpn' });
+
+    expect(store.list(FW)).toEqual([]);
+  });
+
+  // D5a, the refcount case: the owner is in the unique index, so two modules
+  // trusting the same subnet are two rows and one withdrawing does not revoke
+  // the other's reach.
+  it('two consumers trusting the same subnet are two rows; one withdrawing leaves the other', () => {
+    buildTrustedSourceStore(db, 'wireguard').replace(FW, { subnets: [VPN], description: 'vpn' });
+    buildTrustedSourceStore(db, 'other').replace(FW, { subnets: [VPN], description: 'also vpn' });
+    expect(listTrustedSourcesFor(db, FW)).toHaveLength(2);
+
+    buildTrustedSourceStore(db, 'wireguard').replace(FW, { subnets: [], description: 'vpn' });
+
+    expect(listTrustedSourcesFor(db, FW)).toEqual([
+      { subnet: VPN, description: 'also vpn', registeredBy: 'other' },
+    ]);
+  });
+
+  it('withdrawing on one firewall leaves other firewalls alone', () => {
+    buildTrustedSourceStore(db, 'wireguard').replace(FW, { subnets: [VPN], description: 'vpn' });
+    buildTrustedSourceStore(db, 'other').replace('10.0.0.1', {
+      subnets: [VPN],
+      description: 'elsewhere',
+    });
+
+    buildTrustedSourceStore(db, 'wireguard').replace(FW, { subnets: [], description: 'vpn' });
 
     expect(buildTrustedSourceStore(db, 'wireguard').list(FW)).toEqual([]);
     expect(buildTrustedSourceStore(db, 'other').list('10.0.0.1')).toHaveLength(1);
@@ -69,9 +105,9 @@ describe('trusted-source store', () => {
   it('reads one firewall’s registrations without a module binding', () => {
     // Trust registered against one firewall is not trust granted by another —
     // the read is scoped, and the reader needs no identity to look.
-    buildTrustedSourceStore(db, 'wireguard').add(FW, { subnet: VPN, description: 'vpn' });
-    buildTrustedSourceStore(db, 'other').add('10.0.0.1', {
-      subnet: '172.16.9.0/24',
+    buildTrustedSourceStore(db, 'wireguard').replace(FW, { subnets: [VPN], description: 'vpn' });
+    buildTrustedSourceStore(db, 'other').replace('10.0.0.1', {
+      subnets: ['172.16.9.0/24'],
       description: 'elsewhere',
     });
 
@@ -80,7 +116,7 @@ describe('trusted-source store', () => {
   });
 
   it('reports every registration across firewalls, with who registered it', () => {
-    buildTrustedSourceStore(db, 'wireguard').add(FW, { subnet: VPN, description: 'vpn' });
+    buildTrustedSourceStore(db, 'wireguard').replace(FW, { subnets: [VPN], description: 'vpn' });
 
     expect(listAllTrustedSources(db)).toEqual([
       { firewallIp: FW, subnet: VPN, description: 'vpn', registeredBy: 'wireguard' },
@@ -104,7 +140,10 @@ describe('the render input excludes registrations; the reporting view includes t
     process.env.CELILO_DB_PATH = dbPath;
     db = await setupTestDatabase(dbPath);
     db.insert(systemConfig).values({ key: 'network.internal.subnet', value: CONTROL_PLANE }).run();
-    buildTrustedSourceStore(db, 'wireguard').add(FW, { subnet: VPN, description: 'admin VPN' });
+    buildTrustedSourceStore(db, 'wireguard').replace(FW, {
+      subnets: [VPN],
+      description: 'admin VPN',
+    });
   });
   afterEach(() => {
     db.$client.close();

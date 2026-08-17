@@ -54,6 +54,22 @@ export interface IssueRunnerTokenRequest {
   owner?: string;
   /** Repository name. Required for `repo` scope; rejected for every other. */
   repo?: string;
+  /**
+   * The name the caller will register its runner under — the `--name` it passes
+   * to `forgejo-runner register`.
+   *
+   * Required, and it is the ONLY thing that makes a runner attributable
+   * (openspec/changes/consumer-removal-cleanup, D2/D10). The token itself is
+   * per-SCOPE and rotating, so two consumers registering at the same scope share
+   * it; the forge then sees two runners and no record of which module either
+   * belongs to. Recording the name at the moment the token is issued is what
+   * lets the forge deregister exactly one of them when its module is removed —
+   * without it, `on_consumer_removed` can only see runners it cannot tell apart.
+   *
+   * (celilo#632 will move registration to Forgejo 15's `POST .../actions/runners`,
+   * which returns a revocable runner id directly and makes this unnecessary.)
+   */
+  runnerName: string;
 }
 
 /** The scopes a runner module may be configured with, for runtime validation. */
@@ -81,6 +97,8 @@ export function buildRunnerTokenRequest(input: {
   owner?: string;
   /** Raw `runner_repo`; empty string is treated as absent. */
   repo?: string;
+  /** Raw `runner_name` — the `--name` the runner will register under. */
+  runnerName: string;
 }): IssueRunnerTokenRequest {
   const scope = input.scope as SourceForgeScope;
   if (!SOURCE_FORGE_SCOPES.includes(scope)) {
@@ -94,6 +112,16 @@ export function buildRunnerTokenRequest(input: {
   const owner = input.owner?.trim() || undefined;
   const repo = input.repo?.trim() || undefined;
 
+  // An unnamed runner is an unattributable one. Refusing here rather than
+  // sending an empty name is deliberate: the failure would otherwise surface
+  // only at removal time, as a runner nobody can deregister.
+  const runnerName = input.runnerName?.trim();
+  if (!runnerName) {
+    throw new Error(
+      "runner_name is required: it is what the forge records as this runner's owner, and without it the registration can never be withdrawn when the module is removed",
+    );
+  }
+
   if (scope === 'instance') {
     if (owner) {
       throw new Error(
@@ -103,7 +131,7 @@ export function buildRunnerTokenRequest(input: {
     if (repo) {
       throw new Error(`runner_scope 'instance' takes no runner_repo (got "${repo}")`);
     }
-    return { scope };
+    return { scope, runnerName };
   }
 
   if (!owner) {
@@ -114,7 +142,7 @@ export function buildRunnerTokenRequest(input: {
     if (!repo) {
       throw new Error("runner_scope 'repo' requires runner_repo");
     }
-    return { scope, owner, repo };
+    return { scope, owner, repo, runnerName };
   }
 
   if (repo) {
@@ -122,7 +150,7 @@ export function buildRunnerTokenRequest(input: {
       `runner_scope '${scope}' takes no runner_repo (got "${repo}") — use runner_scope 'repo' to scope to a single repository`,
     );
   }
-  return { scope, owner };
+  return { scope, owner, runnerName };
 }
 
 /** Human-readable description of what a request will cover, for hook logs. */

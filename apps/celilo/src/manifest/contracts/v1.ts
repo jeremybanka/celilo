@@ -85,6 +85,23 @@ export const V1_HOOKS: ContractHooks = {
     inputs: {},
     outputs: {},
   },
+  /**
+   * A module that CONSUMED one of this module's capabilities is being removed.
+   * The provider withdraws whatever it minted on that consumer's behalf
+   * (openspec/changes/consumer-removal-cleanup, D1).
+   *
+   * `consumer` is the only input and there are no outputs. Deliberately NOT
+   * accompanied by the list of capabilities the consumer used: a provider that
+   * cannot answer "what do I hold for this module" without being told has a
+   * different defect — the consumer's id was never recorded at the point of the
+   * call — and telling it at removal time only papers over that.
+   */
+  on_consumer_removed: {
+    inputs: {
+      consumer: { required: true },
+    },
+    outputs: {},
+  },
   health_check: {
     inputs: {},
     outputs: {},

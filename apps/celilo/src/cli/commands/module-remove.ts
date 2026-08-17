@@ -14,7 +14,7 @@ import { capabilities as capabilitiesTable, moduleInfrastructure, modules } from
 import { createGaugeLogger } from '../../hooks/logger';
 import { runNamedHook } from '../../hooks/run-named-hook';
 import { deallocateForModule } from '../../ipam/auto-allocator';
-import { ModuleManifestSchema } from '../../manifest/schema';
+import { type ModuleManifest, ModuleManifestSchema } from '../../manifest/schema';
 import { executeBuildWithProgress } from '../../services/build-stream';
 import { askConfirm, withInterviewSession } from '../../services/bus-interview';
 import {
@@ -22,6 +22,7 @@ import {
   emitUninstallFailed,
   emitUninstallStarted,
 } from '../../services/celilo-events';
+import { loadConsumerCleanupPlan, runConsumerCleanup } from '../../services/consumer-cleanup';
 import { getContainerService, getServiceCredentials } from '../../services/container-service';
 import { completeOperation, failOperation, startOperation } from '../../services/module-operations';
 import {
@@ -29,7 +30,6 @@ import {
   describeRemovalRefusal,
   findRemovalBlockers,
 } from '../../services/remove-guard';
-import { cleanupWebRoutesForModule } from '../../services/web-route-cleanup';
 import { getArg, hasFlag, validateRequiredArgs } from '../parser';
 import { log } from '../prompts';
 import type { CommandResult } from '../types';
@@ -243,28 +243,31 @@ async function performModuleRemove(
     }
   }
 
-  // Reclaim public_web routes BEFORE terraform destroy, so the provider host
-  // is still reachable for the /srv/www cleanup. Runs after on_uninstall so a
-  // module that tears its own routes down still wins (this then no-ops).
+  // Tell every provider whose capability this module consumed that it is
+  // leaving, so each withdraws what it minted on its behalf
+  // (openspec/changes/consumer-removal-cleanup). BEFORE terraform destroy, so
+  // provider hosts are still reachable; AFTER on_uninstall, so a module that
+  // tears its own state down first still wins.
   //
-  // Without this, removal deleted the rows via the FK cascade on `modules.id`
-  // and emitted nothing, so the provider kept serving a route for a module that
-  // no longer existed. See services/web-route-cleanup.ts.
-  try {
-    const routeCleanup = await cleanupWebRoutesForModule({ moduleId, db });
-    if (routeCleanup.routesRemoved > 0) {
-      const reclaimed =
-        routeCleanup.assetDirsRemoved.length > 0
-          ? ` and reclaimed ${routeCleanup.assetDirsRemoved.join(', ')}`
-          : '';
-      log.info(`Removed ${routeCleanup.routesRemoved} web route(s) for ${moduleId}${reclaimed}`);
-    }
-    for (const warning of routeCleanup.warnings) {
-      log.warn(warning);
-    }
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
-    log.warn(`Web route cleanup failed (continuing): ${msg}`);
+  // This replaces the by-name `cleanupWebRoutesForModule` call, which did the
+  // same job for exactly one capability. A failed withdrawal never blocks the
+  // removal — the failing PROVIDER is marked ERROR instead (D6).
+  const cleanupLogger = {
+    info: (m: string) => log.info(m),
+    warn: (m: string) => log.warn(m),
+    error: (m: string) => log.warn(m),
+    success: (m: string) => log.info(m),
+  };
+  const cleanup = await runConsumerCleanup(
+    moduleId,
+    loadConsumerCleanupPlan(moduleId, module.manifestData as ModuleManifest, db),
+    db,
+    cleanupLogger,
+  );
+  if (cleanup.failures.length > 0) {
+    log.warn(
+      `${cleanup.failures.length} provider(s) could not withdraw state for '${moduleId}' and are now marked ERROR: ${cleanup.failures.map((f) => f.providerId).join(', ')}. Removal continues; run \`celilo system audit\` to see what each is holding.`,
+    );
   }
 
   // Check if module has infrastructure that needs to be destroyed

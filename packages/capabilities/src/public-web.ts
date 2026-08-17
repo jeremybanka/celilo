@@ -207,8 +207,6 @@ export interface PublicWebCapability {
   register_route(request: RegisterRouteRequest): Promise<RegisterRouteResult>;
   /** Primitive: upload static assets for an already-registered route. */
   upload_static_assets(request: UploadStaticAssetsRequest): Promise<UploadStaticAssetsResult>;
-  /** Unregister every route owned by THIS module (the one captured at factory time). */
-  unregister_routes(): Promise<void>;
   /** Returns the IP address of the Caddy server (for SSH-based health checks). */
   getServerIp(): Promise<string>;
 }
@@ -944,47 +942,6 @@ export function createPublicWeb({
       });
 
       return { success: true, filesUploaded: filesCount, contentHash: hash };
-    },
-
-    async unregister_routes(): Promise<void> {
-      // Delete every route owned by THIS module. The captured moduleId
-      // makes this safe — no caller can accidentally unregister another
-      // module's routes.
-      const ownedRoutes = routeOps.getAllRoutes().filter((r) => r.moduleId === moduleId);
-      const staticSlugs = ownedRoutes.filter((r) => r.type === 'static').map((r) => r.slug);
-
-      // No routes belonging to this module → nothing to clean up. Skip
-      // the SSH'd Caddyfile regeneration so we don't hang for ~30s
-      // trying to reach a caddy host that may not even exist (matters
-      // for `module remove` against a module that was imported but
-      // never deployed — its on_uninstall calls unregister_routes
-      // unconditionally).
-      if (ownedRoutes.length === 0) {
-        return;
-      }
-
-      routeOps.deleteRoutesByModule(moduleId);
-
-      // Best-effort cleanup of static asset directories on the caddy host.
-      if (caddyIp && staticSlugs.length > 0) {
-        for (const slug of staticSlugs) {
-          const escapedDir = shellEscape(`/srv/www/${slug}`);
-          try {
-            // stdio:'pipe' captures stderr so any ssh chatter doesn't
-            // leak into the deploy output during static-site cleanup.
-            execSync(`ssh -o StrictHostKeyChecking=no root@${caddyIp} "rm -rf ${escapedDir}"`, {
-              timeout: 30000,
-              stdio: 'pipe',
-            });
-          } catch {
-            // Best-effort cleanup — keep going
-          }
-        }
-      }
-
-      // Routes removed; signal the provider to reconcile (ISS-0035) and wait
-      // for it to land before returning.
-      await onRoutesChanged?.();
     },
 
     // --- Higher-level operations (HOOK_API_V2 D4) ---

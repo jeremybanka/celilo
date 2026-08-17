@@ -19,6 +19,17 @@ export interface UndeployedModule {
   id: string;
   /** Lifecycle state from the modules table (IMPORTED, VALIDATED, …). */
   state: string;
+  /**
+   * Why it is in ERROR, verbatim from the modules table.
+   *
+   * Surfaced because the headline used to be the hardcoded "previous deploy
+   * failed", and that became a FALSE statement once a provider could be marked
+   * ERROR for failing to withdraw a removed consumer's state
+   * (openspec/changes/consumer-removal-cleanup, D6) — no deploy was involved,
+   * and the operator reading the finding has no other way to learn which
+   * consumer it was.
+   */
+  errorMessage?: string | null;
 }
 
 export interface UndeployedModulesAuditDeps {
@@ -40,11 +51,17 @@ export async function auditUndeployedModules(
     if (TRANSIENT_STATES.has(m.state)) continue;
 
     if (m.state === 'ERROR') {
+      const reason = m.errorMessage?.trim();
       findings.push({
         category: 'undeployed_modules',
         severity: 'blocked',
         code: 'module_in_error_state',
-        message: `${m.id}: previous deploy failed (state: ERROR)`,
+        // The recorded reason when there is one. A module reaches ERROR from
+        // more than one place now, and naming the wrong cause sends the
+        // operator to the wrong evidence.
+        message: reason
+          ? `${m.id}: ${reason} (state: ERROR)`
+          : `${m.id}: previous deploy failed (state: ERROR)`,
         details:
           'Investigate the prior failure (check `celilo module status` and the' +
           ' module logs) before retrying — re-deploying without diagnosing the' +

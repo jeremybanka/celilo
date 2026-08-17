@@ -257,7 +257,7 @@ export async function loadCapabilityFunctions(
     // buildFirewallChain handles the per-layer wrap with auto-logging
     // internally, so we don't need to wrap the result here.
     if (capName === 'firewall' && allProviders.length > 1) {
-      const firewallInterface = await buildFirewallChain(
+      const { chain, self } = await buildFirewallChain(
         allProviders,
         moduleInfo,
         masterKey,
@@ -266,8 +266,15 @@ export async function loadCapabilityFunctions(
         debugLog,
         consumingModuleId,
       );
-      if (firewallInterface) {
-        result[capName] = firewallInterface;
+      if (chain) {
+        result[capName] = chain;
+      }
+      // The chain hands a CONSUMER the innermost layer, which is not this
+      // provider's own layer when it sits further out. `on_consumer_removed`
+      // must converge THIS firewall, so it gets its own layer by name.
+      if (self) {
+        result.firewall_registry = self;
+        debugLog(`firewall_registry: provider view injected for ${consumingModuleId}`);
       }
       continue;
     }
@@ -369,7 +376,7 @@ export async function loadCapabilityFunctions(
         providerSecrets,
         // Single firewall provider (no upstream chain) still needs the injected
         // port-forward store — the chain path isn't taken when there's one provider.
-        capName === 'firewall' ? buildPortForwardStore(db) : undefined,
+        capName === 'firewall' ? buildPortForwardStore(db, consumingModuleId) : undefined,
         capName === 'firewall' ? loadFirewallZones(db) : undefined,
         // Bound to the CONSUMING module so a trusted-source registration is
         // attributable — reach into every tier must never be anonymous.
@@ -382,6 +389,12 @@ export async function loadCapabilityFunctions(
           wrapWithLogging(capabilityInterface as object, logger, capName),
         );
         debugLog(`${capName}: loaded via legacy factory`);
+        // Sole firewall provider running its OWN hook: the interface just built
+        // IS its layer, so hand it back under the provider-view name too.
+        if (capName === 'firewall' && consumingModuleId === capability.moduleId) {
+          result.firewall_registry = result[capName];
+          debugLog(`firewall_registry: provider view injected for ${consumingModuleId}`);
+        }
       }
     } catch (error) {
       debugLog(
@@ -987,6 +1000,20 @@ function parseInterfaceBaseline(raw: unknown): string[] | undefined {
   return names.length > 0 ? names : undefined;
 }
 
+/**
+ * What a firewall build hands back.
+ *
+ * `chain` is the layer a CONSUMER talks to (the innermost). `self` is the layer
+ * belonging to the module currently running a hook, and is null unless that
+ * module is itself one of the providers — it is what `on_consumer_removed`
+ * converges, and it differs from `chain` whenever the provider sits further out
+ * than the innermost layer.
+ */
+interface FirewallChain {
+  chain: unknown;
+  self: unknown | null;
+}
+
 async function buildFirewallChain(
   allProviders: Array<{
     id: number;
@@ -1001,11 +1028,12 @@ async function buildFirewallChain(
   logger: HookLogger,
   debugLog: (msg: string) => void,
   consumingModuleId: string,
-): Promise<unknown> {
+): Promise<FirewallChain> {
   // The shared-core port-forward registry, injected into every firewall provider
   // in the chain so exposeService/converge reconcile against the one canonical
-  // store (openspec/changes/unified-management-no-ssh/proposal.md).
-  const store = buildPortForwardStore(db);
+  // store (openspec/changes/unified-management-no-ssh/proposal.md). Bound to the
+  // CONSUMING module so every forward it declares is attributable (D2).
+  const store = buildPortForwardStore(db, consumingModuleId);
   // Trusted-source registry, bound to the CONSUMING module so a registration is
   // attributable. Only the layers that render their own ruleset receive it.
   const trustedSourceStore = buildTrustedSourceStore(db, consumingModuleId);
@@ -1021,17 +1049,17 @@ async function buildFirewallChain(
 
   if (!hasExternal) {
     debugLog('firewall chain: no provider with external interface found');
-    return null;
+    return { chain: null, self: null };
   }
 
   // Build the leaf (external) firewall first
   const leafModule = db.select().from(modules).where(eq(modules.id, hasExternal.moduleId)).get();
-  if (!leafModule) return null;
+  if (!leafModule) return { chain: null, self: null };
 
   const leafModulePath = join(leafModule.sourcePath, moduleInfo.script);
   if (!existsSync(leafModulePath)) {
     debugLog(`firewall chain: leaf module not found at ${leafModulePath}`);
-    return null;
+    return { chain: null, self: null };
   }
 
   const leafConfig = await loadModuleConfig(hasExternal.moduleId, db);
@@ -1040,7 +1068,7 @@ async function buildFirewallChain(
   const leafExported =
     typeof leafMod.default === 'function' ? leafMod.default : leafMod[moduleInfo.legacyFactoryName];
 
-  if (typeof leafExported !== 'function') return null;
+  if (typeof leafExported !== 'function') return { chain: null, self: null };
 
   // Branded compiled factory (Phase 8 path): call with the canonical
   // context. wrapWithLogging is applied internally so the leaf interface
@@ -1081,8 +1109,15 @@ async function buildFirewallChain(
   // doesn't fit defineCapabilityFunction's single-context shape.
   const downstream = allProviders.filter((p) => p.moduleId !== hasExternal.moduleId);
 
+  // Each layer as its OWN provider sees it, so `on_consumer_removed` converges
+  // the firewall that declares the hook rather than whichever layer a consumer
+  // happens to talk to.
+  const selfLayer = (id: string, iface: unknown): unknown | null =>
+    id === consumingModuleId ? iface : null;
+  let self = selfLayer(hasExternal.moduleId, leafFirewall);
+
   if (downstream.length === 0) {
-    return leafFirewall;
+    return { chain: leafFirewall, self };
   }
 
   let currentUpstream = leafFirewall;
@@ -1157,9 +1192,10 @@ async function buildFirewallChain(
       wrapWithLogging(downstreamFirewall as object, logger, 'firewall'),
       provider.moduleId,
     );
+    self = self ?? selfLayer(provider.moduleId, currentUpstream);
   }
 
-  return currentUpstream;
+  return { chain: currentUpstream, self };
 }
 
 /**
