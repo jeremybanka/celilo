@@ -708,11 +708,19 @@ function buildNetworkHandle(
         );
       }
       // Kill any prior responder (idempotent: replaces prior values map).
+      //
+      // Matched on "events respond", NOT "celilo events respond": inside the
+      // e2e management image `celilo` is a dev-mode shim that execs `bun run
+      // .../index.ts events respond ...`, so the literal word "celilo" never
+      // appears contiguous with "events respond" in the resulting process's
+      // argv — the old pattern silently matched nothing, so a second
+      // `respondWith()` call left the FIRST responder (and its stale values
+      // map) running alongside the new one instead of replacing it.
       dockerExec(
         projectName,
         composeDir,
         'management',
-        'pkill -f "celilo events respond" 2>/dev/null || true',
+        'pkill -f "events respond" 2>/dev/null || true',
         5_000,
       );
       // Spawn detached. nohup + & + disown cleanly survives the
