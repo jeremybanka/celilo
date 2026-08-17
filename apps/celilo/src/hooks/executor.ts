@@ -28,6 +28,7 @@ import {
 } from '@celilo/capabilities';
 import {
   type ContractHookSignature,
+  contractHookSignature,
   resolveContract,
   supportedContractVersions,
 } from '../manifest/contracts';
@@ -435,7 +436,7 @@ export async function invokeHook(
     };
   }
 
-  const signature = contract.hooks[hookName];
+  const signature = contractHookSignature(contract.hooks, hookName);
   if (!signature) {
     return {
       success: false,

@@ -104,25 +104,17 @@ export interface HookResult {
 }
 
 /**
- * Supported lifecycle hook names.
+ * Supported lifecycle hook names — re-exported from `@celilo/capabilities`,
+ * which owns the one list (celilo#821).
  *
- * Must stay in sync with the canonical hook list in
- * `apps/celilo/src/manifest/contracts/v1.ts` and with the schema's
- * `hooks` block in `apps/celilo/src/manifest/schema.ts`.
+ * This was a second hand-maintained copy, and it had already drifted: it was
+ * missing `reconcile_routes`, so caddy's public_web reconcile hook was a hook
+ * the celilo side of the codebase did not believe in.
  */
-export type HookName =
-  | 'container_created'
-  | 'on_install'
-  | 'on_uninstall'
-  | 'health_check'
-  | 'validate_config'
-  | 'on_backup'
-  | 'on_backup_analyze'
-  | 'on_restore'
-  | 'on_system_event'
-  | 'refresh_registrations'
-  | 'reassert_dhcp_dns'
-  | 'reconcile_clients';
+export type { HookName } from '@celilo/capabilities';
+export { HOOK_NAMES } from '@celilo/capabilities';
+
+import type { HookName } from '@celilo/capabilities';
 
 /**
  * Hook manifest section - maps hook names to definitions

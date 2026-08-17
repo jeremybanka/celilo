@@ -16,6 +16,26 @@ import type { ContractHookSignature, ContractHooks } from './v1';
 export type { ContractHooks, ContractHookSignature };
 
 /**
+ * Look up a hook signature by an UNTRUSTED name.
+ *
+ * `ContractHooks` is keyed by `HookName` (celilo#821), which is what makes a
+ * missing or unknown entry a compile error. The executor's `hookName` is a
+ * plain `string` on purpose — it comes from a module manifest, and deciding
+ * whether it names a real hook is precisely what the caller is asking. This
+ * helper is the one place that crossing is expressed, so every other use of
+ * `ContractHooks` stays exact.
+ *
+ * Returns `undefined` for a name the contract does not define; the caller
+ * turns that into "Hook 'x' is not part of celilo_contract 1.0".
+ */
+export function contractHookSignature(
+  hooks: ContractHooks,
+  name: string,
+): ContractHookSignature | undefined {
+  return (hooks as Record<string, ContractHookSignature | undefined>)[name];
+}
+
+/**
  * The shape of a registered contract.
  */
 export interface Contract {
