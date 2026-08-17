@@ -38,6 +38,33 @@ share a call signature so a content module can target
 `capabilities.external_web ?? capabilities.public_web`. Provider:
 `generic-cpanel-hosting-provider`.
 
+**private_web**
+: The capability for serving a hostname to the **fleet only** — internal DNS, a
+certificate from an authority celilo runs, and no public exposure whatsoever: no
+registrar call, no ACME, no port-forward. A SIBLING of `public_web` rather than a
+flag on it, because `public_web` treats an unreachable route as a deploy failure
+and publishes a public A record to prevent one, throwing when it cannot; a
+`private: true` flag would invert that capability's central invariant, making the
+thing it treats as a failure into the requested outcome. The consumers are
+systems and people already inside the fleet, so the ingress lives in the
+`internal` zone and a device that cannot already reach that zone cannot reach the
+service at all — that is the design, not a gap. Exposes `getCaCertificate()` so a
+consumer can ship the internal CA alongside whatever it hands a user, since a
+client that does not trust that CA gets a certificate warning on a page whose
+whole purpose is to be trusted with credentials. Provider: `caddy-internal`,
+which — unlike the framework-provided `public_web` — keeps its route table in its
+**own module config** rather than celilo's `web_routes`: the public caddy derives
+its served hostnames from every row of that table, so a private route stored
+there would be picked up and served publicly (celilo#846).
+
+  The three invite guessing from their names, so:
+
+  | | who may reach it | DNS | certificate | celilo governs the host |
+  |---|---|---|---|---|
+  | `public_web` | the internet | public + split-horizon | ACME / public CA | yes |
+  | `private_web` | the fleet only | internal view only | celilo's internal CA | yes |
+  | `external_web` | the internet | the host's, already published | the host's | **no** — off-fleet leaf |
+
 **Timer Event**
 : A `timer.tick.<interval>` event the standing event-bus dispatcher emits on a fixed menu of intervals (`5m`, `15m`, `1h`, `1d`). Only emitted when a subscriber's pattern matches (no junk events) and the interval has elapsed since the last emission; missed ticks are never backfilled. Modules consume them through ordinary manifest `subscriptions:` — e.g. namecheap's `refresh_registrations` hook subscribes to `timer.tick.15m` to re-assert its DDNS records. See `apps/celilo/designs/DISPATCHER_DAEMON_AND_TIMER_EVENTS.md`.
 

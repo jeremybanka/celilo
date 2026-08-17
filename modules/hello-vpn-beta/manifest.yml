@@ -1,0 +1,69 @@
+# yaml-language-server: $schema=../../schemas/module-manifest.schema.json
+#
+# TEST FIXTURE — not a production module.
+#
+# The smallest possible `control_plane_vpn` consumer: it enrols exactly one peer
+# on install and revokes it on uninstall. It stands in for `wireguard-manager`
+# in the places where the manager's own machinery is not what is under test —
+# the capability contract, the union render, and what happens to the tunnel when
+# a consumer goes away.
+#
+# It exists in a PAIR with hello-vpn-alpha, and the pair is the point. One
+# consumer cannot answer "does revoking beta leave alpha alone?", and it cannot
+# reach zero registered peers without also reaching zero consumers — which is
+# celilo#765, the case that could not be expressed at all before import-on-adopt.
+#
+# Hostless: no terraform, no ansible — a deploy is exactly one hook call.
+celilo_contract: "1.0"
+id: hello-vpn-beta
+name: Hello VPN Beta
+version: 0.1.0
+description: >-
+  Throwaway control_plane_vpn consumer used by the wireguard-manager e2e test.
+  Enrols one peer through the capability. Not a production module.
+
+requires:
+  capabilities:
+    - name: control_plane_vpn
+      version: 1.0.0
+
+variables:
+  owns:
+    # The key is CONFIG rather than generated, so the test can assert on a value
+    # it chose. A real consumer generates the private half in the browser and
+    # only ever hands celilo the public half — which is what this models: the
+    # fixture holds no private key at all, because the capability never wants one.
+    - name: client_public_key
+      type: string
+      required: true
+      source: user
+      description: "The peer's WireGuard public key (base64, 44 chars)"
+
+    - name: client_address
+      type: string
+      required: true
+      source: user
+      description: >-
+        The address to enrol, which MUST come from the provider's `client_pool`.
+        The provider rejects anything outside it; that rejection is a trust
+        boundary rather than an expected path.
+
+    - name: client_label
+      type: string
+      required: false
+      default: "beta-phone"
+      source: user
+      description: "Human-readable label for the enrolled device"
+
+  imports: []
+
+secrets:
+  declares: []
+
+hooks:
+  on_install:
+    script: ./scripts/enrol.ts
+    timeout: 60000
+  on_uninstall:
+    script: ./scripts/revoke.ts
+    timeout: 60000

@@ -1,0 +1,7 @@
+{
+  "name": "wireguard-manager-e2e",
+  "private": true,
+  "dependencies": {
+    "@celilo/e2e": "workspace:*"
+  }
+}
