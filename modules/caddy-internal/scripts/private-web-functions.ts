@@ -26,13 +26,17 @@
  * says which operator command adds the name.
  */
 
-import { execFileSync } from 'node:child_process';
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   defineCapabilityFunction,
   execRunner,
+  remoteExec,
   runAppCommand,
   shellEscape,
+  streamRestore,
   validateRegisterPrivateProxyRequest,
 } from '@celilo/capabilities';
 import type {
@@ -103,20 +107,55 @@ function realWriteRoutes(routes: PrivateRoute[]): void {
  * the directory first 404s the chunks a browser mid-session still references.
  */
 function realUploadDirectory(ingressIp: string, sourceDir: string, destDir: string): number {
+  const target = { ipv4_address: ingressIp };
   const source = shellEscape(sourceDir.endsWith('/') ? sourceDir : `${sourceDir}/`);
   const dest = shellEscape(destDir);
-  const ssh = `ssh -o StrictHostKeyChecking=no root@${ingressIp}`;
-  execSync(`${ssh} "mkdir -p ${dest}"`, { timeout: 30_000, stdio: 'pipe' });
-  execSync(`tar -cf - -C ${source} . | ${ssh} "tar -xf - -C ${dest}"`, {
-    timeout: 120_000,
-    stdio: 'pipe',
-  });
-  execSync(`${ssh} "chown -R caddy:caddy ${dest}"`, { timeout: 30_000, stdio: 'pipe' });
-  const listed = execSync(`${ssh} "find ${dest} -type f | wc -l"`, {
-    timeout: 30_000,
-    stdio: 'pipe',
-  });
-  return Number.parseInt(listed.toString().trim(), 10) || 0;
+
+  // The transfer goes through `streamRestore` rather than a hand-built
+  // `tar | ssh` pipe. Two reasons, and the second is why a local tar file is
+  // worth the temp dir: every remote call in this repo must go through a
+  // remote-ops primitive (`apps/celilo/src/policy/no-hand-built-ssh.test.ts`
+  // is the gate), and `streamRestore` pipes file→ssh→remote-stdin without the
+  // bytes passing through Node, so a content-hashed asset arrives
+  // byte-for-byte.
+  const staging = mkdtempSync(join(tmpdir(), 'celilo-private-web-'));
+  const archive = join(staging, 'site.tar');
+  try {
+    execSync(`tar -cf ${shellEscape(archive)} -C ${source} .`, {
+      timeout: 120_000,
+      stdio: 'pipe',
+    });
+
+    const made = remoteExec(target, `mkdir -p ${dest}`, { timeoutMs: 30_000 });
+    if (!made.ok) {
+      throw new Error(`could not create ${destDir} on ${ingressIp}: ${made.stderr || made.stdout}`);
+    }
+
+    // Additive on purpose (the ISS-0102 reasoning): build output is
+    // content-hashed, so a new release adds new filenames while index.html is
+    // overwritten. Wiping the directory first 404s the chunks a browser
+    // mid-session still references.
+    const unpacked = streamRestore(target, archive, `tar -xf - -C ${dest}`, execRunner, {
+      timeoutMs: 120_000,
+    });
+    if (!unpacked.ok) {
+      throw new Error(
+        `could not unpack the site onto ${ingressIp}: ${unpacked.stderr || unpacked.stdout}`,
+      );
+    }
+
+    const owned = remoteExec(target, `chown -R caddy:caddy ${dest}`, { timeoutMs: 30_000 });
+    if (!owned.ok) {
+      throw new Error(
+        `uploaded ${destDir} but could not give it to caddy: ${owned.stderr || owned.stdout}`,
+      );
+    }
+
+    const listed = remoteExec(target, `find ${dest} -type f | wc -l`, { timeoutMs: 30_000 });
+    return Number.parseInt(listed.stdout.trim(), 10) || 0;
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
 }
 
 export interface PrivateWebDeps {
