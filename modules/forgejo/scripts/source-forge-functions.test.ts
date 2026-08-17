@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createMockFetcher } from '@celilo/capabilities';
 import type { MockFetchResponse } from '@celilo/capabilities';
+import type { RunnerRegistration } from './runner-registrations';
 import { createForgejoSourceForge } from './source-forge-functions';
 
 const apiUrl = 'http://forgejo:3000';
@@ -13,7 +14,18 @@ function ok(match: string, body: unknown, once = false): MockFetchResponse {
 
 function makeForge(responses: MockFetchResponse[]) {
   const { fetch, calls } = createMockFetcher(responses);
-  return { forge: createForgejoSourceForge({ fetchImpl: fetch, apiUrl, apiToken }), calls };
+  // `written` captures the runner-ownership ledger instead of shelling out to
+  // celilo — the record that lets `on_consumer_removed` deregister exactly one
+  // module's runner (openspec/changes/consumer-removal-cleanup).
+  const written: RunnerRegistration[][] = [];
+  const forge = createForgejoSourceForge({
+    fetchImpl: fetch,
+    apiUrl,
+    apiToken,
+    consumerModuleId: 'forgejo-runner',
+    writeRunnerRegistrations: (registrations) => written.push(registrations),
+  });
+  return { forge, calls, written };
 }
 
 describe('createForgejoSourceForge.issue_runner_token', () => {
@@ -22,7 +34,11 @@ describe('createForgejoSourceForge.issue_runner_token', () => {
       ok('/api/v1/orgs/celilo/actions/runners/registration-token', { token: 'REG-TOKEN' }),
     ]);
 
-    const result = await forge.issue_runner_token({ scope: 'org', owner: 'celilo' });
+    const result = await forge.issue_runner_token({
+      scope: 'org',
+      owner: 'celilo',
+      runnerName: 'runner-1',
+    });
 
     expect(result.token).toBe('REG-TOKEN');
     const call = calls.find((c) =>
@@ -38,7 +54,7 @@ describe('createForgejoSourceForge.issue_runner_token', () => {
       ok('/api/v1/orgs/celilo/actions/runners/registration-token', { token: 'T' }),
     ]);
 
-    await forge.issue_runner_token({ owner: 'celilo' });
+    await forge.issue_runner_token({ owner: 'celilo', runnerName: 'runner-1' });
 
     expect(
       calls.some((c) => c.url.includes('/api/v1/orgs/celilo/actions/runners/registration-token')),
@@ -54,6 +70,7 @@ describe('createForgejoSourceForge.issue_runner_token', () => {
       scope: 'repo',
       owner: 'celilo',
       repo: 'infra',
+      runnerName: 'runner-1',
     });
 
     expect(result.token).toBe('R');
@@ -61,9 +78,9 @@ describe('createForgejoSourceForge.issue_runner_token', () => {
 
   test('repo scope without a repo throws', async () => {
     const { forge } = makeForge([]);
-    await expect(forge.issue_runner_token({ scope: 'repo', owner: 'celilo' })).rejects.toThrow(
-      /repo scope requires/,
-    );
+    await expect(
+      forge.issue_runner_token({ scope: 'repo', owner: 'celilo', runnerName: 'runner-1' }),
+    ).rejects.toThrow(/repo scope requires/);
   });
 
   // celilo#627: `org` and `user` are siblings in Forgejo's scope tree, so an
@@ -74,7 +91,7 @@ describe('createForgejoSourceForge.issue_runner_token', () => {
       ok('/api/v1/admin/actions/runners/registration-token', { token: 'GLOBAL' }),
     ]);
 
-    const result = await forge.issue_runner_token({ scope: 'instance' });
+    const result = await forge.issue_runner_token({ scope: 'instance', runnerName: 'runner-1' });
 
     expect(result.token).toBe('GLOBAL');
     expect(
@@ -84,9 +101,9 @@ describe('createForgejoSourceForge.issue_runner_token', () => {
 
   test('instance scope with an owner throws rather than silently covering the whole forge', async () => {
     const { forge } = makeForge([]);
-    await expect(forge.issue_runner_token({ scope: 'instance', owner: 'celilo' })).rejects.toThrow(
-      /takes no owner/,
-    );
+    await expect(
+      forge.issue_runner_token({ scope: 'instance', owner: 'celilo', runnerName: 'runner-1' }),
+    ).rejects.toThrow(/takes no owner/);
   });
 
   test('user scope impersonates the target user via ?sudo', async () => {
@@ -94,7 +111,11 @@ describe('createForgejoSourceForge.issue_runner_token', () => {
       ok('/api/v1/user/actions/runners/registration-token', { token: 'USER' }),
     ]);
 
-    const result = await forge.issue_runner_token({ scope: 'user', owner: 'forgejo-admin' });
+    const result = await forge.issue_runner_token({
+      scope: 'user',
+      owner: 'forgejo-admin',
+      runnerName: 'runner-1',
+    });
 
     expect(result.token).toBe('USER');
     // The sudo param must survive appending `/registration-token` — naive
@@ -108,15 +129,20 @@ describe('createForgejoSourceForge.issue_runner_token', () => {
 
   test('user scope without an owner throws', async () => {
     const { forge } = makeForge([]);
-    await expect(forge.issue_runner_token({ scope: 'user' })).rejects.toThrow(
-      /user scope requires owner/,
-    );
+    await expect(
+      forge.issue_runner_token({ scope: 'user', runnerName: 'runner-1' }),
+    ).rejects.toThrow(/user scope requires owner/);
   });
 
   test('a repo passed to a non-repo scope throws rather than being ignored', async () => {
     const { forge } = makeForge([]);
     await expect(
-      forge.issue_runner_token({ scope: 'org', owner: 'celilo', repo: 'celilo' }),
+      forge.issue_runner_token({
+        scope: 'org',
+        owner: 'celilo',
+        repo: 'celilo',
+        runnerName: 'runner-1',
+      }),
     ).rejects.toThrow(/does not take a repo/);
   });
 });

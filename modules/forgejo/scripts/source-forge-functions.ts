@@ -15,9 +15,15 @@
  * real Forgejo in openspec/specs/forgejo-runner/spec.md Phase B (e2e).
  */
 
+import { execFileSync } from 'node:child_process';
 import { defineCapabilityFunction } from '@celilo/capabilities';
 import type { Fetcher, SourceForgeCapability, SourceForgeScope } from '@celilo/capabilities';
 import type { ForgejoConfig } from '../celilo/types';
+import {
+  type RunnerRegistration,
+  parseRunnerRegistrations,
+  upsertRunnerRegistration,
+} from './runner-registrations';
 
 interface ForgejoSecrets {
   forge_api_token: string;
@@ -30,6 +36,34 @@ export interface CreateForgejoSourceForgeDeps {
   apiUrl: string;
   /** Scoped API token for the celilo-bot service account (ISS-0123). */
   apiToken: string;
+  /**
+   * The module CALLING this capability, recorded against every runner
+   * registration it asks for (openspec/changes/consumer-removal-cleanup, D2).
+   * Empty when forgejo runs its own hooks, which issue no tokens.
+   */
+  consumerModuleId?: string;
+  /** Runner registrations already on record; from forgejo's own module config. */
+  runnerRegistrations?: RunnerRegistration[];
+  /** Persist the ledger. Injectable so tests do not shell out to celilo. */
+  writeRunnerRegistrations?: (registrations: RunnerRegistration[]) => void;
+}
+
+/**
+ * Persist the ledger into forgejo's own config.
+ *
+ * The literal module id and key are inline on purpose — the integration test
+ * that proves a module only writes keys its manifest declares reads this shape
+ * out of the source and cannot follow an indirection.
+ */
+function realWriteRunnerRegistrations(registrations: RunnerRegistration[]): void {
+  execFileSync('celilo', [
+    'module',
+    'config',
+    'set',
+    'forgejo',
+    'runner_registrations',
+    JSON.stringify(registrations),
+  ]);
 }
 
 /**
@@ -55,8 +89,15 @@ interface ScopeRef {
 export function createForgejoSourceForge(
   deps: CreateForgejoSourceForgeDeps,
 ): SourceForgeCapability {
-  const { fetchImpl, apiUrl, apiToken } = deps;
+  const {
+    fetchImpl,
+    apiUrl,
+    apiToken,
+    consumerModuleId = '',
+    writeRunnerRegistrations = realWriteRunnerRegistrations,
+  } = deps;
   const authHeader = `token ${apiToken}`;
+  let runnerRegistrations = deps.runnerRegistrations ?? [];
 
   async function forgejoApi(path: string, options: RequestInit = {}): Promise<Response> {
     return fetchImpl(`${apiUrl}${path}`, {
@@ -223,6 +264,23 @@ export function createForgejoSourceForge(
       const data = (await forgejoApiJson(runnersSubPath(request, '/registration-token'))) as {
         token: string;
       };
+
+      // Record WHO is about to register, and under what name. The token is
+      // per-scope and shared, so this is the only thing that will ever let the
+      // forge tell one consumer's runner from another's when it has to withdraw
+      // one (openspec/changes/consumer-removal-cleanup, D2/D10). Written before
+      // the token is handed over: a registration we failed to record is one we
+      // could never deregister, which is worse than a ledger entry for a runner
+      // that never came up.
+      runnerRegistrations = upsertRunnerRegistration(runnerRegistrations, {
+        module_id: consumerModuleId,
+        runner_name: request.runnerName,
+        scope: request.scope ?? 'org',
+        owner: request.owner,
+        repo: request.repo,
+      });
+      writeRunnerRegistrations(runnerRegistrations);
+
       return { token: data.token };
     },
 
@@ -248,7 +306,7 @@ export function createForgejoSourceForge(
 
 export default defineCapabilityFunction<'source_forge', ForgejoConfig, ForgejoSecrets>({
   capability: 'source_forge',
-  handler: ({ secrets, systems }) => {
+  handler: ({ config, secrets, systems, consumerModuleId }) => {
     const containerIp = systems[0]?.ipv4_address ?? '';
     const apiUrl = `http://${containerIp}:3000`;
     const apiToken = secrets.forge_api_token;
@@ -259,6 +317,14 @@ export default defineCapabilityFunction<'source_forge', ForgejoConfig, ForgejoSe
       );
     }
 
-    return createForgejoSourceForge({ fetchImpl: fetch, apiUrl, apiToken });
+    return createForgejoSourceForge({
+      fetchImpl: fetch,
+      apiUrl,
+      apiToken,
+      consumerModuleId,
+      runnerRegistrations: parseRunnerRegistrations(
+        (config as unknown as Record<string, unknown>).runner_registrations,
+      ),
+    });
   },
 });

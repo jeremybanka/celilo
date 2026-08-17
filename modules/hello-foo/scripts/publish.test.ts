@@ -24,7 +24,6 @@ function makePublicWeb(
     async upload_static_assets() {
       return { success: true, filesUploaded: 0, contentHash: '' };
     },
-    async unregister_routes() {},
     async getServerIp() {
       return '10.0.10.10';
     },

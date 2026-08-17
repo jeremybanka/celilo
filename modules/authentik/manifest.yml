@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: authentik
 name: Authentik Identity Provider
-version: 1.2.2
+version: 1.3.0
 description: Authentik identity provider with OIDC support. Deploys via Docker Compose (server, worker, PostgreSQL, Redis). Provides idp capability for OIDC client management.
 
 requires:
@@ -142,9 +142,11 @@ hooks:
   health_check:
     script: ./scripts/health-check.ts
     timeout: 60000
-  on_uninstall:
-    script: ./scripts/teardown.ts
-    timeout: 30000
+  # A consumer whose OIDC client authentik minted is going away — delete the
+  # application and its provider (openspec/changes/consumer-removal-cleanup).
+  on_consumer_removed:
+    script: ./scripts/on-consumer-removed.ts
+    timeout: 60000
   on_backup:
     script: ./scripts/backup.ts
     timeout: 300000

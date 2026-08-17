@@ -19,6 +19,19 @@ Each entry: `module id` — what it is — **provides** / **requires** capabilit
 > (**knot-unbound-internal** / **technitium**). Identity comes from **authentik** (`idp`). That's
 > the whole edge: DNS + firewall + ingress + identity, each a swappable provider module.
 
+> How the graph OPENS again: when a consumer is removed, celilo dispatches
+> `on_consumer_removed` to every provider of every capability that consumer
+> declared, and each withdraws what it minted on its behalf
+> (openspec/changes/consumer-removal-cleanup). Providers implementing it:
+> **caddy** and **caddy-internal** (drop the routes, reclaim `/srv/www/<slug>`),
+> **iptables** / **greenwave** / **axon** (drop the forwards and trusted
+> sources), **authentik** (delete the OIDC application), **forgejo**
+> (deregister the CI runner), **generic-cpanel-hosting-provider** (remove the
+> published docroot). Consumers do NOT withdraw their own state any more — a
+> module gives a port or a subnet back by narrowing its own declaration, and
+> departing entirely is the provider's job. A provider that fails to withdraw
+> is marked ERROR; the removal still completes.
+
 ## Network fabric (DNS / firewall / DHCP)
 
 - **axon** — Axon Networks Q1000K ISP router driver (Brightspeed-branded); port-forwarding + public-IP discovery + DHCP DNS + DHCP address-pool bounds via the TR-181 CGI API. **provides:** `firewall`, `dhcp_server`. Fork of **greenwave** — identical protocol, differing only in the vendor extension prefix (`X_AXON_` vs `X_GWS_`/`X_LANTIQ_COM_`). Pick by device: Q1000K → **axon**, C4000XG → **greenwave**. Two device behaviours shape this driver and are not shared by **greenwave** (celilo#739): the router **regenerates** `Pool.1.DNSServers` from its own upstream resolver list every ~15 min and on any config commit, so `setDhcpDns` also writes `Device.DNS.X_AXON_CustomServer` — the *input* to that computation, which survives — and **technitium re-asserts** the pool value on `timer.tick.1m`. Optional `dhcp_pool_start`/`dhcp_pool_end` bound the leased range; set them below the addresses IPAM allocates, because **IPAM has no knowledge of the router's DHCP pool** and nothing otherwise stops the router leasing an address celilo already assigned.

@@ -12,7 +12,7 @@
 celilo_contract: "1.0"
 id: caddy-internal
 name: Caddy (fleet-only ingress)
-version: 0.1.0
+version: 0.2.0
 description: >-
   Caddy serving HTTP to the fleet and to nothing else. Internal DNS, an
   internally-issued certificate, no public ingress. Provides the private_web
@@ -126,6 +126,11 @@ hooks:
   on_uninstall:
     script: ./scripts/teardown.ts
     timeout: 60000
+  # A consumer that published a private site here is going away — re-render
+  # without its routes (openspec/changes/consumer-removal-cleanup).
+  on_consumer_removed:
+    script: ./scripts/on-consumer-removed.ts
+    timeout: 90000
 
 ansible:
   collections:

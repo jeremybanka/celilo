@@ -34,7 +34,14 @@ export default defineHook<SourceForgeProbeConfig, ['source_forge'], [], 'on_inst
     const repo = process.env.SOURCE_FORGE_PROBE_REPO;
     const out = process.env.SOURCE_FORGE_PROBE_OUT ?? '/tmp/source-forge-token.txt';
 
-    const { token } = await gf.issue_runner_token({ scope, owner, repo });
+    const { token } = await gf.issue_runner_token({
+      scope,
+      owner,
+      repo,
+      // The probe registers no runner; the name is what the forge records as the
+      // owner, so it says plainly that this one belongs to the probe.
+      runnerName: process.env.SOURCE_FORGE_PROBE_RUNNER_NAME ?? 'source-forge-probe',
+    });
     if (!token || token.length === 0) {
       throw new Error('source_forge.issue_runner_token returned an empty token');
     }

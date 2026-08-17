@@ -63,7 +63,7 @@ describe('routes are scoped to the calling module', () => {
     expect(h.written.at(-1)?.[0]?.module_id).toBe('hello-private-foo');
   });
 
-  test('unregisterRoutes leaves other consumers untouched', async () => {
+  test('withdrawConsumer leaves other consumers untouched', async () => {
     const existing: PrivateRoute[] = [
       {
         module_id: 'hello-private-foo',
@@ -81,13 +81,13 @@ describe('routes are scoped to the calling module', () => {
       },
     ];
     const h = harness({ routes: existing });
-    await h.cap.unregisterRoutes();
+    await h.cap.withdrawConsumer();
     expect(h.written.at(-1)?.map((r) => r.module_id)).toEqual(['hello-private-bar']);
   });
 
   test('withdrawing nothing writes nothing — module remove runs on consumers that never registered', async () => {
     const h = harness();
-    await h.cap.unregisterRoutes();
+    await h.cap.withdrawConsumer();
     expect(h.written).toEqual([]);
   });
 

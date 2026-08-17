@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import {
   getRegisteredForwards,
   registerPortForward,
-  unregisterPortForward,
+  unregisterForwardsForConsumer,
 } from './port-forward-registry';
 
 let dataDir: string;
@@ -84,13 +84,17 @@ describe('port-forward-registry', () => {
     expect(getRegisteredForwards()).toHaveLength(2);
   });
 
-  test('unregisterPortForward removes matching entry', () => {
+  // openspec/changes/consumer-removal-cleanup: withdrawal is scoped by OWNER,
+  // not by port. Two consumers can forward different ports through the same
+  // router, and one leaving must not take the other's entries with it.
+  test('unregisterForwardsForConsumer drops only that consumer’s entries', () => {
     registerPortForward({
       externalPort: 80,
       internalIp: '192.168.0.253',
       internalPort: 80,
       protocol: 'TCP',
       description: 'x',
+      registeredBy: 'caddy',
     });
     registerPortForward({
       externalPort: 443,
@@ -98,17 +102,35 @@ describe('port-forward-registry', () => {
       internalPort: 443,
       protocol: 'TCP',
       description: 'y',
+      registeredBy: 'forgejo',
     });
 
-    unregisterPortForward(80, 'TCP');
+    const dropped = unregisterForwardsForConsumer('caddy');
 
+    expect(dropped.map((f) => f.externalPort)).toEqual([80]);
     const forwards = getRegisteredForwards();
     expect(forwards).toHaveLength(1);
     expect(forwards[0].externalPort).toBe(443);
   });
 
-  test('unregister is a no-op when entry missing', () => {
-    unregisterPortForward(1234, 'TCP');
+  test('withdrawing a consumer that registered nothing is a no-op', () => {
+    expect(unregisterForwardsForConsumer('nobody')).toEqual([]);
     expect(getRegisteredForwards()).toEqual([]);
+  });
+
+  // Entries written before the field existed carry no owner. They must survive
+  // every removal rather than being swept up by the first one — nothing knows
+  // whose they are.
+  test('an unattributed legacy entry is never withdrawn', () => {
+    registerPortForward({
+      externalPort: 8080,
+      internalIp: '192.168.0.253',
+      internalPort: 8080,
+      protocol: 'TCP',
+      description: 'legacy',
+    });
+
+    expect(unregisterForwardsForConsumer('caddy')).toEqual([]);
+    expect(getRegisteredForwards()).toHaveLength(1);
   });
 });

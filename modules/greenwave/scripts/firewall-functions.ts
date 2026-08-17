@@ -14,7 +14,7 @@
 import { defineCapabilityFunction } from '@celilo/capabilities';
 import type { GreenwaveConfig } from '../celilo/types';
 import { createIspRouter } from './isp-router-functions';
-import { registerPortForward, unregisterPortForward } from './port-forward-registry';
+import { registerPortForward } from './port-forward-registry';
 
 interface GreenwaveFirewallSecrets {
   router_username: string;
@@ -24,7 +24,7 @@ interface GreenwaveFirewallSecrets {
 
 export default defineCapabilityFunction<'firewall', GreenwaveConfig, GreenwaveFirewallSecrets>({
   capability: 'firewall',
-  handler: ({ config, secrets }) => {
+  handler: ({ config, secrets, consumerModuleId }) => {
     const router = createIspRouter({
       routerIp: config.router_ip,
       routerUsername: secrets.router_username,
@@ -51,24 +51,12 @@ export default defineCapabilityFunction<'firewall', GreenwaveConfig, GreenwaveFi
             internalIp: opts.internalIp,
             protocol,
             description: opts.description,
+            registeredBy: consumerModuleId,
           });
         }
 
         const externalIp = await router.getPublicIp();
         return { externalIp, natIp: opts.internalIp };
-      },
-
-      async unexposeService(opts) {
-        // UnexposeServiceRequest carries only { internalIp, ports: number[] } —
-        // no protocol and no port ranges. We can't tell which protocol a port
-        // was forwarded under, so drop the registry entry for both.
-        for (const port of opts.ports) {
-          for (const protocol of ['TCP', 'UDP'] as const) {
-            unregisterPortForward(port, protocol);
-          }
-        }
-        // Physical removal from router is not yet implemented — forwards persist
-        // until manually removed via the router UI.
       },
 
       async listExposedServices() {
@@ -84,7 +72,7 @@ export default defineCapabilityFunction<'firewall', GreenwaveConfig, GreenwaveFi
           }));
       },
 
-      // registerTrustedSource / withdrawTrustedSource / listTrustedSources are
+      // registerTrustedSource / listTrustedSources are
       // DELIBERATELY ABSENT. Greenwave drives a consumer ISP router through its
       // web UI, which exposes port forwards and nothing that grants a subnet
       // reach into segmented zones — it has no ruleset to render.

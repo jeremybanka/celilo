@@ -114,8 +114,14 @@ describe('createAuthentikIdp.create_oidc_client — idempotent flow', () => {
       ),
       { match: '/api/v3/providers/oauth2/42/', body: null }, // PATCH
       results('/api/v3/core/applications/?slug=', [{ slug: 'app' }], true),
+      { match: '/api/v3/core/applications/app/', body: null }, // ownership re-stamp
     ]);
-    const idp = createAuthentikIdp({ fetchImpl: fetch, apiUrl, token });
+    const idp = createAuthentikIdp({
+      fetchImpl: fetch,
+      apiUrl,
+      token,
+      consumerModuleId: 'lunacycle',
+    });
 
     const result = await idp.create_oidc_client({
       client_name: 'App',
@@ -123,6 +129,18 @@ describe('createAuthentikIdp.create_oidc_client — idempotent flow', () => {
     });
 
     expect(result.client_id).toBe('existing');
+
+    // An application created before ownership was recorded is otherwise
+    // unattributable forever, and `on_consumer_removed` could never find it. A
+    // redeploy is the one moment we can say whose it is
+    // (openspec/changes/consumer-removal-cleanup, D2).
+    const stamp = must(
+      calls.find(
+        (c) => c.url.includes('/api/v3/core/applications/app/') && c.init?.method === 'PATCH',
+      ),
+      'an ownership re-stamp',
+    );
+    expect(JSON.parse(stamp.init?.body as string).meta_publisher).toBe('celilo:lunacycle');
 
     const patchCall = must(
       calls.find(

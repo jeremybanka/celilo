@@ -119,6 +119,12 @@ export async function builderSetup(deps: BuilderSetupDeps): Promise<void> {
     scope: config.runner_scope,
     owner: config.runner_owner,
     repo: config.runner_repo,
+    // Told to the forge so it can attribute this runner to this module and
+    // deregister it when the module is removed
+    // (openspec/changes/consumer-removal-cleanup). It must be the SAME name
+    // `forgejo-runner register --name` uses below, or the forge withdraws
+    // nothing and reports success.
+    runnerName: config.runner_name,
   });
   logger.info(
     `Requesting a runner registration token covering ${describeRunnerScope(tokenRequest)}`,

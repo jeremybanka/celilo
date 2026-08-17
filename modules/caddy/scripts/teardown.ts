@@ -9,55 +9,38 @@
  *
  * For container deploys (the common case), most of the cleanup work
  * here is redundant with the terraform destroy that follows — the LXC
- * is going away regardless. We do it anyway because:
- *   - Machine deploys keep the host around. Without explicit cleanup,
- *     a redeploy starts from caddy-with-old-config + stale certs.
- *   - The firewall rules live on a *different* host (the firewall
- *     machine) and DON'T get torn down by caddy's terraform destroy.
- *     Skipping unexposeService leaves orphan DNAT rules forever.
+ * is going away regardless. We do it anyway because machine deploys keep
+ * the host around: without explicit cleanup, a redeploy starts from
+ * caddy-with-old-config + stale certs.
+ *
+ * It does NOT withdraw caddy's own 80/443 DNAT rules any more. Those live on the
+ * firewall host, and withdrawing them is the FIREWALL provider's job — its
+ * `on_consumer_removed` hook re-renders its ruleset without caddy
+ * (openspec/changes/consumer-removal-cleanup, D11/D12). Leaving the call here
+ * too would run the withdrawal twice.
  *
  * All operations are best-effort. A teardown failure shouldn't block
  * `module remove`; it just logs and moves on.
  */
 
 import { defineHook, execRunner, runAppCommand, serviceCtl } from '@celilo/capabilities';
-import type { DeployedSystem, FirewallCapability, HookLogger, Runner } from '@celilo/capabilities';
+import type { DeployedSystem, HookLogger, Runner } from '@celilo/capabilities';
 import type { CaddyConfig } from '../celilo/types';
 
 export interface CaddyTeardownDeps {
   config: CaddyConfig;
   systems: DeployedSystem[];
   logger: HookLogger;
-  capabilities: { firewall?: FirewallCapability };
   /** Injectable runner for the primitives (tests pass a mock). */
   run?: Runner;
 }
 
 export async function caddyTeardown(deps: CaddyTeardownDeps): Promise<void> {
-  const { systems, logger, capabilities, run = execRunner } = deps;
+  const { systems, logger, run = execRunner } = deps;
 
   // Caddy's own host (already CIDR-stripped). openspec/specs/module-systems-addressing/spec.md.
   const system = systems[0];
   const systemIp = system?.ipv4_address ?? '';
-
-  // Reverse firewall.exposeService([80, 443]) from setup-network.ts.
-  // The iptables module's unexposeService is idempotent — a missing rule
-  // is logged but not fatal — so it's safe to call even if a previous
-  // teardown attempt already cleared things.
-  if (capabilities.firewall && systemIp) {
-    try {
-      await capabilities.firewall.unexposeService({
-        internalIp: systemIp,
-        ports: [80, 443],
-      });
-      logger.success(`Firewall rules removed for ${systemIp}:80,443`);
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      logger.warn(`Failed to unexpose service (continuing): ${msg}`);
-    }
-  } else if (!capabilities.firewall) {
-    logger.warn('firewall capability not available; skipping DNAT cleanup');
-  }
 
   // Best-effort host-side cleanup. Wrapped in try/catch with short SSH
   // timeouts so an unreachable caddy host (already destroyed, machine
@@ -103,10 +86,9 @@ export async function caddyTeardown(deps: CaddyTeardownDeps): Promise<void> {
   }
 }
 
-export default defineHook<CaddyConfig, [], ['firewall'], 'on_uninstall'>({
+export default defineHook<CaddyConfig, [], [], 'on_uninstall'>({
   hook: 'on_uninstall',
   requires: [],
-  optional: ['firewall'],
-  handler: async ({ config, systems, logger, capabilities }) =>
-    caddyTeardown({ config, systems, logger, capabilities }),
+  optional: [],
+  handler: async ({ config, systems, logger }) => caddyTeardown({ config, systems, logger }),
 });

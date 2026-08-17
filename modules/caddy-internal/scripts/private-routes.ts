@@ -17,7 +17,7 @@
 
 /** A route registered by a consumer through `private_web`. */
 export interface PrivateRoute {
-  /** The CONSUMER that registered it — what scopes `unregisterRoutes()`. */
+  /** The CONSUMER that registered it — what scopes `withdrawConsumer()`. */
   module_id: string;
   /** Directory name under /srv/www for a static route. Derived, never supplied. */
   slug: string;
