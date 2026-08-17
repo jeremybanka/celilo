@@ -15,7 +15,7 @@
     },
     "apps/celilo": {
       "name": "@celilo/cli",
-      "version": "0.26.1",
+      "version": "0.27.0",
       "bin": {
         "celilo": "./bin/celilo",
       },
@@ -185,7 +185,7 @@
     },
     "packages/capabilities": {
       "name": "@celilo/capabilities",
-      "version": "1.4.0",
+      "version": "1.5.0",
       "dependencies": {
         "drizzle-orm": "^0.40.1",
         "tldts": "^7.4.2",
@@ -197,7 +197,7 @@
     },
     "packages/core": {
       "name": "@celilo/core",
-      "version": "0.8.0",
+      "version": "0.8.1",
       "dependencies": {
         "@celilo/cli-display": "^0.2.0",
         "zod": "^3.24.1",
@@ -205,7 +205,7 @@
     },
     "packages/e2e": {
       "name": "@celilo/e2e",
-      "version": "0.15.0",
+      "version": "0.16.0",
       "bin": {
         "cele2e": "./bin/cele2e",
         "cele2e-wait": "./bin/cele2e-wait",
@@ -215,7 +215,7 @@
         "celilo-e2e-infra": "./bin/e2e-infra",
       },
       "dependencies": {
-        "@celilo/capabilities": "^1.4.0",
+        "@celilo/capabilities": "^1.5.0",
         "@celilo/cli-display": "^0.2.0",
         "@celilo/event-bus": "^0.6.0",
         "@celilo/terraform-fake": "^0.3.0",
