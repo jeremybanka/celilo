@@ -43,6 +43,8 @@ sitting at the point where every provider call is made — and is thrown away.
   provider gets told and withdraws its own state.
 - Withdrawal is the provider's job, exclusively. The consumer-facing capability
   surface loses its withdrawal methods.
+- A consumer's registrations are a declared set, so dropping one removes it —
+  change-time cleanup, not only removal-time (celilo#855).
 - A failed withdrawal never blocks the removal, and never passes unrecorded.
 - `web-route-cleanup.ts` and its by-name call from core are deleted.
 - Every provider that mints per-consumer state gets the hook, in this change.
@@ -52,8 +54,6 @@ sitting at the point where every provider call is made — and is thrown away.
 - The wider barrier audit (celilo#846) — a separate agent owns it.
 - Retro-cleaning state already orphaned by past removals. There is no record of
   it; that is the whole complaint.
-- Making `exposeService` a declarative per-consumer *set* (see Risks) — related,
-  bigger, and not required here.
 - Anything under `modules/wireguard-manager/` or `modules/caddy-internal/`,
   including the `control_plane_vpn` provider.
 
@@ -130,7 +130,14 @@ Corollary: no `public_web.routes_changed` event on the removal path any more.
 deadline that degraded to a warning; the new hook renders directly, so the render
 *is* the answer.
 
-### D5: Ownership is a SET, not a label
+### D5: Ownership is a SET, and a registration declares that set entire
+
+Two halves of one principle: **the rows a consumer owns are the authoritative
+statement of what that consumer wants.** The first half makes removal correct, the
+second makes *change* correct, and skipping the second leaves the registry
+accumulating rules nobody claims.
+
+#### (a) The rows are per-owner
 
 `port_forwards` gains `registered_by` — but the column alone would introduce a
 bug, and it is the one D3 warns about.
@@ -156,6 +163,44 @@ Phase 0, so the migration is destructive and that is fine.
 
 *Rejected:* match forwards by the departing module's system IPs. Breaks the moment
 two modules share a host, and celilo co-hosts by design.
+
+#### (b) A write declares the consumer's complete set (celilo#855)
+
+`exposeService` upserts one tuple per port, and **nothing ever removes a forward a
+consumer stopped wanting**. A module that exposed `:8080` and redeploys exposing
+`:9090` keeps both — the row survives, the provider's converge faithfully renders
+it, and the rule stays until someone notices by hand. Verified: `port_forwards` is
+written in exactly one place (`services/port-forwards.ts`), and no deploy path
+clears a module's rows before re-running `on_install`. `trusted_sources` has the
+identical shape, and `wireguard`'s `client_subnet` is operator config — change it
+and the old subnet keeps its reach into every zone.
+
+This was going to be a follow-up issue. It belongs here: (a) removes
+`unexposeService` from the consumer surface (D11), which closes the door on fixing
+this by asking consumers to withdraw, and the fix is the same primitive as the
+removal path rather than a second mechanism that can disagree with it.
+
+So a consumer's write **replaces** its own rows rather than adding to them:
+
+- `exposeService({ internalIp, ports, protocol, ingressIp })` means "these are all
+  my forwards for this target", replacing the consumer's rows for
+  `(internalIp, protocol, ingressIp)`. The signature does not change — it already
+  takes a list of ports — only the semantics, and they become the ones the name
+  already implies.
+- `registerTrustedSource` changes to take `subnets: string[]` and replaces the
+  consumer's set for that firewall. Cheap: there is exactly one consumer caller in
+  the tree, `wireguard/scripts/on_install.ts:371`.
+
+Removal is then the same operation with an empty set, which is precisely what
+`on_consumer_removed` converges to. One primitive, two callers.
+
+**The residual gap, named rather than hidden.** A consumer that stops exposing a
+target *entirely* — its `internalIp` changes, or it drops a host — leaves rows for
+the old target, because no call arrives to declare that target's set empty. It is
+strictly smaller than today's leak and it is bounded: the rows die on removal, and
+a redeploy onto a new host is the only way to reach it. Closing it needs a sweep
+against `getModuleSystems`, which is not obviously worth its own failure mode.
+Left as a `ponytail:` comment on the store naming the ceiling.
 
 ### D6: A failed withdrawal never blocks the removal; the PROVIDER is marked ERROR
 
@@ -331,13 +376,12 @@ its own provider.
 
 ## Risks / Trade-offs
 
-**A redeploy that drops an exposure still leaks.** `exposeService` upserts and
-nothing removes a forward a consumer stopped wanting — that is true today and D11
-does not make it worse (no consumer called `unexposeService` on the redeploy path
-anyway), but removing the method from the interface closes the door on fixing it
-that way. The real fix is declarative: `exposeService` becomes "these are my
-forwards", the provider converges to it, and removal is just the empty set — the
-same operation as `on_consumer_removed`. Out of scope; **file it before starting**.
+**Declarative writes can withdraw more than intended.** D5(b) means a consumer
+calling `exposeService` with a *shorter* port list silently drops the rest. That is
+the point, but it makes a buggy `on_install` able to un-expose its own service
+rather than merely fail to expose it. Mitigated by the replace being scoped to
+`(consumer, internalIp, protocol, ingressIp)` — a consumer can only ever withdraw
+its own rows for a target it is actively naming.
 
 **A provider marked ERROR keeps serving.** Intentional (D6), but it means an
 operator can miss it if they never run `system audit`. Mitigated by the audit
@@ -363,11 +407,17 @@ bearing and unverified.
 
 1.1 `readonly consumerModuleId` on each capability interface, stamped by
     `capability-loader` the way `providerModuleId` already is.
-1.2 `port_forwards.registered_by`, in the unique index (D5), + migration.
-1.3 `PortForwardStore.list()` carries it; `add()` does not accept it.
+1.2 `port_forwards.registered_by`, in the unique index (D5a), + migration.
+1.3 `PortForwardStore.list()` carries it; the write does not accept it.
 1.4 `renderRuleset` dedupes on the rule tuple, with its own test.
 1.5 Inject a `port_forwards` read view into the firewall provider's own hooks,
     symmetric with the `web_routes` view at `capability-loader.ts:566`.
+1.6 **Declarative writes (D5b, celilo#855):** `PortForwardStore.add` becomes
+    `replace(firewallIp, { internalIp, protocol, ingressIp }, ports[])`, scoped to
+    the consumer; same for `TrustedSourceStore`. `registerTrustedSource` takes
+    `subnets: string[]`; update its one caller,
+    `wireguard/scripts/on_install.ts:371`. `ponytail:` comment on the store naming
+    the residual gap.
 
 **2. The hook + dispatch (D1, D3, D4, D6, D7, D8, D13)**
 
@@ -409,7 +459,7 @@ bearing and unverified.
 6.2 `CELILO_SUBSYSTEMS.md` — the new hook and the removal-path change.
 6.3 Changesets: `@celilo/cli` and `@celilo/capabilities` — **major**, since D11
     removes methods from a published interface.
-6.4 File the declarative-exposure issue from Risks.
+6.4 Close celilo#855 and celilo#821; note the celilo#631 overlap on that issue.
 
 ## Testing Strategy
 
@@ -422,8 +472,10 @@ entries; one provider of two consumed capabilities → **one** entry; PAUSED →
 
 `port-forwards.test.ts`: `registered_by` is stamped from the consumer and cannot
 be overridden by a caller; **two consumers exposing the same forward produce two
-rows, and withdrawing one leaves the rule rendered** (the D3/D5 refcount case,
-which is the bug most likely to ship silently).
+rows, and withdrawing one leaves the rule rendered** (the D5a refcount case, which
+is the bug most likely to ship silently); **re-exposing with a shorter port list
+drops the ports left out, and touches no other consumer's rows** (D5b); the same
+pair for `trusted_sources`.
 
 `ruleset-renderer.test.ts`: duplicate rows from two owners render one DNAT rule.
 
@@ -509,3 +561,4 @@ Every inline comment from the first review, and where it went.
 | "what does unwound mean" | D12 rewritten in plain terms |
 | "wireguard doesn't call `withdrawTrustedSource`… not sure why firewall offers that function" | D11 — removed from the interface; caller check says nothing else uses it |
 | "dispatch is sequential; any provider that errors is errored" | D13 reversed |
+| "rather than file #855, it should be part of this plan" | D5b — folded in, issue closed as part of this change |

@@ -51,6 +51,10 @@ Full write-up: celilo#847.
 - **`port_forwards` gains `registered_by`, inside the unique index** — ownership
   is a set, not a label, or removing one consumer deletes a rule another still
   needs.
+- **A consumer's write declares its complete set** (celilo#855), so a redeploy
+  that drops a port drops the rule. Today nothing removes a forward a consumer
+  stopped wanting, and removing `unexposeService` from the surface closes the only
+  other way to fix it.
 - **One `HOOK_NAMES` list** (celilo#821, landing first as its own PR): the other
   three are deleted and the type-checker becomes the gate.
 
@@ -66,7 +70,8 @@ Full write-up: celilo#847.
 - Changesets: `@celilo/cli` and `@celilo/capabilities` — **major**, since methods
   are removed from a published interface. Every touched module bumps its own
   `manifest.yml#version` (patch).
-- Overlaps celilo#631 (forgejo runner deregistration) and closes celilo#821.
+- Closes celilo#821 and celilo#855; overlaps celilo#631 (forgejo runner
+  deregistration).
 
 ## Related
 
