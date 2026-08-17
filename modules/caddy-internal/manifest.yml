@@ -1,0 +1,139 @@
+# yaml-language-server: $schema=../../schemas/module-manifest.schema.json
+#
+# A SECOND Caddy, serving the fleet and nothing else.
+#
+# `caddy` and `caddy-internal` are siblings, not variants: the differences are
+# the whole point rather than configuration. caddy calls
+# `firewall.exposeService`, registers a PUBLIC A record through `dns_registrar`,
+# and gets its certificate from ACME HTTP-01 — a chain that structurally needs
+# inbound :80. This module does none of those things. Names go into the fleet's
+# internal DNS view, the certificate comes from Caddy's own local CA, and no
+# port is opened. Those ABSENCES are the capability (design D10).
+celilo_contract: "1.0"
+id: caddy-internal
+name: Caddy (fleet-only ingress)
+version: 0.1.0
+description: >-
+  Caddy serving HTTP to the fleet and to nothing else. Internal DNS, an
+  internally-issued certificate, no public ingress. Provides the private_web
+  capability.
+
+optional:
+  capabilities:
+    # dns_internal is NOT optional in any real sense — on_install refuses to
+    # deploy without it. A private ingress whose names resolve nowhere is not a
+    # private ingress, it is an unreachable one, and the public registrar is
+    # deliberately not an alternative.
+    #
+    # It is declared here rather than under `requires` because celilo's
+    # import-time access gate (celilo#854) refuses ANY module that lists
+    # `dns_internal` in `requires.capabilities` and does not itself PROVIDE
+    # dns_internal. The gate conflates "requires the capability" with "reads the
+    # capability's secret": knot's `tsig_key` carries `readable_by:
+    # ["dns_internal"]`, and the check is applied to every required capability
+    # whether or not the consumer ever names the secret. This module never
+    # touches `$capability:dns_internal.tsig_key`. Move this back under
+    # `requires` when that issue is fixed.
+    - name: dns_internal
+      version: 1.0.0
+
+requires:
+  system:
+    cpu: 1
+    memory: 512
+    disk: 10
+    storage: local-lvm
+    # `internal`, and this is load-bearing rather than a default.
+    #
+    # The people this serves are on the operator's LAN — that is the `internal`
+    # zone, and it is where enrolment must happen (design D11: a device not yet
+    # on the VPN cannot reach a manager reachable only over the VPN). A LAN
+    # device has NO route into the segmented zones; it reaches a dmz service
+    # only through the firewall's DNAT ingress, and installing one of those is
+    # exactly what this module must never do. So a dmz-resident private ingress
+    # would be unreachable by the only consumers it exists for.
+    #
+    # The consequence, stated rather than discovered: a system in dmz/app/secure
+    # cannot reach this ingress either (the tier chain runs the other way).
+    # caddy-internal reaches THEM — the internal subnet holds celilo's control
+    # plane and is a trusted source into every tier — so reverse-proxy backends
+    # in the segmented zones work. Serving a segmented-zone CLIENT does not.
+    zone: internal
+
+provides:
+  capabilities:
+    - name: private_web
+      version: 1.0.0
+
+variables:
+  owns:
+    - name: target_node
+      type: string
+      required: false
+      description: Proxmox node for VM/LXC deployment (auto-derived from container service, not needed for machine deployments)
+      source: infrastructure
+
+    - name: lxc_template
+      type: string
+      required: false
+      description: LXC template path (auto-derived from container service, not needed for machine deployments)
+      source: infrastructure
+
+    - name: hostname
+      type: string
+      required: false
+      default: caddy-int
+      description: >-
+        Linux hostname for the container (used by Terraform). Distinct from the
+        FQDNs in `hostnames` — this is just the kernel-level hostname.
+      source: user
+      pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+
+    - name: hostnames
+      type: array
+      required: true
+      description: >-
+        FQDNs this ingress serves. The first entry is the canonical default —
+        `defaultHostname`, and the hostname a route attaches to when it names
+        none. Each is registered in the fleet's INTERNAL DNS view only; none is
+        published publicly, and asking for one that is would defeat the point.
+      source: user
+
+    - name: routes
+      type: array
+      required: false
+      default: []
+      description: >-
+        The routes consumers have registered through `private_web`, written by
+        the capability itself.
+
+        Deliberately NOT celilo's `web_routes` table (celilo#846). caddy DERIVES
+        its served hostnames from every row of that table, so a private route
+        stored there would be picked up and SERVED by the PUBLIC caddy — the
+        exact privacy leak this module exists to prevent. Routes belong to the
+        ingress that serves them, and celilo core holds no module business.
+      source: user
+
+  imports: []
+
+secrets:
+  declares: []
+
+hooks:
+  on_install:
+    script: ./scripts/setup-network.ts
+    timeout: 120000
+  on_uninstall:
+    script: ./scripts/teardown.ts
+    timeout: 60000
+
+ansible:
+  collections:
+    - name: community.general
+      version: ">=8.0.0"
+      modules_used:
+        - systemd
+      reason: "Required for systemd service management"
+
+e2e:
+  tests_dir: e2e

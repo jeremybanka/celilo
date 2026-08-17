@@ -113,6 +113,16 @@ export const CAPABILITY_MODULE_MAP: Record<string, { script: string; legacyFacto
       script: 'scripts/control-plane-vpn-functions.ts',
       legacyFactoryName: 'default',
     },
+    // MODULE-provided, unlike its sibling public_web above, which the framework
+    // implements (createPublicWeb) against celilo's `web_routes` table. The
+    // asymmetry is deliberate: a private route stored in `web_routes` would be
+    // picked up by the PUBLIC caddy, which derives its served hostnames from
+    // every row of that table — so the provider keeps its own routes and celilo
+    // core holds no private-ingress business at all (celilo#846).
+    private_web: {
+      script: 'scripts/private-web-functions.ts',
+      legacyFactoryName: 'default',
+    },
   };
 
 /**

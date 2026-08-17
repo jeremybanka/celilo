@@ -27,6 +27,11 @@ const CONFIG_WRITES: ReadonlyArray<{ module: string; sourceFile: string }> = [
   // write is rejected on the box, adoption never ends, and the tunnel's own
   // config stays the source of truth for who may reach the fleet.
   { module: 'wireguard', sourceFile: 'scripts/on_install.ts' },
+  // `routes` — the private_web route table, held in the provider's own config
+  // rather than celilo's `web_routes` (celilo#846). Undeclared, every consumer's
+  // registration would be rejected on the box while the capability call
+  // reported success, and the next deploy would render the routes away.
+  { module: 'caddy-internal', sourceFile: 'scripts/private-web-functions.ts' },
 ];
 
 function keysWrittenBy(module: string, sourceFile: string): string[] {

@@ -1,0 +1,50 @@
+# yaml-language-server: $schema=../../schemas/module-manifest.schema.json
+#
+# TEST FIXTURE — not a production module.
+#
+# The smallest possible private_web consumer: one hand-written HTML file
+# published at a configurable path on the fleet-only ingress. It exists in a
+# PAIR with hello-private-bar for the same reason hello-foo and hello-bar are a
+# pair — one consumer cannot answer "does withdrawing /foo leave /bar alone?",
+# and per-consumer scoping is the property `unregisterRoutes()` promises.
+#
+# It also proves the "same code, either ingress" claim in the private_web
+# contract: the hook is `private_web ?? public_web` with no branching, and it
+# type-checks and runs against whichever is deployed.
+#
+# Hostless: no terraform, no ansible — a deploy is exactly one hook call.
+celilo_contract: "1.0"
+id: hello-private-foo
+name: Hello Private Foo
+version: 0.1.0
+description: >-
+  Throwaway single-page site used by the caddy-internal e2e test. Publishes one
+  static HTML file at a configurable path via the private_web capability. Not a
+  production module.
+
+requires:
+  capabilities:
+    - name: private_web
+      version: 1.0.0
+
+variables:
+  owns:
+    - name: path
+      type: string
+      required: false
+      default: "/foo"
+      source: user
+      description: "URL path this site mounts at (no trailing slash)"
+
+  imports: []
+
+secrets:
+  declares: []
+
+hooks:
+  on_install:
+    script: ./scripts/publish.ts
+    timeout: 120000
+  on_uninstall:
+    script: ./scripts/withdraw.ts
+    timeout: 60000

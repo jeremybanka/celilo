@@ -1,0 +1,7 @@
+{
+  "name": "hello-private-bar-hooks",
+  "private": true,
+  "dependencies": {
+    "@celilo/capabilities": "^1.4.0"
+  }
+}

@@ -1,0 +1,20 @@
+# Bootstrap Caddyfile — deliberately minimal, with no site blocks.
+#
+# on_install (scripts/setup-network.ts) overwrites this once the internal DNS
+# records are in place, then reloads via the admin API. Listing hostnames here
+# would make Caddy mint local-CA certificates for names before celilo has
+# decided what it serves, which then have to be reconciled away.
+#
+# There is NO global options block, and its absence is deliberate: `email` and
+# `acme_ca` are the two knobs a copy of the public caddy's config would bring
+# along, and this ingress never contacts an ACME server. Every certificate comes
+# from Caddy's own local CA via the `tls internal` the rendered config emits.
+# Caddy's admin endpoint already listens on localhost:2019 by default; adding a
+# `:2019` server block creates a second SO_REUSEPORT listener that silently
+# swallows reloads.
+#
+# A :80 catch-all so anything that reaches the box in the boot-to-on_install
+# window gets an answer rather than a connection reset.
+:80 {
+	respond "Caddy private ingress starting up — waiting for on_install"
+}
