@@ -1,0 +1,41 @@
+[Unit]
+Description=WireGuard Client Manager (self-service enrolment)
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+User=wireguard-manager
+Group=wireguard-manager
+WorkingDirectory=/opt/wireguard-manager
+EnvironmentFile=/etc/wireguard-manager.env
+# Tunnel parameters and OIDC credentials, discovered by the on_install hook
+# AFTER first boot. The leading '-' tolerates its absence on the very first
+# start; the app refuses to serve without them, which is the intended
+# behaviour rather than a race to paper over.
+EnvironmentFile=-/etc/wireguard-manager-discovered.env
+ExecStart=/opt/wireguard-manager/wireguard-manager
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+# Hardening. This process holds the list of public keys with fleet-wide reach,
+# so the blast radius of a compromise is the control plane itself.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/wireguard-manager
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=false
+RestrictRealtime=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,6 @@
+---
+- name: Restart wireguard-manager
+  ansible.builtin.systemd:
+    name: wireguard-manager
+    state: restarted
+    daemon_reload: true
