@@ -1670,6 +1670,51 @@ version, `dig` the record, `curl` the endpoint. In both cases the artifact was
 right and the verdict was wrong. This is the same rule as Rule 7.x's "a gate
 nobody has seen fail is not a gate", applied to reading CI rather than writing it.
 
+### Rule 9.4b — approval starts the work; MERGING the proposal is what records it
+
+**An approved OpenSpec proposal must land, not just be approved.** Rule 9.5 below
+lets you start implementing once a change's tasks are approved — and approval is
+usually given inline, in review comments, on the proposal PR. That PR is then
+easy to leave open, because the interesting work has moved elsewhere.
+
+What follows is not hypothetical. On `proxmox-simulator` (celilo#793) all eight
+decisions were approved inline within eight minutes, implementation began
+eighteen minutes after the last proposal commit, and the implementation PR merged
+while the proposal sat open **describing the same work as not started**. By the
+time anyone read it, it named a library the code does not use, listed an open
+question that had been answered by building it, and showed 26 completed tasks
+unchecked. `main` had no record of the spec at all.
+
+So: **land the proposal PR as soon as it is approved.** Do not wait for the
+implementation. A spec that only exists on a branch is a contract nobody can
+consult.
+
+### Rule 9.4c — a merged PR keeps accepting pushes, and those commits vanish
+
+Pushing to a branch whose PR has already merged produces a commit that is in no
+merged PR and in no branch anyone watches. The forge does not warn you. Worse,
+the PR's own record actively misleads: `head.sha` updates to your new commit
+while `merged` stays `true`, so the API reports **merged: true on a commit that
+is not in `main`**.
+
+This has cost real work twice in one day — a whole task group (celilo#817) and a
+spec markup pass (celilo#849) — and both times every available signal said it had
+shipped. CI reinforced it: the only check that fires on a branch with no open PR
+is `npm-consumer-smoke` (it triggers on every push, any ref), so the PR shows one
+green check and the required ones never report at all.
+
+Two habits follow, and they are cheap:
+
+- **Before pushing a follow-up commit, check the PR is still open.** If it merged,
+  branch from current `main` and open a new PR.
+- **Verify by the ARTIFACT, never the verdict.** `git branch -r --contains <sha>`,
+  or grep `main` for the symbol you added. `merged: true` is not evidence, and a
+  green check count that dropped from five to one is a signal that the important
+  checks did not run.
+
+This is the same rule as "verify the contract, not the verdict" applied to
+merging: a green run that shipped nothing looks exactly like a green run.
+
 ### Rule 9.5 — standing exception while working an approved OpenSpec change
 
 **Standing exception — working an approved OpenSpec change.** Once the user has
