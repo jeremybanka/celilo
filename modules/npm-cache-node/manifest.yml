@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: npm-cache-node
 name: NPM Cache Node
-version: 0.1.1
+version: 0.2.0
 description: >-
   Self-hosted npm registry as a pass-through cache. Phase 1 of
   openspec/changes/private-npm-registry/proposal.md ships the read-side: proxy npm registry
@@ -133,9 +133,6 @@ hooks:
   on_install:
     script: ./scripts/setup.ts
     timeout: 180000
-  on_uninstall:
-    script: ./scripts/teardown.ts
-    timeout: 60000
   health_check:
     script: ./scripts/health-check.ts
     timeout: 30000

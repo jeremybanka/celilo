@@ -7,6 +7,7 @@
  * `external-web.ts` in @celilo/capabilities for the contract.
  */
 
+import { execFileSync } from 'node:child_process';
 import { readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -37,6 +38,7 @@ import {
   spaFallbackHtaccess,
   verifyRouteServes,
 } from './cpanel-core';
+import { type Publication, parsePublications, upsertPublication } from './publications';
 
 interface CpanelSecrets {
   accounts: string;
@@ -54,6 +56,34 @@ export interface CreateExternalWebDeps {
   logger: HookLogger;
   /** Directory for the staged tarball; injectable so tests don't touch /tmp. */
   stagingDir: string;
+  /**
+   * The module CALLING this capability. Stamped onto every publication so the
+   * removal hook knows which directory on someone else's host to reclaim
+   * (openspec/changes/consumer-removal-cleanup, D2).
+   */
+  consumerModuleId: string;
+  /** What this provider has already published; from its own module config. */
+  publications: Publication[];
+  /** Persist the ledger. Injectable so tests do not shell out to celilo. */
+  writePublications?: (publications: Publication[]) => void;
+}
+
+/**
+ * Persist the ledger into this module's own config.
+ *
+ * The literal module id and key are inline on purpose — the integration test
+ * that proves a module only writes keys its manifest declares reads this shape
+ * out of the source and cannot follow an indirection.
+ */
+function realWritePublications(publications: Publication[]): void {
+  execFileSync('celilo', [
+    'module',
+    'config',
+    'set',
+    'generic-cpanel-hosting-provider',
+    'publications',
+    JSON.stringify(publications),
+  ]);
 }
 
 function countFiles(dir: string): number {
@@ -69,7 +99,20 @@ function run(target: RemoteTarget, cmd: string, runner: Runner) {
 }
 
 export function createCpanelExternalWeb(deps: CreateExternalWebDeps): ExternalWebCapability {
-  const { accounts, docrootOverrides, runner, fetchImpl, logger, stagingDir } = deps;
+  const {
+    accounts,
+    docrootOverrides,
+    runner,
+    fetchImpl,
+    logger,
+    stagingDir,
+    consumerModuleId,
+    writePublications = realWritePublications,
+  } = deps;
+  // Maintained in memory for the life of the capability object, which the loader
+  // rebuilds on every hook run — so N publishes in one run accumulate rather
+  // than each overwriting the last from a stale snapshot.
+  let publications = deps.publications;
 
   return {
     async publishStaticSite(request): Promise<PublishExternalSiteResult> {
@@ -138,6 +181,17 @@ export function createCpanelExternalWeb(deps: CreateExternalWebDeps): ExternalWe
       // Authoritative: never report a publish that didn't reach clients.
       await verifyRouteServes({ fetchImpl, hostname, path });
 
+      // Recorded only once the publish has actually served (above). A ledger
+      // entry for a directory that was never written would send the removal hook
+      // deleting something it does not own on a host celilo does not govern.
+      publications = upsertPublication(publications, {
+        module_id: consumerModuleId,
+        hostname,
+        path,
+        destination,
+      });
+      writePublications(publications);
+
       const filesUploaded = countFiles(sourceDir);
       logger.success(`Published ${filesUploaded} files to https://${hostname}${path}/`);
       return { success: true, path, filesUploaded };
@@ -151,10 +205,12 @@ export default defineCapabilityFunction<
   CpanelSecrets
 >({
   capability: 'external_web',
-  handler: ({ config, secrets, logger }) =>
+  handler: ({ config, secrets, logger, consumerModuleId }) =>
     createCpanelExternalWeb({
       accounts: parseSecretMap(secrets.accounts),
       docrootOverrides: (config.docroot_overrides ?? {}) as Record<string, string>,
+      consumerModuleId,
+      publications: parsePublications(config.publications),
       runner: execRunner,
       fetchImpl: fetch,
       logger,

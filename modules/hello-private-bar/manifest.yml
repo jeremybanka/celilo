@@ -16,7 +16,7 @@
 celilo_contract: "1.0"
 id: hello-private-bar
 name: Hello Private Bar
-version: 0.1.0
+version: 0.2.0
 description: >-
   Throwaway single-page site used by the caddy-internal e2e test. Publishes one
   static HTML file at a configurable path via the private_web capability. Not a
@@ -45,6 +45,3 @@ hooks:
   on_install:
     script: ./scripts/publish.ts
     timeout: 120000
-  on_uninstall:
-    script: ./scripts/withdraw.ts
-    timeout: 60000

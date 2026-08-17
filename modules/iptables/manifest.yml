@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: iptables
 name: iptables Firewall
-version: 3.0.0
+version: 3.1.0
 description: Manages iptables firewall rules and NAT. Provides firewall capability for cross-VLAN port exposure with recursive upstream delegation.
 
 provides:
@@ -15,7 +15,6 @@ provides:
         upstream_zone: $self:upstream_zone
       functions:
         - expose_service
-        - unexpose_service
         - list_exposed_services
 
 requires:
@@ -128,6 +127,11 @@ hooks:
   on_install:
     script: ./scripts/on_install.ts
     timeout: 30000
+  # A module that exposed a service through this firewall is going away —
+  # re-render the ruleset without it (openspec/changes/consumer-removal-cleanup).
+  on_consumer_removed:
+    script: ./scripts/on-consumer-removed.ts
+    timeout: 60000
   health_check:
     script: ./scripts/health-check.ts
     timeout: 30000

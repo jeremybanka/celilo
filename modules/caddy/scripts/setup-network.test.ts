@@ -55,7 +55,6 @@ function makeFirewall(result: ExposeServiceResult): FirewallCapability & {
       exposeCalls.push(req);
       return result;
     },
-    async unexposeService() {},
     async listExposedServices() {
       return [];
     },
@@ -194,7 +193,6 @@ describe('caddySetupNetwork', () => {
       async exposeService() {
         throw new Error('port busy');
       },
-      async unexposeService() {},
       async listExposedServices() {
         return [];
       },

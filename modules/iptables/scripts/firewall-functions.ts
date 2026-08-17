@@ -1,10 +1,10 @@
 /**
  * iptables Firewall Capability Functions (converge model — openspec/changes/unified-management-no-ssh/proposal.md)
  *
- * exposeService/unexposeService register the desired forward into the shared-core
- * port-forward registry (the injected `PortForwardStore`), then CONVERGE: render
- * the COMPLETE ruleset for this firewall from the registry and apply it atomically
- * via `iptables-restore < /etc/iptables/rules.v4` (through the applyRenderedConfig
+ * exposeService DECLARES a consumer's forwards into the shared-core port-forward
+ * registry (the injected `PortForwardStore`), then CONVERGES: render the COMPLETE
+ * ruleset for this firewall from the registry and apply it atomically via
+ * `iptables-restore < /etc/iptables/rules.v4` (through the applyRenderedConfig
  * primitive — validate with `--test`, roll back on failure, and writing rules.v4
  * IS the reboot-persistence).
  *
@@ -12,6 +12,11 @@
  * check-then-add) and the `unexposeService` "try both rule shapes and swallow
  * errors" deletion — removal is now just absence from the rendered set. The box
  * is no longer the source of truth (`iptables -L`); the registry is.
+ *
+ * WITHDRAWAL IS THIS MODULE'S JOB, not its consumers' (openspec/changes/
+ * consumer-removal-cleanup, D11). A consumer narrows its own declaration to give
+ * a port back; a consumer leaving entirely is handled by `withdrawConsumer`,
+ * which the `on_consumer_removed` hook calls.
  *
  * All remote work goes through the remote-ops primitives (no hand-built SSH):
  * applyRenderedConfig for the ruleset, runAppCommand for interface reads/assigns.
@@ -646,8 +651,21 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
   // NOT remove it (tried; the writes are not in one module scope).
   const sessionHooks = realConvergeHooks(log);
 
-  const convergeNow = (): void => {
-    const registered = trustedSourceStore?.list(fwIp).map((s) => s.subnet) ?? [];
+  /**
+   * Render and apply the complete ruleset from the live registry.
+   *
+   * `excludeConsumer` is how a departing consumer's rules disappear: the render
+   * simply omits the rows that module owns, so a forward ANOTHER consumer also
+   * owns is still rendered — it survives because someone still claims it, not
+   * because this code remembered to check (design D3/D4). Nothing is deleted
+   * here; celilo drops the rows after the hook returns.
+   */
+  const convergeNow = (excludeConsumer?: string): void => {
+    const ownedByOther = (registeredBy: string): boolean =>
+      excludeConsumer === undefined || registeredBy !== excludeConsumer;
+    const registered = (trustedSourceStore?.list(fwIp) ?? [])
+      .filter((s) => ownedByOther(s.registeredBy))
+      .map((s) => s.subnet);
     // Both overrides exist for the same reason: the snapshot in `config` was
     // taken before any hook ran, and both sets can change during the run.
     const declaredZones = deps.declaredNetworks?.list() ?? config.declaredZones ?? [];
@@ -658,7 +676,7 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
         declaredZones,
         trustedSubnets: [...(config.trustedSubnets ?? []), ...registered],
       },
-      store.list(fwIp),
+      store.list(fwIp).filter((f) => ownedByOther(f.registeredBy)),
       log,
       deps.hooks ?? sessionHooks,
     );
@@ -679,17 +697,20 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
       }
       const protocol = opts.protocol ?? 'TCP';
 
-      // Register each port into the desired-state store, then converge the whole
-      // ruleset. Idempotent — re-exposing the same forward is an upsert + re-render.
-      for (const port of ports) {
-        store.add(fwIp, {
+      // DECLARE this consumer's complete port set for the target, then converge
+      // the whole ruleset. Subtractive as well as additive (design D5b): a port
+      // it forwarded here before and leaves out now stops being rendered, which
+      // is what a per-port upsert could never do.
+      store.replace(
+        fwIp,
+        {
           internalIp: opts.internalIp,
-          port,
           protocol,
           ingressIp: opts.ingressIp,
           description: opts.description,
-        });
-      }
+        },
+        ports,
+      );
 
       // Internal-only ingress (ISS-0156): no external exposure; report the ingress IP.
       if (opts.ingressIp) {
@@ -723,13 +744,19 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
       return { externalIp, natIp: config.natIp };
     },
 
-    async unexposeService(opts: { internalIp: string; ports: number[] }): Promise<void> {
-      // Remove the public (NULL-ingress) TCP forwards, then re-converge — the
-      // dropped rules simply aren't in the rendered set (no delete-guessing).
-      for (const port of opts.ports) {
-        store.remove(fwIp, opts.internalIp, port, 'TCP');
-      }
-      convergeNow();
+    /**
+     * PROVIDER-SIDE (design D11). Not reachable from a consumer — the loader
+     * hands this object to a consumer as `FirewallCapability`, which has no
+     * such method, and to THIS module's own hooks as `firewall_registry`.
+     *
+     * Re-renders and applies the whole ruleset without the departing consumer's
+     * rows. It is a converge, not a targeted delete: after a failure we cannot
+     * claim "one rule was missed", so the framework marks this provider ERROR
+     * and says its state is unknown.
+     */
+    async withdrawConsumer(consumer: string): Promise<void> {
+      convergeNow(consumer);
+      log(`Converged without '${consumer}'`);
     },
 
     async listExposedServices(): Promise<ExposedService[]> {
@@ -743,7 +770,7 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
     },
   };
 
-  // No store injected → the three methods stay UNDEFINED. This is the whole
+  // No store injected → the trusted-source methods stay UNDEFINED. This is the whole
   // point of the optional shape: a consumer's `supportsTrustedSources` check
   // returns false and it fails loudly, rather than registering into a void.
   if (!trustedSourceStore) return base;
@@ -752,19 +779,18 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
     ...base,
 
     async registerTrustedSource(request: RegisterTrustedSourceRequest): Promise<void> {
-      // Register into the desired-state store, then converge — the rendered set
-      // grows `-s <subnet> -d <tier> ACCEPT` for every tier. Idempotent (the
-      // store upserts by subnet), and it survives an unrelated converge because
-      // the registry, not the applied ruleset, is the source of truth.
-      trustedSourceStore.add(fwIp, request);
+      // DECLARE this consumer's complete trusted set, then converge — the
+      // rendered set grows `-s <subnet> -d <tier> ACCEPT` for every tier and
+      // every declared subnet. A subnet the consumer trusted before and omits
+      // now loses its reach on this same call (D5b), which is what stopped a
+      // changed VPN client subnet from reaching every zone forever. Survives an
+      // unrelated converge because the registry, not the applied ruleset, is
+      // the source of truth.
+      trustedSourceStore.replace(fwIp, request);
       convergeNow();
-      log(`Trusted source ${request.subnet} registered (${request.description})`);
-    },
-
-    async withdrawTrustedSource(subnet: string): Promise<void> {
-      trustedSourceStore.remove(fwIp, subnet);
-      convergeNow();
-      log(`Trusted source ${subnet} withdrawn`);
+      log(
+        `Trusted sources ${request.subnets.join(', ') || '(none)'} declared (${request.description})`,
+      );
     },
 
     async listTrustedSources(): Promise<TrustedSource[]> {

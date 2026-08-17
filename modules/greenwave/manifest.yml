@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: greenwave
 name: GreenWave C4000XG ISP Router
-version: 1.0.2
+version: 1.1.0
 description: Manages ISP router port forwarding and network configuration via REST API. Provides isp_router capability for automated port forwarding and public IP discovery.
 
 provides:
@@ -67,6 +67,11 @@ hooks:
   health_check:
     script: ./scripts/health-check.ts
     timeout: 15000
+  # A module that exposed a service through this router is going away — drop its
+  # registry entries (openspec/changes/consumer-removal-cleanup).
+  on_consumer_removed:
+    script: ./scripts/on-consumer-removed.ts
+    timeout: 30000
 
 e2e:
   tests_dir: e2e

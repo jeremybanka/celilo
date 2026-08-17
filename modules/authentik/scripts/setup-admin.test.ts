@@ -49,7 +49,6 @@ function makeFirewall(
     async exposeService() {
       return result;
     },
-    async unexposeService() {},
     async listExposedServices() {
       return [];
     },
@@ -76,7 +75,6 @@ function makePublicWeb(
     async upload_static_assets() {
       return { success: true, filesUploaded: 0, contentHash: '' };
     },
-    async unregister_routes() {},
     async getServerIp() {
       return '10.0.0.1';
     },

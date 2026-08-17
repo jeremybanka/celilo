@@ -51,25 +51,40 @@ const ipAddrShowNoExternal = [
   '2: eth0  inet 192.168.0.254/24 scope global eth0',
 ].join('\n');
 
-/** In-memory PortForwardStore for tests. */
-function memStore(): PortForwardStore {
+/**
+ * In-memory PortForwardStore for tests, bound to one consumer — the shape the
+ * capability-loader injects (openspec/changes/consumer-removal-cleanup, D2/D5b).
+ */
+function memStore(
+  owner = 'caddy',
+): PortForwardStore & { seed: (fw: string, rows: PortForward[]) => void } {
   const rows = new Map<string, PortForward[]>();
-  const key = (f: { internalIp: string; port: number; protocol: string; ingressIp?: string }) =>
-    `${f.internalIp}|${f.port}|${f.protocol}|${f.ingressIp ?? ''}`;
   return {
     list: (fw) => rows.get(fw) ?? [],
-    add: (fw, f) => {
-      const arr = (rows.get(fw) ?? []).filter((x) => key(x) !== key(f));
-      arr.push(f);
-      rows.set(fw, arr);
-    },
-    remove: (fw, internalIp, port, protocol, ingressIp) => {
-      const k = key({ internalIp, port, protocol, ingressIp });
-      rows.set(
-        fw,
-        (rows.get(fw) ?? []).filter((x) => key(x) !== k),
+    replace: (fw, target, ports) => {
+      const kept = (rows.get(fw) ?? []).filter(
+        (x) =>
+          !(
+            x.registeredBy === owner &&
+            x.internalIp === target.internalIp &&
+            x.protocol === target.protocol &&
+            (x.ingressIp ?? '') === (target.ingressIp ?? '')
+          ),
       );
+      rows.set(fw, [
+        ...kept,
+        ...ports.map((port) => ({
+          internalIp: target.internalIp,
+          port,
+          protocol: target.protocol,
+          ingressIp: target.ingressIp,
+          description: target.description,
+          registeredBy: owner,
+        })),
+      ]);
     },
+    /** Place rows owned by anyone — for the multi-consumer withdrawal cases. */
+    seed: (fw, seeded) => rows.set(fw, [...(rows.get(fw) ?? []), ...seeded]),
   };
 }
 
@@ -180,6 +195,7 @@ describe('firewall converge — exposeService (direct external)', () => {
         protocol: 'TCP',
         ingressIp: undefined,
         description: 'test',
+        registeredBy: 'caddy',
       },
     ]);
 
@@ -250,47 +266,82 @@ describe('firewall converge — upstream delegation', () => {
   });
 });
 
-describe('firewall converge — unexposeService', () => {
-  test('removes the forward from the store and re-converges without it', async () => {
+describe('firewall converge — withdrawConsumer', () => {
+  // The removal path (D4/D11): the ruleset is re-rendered WITHOUT the departing
+  // consumer's rows, and nothing is deleted here — celilo drops the rows after
+  // the hook returns.
+  test('re-renders without the departing consumer and keeps everyone else', async () => {
     const store = memStore();
-    store.add('192.168.0.254', {
-      internalIp: '10.0.10.10',
-      port: 80,
-      protocol: 'TCP',
-      description: 'a',
-    });
-    store.add('192.168.0.254', {
-      internalIp: '10.0.10.10',
-      port: 443,
-      protocol: 'TCP',
-      description: 'b',
-    });
+    store.seed('192.168.0.254', [
+      {
+        internalIp: '10.0.10.10',
+        port: 80,
+        protocol: 'TCP',
+        description: 'a',
+        registeredBy: 'caddy',
+      },
+      {
+        internalIp: '10.0.20.42',
+        port: 2222,
+        protocol: 'TCP',
+        description: 'b',
+        registeredBy: 'forgejo',
+      },
+    ]);
     const { run, calls } = fwMock();
-    const fw = createFirewallWithDeps({
-      hooks: {},
-      run,
-      config: baseConfig,
-      store,
-    });
+    const fw = createFirewallWithDeps({ hooks: {}, run, config: baseConfig, store });
 
-    await fw.unexposeService({ internalIp: '10.0.10.10', ports: [80] });
+    await fw.withdrawConsumer('caddy');
 
-    expect(store.list('192.168.0.254').map((f) => f.port)).toEqual([443]);
     const ruleset = convergedRuleset(calls);
-    expect(ruleset).toContain('--dport 443'); // 443 survives
-    expect(ruleset).not.toContain('--dport 80'); // 80 gone from the rendered set
+    expect(ruleset).toContain('--dport 2222'); // forgejo's forward survives
+    expect(ruleset).not.toContain('--dport 80'); // caddy's is gone from the render
+    // The registry is untouched: deleting first and reconciling after would leave
+    // the registry saying a forward is gone while the box still has it.
+    expect(store.list('192.168.0.254')).toHaveLength(2);
+  });
+
+  // The refcount case (D3/D5a). Withdrawing one owner of a shared forward must
+  // not take the rule away from the owner that is still there.
+  test('a forward another consumer also owns is still rendered', async () => {
+    const store = memStore();
+    store.seed('192.168.0.254', [
+      {
+        internalIp: '10.0.10.10',
+        port: 80,
+        protocol: 'TCP',
+        description: 'a',
+        registeredBy: 'caddy',
+      },
+      {
+        internalIp: '10.0.10.10',
+        port: 80,
+        protocol: 'TCP',
+        description: 'a',
+        registeredBy: 'other',
+      },
+    ]);
+    const { run, calls } = fwMock();
+    const fw = createFirewallWithDeps({ hooks: {}, run, config: baseConfig, store });
+
+    await fw.withdrawConsumer('caddy');
+
+    expect(convergedRuleset(calls)).toContain('--dport 80');
   });
 });
 
 describe('firewall converge — listExposedServices + dry run', () => {
   test('listExposedServices reads from the store (not the box)', async () => {
     const store = memStore();
-    store.add('192.168.0.254', {
-      internalIp: '10.0.20.5',
-      port: 443,
-      protocol: 'TCP',
-      description: 'caddy',
-    });
+    store.seed('192.168.0.254', [
+      {
+        internalIp: '10.0.20.5',
+        port: 443,
+        protocol: 'TCP',
+        description: 'caddy',
+        registeredBy: 'caddy',
+      },
+    ]);
     const { run } = fwMock();
     const fw = createFirewallWithDeps({
       hooks: {},
@@ -313,7 +364,15 @@ describe('firewall converge — listExposedServices + dry run', () => {
     converge(
       run,
       { ...baseConfig, dryRun: true },
-      [{ internalIp: '10.0.10.10', port: 80, protocol: 'TCP', description: 'x' }],
+      [
+        {
+          internalIp: '10.0.10.10',
+          port: 80,
+          protocol: 'TCP',
+          description: 'x',
+          registeredBy: 'caddy',
+        },
+      ],
       (m) => logs.push(m),
     );
     expect(calls.some((c) => c.cmd.includes('iptables-restore'))).toBe(false);
@@ -333,7 +392,13 @@ describe('firewall converge — safety interlock', () => {
     controlPlaneSubnet: '10.0.120.0/24',
   };
   const forwards: PortForward[] = [
-    { internalIp: '10.0.20.5', port: 443, protocol: 'TCP', description: 'caddy' },
+    {
+      internalIp: '10.0.20.5',
+      port: 443,
+      protocol: 'TCP',
+      description: 'caddy',
+      registeredBy: 'caddy',
+    },
   ];
 
   /** Converge against a box holding `box`, collecting the log. */

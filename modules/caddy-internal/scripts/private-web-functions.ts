@@ -280,19 +280,49 @@ export function createPrivateWeb(deps: PrivateWebDeps) {
       return { success: true, path: request.path };
     },
 
-    async unregisterRoutes(): Promise<void> {
+    /**
+     * PROVIDER-SIDE (openspec/changes/consumer-removal-cleanup, D11). Not on
+     * `PrivateWebCapability`, so no consumer can reach it: withdrawal is this
+     * module's job, driven by its own `on_consumer_removed` hook. The scoping
+     * that used to make `unregisterRoutes()` safe for a consumer to call is what
+     * makes this correct for the provider — the departing consumer's id is bound
+     * at factory time, so this can only ever drop that module's routes.
+     *
+     * Re-renders the Caddyfile from what is LEFT rather than deleting a block,
+     * so a hostname another consumer still serves survives because someone still
+     * claims it.
+     */
+    async withdrawConsumer(): Promise<void> {
       const moduleId = requireConsumer();
-      const next = removeRoutesOf(routes, moduleId);
-      if (next.length === routes.length) {
-        // Not an error: `module remove` calls this on a consumer that may never
-        // have registered anything, and a redeploy re-runs teardown.
+      const departing = routes.filter((r) => r.module_id === moduleId);
+      if (departing.length === 0) {
+        // Not an error: a consumer may never have registered anything, and a
+        // removal is dispatched to every provider of a capability it declared.
         logger.info(`caddy-internal: ${moduleId} had no routes to withdraw`);
         return;
       }
-      logger.info(
-        `caddy-internal: withdrawing ${routes.length - next.length} route(s) of ${moduleId}`,
-      );
-      commit(next);
+      logger.info(`caddy-internal: withdrawing ${departing.length} route(s) of ${moduleId}`);
+      commit(removeRoutesOf(routes, moduleId));
+
+      // escape-hatch: reclaiming a departed consumer's static web root. No
+      // capability owns asset-root teardown. Best-effort — once the route is
+      // gone the directory serves nothing, so it must not fail the withdrawal.
+      for (const route of departing.filter((r) => r.type === 'static')) {
+        const dir = webRoot(route.slug);
+        const result = runAppCommand(
+          { ipv4_address: ingressIp },
+          `rm -rf ${shellEscape(dir)}`,
+          run,
+          { timeoutMs: SSH_TIMEOUT_MS },
+        );
+        if (result.ok) {
+          logger.info(`caddy-internal: reclaimed ${dir}`);
+        } else {
+          logger.warn(
+            `caddy-internal: could not remove ${dir} (continuing): ${result.stderr || result.stdout}`,
+          );
+        }
+      }
     },
 
     async getCaCertificate(): Promise<string> {

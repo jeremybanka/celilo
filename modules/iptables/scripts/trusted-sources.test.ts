@@ -12,6 +12,7 @@ import { describe, expect, test } from 'bun:test';
 import { createMockRunner } from '@celilo/capabilities';
 import type {
   FirewallCapability,
+  PortForward,
   RegisterTrustedSourceRequest,
   TrustedSource,
   TrustedSourceStore,
@@ -47,16 +48,14 @@ function memTrustedStore(registeredBy = 'wireguard'): TrustedSourceStore {
   const rows = new Map<string, TrustedSource[]>();
   return {
     list: (fw) => rows.get(fw) ?? [],
-    add: (fw, s: RegisterTrustedSourceRequest) => {
-      const kept = (rows.get(fw) ?? []).filter((x) => x.subnet !== s.subnet);
-      kept.push({ subnet: s.subnet, description: s.description, registeredBy });
-      rows.set(fw, kept);
-    },
-    remove: (fw, subnet) => {
-      rows.set(
-        fw,
-        (rows.get(fw) ?? []).filter((x) => x.subnet !== subnet),
-      );
+    replace: (fw, s: RegisterTrustedSourceRequest) => {
+      // Replaces this consumer's OWN rows and nobody else's — the declarative
+      // shape (openspec/changes/consumer-removal-cleanup, D5b).
+      const kept = (rows.get(fw) ?? []).filter((x) => x.registeredBy !== registeredBy);
+      rows.set(fw, [
+        ...kept,
+        ...s.subnets.map((subnet) => ({ subnet, description: s.description, registeredBy })),
+      ]);
     },
   };
 }
@@ -117,12 +116,12 @@ describe('trusted-source registration renders zone reach', () => {
       hooks: {},
       run,
       config: baseConfig,
-      store: { list: () => [], add: () => {}, remove: () => {} },
+      store: { list: () => [], replace: () => {} },
       trustedSourceStore: memTrustedStore(),
     });
 
     if (!supportsTrustedSources(fw)) throw new Error('iptables must support trusted sources');
-    await fw.registerTrustedSource({ subnet: VPN_SUBNET, description: 'admin VPN clients' });
+    await fw.registerTrustedSource({ subnets: [VPN_SUBNET], description: 'admin VPN clients' });
 
     const rules = reachRules(lastRuleset(calls), VPN_SUBNET);
     expect(rules).toEqual([
@@ -138,28 +137,31 @@ describe('trusted-source registration renders zone reach', () => {
     // The exact regression fw-keeper.sh existed to paper over: another module's
     // deploy triggers a converge, and the VPN's rules must come back with it.
     const { run, calls } = fwMock();
-    const forwards: Array<{
-      internalIp: string;
-      port: number;
-      protocol: 'TCP' | 'UDP';
-      description: string;
-    }> = [];
+    const forwards: PortForward[] = [];
     const fw = createFirewallWithDeps({
       hooks: {},
       run,
       config: baseConfig,
       store: {
         list: () => forwards,
-        add: (_fw, f) => {
-          forwards.push(f);
+        replace: (_fw, target, ports) => {
+          for (const port of ports) {
+            forwards.push({
+              internalIp: target.internalIp,
+              port,
+              protocol: target.protocol,
+              ingressIp: target.ingressIp,
+              description: target.description,
+              registeredBy: 'caddy',
+            });
+          }
         },
-        remove: () => {},
       },
       trustedSourceStore: memTrustedStore(),
     });
 
     if (!supportsTrustedSources(fw)) throw new Error('iptables must support trusted sources');
-    await fw.registerTrustedSource({ subnet: VPN_SUBNET, description: 'admin VPN clients' });
+    await fw.registerTrustedSource({ subnets: [VPN_SUBNET], description: 'admin VPN clients' });
     await fw.exposeService({ internalIp: '10.0.10.10', ports: [443], description: 'caddy' });
 
     expect(reachRules(lastRuleset(calls), VPN_SUBNET)).toHaveLength(3);
@@ -171,13 +173,13 @@ describe('trusted-source registration renders zone reach', () => {
       hooks: {},
       run,
       config: baseConfig,
-      store: { list: () => [], add: () => {}, remove: () => {} },
+      store: { list: () => [], replace: () => {} },
       trustedSourceStore: memTrustedStore(),
     });
 
     if (!supportsTrustedSources(fw)) throw new Error('iptables must support trusted sources');
-    await fw.registerTrustedSource({ subnet: VPN_SUBNET, description: 'admin VPN clients' });
-    await fw.registerTrustedSource({ subnet: VPN_SUBNET, description: 'admin VPN clients' });
+    await fw.registerTrustedSource({ subnets: [VPN_SUBNET], description: 'admin VPN clients' });
+    await fw.registerTrustedSource({ subnets: [VPN_SUBNET], description: 'admin VPN clients' });
 
     expect(reachRules(lastRuleset(calls), VPN_SUBNET)).toHaveLength(3);
     expect(await fw.listTrustedSources()).toEqual([
@@ -185,19 +187,19 @@ describe('trusted-source registration renders zone reach', () => {
     ]);
   });
 
-  test('withdrawal removes the reach from the rendered set', async () => {
+  test('a subnet dropped from the declaration loses its reach', async () => {
     const { run, calls } = fwMock();
     const fw = createFirewallWithDeps({
       hooks: {},
       run,
       config: baseConfig,
-      store: { list: () => [], add: () => {}, remove: () => {} },
+      store: { list: () => [], replace: () => {} },
       trustedSourceStore: memTrustedStore(),
     });
 
     if (!supportsTrustedSources(fw)) throw new Error('iptables must support trusted sources');
-    await fw.registerTrustedSource({ subnet: VPN_SUBNET, description: 'admin VPN clients' });
-    await fw.withdrawTrustedSource(VPN_SUBNET);
+    await fw.registerTrustedSource({ subnets: [VPN_SUBNET], description: 'admin VPN clients' });
+    await fw.registerTrustedSource({ subnets: [], description: 'admin VPN clients' });
 
     expect(reachRules(lastRuleset(calls), VPN_SUBNET)).toEqual([]);
     // Withdrawing the VPN must not take the control plane with it.
@@ -216,13 +218,13 @@ describe('trusted-source registration renders zone reach', () => {
       hooks: {},
       run,
       config: { ...baseConfig, trustedSubnets: ['192.168.0.0/24', VPN_SUBNET] },
-      store: { list: () => [], add: () => {}, remove: () => {} },
+      store: { list: () => [], replace: () => {} },
       trustedSourceStore: memTrustedStore(),
     });
 
     if (!supportsTrustedSources(fw)) throw new Error('iptables must support trusted sources');
-    await fw.registerTrustedSource({ subnet: VPN_SUBNET, description: 'admin VPN clients' });
-    await fw.withdrawTrustedSource(VPN_SUBNET);
+    await fw.registerTrustedSource({ subnets: [VPN_SUBNET], description: 'admin VPN clients' });
+    await fw.registerTrustedSource({ subnets: [], description: 'admin VPN clients' });
 
     expect(reachRules(lastRuleset(calls), VPN_SUBNET)).toHaveLength(3);
   });
@@ -233,12 +235,15 @@ describe('trusted-source registration renders zone reach', () => {
       hooks: {},
       run,
       config: baseConfig,
-      store: { list: () => [], add: () => {}, remove: () => {} },
+      store: { list: () => [], replace: () => {} },
       trustedSourceStore: memTrustedStore(),
     });
 
     if (!supportsTrustedSources(fw)) throw new Error('iptables must support trusted sources');
-    await fw.registerTrustedSource({ subnet: '192.168.0.0/24', description: 'overlaps derived' });
+    await fw.registerTrustedSource({
+      subnets: ['192.168.0.0/24'],
+      description: 'overlaps derived',
+    });
 
     expect(reachRules(lastRuleset(calls), '192.168.0.0/24')).toHaveLength(3);
   });
@@ -251,12 +256,11 @@ describe('absence of trusted-source support is detectable and loud', () => {
       hooks: {},
       run,
       config: baseConfig,
-      store: { list: () => [], add: () => {}, remove: () => {} },
+      store: { list: () => [], replace: () => {} },
     }) as FirewallCapability;
 
     expect(supportsTrustedSources(fw)).toBe(false);
     expect(fw.registerTrustedSource).toBeUndefined();
-    expect(fw.withdrawTrustedSource).toBeUndefined();
     expect(fw.listTrustedSources).toBeUndefined();
   });
 
@@ -266,30 +270,28 @@ describe('absence of trusted-source support is detectable and loud', () => {
     const unsupporting = {
       providerModuleId: 'greenwave',
       exposeService: async () => ({ externalIp: '', natIp: '' }),
-      unexposeService: async () => {},
       listExposedServices: async () => [],
     } as FirewallCapability;
 
     expect(() =>
-      requireTrustedSources(unsupporting, { subnet: VPN_SUBNET, consumer: 'wireguard' }),
+      requireTrustedSources(unsupporting, { subnets: [VPN_SUBNET], consumer: 'wireguard' }),
     ).toThrow(/greenwave/);
     expect(() =>
-      requireTrustedSources(unsupporting, { subnet: VPN_SUBNET, consumer: 'wireguard' }),
+      requireTrustedSources(unsupporting, { subnets: [VPN_SUBNET], consumer: 'wireguard' }),
     ).toThrow(new RegExp(VPN_SUBNET.replace(/[.\/]/g, '\\$&')));
   });
 
-  test('a provider implementing only part of the trio does not count as supporting', () => {
+  test('a provider implementing only part of the pair does not count as supporting', () => {
     const partial = {
       providerModuleId: 'half-baked',
       exposeService: async () => ({ externalIp: '', natIp: '' }),
-      unexposeService: async () => {},
       listExposedServices: async () => [],
       registerTrustedSource: async () => {},
     } as FirewallCapability;
 
     expect(supportsTrustedSources(partial)).toBe(false);
     expect(() =>
-      requireTrustedSources(partial, { subnet: VPN_SUBNET, consumer: 'wireguard' }),
+      requireTrustedSources(partial, { subnets: [VPN_SUBNET], consumer: 'wireguard' }),
     ).toThrow(/half-baked/);
   });
 });

@@ -69,7 +69,7 @@ const BOX_CONF_WITH_PEER = [
 ].join('\n');
 
 function capableFirewall() {
-  const registered: Array<{ subnet: string; description: string }> = [];
+  const registered: Array<{ subnets: string[]; description: string }> = [];
   const exposed: Array<{ internalIp: string; ports: unknown[]; protocol?: string }> = [];
   const firewall = {
     providerModuleId: 'iptables',
@@ -77,12 +77,10 @@ function capableFirewall() {
       exposed.push(req);
       return { externalIp: '203.0.113.5', natIp: '192.168.0.253' };
     },
-    unexposeService: async () => {},
     listExposedServices: async () => [],
-    registerTrustedSource: async (req: { subnet: string; description: string }) => {
+    registerTrustedSource: async (req: { subnets: string[]; description: string }) => {
       registered.push(req);
     },
-    withdrawTrustedSource: async () => {},
     listTrustedSources: async () => [],
   } as unknown as FirewallCapability;
   return { firewall, registered, exposed };
@@ -93,7 +91,6 @@ function unsupportingFirewall() {
   return {
     providerModuleId: 'greenwave',
     exposeService: async () => ({ externalIp: '203.0.113.5', natIp: '203.0.113.5' }),
-    unexposeService: async () => {},
     listExposedServices: async () => [],
   } as unknown as FirewallCapability;
 }
@@ -112,7 +109,7 @@ describe('wireguard on_install', () => {
 
     expect(result.success).toBe(true);
     expect(registered).toEqual([
-      { subnet: '10.255.255.0/24', description: 'WireGuard admin VPN clients (wg0)' },
+      { subnets: ['10.255.255.0/24'], description: 'WireGuard admin VPN clients (wg0)' },
     ]);
     expect(exposed[0].internalIp).toBe('192.168.0.254');
     expect(exposed[0].ports).toEqual([51820]);

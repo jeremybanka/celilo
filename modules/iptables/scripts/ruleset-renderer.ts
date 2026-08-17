@@ -303,7 +303,16 @@ export function renderRuleset(forwards: PortForward[], state: FirewallRenderStat
     forwardLines.push(`-A FORWARD -s ${tiers[i].subnet} -d ${tiers[i + 1].subnet} -j ACCEPT`);
   }
 
+  // Deduped on the RULE tuple, not the row. Ownership is a set (design D5a), so
+  // two consumers wanting the same forward are two rows with different
+  // `registeredBy` — and they describe one DNAT rule, not two. Without this the
+  // rendered ruleset would carry a duplicate the moment a second module claimed
+  // an existing forward.
+  const renderedForwards = new Set<string>();
   for (const fw of forwards) {
+    const ruleKey = `${fw.protocol}|${fw.port}|${fw.internalIp}|${fw.ingressIp ?? ''}`;
+    if (renderedForwards.has(ruleKey)) continue;
+    renderedForwards.add(ruleKey);
     natLines.push(...dnatLinesFor(fw, state));
     // Per-service allow: external → the exposed backend (post-DNAT dest).
     forwardLines.push(
@@ -323,7 +332,7 @@ export function renderRuleset(forwards: PortForward[], state: FirewallRenderStat
 
   return [
     '# Managed by celilo — rendered from the port-forward registry. DO NOT EDIT BY HAND:',
-    '# the next converge (exposeService/unexposeService) overwrites this file.',
+    '# the next converge (exposeService / on_consumer_removed) overwrites this file.',
     '*nat',
     ':PREROUTING ACCEPT [0:0]',
     ':INPUT ACCEPT [0:0]',

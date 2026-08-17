@@ -18,6 +18,15 @@ export interface PortForwardRecord {
   protocol: string;
   description: string;
   registeredAt: string;
+  /**
+   * The CONSUMER whose deploy asked for this forward
+   * (openspec/changes/consumer-removal-cleanup, D2). Stamped from the
+   * capability-loader's `consumerModuleId`, never supplied by a caller.
+   *
+   * Absent on entries written before the field existed — unattributed, so no
+   * consumer removal drops them.
+   */
+  registeredBy?: string;
 }
 
 interface RegistryFile {
@@ -76,12 +85,22 @@ export function registerPortForward(record: Omit<PortForwardRecord, 'registeredA
   writeRegistry(registry);
 }
 
-export function unregisterPortForward(externalPort: number, protocol: string): void {
+/**
+ * Drop every entry a departing consumer asked for, and report what went.
+ *
+ * The physical forward on the router is NOT removed — this router is driven
+ * through a vendor web UI that exposes no delete, the same limit
+ * `unexposeService` always had. What this fixes is the registry going stale: the
+ * health check compares expected against actual, so an entry for a module that
+ * no longer exists reports as a missing forward forever.
+ */
+export function unregisterForwardsForConsumer(consumer: string): PortForwardRecord[] {
   const registry = readRegistry();
-  registry.forwards = registry.forwards.filter(
-    (r) => !(r.externalPort === externalPort && r.protocol === protocol),
-  );
+  const dropped = registry.forwards.filter((r) => r.registeredBy === consumer);
+  if (dropped.length === 0) return [];
+  registry.forwards = registry.forwards.filter((r) => r.registeredBy !== consumer);
   writeRegistry(registry);
+  return dropped;
 }
 
 export function getRegisteredForwards(): PortForwardRecord[] {

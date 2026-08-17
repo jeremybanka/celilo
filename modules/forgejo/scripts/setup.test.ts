@@ -23,7 +23,6 @@ import type {
   RegisterHostRequest,
   RegisterReverseProxyRequest,
   Runner,
-  UnexposeServiceRequest,
 } from '@celilo/capabilities';
 import type { ForgejoConfig } from '../celilo/types';
 import { CURRENT_TOKEN_GRANT, forgejoSetup } from './setup';
@@ -34,6 +33,7 @@ const baseConfig: ForgejoConfig = {
   admin_email: 'admin@example.com',
   admin_username: 'forgejo-admin',
   ssh_external_port: 2222,
+  runner_registrations: [],
   idp_auth_url: 'https://auth.lab.example.com',
 };
 
@@ -70,7 +70,6 @@ function makePublicWeb(): PublicWebCapability & {
     async upload_static_assets() {
       return { success: true, filesUploaded: 0, contentHash: '' };
     },
-    async unregister_routes() {},
     async getServerIp() {
       return '10.0.0.1';
     },
@@ -86,26 +85,19 @@ function makeFirewall(
   },
 ): FirewallCapability & {
   exposeCalls: ExposeServiceRequest[];
-  unexposeCalls: UnexposeServiceRequest[];
 } {
   const exposeCalls: ExposeServiceRequest[] = [];
-  const unexposeCalls: UnexposeServiceRequest[] = [];
   return {
     exposeCalls,
-    unexposeCalls,
     async exposeService(req: ExposeServiceRequest) {
       exposeCalls.push(req);
       return result;
-    },
-    async unexposeService(req: UnexposeServiceRequest) {
-      unexposeCalls.push(req);
     },
     async listExposedServices() {
       return [];
     },
   } as unknown as FirewallCapability & {
     exposeCalls: ExposeServiceRequest[];
-    unexposeCalls: UnexposeServiceRequest[];
   };
 }
 
