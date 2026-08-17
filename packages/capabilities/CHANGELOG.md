@@ -1,5 +1,16 @@
 # @celilo/capabilities
 
+## 1.5.0
+
+### Minor Changes
+
+- 682b18e: A capability factory is now told which module is calling it.
+
+  `CapabilityFactoryContext` gains `consumerModuleId`, and the loader passes it.
+  `createPublicWeb` has always received this; a `defineCapabilityFunction` factory
+  did not, so a module-provided capability was structurally unable to scope state
+  to its caller or offer an `unregisterRoutes()`-style method at all.
+
 ## 1.4.0
 
 ### Minor Changes

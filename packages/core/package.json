@@ -1,7 +1,7 @@
 {
   "name": "@celilo/core",
-  "version": "0.8.0",
-  "description": "Lightweight shared core for Celilo CLI tools \u2014 command registry, NDJSON API protocol, and remote SSH client. No Ink/React/drizzle/aws-sdk transitive deps, so an MCP server can reach the transport without installing the full CLI.",
+  "version": "0.8.1",
+  "description": "Lightweight shared core for Celilo CLI tools — command registry, NDJSON API protocol, and remote SSH client. No Ink/React/drizzle/aws-sdk transitive deps, so an MCP server can reach the transport without installing the full CLI.",
   "type": "module",
   "main": "./src/index.ts",
   "exports": {
