@@ -4,7 +4,14 @@
  * Topology: default — greenwave owns the WAN, fw-main is downstream with only
  * RFC1918 legs and delegates exposure upstream. The production shape.
  *   fw-main  10.226.1.254   iptables NAT + external routing
- *   caddy    10.226.10.10      DMZ, serves the static site
+ *   caddy    dmz, PROVISIONED — celilo creates the host, see below
+ *
+ * **Caddy's host is not declared here.** This suite runs on the
+ * CONTAINER-SERVICE path (celilo#815): no machine is added for `dmz`, so
+ * placement selects the Proxmox simulator, IPAM allocates the address, and
+ * Terraform provisions the box the site is served from. Nothing below refers to
+ * caddy's address — it is allocated at deploy time and is not the test's
+ * business.
  *
  * Dependency order: namecheap → iptables → caddy → celilo-website
  *
@@ -17,12 +24,24 @@
 
 import { afterAll, describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
-import { assertFrontedServicePositives, network, progress } from '@celilo/e2e';
+import {
+  PROXMOX_SIM_IP,
+  ZONE_GATEWAYS,
+  ZONE_SUBNETS,
+  assertFrontedServicePositives,
+  network,
+  progress,
+} from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
 const MODULE_DIR = join(import.meta.dir, '..');
 const DOMAIN = 'iamtheinternet.org';
 const PEBBLE_CERT = '/usr/local/share/ca-certificates/pebble-acme-root.crt';
+/** The zone caddy is placed in, and therefore the one the service provisions to. */
+const ZONE = 'dmz';
+/** Credentials are flag/env only by design; the fake reports whoever the token claims to be. */
+const TOKEN_ID = 'celilo@pve!e2e';
+const TOKEN_SECRET = '00000000-0000-0000-0000-000000000000';
 
 describe('celilo-website deploy', () => {
   let net: NetworkHandle;
@@ -42,12 +61,19 @@ describe('celilo-website deploy', () => {
     try {
       net = await network()
         .topology('default')
-        .dmz({ caddy: '10.226.10.10' })
+        .managementZone('secure-mgmt')
+        .withProxmoxSim()
         .observe('publicInternet')
         .start();
 
       progress('publishing celilo-website to e2e registry', 'module published');
       await net.publishModule(MODULE_DIR);
+
+      // BEFORE the firewall, necessarily: its trusted sources are derived from
+      // where celilo-mgmt is deployed, and celilo-mgr lives on `secure-mgmt`
+      // here because that is where the simulator is.
+      progress('registering the control plane', 'control plane registered');
+      await net.registerControlPlane();
 
       // Honest model: the firewall provides the dmz zone before any dmz
       // service is placed.
@@ -59,8 +85,39 @@ describe('celilo-website deploy', () => {
       // to greenwave — the box that actually knows the fleet's address.
       await net.deployGreenwave();
 
-      progress('adding machines', 'machines added');
-      await net.celilo('machine add 10.226.10.10 --ssh-user root');
+      // No `machine add` for dmz. Placement prefers a container service over the
+      // pool, so the ABSENCE of a machine is what selects the container path —
+      // adding one back would silently return this suite to the old path.
+      progress('staging interview answers', 'responder attached');
+      await net.respondWith({
+        interview: {
+          'service-add:proxmox.name': 'Proxmox E2E',
+          'service-add:proxmox.zones': [ZONE],
+          'service-add:proxmox.ip_address': PROXMOX_SIM_IP,
+          'service-add:proxmox.port': '8006',
+          'service-add:proxmox.default_target_node': 'pve1',
+          'service-add:proxmox.storage': 'local-lvm',
+          'service-add:proxmox.lxc_template': 'ubuntu-22.04-standard_22.04-1_amd64.tar.zst',
+          'service-add:proxmox.vm_template_build': false,
+          'service-add:proxmox.vm_template_manual': '',
+        },
+      });
+
+      progress('adding the proxmox container service', 'service added');
+      await net.celilo(
+        `service add proxmox --api-token-id '${TOKEN_ID}' --api-token-secret '${TOKEN_SECRET}'`,
+        120_000,
+      );
+
+      progress('configuring the zone network', 'zone configured');
+      const subnet = ZONE_SUBNETS[ZONE];
+      await net.celilo('system config set network.bridge vmbr0', 60_000);
+      await net.celilo(`system config set network.${ZONE}.subnet "${subnet}"`, 60_000);
+      await net.celilo(
+        `system config set network.${ZONE}.gateway "${ZONE_GATEWAYS[ZONE]}"`,
+        60_000,
+      );
+      await net.celilo(`system config set network.${ZONE}.vlan ${subnet.split('.')[2]}`, 60_000);
 
       progress('importing modules', 'modules imported');
       await net.celilo('module import namecheap');
@@ -114,7 +171,12 @@ describe('celilo-website deploy', () => {
     progress('verifying ACME certificate', 'certificate issued');
     await net.waitFor(
       async () => {
-        const result = await net.exec('caddy', 'find /var/lib/caddy -name "*.crt" 2>/dev/null');
+        // `exec('caddy', ...)` would name a compose service that does not exist
+        // here: celilo provisioned this host, so it is not in the project.
+        const result = await net.execOnModuleHost(
+          'caddy',
+          'find /var/lib/caddy -name "*.crt" 2>/dev/null',
+        );
         return result.stdout.trim().length > 0;
       },
       60_000,
