@@ -354,11 +354,27 @@ certificate is the hard part:
 | ACME DNS-01 for a public name with no public A record | yes | `namecheap` is DDNS-only and cannot write TXT; needs a registrar extension or another registrar |
 | public A record + public cert, no port-forward | no | HTTP-01 cannot validate without inbound :80 |
 
-**`private_web` is provided by a second caddy deployment that never calls
-`exposeService`, using `tls internal`.** The CA-distribution objection has a neat
-answer here specifically: the people who must trust the internal CA are exactly the
-people who just downloaded a tunnel config from this app, so **the CA certificate
-ships in the same bundle**.
+**`private_web` is provided by a SEPARATE MODULE — `caddy-internal` — that never
+calls `exposeService`, using `tls internal`.** The CA-distribution objection has a
+neat answer here specifically: the people who must trust the internal CA are exactly
+the people who just downloaded a tunnel config from this app, so **the CA
+certificate ships in the same bundle**.
+
+> **Corrected during implementation.** This decision originally read "a second
+> caddy deployment", which celilo cannot do: `modules.id` is the PRIMARY KEY of the
+> `modules` table (`apps/celilo/src/db/schema.ts:67`), one row per module id, and
+> there is no instance concept. A second deployment of `caddy` is not expressible.
+>
+> A separate module per role is what the tree already does everywhere —
+> `technitium` vs `knot-unbound-internal`, `iptables` vs `greenwave` vs `axon` —
+> and a capability may already have several provider modules (`public_web` is
+> provided by both `caddy` and `authentik`). So the intent survives; only the
+> mechanism was wrong, and it was wrong in a way that would have been discovered
+> only when someone tried to build it.
+>
+> Cost is smaller than it first looks: `caddy` measures ~2819 files / 20MB with
+> `node_modules`, but is **31 tracked files** — 11 scripts, 5 ansible, 3 terraform,
+> a manifest and a README.
 
 ### D11: Enrolment from the `internal` zone only
 
@@ -409,3 +425,46 @@ revocation latency (D12). One correction is worth recording because it changed t
 design: the first draft argued that state in the app would let a restored backup
 revoke devices. It would not — D6's second guard already prevents it — and that bad
 argument was the main reason the draft reached for a celilo-side table.
+
+## Ratified during implementation
+
+Three amendments the implementation raised and the operator ratified. Recorded
+here because an approved design is a contract: a decision that lives only in a PR
+description is one the next reader will contradict.
+
+### The ownership signal is `registered_peers` existing, NOT absent-vs-empty on `peers`
+
+D3 and celilo#765 both framed the adoption signal as "`peers` absent" versus
+"`peers` declared empty". **That signal is forgeable on the installed base.**
+celilo's own default-seeding already wrote `peers = []` onto the live fleet, so an
+empty list there is a stored default rather than a decision — and obeying it as
+"the operator wants zero peers" takes the admin tunnel down on the next deploy.
+
+Ownership therefore keys on `registered_peers` EXISTING, which nothing can seed by
+accident, and an empty `peers` on an unclaimed tunnel is REFUSED rather than
+guessed at. Absent and empty remain distinct and remain gated; the distinction
+simply moved to a key that cannot be forged.
+
+This is a defence of the original intent rather than a departure from it, but it is
+not the shape the brief specified, which is why it needed ratifying rather than
+assuming.
+
+### Adopted peers land in `registered_peers`, so it is not purely an app projection
+
+D2 frames `registered_peers` as a projection of the manager app's list. After
+import-on-adopt, one class of entry in it came from the BOX instead — peers
+adopted off a running tunnel celilo did not previously own.
+
+Accepted rather than given a third `adopted_peers` key: celilo#765's own text
+specifies a union of declared and registered peers, a third key means a third thing
+for the render and the manager to union, and an adopted peer can then be revoked
+through the manager UI with no new machinery. Under D6 guard 2 the mixed origin is
+harmless, since absence never revokes.
+
+### Open, with no surface yet
+
+After adoption and before the manager is deployed, revoking every peer means
+editing `registered_peers` by hand — a key the manifest tells operators not to
+touch. The window closes when the manager owns that key. No surface was invented
+for it, because inventing one is a design decision and not an implementation
+detail.
