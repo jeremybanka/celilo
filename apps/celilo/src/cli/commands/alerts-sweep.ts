@@ -94,9 +94,20 @@ export async function handleAlertsSweep(): Promise<CommandResult> {
 
   // The reason escalation declined is the single most useful fact when someone
   // asks "why was I not paged", so name it rather than aggregating it away.
-  const skipped = Object.entries(report.skipped).sort(([, a], [, b]) => b - a);
-  if (skipped.length > 0) {
-    lines.push(`  not delivered: ${skipped.map(([r, n]) => `${r}×${n}`).join(', ')}`);
+  if (report.skipped.length > 0) {
+    // Aggregate first — the shape of a sweep at a glance — then name each alert.
+    // A bare `within_grace×2` does not answer "why was I not paged" for the
+    // alert someone is actually looking at, and that question is the whole
+    // reason the reason is reported at all (#450).
+    const byReason = new Map<string, number>();
+    for (const { reason } of report.skipped) {
+      byReason.set(reason, (byReason.get(reason) ?? 0) + 1);
+    }
+    const counts = [...byReason].sort(([, a], [, b]) => b - a);
+    lines.push(`  not delivered: ${counts.map(([r, n]) => `${r}×${n}`).join(', ')}`);
+    for (const { alertKey, reason } of report.skipped) {
+      lines.push(`    ${alertKey}  (${reason})`);
+    }
   }
   // The error itself, not just a count: the transport is loaded lazily inside
   // the send, so a capability that will not load produces no other record
