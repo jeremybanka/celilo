@@ -13,6 +13,16 @@
 import { handleRequest } from './api';
 import { poolBounds } from './pool';
 import { DeviceStore } from './store';
+// EMBEDDED, not read from disk. This ships as a single-file
+// `bun build --compile` binary, and inside one `import.meta.url` resolves into
+// the BUNDLED filesystem (`/$bunfs/root/`) rather than the directory the binary
+// sits in. Reading the page at runtime therefore crash-looped on
+// `ENOENT: /$bunfs/root/ui.html` even though Ansible had placed ui.html
+// correctly beside the binary — the process could not see its own asset, and
+// the only symptom upstream was a health check reporting the app unreachable.
+// A text import resolves at BUILD time, so the page travels inside the binary
+// and a dev run (`bun run src/index.ts`) still works unchanged.
+import ui from './ui.html' with { type: 'text' };
 
 export interface ServerConfig {
   port: number;
@@ -134,7 +144,6 @@ export function startServer(config: ServerConfig, ui: string): ReturnType<typeof
 
 if (import.meta.main) {
   const config = configFromEnvironment();
-  const ui = await Bun.file(new URL('./ui.html', import.meta.url)).text();
   startServer(config, ui);
   console.log(`wireguard-manager listening on :${config.port}`);
 }

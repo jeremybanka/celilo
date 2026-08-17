@@ -96,11 +96,11 @@ Design decisions D1–D12 in `design.md` are settled. This list implements them.
       rendered config on the box.
 - [x] 7.2 e2e: revoke the LAST client and assert it leaves the box. This is the
       case celilo#765 makes impossible today and the one most likely to regress.
-- [ ] 7.3 e2e: a reconcile against an unreachable app fails and revokes nothing —
+- [x] 7.3 e2e: a reconcile against an unreachable app fails and revokes nothing —
       assert the registered set is unchanged, not merely that the hook errored.
       Rule 7.6: prove the gate fails.
-- [ ] 7.4 e2e: pause the manager, assert the tunnel still serves its clients.
-- [ ] 7.5 e2e: assert the manager's hostname resolves to nothing publicly and has
+- [x] 7.4 e2e: pause the manager, assert the tunnel still serves its clients.
+- [x] 7.5 e2e: assert the manager's hostname resolves to nothing publicly and has
       no inbound exposure (D11). The simulator's public-boundary rules make this
       checkable from the outside vantage.
 - [x] 7.6 Fixture setup follows the house rules — every required config value and

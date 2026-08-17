@@ -67,7 +67,7 @@ export async function reconcileClients(deps: ReconcileDeps): Promise<ReconcileOu
   // reconfigured, and routing it through the proxy would make every enrolment
   // depend on the proxy's health as well as the app's.
   const client = createClient({
-    baseUrl: `http://${system.ipv4_address}:${config.port}`,
+    baseUrl: `http://${system.ipv4_address}:${config.app_port}`,
     token,
     fetch: globalThis.fetch,
   });

@@ -54,15 +54,6 @@
     mode: "0750"
   notify: Restart wireguard-manager
 
-- name: Install the enrolment UI
-  ansible.builtin.copy:
-    src: ui.html
-    dest: /opt/wireguard-manager/ui.html
-    owner: root
-    group: wireguard-manager
-    mode: "0640"
-  notify: Restart wireguard-manager
-
 # Holds RECONCILE_TOKEN — readable by the service user only.
 - name: Deploy environment file
   ansible.builtin.template:

@@ -63,7 +63,7 @@ export async function managerHealthCheck(deps: ManagerHealthDeps): Promise<Healt
   }
 
   const client = createClient({
-    baseUrl: `http://${system.ipv4_address}:${config.port}`,
+    baseUrl: `http://${system.ipv4_address}:${config.app_port}`,
     token,
     fetch: globalThis.fetch,
   });
@@ -81,7 +81,7 @@ export async function managerHealthCheck(deps: ManagerHealthDeps): Promise<Healt
   checks.push({
     name: 'app_reachable',
     status: 'pass',
-    message: `App answering on :${config.port} with ${app.active.length} active device(s)`,
+    message: `App answering on :${config.app_port} with ${app.active.length} active device(s)`,
   });
 
   // 2. Has the tunnel actually got what the app thinks it has?
