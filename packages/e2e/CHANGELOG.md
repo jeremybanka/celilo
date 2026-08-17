@@ -1,5 +1,66 @@
 # @celilo/e2e
 
+## 0.16.0
+
+### Minor Changes
+
+- 02820b2: `execOnModuleHost` — reach a module's host without knowing how it came to exist.
+
+  `net.exec('caddy', …)` does not name a host; it names a COMPOSE SERVICE, which
+  exists only because the topology declared a machine. Place the same module on a
+  container service and celilo provisions the host itself: no compose service by
+  that name, and the call fails in a way that reads as the module breaking.
+
+  That coupling is the one thing standing between the suite and the conversions in
+  celilo#815 — every candidate suite execs on its module's host by
+  compose-service name. `execOnModuleHost` asks celilo where the module landed and
+  reaches it accordingly: compose exec for a declared machine, plain `docker exec`
+  for a provisioned guest, which is a real container the compose project knows
+  nothing about.
+
+  `moduleHost(id)` exposes the same resolution when a test needs the hostname or
+  vmid rather than a command. It throws when the module is not deployed, because
+  "not deployed" and "could not read the placement" want different reactions and
+  should not both arrive as an empty string.
+
+- cc4993d: `registerControlPlane()`, and the first suite converted to the container path.
+
+  Any suite running celilo-mgr on `secure-mgmt` AND deploying a firewall needs the
+  control plane registered first — which is every container-service conversion,
+  because the Proxmox simulator lives on `secure-mgmt`. The firewall's trusted
+  sources are DERIVED from where celilo-mgmt is deployed, and `secure-mgmt` is
+  deliberately not a tier in the rule matrix: it reaches every tier by trust.
+
+  The helper also absorbs something no suite should have to know. `ensureFleetKey`
+  mints a new `celilo-fleet` key when none exists and the deploy points
+  `ssh.public_key` at it — correct in a real fleet, unsurvivable in the rig, where
+  every target container trusts the HARNESS key baked into authorized_keys at boot.
+  celilo ends up holding a key nothing accepts, and the next `machine add` fails
+  with "no matching private key was found in ~/.ssh/", which reads as a missing
+  fixture and is actually a rotated key. Since `ensureFleetKey` is idempotent, the
+  helper seeds the state dir with the harness pair first, so the deploy runs its
+  real path and arrives at the key the fleet already trusts.
+
+  `website-deploy-simple` is converted as the worked example: caddy's host is no
+  longer declared, IPAM allocates its address, and the simulator provisions the box
+  the site is served from.
+
+### Patch Changes
+
+- 8761b60: Convert `celilo-apt-deploy` to the container path — in two zones.
+
+  The container path was proven in `app` only, single-host, so zone-specific
+  breakage in gateways, VLAN tags or IPAM ranges was invisible. This suite
+  provisions in dmz AND app in one run: caddy at vmid 200 in dmz, celilo-apt-repo
+  at vmid 201 in app, each addressed by IPAM.
+
+  Six `exec('<compose-service>', …)` calls become `execOnModuleHost('<module>', …)`,
+  which is what makes a suite indifferent to how its hosts came to exist. No
+  literal address remains.
+
+- Updated dependencies [682b18e]
+  - @celilo/capabilities@1.5.0
+
 ## 0.15.0
 
 ### Minor Changes

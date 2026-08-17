@@ -1,7 +1,8 @@
 ## Status
 
-**Reviewed and approved 2026-08-15. Groups 1-4 and tasks 5.1/5.4 are BUILT and MERGED**
-(celilo#795, merged 2026-08-16); 5.2/5.3/5.5 and group 6 remain. All eight decisions in
+**Reviewed and approved 2026-08-15. ALL SIX GROUPS ARE BUILT AND MERGED** — groups 1-4 in
+celilo#795, group 5 in celilo#814, group 6 in celilo#817, with 5.4 landing separately as a unit
+test in celilo#806. One item is knowingly incomplete and named at group 6. All eight decisions in
 [design.md](./design.md) are settled. One moved from what was proposed (D6), one was corrected
 by implementation (D8), and D7 was answered by building it:
 
@@ -43,9 +44,10 @@ by implementation (D8), and D7 was answered by building it:
 ~3-5 days; groups 2, 3 and 4 plus 5.1/5.4 landed in one day. See
 [spike-findings.md](./spike-findings.md).
 
-**What remains:** 5.2, 5.3 and 5.5 — deploying a module through the container service and
-asserting `module_systems` / `target_ip` / Ansible reach, then proving the gate fails. All three
-need a running rig. Group 6 (`proxmox_vm_qemu`) is separable and unprobed, as designed.
+**What remains:** nothing in this change, with one honest exception recorded at group 6 (the VM
+no-op re-apply is not yet at LXC parity). Follow-on work is tracked separately: celilo#815 moves
+four e2e suites onto the container path, and celilo#799 covers the process gap this change
+exposed — an approved proposal that never merges while its implementation ships.
 
 ## 1. Spike — turn the unknown into a specification — **DONE**
 
@@ -92,12 +94,20 @@ artefact.
 - [x] 2.5 Task UPIDs: every mutating call returns one, `/nodes/{n}/tasks/{UPID}/status` polls to
       `stopped` + `exitstatus: OK`.
 - [x] 2.6 Unit tests beside the simulator, per the `namecheap-ddns` pattern.
-- [ ] 2.7 **(still open — needs no rig)** Unit tests for `apps/celilo/src/api-clients/proxmox.ts` driving the SAME handlers
+- [x] 2.7 **(celilo#808)** Unit tests for `apps/celilo/src/api-clients/proxmox.ts` driving the SAME handlers
       through `setupServer` (D8). That file hand-rolls `node:https` across 1,169 lines and its
       existing 240-line test mocks no HTTP at all, so the auth header, the form-encoded POST
       bodies, the `{data}` unwrapping and the 401 handling are all currently unasserted.
       Independently worth having — and because it is the same handler set the rig serves, the
       unit tests and the e2e cannot come to believe different things.
+
+      **D8's transport did not survive contact.** It specified MSW's in-process `setupServer`;
+      under Bun that intercepts global `fetch` but NOT `node:https.request`, which goes straight
+      past it and dies with `ECONNREFUSED` from bun's own `node:_http_client` — measured with a
+      two-test probe, not inferred. `proxmox.ts` uses `node:https` directly. Task 1.4 verified MSW
+      under Bun for the SERVING side, which is why this surfaced only here. The tests run against
+      the fake's real HTTPS server instead; D8's actual goal — ONE handler set behind both the
+      client's unit tests and the rig's simulator — holds either way.
 
 ## 3. Containers that are actually real — **DONE** (celilo#795)
 
@@ -132,11 +142,11 @@ artefact.
 - [x] 4.5 **Needed no code:** CLAUDE.md's build-infra trigger list already covers *any* file under
       `packages/e2e/docker/` and `packages/e2e/simulators/`, which is both new paths.
 
-## 5. The fixture that makes it a gate — **5.1 and 5.4 done; 5.2/5.3/5.5 need a running rig**
+## 5. The fixture that makes it a gate — **DONE** (celilo#814; 5.4 as a unit test in celilo#806)
 
 - [x] 5.1 `celilo service add proxmox` against the simulator, headlessly (per 1.3).
-- [ ] 5.2 A suite deploying one module through the container service end to end.
-- [ ] 5.3 Assert what the machine-pool path structurally cannot: a `module_systems` row carrying
+- [x] 5.2 A suite deploying one module through the container service end to end.
+- [x] 5.3 Assert what the machine-pool path structurally cannot: a `module_systems` row carrying
       the IPAM address, `target_ip` present in the generated host_vars, and Ansible reaching the
       container.
 - [x] 5.4 Assert `dns_ingress_ip` is **stable across two `module generate` runs**. Landed as a
@@ -146,14 +156,34 @@ artefact.
       removing the guard reddens exactly the two stability tests. This is the
       allocate-and-reserve idempotence guard that task 2.2.2 rewrites; losing it moves the
       resolver's DNAT ingress on every generate, and it has no test today.
-- [ ] 5.5 **Prove the gate fails** (Rule 7.6): break the read-back on purpose, confirm the suite
+- [x] 5.5 **Prove the gate fails** (Rule 7.6): break the read-back on purpose, confirm the suite
       goes red, restore. A container-path suite that cannot fail is worth nothing here.
 
-## 6. `proxmox_vm_qemu` — last, and droppable
+## 6. `proxmox_vm_qemu` — **DONE, with one item knowingly incomplete** (celilo#817)
+
+Measured the same way as group 1 rather than guessed: a recording wrapper logged every request
+the provider made, in order, and each route was implemented from what it actually asked for.
+
+It had its own type map AND its own `cpulimit`, exactly as predicted — `agent` reads as a STRING
+though its value is `1`, because Proxmox packs options into it, so the fix for the CPU panic
+(`config__qemu__cpu.go`) causes the guest-agent panic (`config__qemu__guestagent.go`). Two
+VM-only behaviours have no LXC equivalent: a VM's address is DISCOVERED via the guest agent
+rather than read from `net0`, and Proxmox reads disks back in a different form than they are
+written (`local-lvm:20` in, `local-lvm:vm-9200-disk-0,size=20G` out).
+
+**Not finished, and not quietly:** create and destroy are clean, but a re-apply still reports
+`1 changed` for two residual diffs (`disk.format` and a synthesized `startup_shutdown` block),
+which look like provider-schema artifacts at create time rather than read-back errors. Four diffs
+became two and then stopped. The VM no-op is NOT at LXC parity, where a clean `No changes` was the
+bar.
 
 Only `forgejo-builder` and `vm-smoke` declare it. The LXC path is what
 `derived-value-recomputation` task 2.2.2 needs, so this is separable and should not hold up that
 work.
 
-- [ ] 6.1 `POST /nodes/{n}/qemu`, clone-from-template, `ipconfig0` parsing.
-- [ ] 6.2 Template listing (`GET /nodes/{n}/qemu` with `template === 1`).
+- [x] 6.1 Clone-from-template, `ipconfig0` parsing. (`POST /nodes/{n}/qemu` is NOT the create
+      path — celilo's VM modules only ever clone, and the provider finds the source by NAME via
+      `/cluster/resources?type=vm` before posting to `/qemu/{source}/clone`.)
+- [x] 6.2 Template listing (`GET /nodes/{n}/qemu` with `template === 1`).
+- [x] 6.3 (found in implementation) `/pending`, the guest-agent interface list, `/resize`, and a
+      QEMU-specific type map — none of which the LXC path needs.

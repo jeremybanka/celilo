@@ -7,6 +7,8 @@
  * selection had nowhere to put it — so a module that named the zone correctly
  * could not be deployed by any test.
  */
+
+import type { ModuleHost } from './module-host';
 export type Zone = 'dmz' | 'app' | 'secure' | 'internal' | 'secure-mgmt';
 
 /**
@@ -251,6 +253,54 @@ export interface NetworkHandle {
 
   /** Execute an arbitrary command in any container */
   exec(container: string, cmd: string, timeoutMs?: number): Promise<ExecResult>;
+
+  /**
+   * Where celilo actually put a module, read from `module status`.
+   *
+   * Throws if the module is not deployed — "not deployed" and "I could not read
+   * the placement" are different problems and a test should not have to tell
+   * them apart from a silent empty result.
+   */
+  moduleHost(moduleId: string): Promise<ModuleHost>;
+
+  /**
+   * Tell celilo where its own control plane lives, and wait until the box is
+   * usable again.
+   *
+   * Required by any suite that runs celilo-mgr on `secure-mgmt` AND deploys a
+   * firewall — which is every container-service conversion, because the Proxmox
+   * simulator lives on `secure-mgmt` and `service add proxmox` has to reach it.
+   *
+   * The firewall's trusted sources are DERIVED from where celilo-mgmt is
+   * deployed, not hardcoded, and `secure-mgmt` is deliberately not a tier in the
+   * rule matrix — it reaches every tier by trust. So this must run BEFORE
+   * `deployFirewall()`, which is when those rules are computed. Skip it and
+   * fw-main's default-DROP FORWARD chain has no rule for the control-plane
+   * subnet: every SSH from celilo-mgr into a segmented zone times out, and it
+   * surfaces as the deployed module's hook failing rather than as a firewall
+   * policy gap.
+   *
+   * Also absorbs a race that is not the caller's business: the deploy rewrites
+   * the management box's own `~/.ssh`, so this does not return until the private
+   * key is readable again.
+   */
+  registerControlPlane(options?: { moduleDir?: string }): Promise<void>;
+
+  /**
+   * Execute a command on the host a module is deployed on, WITHOUT knowing how
+   * that host came to exist.
+   *
+   * `exec('caddy', …)` names a compose service, which exists only because the
+   * topology declared a machine. Place the same module on a container service
+   * and celilo provisions the host itself: no compose service by that name, and
+   * the call fails in a way that reads as the module breaking.
+   *
+   * This resolves the host from celilo and reaches it the right way — compose
+   * exec for a declared machine, plain docker exec for a provisioned guest,
+   * which is a real container the compose project knows nothing about. Use it
+   * in any suite that could run either way.
+   */
+  execOnModuleHost(moduleId: string, cmd: string, timeoutMs?: number): Promise<ExecResult>;
 
   /**
    * Pause the test and drop into an interactive shell for debugging.

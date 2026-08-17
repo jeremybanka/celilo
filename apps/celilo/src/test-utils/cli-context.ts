@@ -351,9 +351,22 @@ export class CLIContext {
       new Promise<CommandResponse>((resolve, reject) => {
         this.pendingResponses.set(id, { resolve, reject });
       }),
-      // Timeout promise
+      // Timeout promise. Name the command and the actual elapsed time, not
+      // just the budget — a bare "timed out after 30000ms" reads as a hang
+      // in the command under test, indistinguishable from a real deploy
+      // defect. `Date.now() - startTime` at fire time is normally ~= timeout,
+      // but under CI load the event loop can be too busy to run this
+      // callback promptly, so a MUCH larger elapsed-than-budget is itself a
+      // load signal, not a fluke to explain away (celilo#804).
       new Promise<CommandResponse>((_, reject) =>
-        setTimeout(() => reject(new Error(`Command timed out after ${timeout}ms`)), timeout),
+        setTimeout(() => {
+          const elapsed = Date.now() - startTime;
+          reject(
+            new Error(
+              `Command #${id} "${command}" timed out after ${timeout}ms (elapsed ${elapsed}ms)`,
+            ),
+          );
+        }, timeout),
       ),
     ]);
 

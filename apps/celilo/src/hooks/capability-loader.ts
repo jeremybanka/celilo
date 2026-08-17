@@ -332,6 +332,11 @@ export async function loadCapabilityFunctions(
           secrets: providerSecrets,
           systems: getModuleSystems(capability.moduleId, db),
           logger,
+          // WHO IS CALLING, so a provider can scope per-consumer state to them.
+          // `createPublicWeb` has always had this; compiled factories did not,
+          // which made a module-provided capability structurally unable to
+          // offer `unregisterRoutes()`-style methods.
+          consumerModuleId: consumingModuleId,
         });
         // Stamp here too, not only on the legacy path: a consumer that cannot
         // get what it needs must be able to name WHICH provider could not give
@@ -1037,6 +1042,7 @@ async function buildFirewallChain(
       secrets: leafSecrets,
       systems: getModuleSystems(hasExternal.moduleId, db),
       logger,
+      consumerModuleId: consumingModuleId,
     });
     leafFirewall = stampProvider(leafFirewall, hasExternal.moduleId);
     debugLog(

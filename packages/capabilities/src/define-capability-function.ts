@@ -74,6 +74,24 @@ export interface CapabilityFactoryContext<
    */
   systems: DeployedSystem[];
   logger: HookLogger;
+  /**
+   * The module CALLING this capability — not the one providing it.
+   *
+   * A provider that keeps per-consumer state needs to know whose state it is:
+   * to scope a withdrawal to the caller, and to clean up when that caller is
+   * removed. Without it a provider can only offer all-or-nothing operations,
+   * and `unregisterRoutes()`-style methods cannot exist at all.
+   *
+   * `createPublicWeb` has always received this as `moduleId`; compiled
+   * factories did not, so a module-provided capability was structurally unable
+   * to do what the framework-provided one does. This closes that gap generically
+   * rather than per capability.
+   *
+   * Empty string when the provider is running its OWN hook rather than serving
+   * a consumer — there is no caller in that case, and inventing one would make
+   * the provider look like its own consumer.
+   */
+  consumerModuleId: string;
 }
 
 /**

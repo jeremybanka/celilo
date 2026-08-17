@@ -12,6 +12,7 @@ import {
   getAllMachines,
 } from './docker-compose-generator';
 import { explainBuildFailure } from './doctor';
+import { type ModuleHost, parseModuleHost } from './module-host';
 import { ensureSharedInfra } from './shared-infra';
 import { SIMULATOR_IPS } from './simulator-ips';
 import { startSocksProxy } from './socks-proxy';
@@ -369,6 +370,29 @@ function assertCliVersion(projectName: string, composeDir: string): void {
   if (problem) throw new Error(problem);
 }
 
+/**
+ * Exec into a container that is NOT part of the compose project.
+ *
+ * A guest the Proxmox simulator provisioned is a real container, but compose
+ * knows nothing about it, so `docker compose exec` cannot see it. Same wrapping
+ * as `dockerExec` so both behave identically from a test's point of view.
+ */
+function plainDockerExec(container: string, cmd: string, timeoutMs = 60_000): ExecResult {
+  try {
+    const stdout = run(`docker exec ${container} bash -c ${JSON.stringify(cmd)}`, {
+      timeout: timeoutMs,
+    });
+    return { stdout, stderr: '', exitCode: 0 };
+  } catch (err: unknown) {
+    const e = err as { stdout?: string; stderr?: string; status?: number };
+    return {
+      stdout: e.stdout ?? '',
+      stderr: e.stderr ?? String(err),
+      exitCode: e.status ?? 1,
+    };
+  }
+}
+
 function dockerExecAsync(
   projectName: string,
   composeDir: string,
@@ -567,6 +591,97 @@ function buildNetworkHandle(
 
     exec(container: string, cmd: string, timeoutMs = 60_000): Promise<ExecResult> {
       return Promise.resolve(dockerExec(projectName, composeDir, container, cmd, timeoutMs));
+    },
+
+    async registerControlPlane(options = {}): Promise<void> {
+      const moduleDir =
+        options.moduleDir ?? join(celiloRoot ?? PACKAGE_ROOT, 'modules', 'celilo-mgmt');
+
+      await handle.publishModule(moduleDir);
+      // Tolerant: this box may already be in the pool depending on how the
+      // network came up, and "already there" satisfies the point of the step.
+      await handle.celilo('machine add 127.0.0.1 --zone secure-mgmt --earmark celilo-mgmt', {
+        check: false,
+      });
+      await handle.celilo('module import celilo-mgmt');
+      // Docker and terraform are already in the management image; installing
+      // them again costs minutes and proves nothing here.
+      await handle.celilo('module config set celilo-mgmt install_docker false');
+      await handle.celilo('module config set celilo-mgmt install_terraform false');
+      await handle.celilo(
+        'module config set celilo-mgmt db_path /root/.local/share/celilo/celilo.db',
+      );
+      // Give the box its fleet key BEFORE deploying, using the harness keypair.
+      //
+      // `ensureFleetKey` (modules/celilo-mgmt/scripts/discovery.ts) mints a new
+      // `celilo-fleet` key under the state dir when none exists, and the deploy
+      // then sets `ssh.public_key` to it. In a real fleet that is right. In the
+      // rig it is not survivable: every target container trusts the HARNESS key,
+      // baked into authorized_keys at boot, and a freshly minted key is trusted
+      // by nothing. celilo would hold a key no machine accepts, and the next
+      // `machine add` fails with "no matching private key was found in ~/.ssh/"
+      // — which reads as a missing fixture and is actually a rotated key.
+      //
+      // `ensureFleetKey` is idempotent and REUSES an existing key, so seeding it
+      // with the harness pair means the deploy runs its real code path and
+      // arrives at the key the fleet already trusts. This models an operator
+      // whose management box already has its fleet key, which is the ordinary
+      // case after the first deploy.
+      const stateSshDir = '/root/.local/share/celilo/.ssh';
+      dockerExec(
+        projectName,
+        composeDir,
+        'management',
+        `mkdir -p ${stateSshDir} && chmod 700 ${stateSshDir} && ` +
+          `cp /ssh-keys/id_ed25519 ${stateSshDir}/id_ed25519 && ` +
+          `cp /ssh-keys/id_ed25519.pub ${stateSshDir}/id_ed25519.pub && ` +
+          `chmod 600 ${stateSshDir}/id_ed25519`,
+      );
+
+      await handle.celilo('module deploy celilo-mgmt', 300_000);
+
+      // Deploying celilo-mgmt onto the management box REWRITES that box's own
+      // ~/.ssh. A `machine add` landing in that window fails with "Cannot find
+      // SSH private key", which reads as a missing fixture rather than as a
+      // race against the deploy that just ran. Wait for the key to be back and
+      // readable before handing control to the caller, so no suite has to know
+      // this happens.
+      await waitFor(
+        async () => {
+          const probe = dockerExec(
+            projectName,
+            composeDir,
+            'management',
+            'test -r /root/.ssh/id_ed25519 && echo ok',
+          );
+          return probe.stdout.trim() === 'ok';
+        },
+        60_000,
+        "the management box's SSH private key to be readable after celilo-mgmt deploy",
+      );
+    },
+
+    async moduleHost(moduleId: string): Promise<ModuleHost> {
+      const status = dockerExec(
+        projectName,
+        composeDir,
+        'management',
+        `celilo module status ${moduleId}`,
+      );
+      const host = parseModuleHost(status.stdout);
+      if (!host) {
+        throw new Error(
+          `Could not find where '${moduleId}' is deployed. Is it deployed yet? \`module status\` reported no placement:\n${status.stdout.slice(0, 400)}`,
+        );
+      }
+      return host;
+    },
+
+    async execOnModuleHost(moduleId, cmd, timeoutMs = 60_000): Promise<ExecResult> {
+      const host = await this.moduleHost(moduleId);
+      return host.reach === 'plain'
+        ? plainDockerExec(host.container, cmd, timeoutMs)
+        : dockerExec(projectName, composeDir, host.container, cmd, timeoutMs);
     },
 
     async respondWith(values): Promise<void> {

@@ -1,5 +1,139 @@
 # @celilo/cli
 
+## 0.27.0
+
+### Minor Changes
+
+- 682b18e: A capability factory is now told which module is calling it.
+
+  `CapabilityFactoryContext` gains `consumerModuleId`, and the loader passes it.
+  `createPublicWeb` has always received this; a `defineCapabilityFunction` factory
+  did not, so a module-provided capability was structurally unable to scope state
+  to its caller or offer an `unregisterRoutes()`-style method at all.
+
+### Patch Changes
+
+- 6e1c93d: The Ansible-collection integrity check can now report a failure (celilo#524).
+
+  `verifyCollectionIntegrity` had three independent fail-open paths and returned
+  `true` on all of them, so a tampered collection verified clean: an unparseable
+  `MANIFEST.json` (the catch returned `true` behind a comment claiming it logged,
+  which it did not), a manifest declaring no `FILES.json` checksum — the one field
+  an attacker shipping the artifact fully controls — and a file set with nothing on
+  disk to sample, where verifying zero files counted as verifying.
+
+  It now returns one of three outcomes rather than a boolean. `unverifiable` is the
+  state that was missing: a check that could not run tells you nothing about
+  integrity, and folding it into `verified` is what let the check be switched off
+  from inside the artifact it was checking. `mismatch` — something was checked and
+  refuted — is reported distinctly, because the two send an operator to different
+  places.
+
+  Reporting stays **non-fatal**, deliberately. Whether a failed check should abort
+  the install is a policy decision this change does not make: the check has never
+  been able to fail, so there is no evidence about its false-positive rate.
+  Escalating is now a one-line change at a single call site.
+
+  Also fixes a bare `catch {}` in `getInstalledCollections` that silently dropped
+  any collection with an unparseable version, so it read as not installed and was
+  reinstalled on every run.
+
+- 2fd5269: Machine occupancy is derived at the point of use instead of read from a
+  write-only snapshot (celilo#773).
+
+  `machines.assigned_module_ids` was a denormalised copy of a fact already in
+  `module_infrastructure` and `module_systems`. It had one writer, which only ever
+  appended; no reader that reconciled it; and no removal path at all — yet
+  placement refuses any machine whose list is non-empty and does not name the
+  module being placed.
+
+  It had already diverged in both directions on the live fleet. Under-recorded:
+  `briq` hosted a VERIFIED `iptables` and reported `None (available)`, so a second
+  module could be placed onto an occupied box and `machine remove` would have
+  removed it out from under a running module. Over-recorded and permanent:
+  removing a module stranded its id forever, so placement rejected an empty
+  machine citing a module that no longer existed and no command could clear it.
+
+  Occupancy now comes from the two tables that own the fact, both of which cascade
+  on module removal — so a machine frees itself with no bookkeeping step to
+  forget. `assignModuleToMachine` / `unassignModuleFromMachine` (exported, zero
+  callers) and `updateMachineAssignment` (the append-only writer) are deleted.
+
+  `getModuleResourcesOnMachine` is deleted too: it returned hard-coded zeros
+  behind a TODO, so the "capacity" check was really "is this machine big enough at
+  all". That comparison survives, stated plainly; the accounting that never
+  accounted for anything does not.
+
+- b105f11: A refuted Ansible collection now refuses the import (celilo#524, policy half).
+
+  `verifyCollectionIntegrity` was made able to fail; this decides what a failure
+  means. The two states are treated differently on purpose:
+
+  - **`mismatch`** — files on disk do not match the collection's own manifest.
+    Ansible is about to execute that content and celilo cannot account for it, so
+    `module import` refuses with a message naming the collection and the file.
+  - **`unverifiable`** — the check could not run, most often because the
+    collection ships no `file_manifest_file` checksum. That is a property of the
+    publisher, not evidence of tampering, and blocking on it would refuse ordinary
+    collections forever. It stays a warning.
+
+  Refusing is cheap at this point specifically: collections are installed during
+  `module import` and nowhere in the deploy path, so a false positive means "this
+  module did not import", not "the fleet stopped deploying". No `modules` row
+  exists yet either, so nothing is left half-created — which is why this is an
+  import refusal rather than an ERROR state.
+
+  Note this is self-attestation, not provenance: the checksums live inside the
+  artifact being checked. It catches corruption and post-install modification, not
+  a coherently re-signed tampered collection.
+
+- 97bce55: `alerts sweep` names which alert each undelivered notification belongs to
+  (celilo#450).
+
+  The sweep already reported _why_ escalation declined, as counts by reason
+  (`within_grace×2`). It did not say which alert each count referred to, so an
+  operator asking "why was I not paged for _this_ alert" still could not answer it
+  from the output — the same gap `noPolicy` was already fixed for, and the same
+  reason the reason is reported at all.
+
+  `SweepReport.skipped` becomes a list of `{ alertKey, reason }` rather than a
+  count per reason. The aggregate line is unchanged; the counts are derived at
+  render time so there is one source for both, and each skipped alert is now named
+  beneath it.
+
+- Updated dependencies [46f0111]
+- Updated dependencies [682b18e]
+  - @celilo/core@0.8.1
+  - @celilo/capabilities@1.5.0
+
+## 0.26.1
+
+### Patch Changes
+
+- 2bc005a: `celilo system doctor` now checks whether the hosts its modules run on are alive
+  (celilo#728).
+
+  Doctor reported "OK with warnings" while a Proxmox node was OFFLINE with
+  `celilo-apt-repo` and `lunacycle` deployed on it. Every existing `Fleet runtime`
+  check is a control-plane concern — the dispatcher, bus subscribers,
+  capability-derived config, internal DNS — and none asked the most basic
+  data-plane question. The node's status was already in `proxmox node list`;
+  doctor simply never consulted it, and the condition surfaced only because a
+  release run got an HTTP 502 from the apt repo that happened to live there.
+
+  Three outcomes, each distinct:
+
+  - A host that is **down** is a FAILURE, naming the host and every module it
+    takes down with it.
+  - A host celilo **tried and could not verify** is a WARNING, with the reason
+    named per host. A cluster that will not answer its own API is not evidence of
+    health, and the failure to answer may be the outage itself.
+  - Everything verified is silent.
+
+  Covers machine-pool hosts and container-service nodes alike. A machine-only
+  fleet produces no unverified hosts at all — every placement resolves through the
+  SSH probe.
+
 ## 0.26.0
 
 ### Minor Changes

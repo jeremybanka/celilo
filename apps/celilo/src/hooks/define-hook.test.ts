@@ -46,6 +46,7 @@ function makeContext(overrides: Partial<HookContext> = {}): HookContext {
     secrets: {},
     systems: [],
     logger: makeLogger(),
+    consumerModuleId: 'test-consumer',
     debug: false,
     screenshotDir: '',
     capabilities: {},
@@ -350,6 +351,7 @@ describe('defineCapabilityFunction', () => {
       secrets: { token: 'abc' },
       systems: [],
       logger: makeLogger(),
+      consumerModuleId: 'test-consumer',
     });
 
     expect(typeof methods.create_oidc_client).toBe('function');
@@ -376,6 +378,7 @@ describe('defineCapabilityFunction', () => {
       secrets: {},
       systems: [],
       logger: makeLogger(),
+      consumerModuleId: 'test-consumer',
     });
 
     const result = await methods.registerHost({ fqdn: 'www.example.com' });
@@ -404,6 +407,7 @@ describe('defineCapabilityFunction', () => {
       secrets: {},
       systems: [],
       logger: makeLogger(),
+      consumerModuleId: 'test-consumer',
     });
 
     const result = await methods.exposeService({

@@ -15,6 +15,15 @@ const REPO_ROOT = resolve(__dirname, '../../../../..');
 const CADDY_MODULE_PATH = resolve(REPO_ROOT, 'modules/caddy');
 
 describe('runChecks (orchestrator)', () => {
+  // celilo#804: this test timed out at 60000ms on a docs-only CI run yet
+  // measures ~500ms end-to-end locally (all 3 tests in this file, combined).
+  // The work here is a handful of synchronous `git`/`spawnSync` calls
+  // (checkGitHygiene) with nothing to cut without dropping the git_hygiene
+  // check this test exists to exercise — so this was a saturated CI runner
+  // stalling those spawns, not this suite sitting close to its budget.
+  // Raising the timeout further wouldn't shrink that margin (a real stall
+  // would blow through any budget); left at the file's default (60000ms,
+  // ~100x the measured runtime) rather than bumped without evidence it helps.
   test('healthy in-tree module produces all-ok report', async () => {
     const checks = await runChecks(CADDY_MODULE_PATH, {
       noBuild: true,
