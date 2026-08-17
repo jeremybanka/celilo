@@ -92,9 +92,9 @@ Design decisions D1–D12 in `design.md` are settled. This list implements them.
 
 ## Phase 7 — proving it
 
-- [ ] 7.1 e2e: register through the capability, deploy, assert the peer is in the
+- [x] 7.1 e2e: register through the capability, deploy, assert the peer is in the
       rendered config on the box.
-- [ ] 7.2 e2e: revoke the LAST client and assert it leaves the box. This is the
+- [x] 7.2 e2e: revoke the LAST client and assert it leaves the box. This is the
       case celilo#765 makes impossible today and the one most likely to regress.
 - [ ] 7.3 e2e: a reconcile against an unreachable app fails and revokes nothing —
       assert the registered set is unchanged, not merely that the hook errored.
@@ -103,7 +103,7 @@ Design decisions D1–D12 in `design.md` are settled. This list implements them.
 - [ ] 7.5 e2e: assert the manager's hostname resolves to nothing publicly and has
       no inbound exposure (D11). The simulator's public-boundary rules make this
       checkable from the outside vantage.
-- [ ] 7.6 Fixture setup follows the house rules — every required config value and
+- [x] 7.6 Fixture setup follows the house rules — every required config value and
       secret set up front, machines earmarked, stages declared.
 
 ## Phase 8 — done means documented
@@ -114,7 +114,7 @@ Design decisions D1–D12 in `design.md` are settled. This list implements them.
       next reader does not go looking for one.
 - [ ] 8.2 `apps/celilo/CELILO_CORE_MODULES.md`: `wireguard-manager` added;
       `wireguard`'s `provides` updated; the private-ingress caddy described.
-- [ ] 8.3 `GLOSSARY.md`: `private_web` vs `public_web` vs `external_web`.
+- [x] 8.3 `GLOSSARY.md`: `private_web` vs `public_web` vs `external_web`.
 - [ ] 8.4 README states: enrolment grants administrator reach (D9), enrolment is
       `internal`-only (D11), the revocation window and
       `celilo module run-hook wireguard-manager reconcile_clients` (D12).
