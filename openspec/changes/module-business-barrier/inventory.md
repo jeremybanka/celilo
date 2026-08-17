@@ -1,0 +1,178 @@
+# Inventory: celilo core holding module business (celilo#846)
+
+Audit only. Nothing here is refactored — each row carries a recommendation for the
+operator to rule on.
+
+## The test applied to each row
+
+A row is **legitimately celilo** when it answers a question *only celilo can
+answer*: who asked for what, who owns it, when does it die, does it still exist.
+Cross-module bookkeeping.
+
+A row **belongs to the provider** when it models the provider's own configuration
+— the thing the provider would still need if celilo were not brokering it. The
+tell is a column, function, or branch that only makes sense once you know the
+implementation: `websocket`, `content_hash`, `iptables-save`, `/srv/www/<slug>`,
+port `9000`.
+
+The precedent for what "belongs to the provider" looks like in practice is
+`openspec/changes/wireguard-manager/` D2 — the provider stores its own domain
+objects in `module_configs` under a key of its own, and core grows nothing.
+
+Several rows split cleanly down that line: the *claim* is celilo's, the *body* of
+the record is the provider's. Those are marked **split** and say where the cut
+goes, because migrating them wholesale would lose the attribution celilo actually
+needs (this is what made `dns_registration_consumers` necessary in the first
+place — see #626 and design D5).
+
+## Verification of the starting ground
+
+    capName === '  branches in capability-loader.ts   6   (as briefed)
+    web_routes mentions in schema.ts                  2
+    capability-named services matching the pattern   14
+
+Ground has not moved. The search below extends past the briefed list into
+`templates/`, `variables/`, `manifest/`, the CLI command tree, and
+`packages/capabilities` — all of which hold more.
+
+---
+
+## 1. Tables (`apps/celilo/src/db/schema.ts`)
+
+| # | Table | Recommendation | Reason |
+|---|---|---|---|
+| T1 | `web_routes` (:542) | **belongs to the provider** (split: keep the claim) | `type`, `target_port`, `websocket`, `content_hash` are reverse-proxy configuration. Core never reads them except to hand them back to caddy. The only celilo-owned fact in the row is `module_id` — who owns this route — which is what #847's consumer-cleanup hook needs. |
+| T2 | `port_forwards` (:580) | **belongs to the provider** (split: keep the claim) | One row = one DNAT rule, keyed by `firewall_ip`. The schema comment's argument for shared-core ("any firewall provider reconciles against the one canonical store") is really an argument about the *chain* — see L4; it does not require celilo to own the rule body. |
+| T3 | `trusted_sources` (:621) | **belongs to the provider** (split: keep `registered_by`) | Same shape as T2. `registered_by` exists precisely because "reach into every tier must never be anonymous" — that is celilo's attribution question and should survive the migration. The subnet+firewall pair is the firewall's ruleset. |
+| T4 | `dns_registrations` (:664) | **legitimately celilo** | The strongest counter-example in the schema. It records which module asked for which name and *deliberately stores no address* — that restraint is the fix for #626. A claim ledger, not DNS configuration. Keep as-is; it is the model the other tables should be measured against. |
+| T5 | `dns_registration_consumers` (:707) | **legitimately celilo** | A set of consumers per claim is exactly the cross-module lifecycle question ("die when the last consumer goes"). No provider could own this; it spans providers by construction. Keep. |
+| T6 | `dns_internal_records` (:761) | **belongs to the provider** (split: keep the claim) | Contrast with T4, which it claims to mirror: it stores `ip` AND `zone_routable_ip`, and the comment says the latter "is the durable desired-state the resolver's view config is reconciled from". That is resolver configuration living in celilo's schema. The doctor check that reads it (S12) can ask the provider instead. |
+| T7 | `public_dns_evidence` (:741) | **legitimately celilo** | Counts consecutive undetermined probe runs per subject. This is the audit subsystem's own state about its own ability to observe — no provider's domain. Keep. |
+| T8 | `capabilities` (:138) | **legitimately celilo** | The registry of who provides what. This is the brokering table; everything else in this section exists because it was not enough on its own. Keep. |
+| T9 | `module_configs` (:116) | **legitimately celilo** | Generic per-module key/value, already carries arrays and objects, already backed up per module. This is the destination for T1/T2/T3/T6 under the D2 precedent. Keep. |
+
+---
+
+## 2. Services (`apps/celilo/src/services/`)
+
+| # | Service | Recommendation | Reason |
+|---|---|---|---|
+| S1 | `web-route-cleanup.ts` | **belongs to the provider** | Deletes routes on module removal, then SSHes the provider host and `rm -rf`s `/srv/www/<slug>`. Core knows caddy's on-disk layout. Replaced by #847's generic consumer-cleanup hook. |
+| S2 | `public-web-republish.ts` | **belongs to the provider** | Encodes "a caddy redeploy destroys `/srv/www`, so re-run every static consumer's `on_install`". A real problem, but the knowledge is caddy's. Generalise to a provider-declared "after my deploy, my consumers must re-assert" signal — other providers have the same failure and get no help today. |
+| S3 | `dns-provider-backfill.ts` | **split** | Its own header states the correct division ("celilo owns host inventory, the module owns DNS") and then violates it with `isDnsInternalProvider`. The generic half — replay the events a late-deploying subscriber missed — is a real core primitive worth naming. The `dns_internal` gate is not. |
+| S4 | `dns-registrations.ts` | **legitimately celilo** | Writer + loader wrapper for T4. Follows T4. The loader-side wiring is L5. |
+| S5 | `dns-internal-records.ts` | **belongs to the provider** | Follows T6. |
+| S6 | `trusted-sources.ts` | **split** | The store follows T3. But `TRUSTED_SUBNETS_CONFIG_KEY = 'firewall.trusted_subnets'` (:84) is an operator-facing system-config key named after a capability — an operator declaring "this subnet is trusted" is stating a fact about the *network*, not about iptables. Recommend keeping the operator list as celilo network config, renamed for the network model. |
+| S7 | `port-forwards.ts` | **belongs to the provider** | Follows T2. |
+| S8 | `firewall-reach.ts` | **belongs to the provider** | The deepest instance in the audit: core shells `iptables-save` to a remote box and parses the output. Not merely capability-specific — *implementation*-specific. A greenwave-only fleet gets nothing from this file. |
+| S9 | `audit/trusted-sources.ts` | **belongs to the provider** | Parses live iptables rules and compares them to celilo's composed set. Remediation strings name `celilo system config set firewall.trusted_subnets` and the wireguard module by name. |
+| S10 | `audit/interface-classification.ts` | **belongs to the provider** | Firewall interface classification, mirrored in `packages/capabilities/src/interface-classification.ts` (P4). |
+| S11 | `public-dns-probe.ts` | **legitimately celilo** | Deliberately uses an off-fleet resolver and a third-party echo service, and `assertOffFleetResolver` *refuses* to use the fleet's own. This is celilo checking an external fact about the fleet, not the registrar's domain. Keep. |
+| S12 | `fleet-checks.ts` → `checkServiceDns` | **belongs to the provider** | Reads the T6 ledger and asserts records point at the firewall natIp. Follows T6. |
+| S13 | `zone-policy.ts` | **split** | Zone enforcement is a security policy celilo legitimately owns. The hardcoded `ZONE_REQUIREMENTS = { public_web: 'dmz' }` is not — a module already declares `requires.system.zone`. Also note it **duplicates** `capabilities/well-known.ts:validateZoneRequirement` with a different table; two hand-maintained copies of the same policy is a defect in its own right. |
+| S14 | `celilo-events.ts` → `emitWebRoutesChanged*` (:180-261) | **belongs to the provider** | A capability-named event type (`public_web.routes_changed`) plus a core helper that blocks until caddy confirms reconcile. The blocking-reconcile mechanism is generic and worth keeping; naming it after one capability is not. |
+| S15 | `infrastructure-selector.ts` → `isFirewallModule` (:96) | **belongs to the provider** | Core hardcodes "modules providing `firewall` require a machine with `role: router`". That is a placement requirement the manifest should declare (`requires.system.role`), like every other placement requirement. |
+| S16 | `module-deploy.ts` :441, :498 | **belongs to the provider** | Two more copies of the same `cap.name === 'firewall' ? 'router' : undefined` decision. Fixing S15 removes all three. |
+| S17 | `audit/services-reachable.ts`, `audit/services-credentials.ts` | **legitimately celilo** | "Services" here means container services (Proxmox, DigitalOcean) — celilo's own infrastructure providers, not module capabilities. Listed to rule them out. |
+
+---
+
+## 3. Capability-loader branches (`apps/celilo/src/hooks/capability-loader.ts`)
+
+| # | Site | Recommendation | Reason |
+|---|---|---|---|
+| L1 | `capName === 'firewall' ? buildPortForwardStore(db)` (:357) | **belongs to the provider** | Injects T2's store. Falls out when T2 moves. |
+| L2 | `capName === 'firewall' ? loadFirewallZones(db)` (:358) | **split** | Zone tiers and subnets are celilo's network model, legitimately. Injecting them by capability name is not — a provider should declare that it consumes the network model. |
+| L3 | `capName === 'firewall' ? buildTrustedSourceStore(...)` (:361) | **belongs to the provider** | Injects T3's store. Falls out when T3 moves. |
+| L4 | `capName === 'firewall' && allProviders.length > 1` → chain (:249) | **split** | Multi-provider chaining is a genuine composition primitive core should own. That only `firewall` can use it is the problem: make "this capability chains" a manifest declaration rather than a name check. |
+| L5 | `if (capName === 'dns_registrar')` → `withDnsRegistrationLedger` (:304) | **split** | The ledger (T4) is legitimately celilo, so *something* must wrap the interface. The branch should be driven by the provider declaring "record my registrations", not by core matching a string. |
+| L6 | `if (capName === 'dns_internal')` → `withDnsInternalLedger` (:307) | **belongs to the provider** | Follows T6. |
+| L7 | `capabilityName === 'firewall'` in `buildCapabilityInterface` (:616) | **belongs to the provider** | Constructs iptables's exact legacy factory signature — `createFirewall(config, store, upstream, logger, trustedStore, networks)` — in core, including which config keys it reads. The file's own comment concedes this is the last legacy adapter. |
+| L8 | the whole `public_web` framework block (:378-579) | **belongs to the provider** | ~200 lines, and the largest single item in the audit. Core reads caddy's `hostnames` config, derives the registrar's managed domains through **three** fallbacks including namecheap's `Object.keys(secret.ddns_passwords)` shape, builds route ops, and owns the reconcile-and-wait error text. `private_web` exists as a sibling capability (`packages/capabilities/src/private-web.ts`) specifically because this block could not express "no public ingress" — the leak in #840 is downstream of this block. |
+| L9 | `result.web_routes = routeView` when consumer is the provider (:569) | **belongs to the provider** | Core hands caddy a read-only view of caddy's own route table. Disappears with T1. |
+| L10 | `CAPABILITY_MODULE_MAP` (:73) | **belongs to the provider** | A hardcoded table of capability → script path → legacy factory name for eleven capabilities. A module already names its own scripts in its manifest; core should read that. Note there is already a recurrence gate for this one (`hooks/capability-map-coverage.test.ts`) — it enforces that the hand-maintained table stays complete rather than removing the need for it. |
+| L11 | `resolveFirewallNatIp` (:146), `resolveCaddyZoneIp`, `loadTrustedSubnets` | **belongs to the provider** | Exported helpers that reach into a named provider's config keys (`nat_ip`, `firewall_ip`) from core. Imported by S3, S8, and `templates/`. |
+
+---
+
+## 4. Beyond the briefed list
+
+These were found by extending the search into areas the brief marked unexplored.
+
+| # | Site | Recommendation | Reason |
+|---|---|---|---|
+| X1 | `capabilities/well-known.ts` (whole file) | **belongs to the provider** | Much larger than the briefed `provider: 'namecheap'` (:86). The file hardcodes, for six capabilities: a `canonical_hostname` (`www`, `dns-reg`, `auth`, `db`, `dhcp`), a `required_zone`, and a `data_schema` carrying literal ports — `443`, `53`, and `9000`, which is authentik's port specifically. Core cannot name a capability's port without knowing which implementation provides it. The file's own header calls itself "hardcoded registry (extensibility deferred to future)". |
+| X2 | `manifest/schema.ts` hook-name enum (:642-682) | **belongs to the provider** | The lifecycle-hook object is `.strict()` and enumerates capability-specific hooks by name: `reconcile_routes` (caddy), `refresh_registrations` (registrar), `reassert_dhcp_dns` (dhcp), `reconcile_clients`, `on_system_event` (resolver). A provider cannot add a capability hook without a core release and a `@celilo/cli` publish. This is the structural reason the pattern regrows. |
+| X3 | `variables/context.ts` :588 `lxc_nameserver` | **split** | An LXC needs a resolver at birth — legitimately celilo. Reaching into `capabilitiesMap.dns_internal.server.ip` by name, and stripping a CIDR suffix because technitium's value carries one, is not. The capability data is already generic; the special case should read a declared field. |
+| X4 | `templates/generator.ts` → `ensureDnsIngressIp` (:676) | **legitimately celilo** | Listed because it looks like a violation and is not. The module *declares* a `dns_ingress_ip` infrastructure variable and core allocates from IPAM — declaration-driven, exactly the target shape. Only the error string (:700) names `dns_internal`. Worth citing as the model for fixing X3. |
+| X5 | `cli/commands/dns.ts` — `celilo dns registrations` | **legitimately celilo** | A view over T4, which is celilo's ledger. Keep, but it should not survive T6's migration unchanged. |
+| X6 | `cli/commands/firewall-interface-list.ts` — `celilo firewall interface list` | **belongs to the provider** | A top-level CLI verb named after a capability, backed by S8/S10. |
+| X7 | `cli/commands/token.ts` — `celilo token add/list/rm` | **belongs to the provider** | A top-level CLI verb that loads the `idp` capability and calls `create_token`/`list_tokens`/`revoke_token`. Core's help text names authentik. |
+| X8 | `packages/capabilities/src/public-web.ts` (1072 lines) | **belongs to the provider** | `generateCaddyfile` renders caddy's complete configuration — site blocks, global options, SO_REUSEPORT admin-API notes — plus a 260-line `caddyfile.test.ts`. Shipped in the package every module bundles. This is caddy's product, versioned and released as framework. |
+| X9 | `packages/capabilities/src/interface-classification.ts` | **belongs to the provider** | Firewall interface classification, duplicated at S10. |
+| X10 | `packages/capabilities/src/*.ts` type/contract files (`dns-registrar`, `idp`, `notification`, `control-plane-vpn`, `dhcp-server`, `registry-publish`) | **legitimately celilo** | Interface declarations with zero implementation. A shared contract is what makes provider substitution possible; this is the package doing its job. Listed to draw the line: the problem is *implementation* in the shared package (X8, X9), not *contracts*. |
+
+---
+
+## 5. Recurrence gate
+
+The precedent already in the repo is `apps/celilo/src/policy/no-hand-built-ssh.test.ts`
+— a scanner with a `BANNED` list, a sanity assertion that the scan actually ran,
+and a failure message naming the fix. That shape is the right one here, with one
+addition it does not need: an **explicit baseline of known violations**.
+
+Proposed: `apps/celilo/src/policy/no-module-business-in-core.test.ts`
+
+Three scans, one baseline file, one sanity test.
+
+**Scan A — tables.** Parse `sqliteTable('<name>'` out of `db/schema.ts`, diff
+against a checked-in allow-list. A new table is a one-line addition to the
+allow-list, which is the point: it puts the question "whose domain is this?" in
+front of a reviewer at the moment it is cheapest to answer.
+
+**Scan B — capability names in core.** Take the names from
+`KNOWN_CAPABILITY_NAMES` in `packages/capabilities/src/capability-registry.ts`
+(not a second hand-written list — a second copy is the defect in S13), and grep `apps/celilo/src/**` and `packages/capabilities/src/**` for each
+as a string literal or object key, excluding comments and tests. Every hit must
+appear in the baseline with a one-line justification. This is the scan that
+catches the `capName === '...'` branches, `ZONE_REQUIREMENTS`,
+`WELL_KNOWN_CAPABILITIES`, `isFirewallModule`, and `public_web.routes_changed` —
+all of them, with one rule.
+
+**Scan C — service filenames.** Fail on a new file under `services/` or
+`services/audit/` whose name contains a capability name, unless baselined.
+
+**The baseline is the mechanism, not a concession.** Every row in sections 1-4
+above goes in it on day one, with its recommendation and a pointer back here. The
+gate then enforces *monotonic improvement*: the file may shrink without ceremony
+and may only grow with a justification a reviewer sees. That is what makes it
+survivable — a gate that demands the migration happen first will be deleted
+before the migration lands, which is how this regrew the first time.
+
+**Two things it will not catch**, stated plainly rather than implied:
+
+- A capability-specific table with a *generic* name (`ingress_rules` rather than
+  `port_forwards`). Scan A catches the table, not the intent — that still needs a
+  reviewer.
+- Provider knowledge expressed without naming the capability: `/srv/www`,
+  `iptables-save`, port `9000`. Worth a small fourth scan of provider-specific
+  literals, seeded from what this audit found. It will have false positives and
+  should probably be a warning rather than a failure.
+
+The structural fix that would make the gate mostly unnecessary is X2 — while
+capability hooks must be enumerated in a `.strict()` core schema, every new
+capability *forces* a core change, and the gate can only document that rather
+than prevent it.
+
+---
+
+## 6. What this audit did not cover
+
+- Ansible generation beyond `templates/generator.ts`'s DNS-ingress path.
+- `packages/mcp*`, `packages/registry-server`, `packages/visualizer`.
+- Drizzle migration files (they follow the schema; migrating T1/T2/T3/T6 will
+  need its own plan).
+- `modules/wireguard-manager/` and `modules/caddy-internal/` — out of scope per
+  the brief.
+- The consumer-cleanup hook design (celilo#847) — a separate agent owns it. S1
+  and S2 are its two strongest motivating cases.
