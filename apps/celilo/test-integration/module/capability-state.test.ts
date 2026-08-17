@@ -5,7 +5,7 @@
  * providers are imported but not yet deployed (state = CONFIGURED, not INSTALLED/VERIFIED).
  */
 
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { CLIContext } from '../../src/test-utils/cli-context';
 import {
   type IntegrationTestContext,
@@ -21,7 +21,18 @@ describe.skipIf(skipIntegration({ tools: ['ansible-galaxy'] }))(
     let ctx: IntegrationTestContext;
     let cli: CLIContext;
 
-    beforeEach(async () => {
+    // Shared setup, run ONCE for both tests below (celilo#804). Both tests
+    // want the identical fixture — namecheap + greenwave + iptables + caddy
+    // imported, caddy fully configured, neither provider deployed — and
+    // only inspect `module deploy caddy`'s output afterwards, which is a
+    // pure read (validateAndPrepareDeployment's capability check runs
+    // before any state-mutating work, so calling it twice against the same
+    // fixture is safe). Doing the 4 module imports per-test doubled the
+    // ansible-galaxy collection installs (celilo#703) across this file for
+    // no coverage gain, which is what made the ~30s-per-command budget in
+    // cli-context.ts thin enough for CI load to decide the outcome. Same
+    // "generate once in beforeAll" pattern as dns-external-generation.test.ts.
+    beforeAll(async () => {
       ctx = await setupIntegrationTest();
       cli = await CLIContext.create('src/cli/index.ts', {
         CELILO_DB_PATH: ctx.dbPath,
@@ -47,16 +58,11 @@ describe.skipIf(skipIntegration({ tools: ['ansible-galaxy'] }))(
       (
         await cli.run('system secret set proxmox.api_token_secret test-token-secret')
       ).expectSuccess();
-    });
 
-    afterEach(async () => {
-      await cli.dispose();
-      await ctx.cleanup();
-    });
-
-    test('blocks deploy when dns_registrar provider is only imported (CONFIGURED)', async () => {
-      // Import namecheap (provides dns_registrar) — but do NOT deploy it.
-      // State will be CONFIGURED, which should block dependents from deploying.
+      // Import namecheap (provides dns_registrar) and greenwave/iptables
+      // (provide firewall) — but do NOT deploy either. State stays
+      // CONFIGURED, which should block caddy (their dependent) from
+      // deploying on both counts at once.
       (await cli.run('module import ../../modules/namecheap')).expectSuccess();
       (await cli.run('module import ../../modules/greenwave')).expectSuccess();
       (await cli.run('module import ../../modules/iptables')).expectSuccess();
@@ -69,7 +75,14 @@ describe.skipIf(skipIntegration({ tools: ['ansible-galaxy'] }))(
       (
         await cli.run('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir')
       ).expectSuccess();
+    }, 60000);
 
+    afterAll(async () => {
+      await cli.dispose();
+      await ctx.cleanup();
+    });
+
+    test('blocks deploy when dns_registrar provider is only imported (CONFIGURED)', async () => {
       // Deploy should fail because dns_registrar (namecheap) and firewall (greenwave/iptables)
       // are CONFIGURED not INSTALLED/VERIFIED.
       const result = await cli.run('module deploy caddy');
@@ -78,28 +91,15 @@ describe.skipIf(skipIntegration({ tools: ['ansible-galaxy'] }))(
       expect(output).toMatch(
         /Missing required capabilities|dns_registrar|Deploy provider modules first/i,
       );
-    }, 60000);
+    }, 30000);
 
     test('blocks deploy when firewall provider is only imported (CONFIGURED)', async () => {
-      // greenwave provides firewall — import but don't deploy
-      (await cli.run('module import ../../modules/namecheap')).expectSuccess();
-      (await cli.run('module import ../../modules/greenwave')).expectSuccess();
-      (await cli.run('module import ../../modules/iptables')).expectSuccess();
-      (await cli.run('module import ../../modules/caddy')).expectSuccess();
-
-      (await cli.run('module config set caddy hostname caddy')).expectSuccess();
-      (await cli.run('module config set caddy hostnames \'["www.example.com"]\'')).expectSuccess();
-      (await cli.run('module config set caddy acme_email admin@example.com')).expectSuccess();
-      (
-        await cli.run('module config set caddy acme_ca https://acme-v02.api.letsencrypt.org/dir')
-      ).expectSuccess();
-
       const result = await cli.run('module deploy caddy');
       expect(result.exitCode).not.toBe(0);
       const output = result.stdout + result.stderr;
       expect(output).toMatch(
         /Missing required capabilities|firewall|Deploy provider modules first/i,
       );
-    }, 60000);
+    }, 30000);
   },
 );
