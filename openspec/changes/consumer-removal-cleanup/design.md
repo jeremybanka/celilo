@@ -3,10 +3,10 @@
 A capability is a two-sided arrangement. The consumer asks, the provider mints
 something on its behalf, and the minted thing lives in the provider's world: a
 site block in caddy's Caddyfile, a DNAT rule in the iptables ruleset, an OIDC
-client at authentik. celilo tracks the arrangement in the middle — `web_routes`,
-`port_forwards`, `trusted_sources`, `dns_registrations` are all core tables
-written framework-side, because the capability-loader is the only layer that
-knows both ends.
+client at authentik, a registered runner at forgejo. celilo tracks the
+arrangement in the middle — `web_routes`, `port_forwards`, `trusted_sources`,
+`dns_registrations` are all core tables written framework-side, because the
+capability-loader is the only layer that knows both ends.
 
 Removal only ever touched one side of it.
 
@@ -28,11 +28,12 @@ The FK cascade makes it worse rather than better: the *row* disappears, so the
 provider's next converge has no way to learn the thing ever existed. The
 registry goes quiet and the machine keeps serving.
 
-Two facts make the fix small. First, `services/remove-guard.ts:78` already
-derives "who consumes capability X" from manifests — the primitive is half-built,
-used only to refuse removals. Second, `hooks/run-named-hook.ts:104` already
-refuses non-lifecycle hooks on a PAUSED module and reports `skippedPaused`, so
-the paused-provider escape hatch costs zero lines.
+Three facts make the fix small. `services/remove-guard.ts:78` already derives
+"who consumes capability X" from manifests — the primitive is half-built, used
+only to refuse removals. `hooks/run-named-hook.ts:104` already refuses
+non-lifecycle hooks on a PAUSED module. And `loadCapabilityFunctions` already
+constructs every capability interface **per consumer**, so the consumer's id is
+sitting at the point where every provider call is made — and is thrown away.
 
 ## Goals / Non-Goals
 
@@ -40,414 +41,471 @@ the paused-provider escape hatch costs zero lines.
 
 - One generic path: for every capability the departing module consumed, the
   provider gets told and withdraws its own state.
-- A failed withdrawal blocks the removal. Orphaned state is never created
-  silently.
-- A paused provider is skipped, visibly, and that is the deliberate way an
-  operator forces a removal through.
+- Withdrawal is the provider's job, exclusively. The consumer-facing capability
+  surface loses its withdrawal methods.
+- A failed withdrawal never blocks the removal, and never passes unrecorded.
 - `web-route-cleanup.ts` and its by-name call from core are deleted.
-- Consumers that self-clean stop doing so, in the same change, so no withdrawal
-  runs twice.
+- Every provider that mints per-consumer state gets the hook, in this change.
 
 **Non-Goals**
 
 - The wider barrier audit (celilo#846) — a separate agent owns it.
-- Writing an `on_consumer_removed` for every provider in the tree. This change
-  ships the mechanism plus the two providers it must (D11).
 - Retro-cleaning state already orphaned by past removals. There is no record of
   it; that is the whole complaint.
-- Anything under `modules/wireguard-manager/` or `modules/caddy-internal/`.
+- Making `exposeService` a declarative per-consumer *set* (see Risks) — related,
+  bigger, and not required here.
+- Anything under `modules/wireguard-manager/` or `modules/caddy-internal/`,
+  including the `control_plane_vpn` provider.
 
 ## Decisions
 
-### D1: `on_consumer_removed`, dispatched once per provider
+### D1: `on_consumer_removed`, dispatched once per provider, carrying only `consumer`
 
 The name follows the `on_*` family already in the contract (`on_install`,
-`on_uninstall`, `on_system_event`, `on_backup`) — those are all "something
-happened, react", which is exactly this.
+`on_uninstall`, `on_system_event`, `on_backup`) — all "something happened,
+react", which is exactly this.
 
-Inputs, framework-injected:
+One framework-injected input: **`consumer`**, the departing module's id. No
+outputs.
 
-| input | shape | why |
-|---|---|---|
-| `consumer` | `string` | the departing module's id — the key everything is attributed by |
-| `capabilities` | `string[]` | which of THIS provider's capabilities that module consumed |
+The hook does *not* receive the list of capabilities that consumer used. An
+earlier draft passed one, and it was a smell: if a provider cannot answer "what
+do I hold for this module" without being told, the defect is that the consumer's
+id was never recorded at the point of the call — which is D2, and the right place
+to fix it. Told-at-removal-time is a workaround for not-recorded-at-mint-time.
 
-No outputs. The hook throws on failure, per the no-surprises rule the rest of
-the contract follows.
+**Once per provider, not once per capability.** A provider can hold two
+capabilities one consumer used; dispatching per capability would run the same
+withdrawal twice.
 
-**Once per provider, not once per capability.** A module can provide two
-capabilities that one consumer used (caddy provides `public_web`; a future
-provider could hold two). Dispatching per capability would call the same hook
-twice with the same consumer, and a hook that withdraws everything it holds for
-that consumer would then run its withdrawal twice — the exact failure mode this
-change exists to avoid. So the dispatch is keyed by provider and carries the
-capability names as a list.
+### D2: Every capability call carries the consumer's id
 
-### D2: The consumer set is `requires` ∪ `optional`
+This is the foundation the rest of the change stands on.
 
-Same union `remove-guard.ts` uses, for the same reason it gives: a module that
-consumes a capability under `optional:` still had state minted for it. `technitium`
-consumes `dhcp_server` optionally and holds real state from it.
+`loadCapabilityFunctions(consumingModuleId, db, logger)` builds the interface for
+one specific consumer, so the id is already in hand at construction time. Today it
+is used for exactly two things — `public_web`'s captured `moduleId` and
+`TrustedSourceStore`'s `registered_by` stamp — and discarded everywhere else. So:
 
-More importantly, the guard and the cleanup must agree on what an edge is. They
-are two halves of one question — "who is bound to whom" — and the last time two
-definitions of that disagreed in this file, removal correctly blocked on `caddy`
-and silently orphaned `technitium`'s DHCP-handed-out DNS.
+1. **Every framework-injected store stamps it**, by construction, so a provider
+   cannot forget to. `PortForwardStore` is the gap being closed; the pattern is
+   `TrustedSourceStore`'s, verbatim: the store stamps, the provider never
+   supplies, so a registration cannot be attributed to the wrong module.
+2. **Every capability interface exposes `readonly consumerModuleId`**, mirroring
+   the `providerModuleId` that `FirewallCapability` already carries. That is how a
+   provider minting state in *its own* world — authentik's OIDC client, forgejo's
+   runner registration — names it after the consumer, so it can find it again.
 
-### D3: A capability has many providers, and all of them are told
+Without (2), a provider can only clean up what celilo happens to track for it,
+and the motivating case in celilo#847 (the orphaned OIDC client) stays unfixable.
 
-`capabilities` is keyed by `(module_id, capability_name)` with no uniqueness on
-the name — `firewall` deliberately has several rows (the chain: an edge provider
-plus inner layers), and `capability-loader.ts` reads them all. So "resolve the
-provider" is one-to-many. Notify every provider row for every consumed
-capability, deduplicated to one dispatch per module (D1).
+### D3: A capability has many providers; all are told, and the chain must refcount
+
+`capabilities` has no uniqueness on the name — `firewall` deliberately has several
+rows (an edge provider plus inner layers) and `capability-loader` reads them all.
+So provider resolution is one-to-many: notify every provider row for every
+consumed capability, deduplicated to one dispatch per module (D1).
+
+**The chain is where this gets dangerous.** Telling greenwave or axon that a web
+app is gone must not withdraw an edge forward another consumer still needs. That
+is not hypothetical and the fix is D4/D5, not vigilance in each provider: the
+withdrawal is a converge over *rows this consumer no longer owns*, so a forward
+another consumer still owns is still rendered. It survives because someone still
+claims it, not because a provider remembered to check.
 
 ### D4: The hook converges as if the consumer were already gone; core deletes afterwards
 
-This is the load-bearing decision, and it is what makes "blocks on failure"
-coherent.
-
-**Core mutates nothing before dispatching.** The hook is handed the consumer's
-id and computes its provider's desired state *excluding* that consumer — caddy
-renders its Caddyfile from `getAllRoutes().filter(r => r.moduleId !== consumer)`,
-iptables renders its ruleset from the forwards not registered by that consumer.
-The actual row deletion happens after, and mostly already happens: the FK cascade
-on `modules.id` drops `web_routes` and `dns_registration_consumers` when the
-module is deleted.
+**Core mutates nothing before dispatching.** The hook is handed the consumer's id
+and computes its provider's desired state *excluding* that consumer — caddy renders
+from `getAllRoutes()` minus that module, iptables renders from the forwards that
+module no longer owns. The row deletion happens after, and mostly already happens
+via the FK cascade on `modules.id`.
 
 The alternative — delete the rows, then ask the provider to reconcile — reads
-simpler and is worse. On a failed reconcile the removal blocks (rule 1) with the
-registry already saying the forward is gone while the box still has it: a
-divergence with no operator-visible cause. Under D4 a failure leaves the world
-byte-for-byte as it was, which is the only state from which "fix it and re-run"
-is honest advice.
+simpler and is worse: on a failed reconcile the registry says the forward is gone
+while the box still has it, a divergence with no operator-visible cause.
 
-Corollary: no `public_web.routes_changed` event is emitted on the removal path
-any more. `web-route-cleanup.ts` emitted one and waited for a `reconcile_routes`
-subscription to deliver; the new hook renders directly and synchronously, so the
-success of the render *is* the answer, rather than a delivery deadline that
-degraded to a warning.
+Corollary: no `public_web.routes_changed` event on the removal path any more.
+`web-route-cleanup.ts` emitted one and waited on a `reconcile_routes` delivery
+deadline that degraded to a warning; the new hook renders directly, so the render
+*is* the answer.
 
-### D5: `port_forwards` gains `registered_by`
+### D5: Ownership is a SET, not a label
 
-D4 requires each provider to attribute its registry rows to a consumer.
-`web_routes` has `module_id`; `trusted_sources` has `registered_by`;
-`port_forwards` has **nothing**. Under rule 3 (withdrawal is the provider's job)
-the firewall cannot do its job for wireguard's forwards without it.
+`port_forwards` gains `registered_by` — but the column alone would introduce a
+bug, and it is the one D3 warns about.
 
-So `port_forwards` gets `registered_by TEXT NOT NULL`, stamped framework-side by
-the store — the provider never supplies it, verbatim the rule `TrustedSourceStore`
-already states, so a forward cannot be attributed to the wrong module.
-`PortForward` and `PortForwardStore.list()` carry the field. Phase 0, so the
-migration is destructive and that is fine.
+`port_forwards_unique_idx` is `(firewall_ip, internal_ip, port, protocol,
+ingress_ip)` with **no owner**, and `add()` delete-then-inserts on that tuple. So
+today, consumer B exposing the same forward silently *replaces* consumer A's row.
+Add an owner column outside the index and removing B deletes a rule A still needs.
 
-*Rejected:* match forwards by the departing module's system IPs (celilo knows
-them via `getModuleSystems`, no schema change). It breaks the moment two modules
-share a host, and celilo co-hosts by design.
+This is the `dns_registration_consumers` lesson verbatim (`db/schema.ts:693`): a
+single overwritten owner column is not a label, because what cascades on it
+decides when a *live* record is forgotten, and "a set is the only model where the
+row dies exactly when the last module that wants the name goes away."
 
-### D6: The paused-provider skip is free, and must stay free
+So **`registered_by` joins the unique index**. Two owners of one forward are two
+rows — the set, denormalised into the table that already exists rather than a
+second table. One consequence to pay for: `renderRuleset` iterates forwards and
+does **not** dedupe (the only `new Set` in it is on trusted subnets), so identical
+rows from two owners would emit a duplicate DNAT rule. It must dedupe on the rule
+tuple, with its own test.
+
+Phase 0, so the migration is destructive and that is fine.
+
+*Rejected:* match forwards by the departing module's system IPs. Breaks the moment
+two modules share a host, and celilo co-hosts by design.
+
+### D6: A failed withdrawal never blocks the removal; the PROVIDER is marked ERROR
+
+**This reverses the semantics the change was briefed with** (they said a failed
+cleanup blocks the removal, and a paused provider was the escape hatch). Recorded
+here because a reversal that is not written down is how a design silently drifts.
+Operator's decision, in his words: *"if the provider throws, the consuming package
+still gets uninstalled"*; *"if the provider ERRORed on an uninstall, then THAT
+PROVIDER is in an error state and not the module that was being uninstalled"*.
+
+The principle survives and only the mechanism changes. Orphaned state is still
+never created *silently* — the record is now an ERRORed provider rather than a
+refused removal. Blocking had a real cost this avoids: one unreachable provider
+wedges every removal in the fleet.
+
+**Why ERROR on the provider is the right flag, and not something narrower.** The
+hook is a full converge (D4). A failure does not mean "it failed to forget one
+thing" — it may mean the provider re-rendered its ruleset without the departing
+consumer *and* without everything else. As the operator put it: *"we can't really
+assume we know what happened in the uninstall."* ERROR is the honest label for a
+provider whose state is now unknown, and it is not decorative:
+`services/audit/undeployed-modules.ts:42` already turns it into a
+`blocked`-severity `system audit` finding. Nothing refuses to *use* an ERRORed
+module — `capability-loader` reads only the capabilities table — so the provider
+keeps serving while carrying the flag, which is the wanted behaviour.
+
+`errorMessage` records the departing consumer and the raw hook error. The audit
+finding is extended to surface `errorMessage`, because its current hardcoded
+headline ("previous deploy failed") would otherwise be a false statement about
+what happened.
+
+Consequences that fall out: `--force` has nothing to bypass, so D8 of the earlier
+draft is gone. The paused skip (D7) survives but is no longer an escape hatch —
+with no blocking there is nothing to escape.
+
+### D7: A paused provider is skipped, and it costs nothing
 
 `run-named-hook.ts:103` exempts only `on_install` and `on_uninstall` from the
 PAUSED refusal. `on_consumer_removed` **must not** join that list: leaving it out
-is what implements the operator's escape hatch, and the hook returns
-`{ success: true, skippedPaused: true }` with no work done.
+is the whole implementation, and the hook returns `{ success: true, skippedPaused:
+true }` with no work done.
 
-The skip is **reported, not silent** — one `log.warn` per skipped provider,
-naming the provider and what it is keeping. An escape hatch whose use is
-invisible is just a silent fallback with extra steps.
+Reported, not silent: one `log.warn` naming the provider and the consumer whose
+state it is keeping. Unlike a failure this does not mark the provider ERROR —
+nothing was attempted, so nothing is unknown.
 
-### D7: A failure blocks, and does NOT mark the module ERROR
-
-The `on_uninstall` path marks the module ERROR on failure, and is right to: a
-half-run teardown leaves state out in the world with no record of what.
-
-This is a different situation. Nothing has been orphaned — the provider still
-holds its state, the module still exists, the registry still has the rows. The
-system is entirely consistent, merely not smaller. Marking it ERROR would be a
-false claim about the fleet and would need a manual unstick afterwards.
-
-So: return a failure, leave the module INSTALLED, and say exactly what happened.
-
-```
-Cannot remove 'wireguard': provider 'iptables' could not withdraw the state it
-holds for it, so removing the module now would orphan that state.
-
-  firewall — iptables: converge failed: ssh: connect to host 10.0.1.1 port 22: No route to host
-
-Either fix the provider and re-run, or — if you accept the orphaned state —
-pause it and re-run:
-
-  celilo module pause iptables
-  celilo module remove wireguard
-```
-
-### D8: `--force` does not bypass this
-
-`--force` today means two things: skip the infrastructure-destroy confirmation,
-and "I have hand-remediated a failed `on_uninstall`; drop the record". Every
-scripted or e2e removal passes it — `caddy-uninstall.test.ts` and
-`wireguard-deploy.test.ts` both do.
-
-If `--force` bypassed provider cleanup, silent orphaning would be the norm for
-automation again, which is precisely the failure rule 1 forbids. The escape hatch
-is `pause`, which is per-provider rather than blanket, shows up in `module list`,
-and is reversible.
-
-### D9: Providers in a pre-deploy state are skipped — *asking for a nod on this one*
+### D8: Providers in a pre-deploy state are skipped
 
 Capabilities are registered at **import**, not deploy (`module/import.ts:667`), so
-the `capabilities` table routinely names providers that were never deployed. A
-dispatch to one of those fails against a host that does not exist and would block
-every removal in the test harness and in e2e.
+the `capabilities` table routinely names providers that were never deployed. Skip
+them, using `remove-guard.ts`'s exact `deployed` predicate (`state ∉ {IMPORTED,
+VALIDATED, CONFIGURED}`) — the guard already refuses to count them as dependents,
+so the guard and the cleanup keep one definition of a live provider.
 
-The proposal is to skip them, using `remove-guard.ts`'s exact `deployed`
-predicate (`state ∉ {IMPORTED, VALIDATED, CONFIGURED}`) — the guard already
-refuses to count them as dependents, so the guard and the cleanup keep one
-definition of a live provider, which is D2's argument again.
+Honest limit: a *systemless* provider (namecheap) runs its capability code
+in-process on celilo-mgr and can mint state before it is ever deployed, so the
+skip is not airtight. Bounded to the import-to-deploy window.
 
-**This is the only skip not in the operator's decided semantics, so it is flagged
-rather than assumed.** Its honest limit: a *systemless* provider (namecheap) runs
-its capability code in-process on celilo-mgr and can mint real state before it is
-ever deployed, so the skip is not airtight. The exposure is bounded to the
-import-to-deploy window.
-
-### D10: Add the fifth name to all four lists, and grandfather the drift
+### D9: One `HOOK_NAMES` list; the other three are deleted (celilo#821)
 
 A hook name lives in four hand-maintained places, they say "must stay in sync",
-nothing checks it, and three have already diverged (celilo#821). Adding a fifth
-name to four unchecked lists is how the third divergence happened.
+nothing checks it, and three have already diverged. **Four lists is the defect**,
+and a test asserting the four agree just makes the bad shape permanent and
+supervised — worse, grandfathering today's drift to get the test green encodes it
+as intent, which is exactly what celilo#821 warns against.
 
-This change adds `on_consumer_removed` to all four **and** adds a textual-parse
-test asserting they agree — precedent: `module-writes-declared-config-keys.test.ts`,
-which reads a shape out of source for the same reason (the two `HookName`s are
-types, so nothing can enumerate them at runtime).
+The fix deletes code instead:
 
-The three measured divergences are listed as **GRANDFATHERED**, each pointing at
-celilo#821, and explicitly *not* blessed as intentional — which is the trap #821
-warns about. New names get no grandfather clause. This closes #821's acceptance
-items 2 and 3 and leaves item 1 (decide which divergences are legitimate) with
-its owner.
+```ts
+// packages/capabilities/src/types.ts
+export const HOOK_NAMES = ['container_created', 'on_install', /* … */] as const;
+export type HookName = (typeof HOOK_NAMES)[number];
+```
 
-*Rejected:* wait for #821 to land first. It stalls this change on someone else's
-queue, and the gate is about forty lines.
+`apps/celilo/src/hooks/types.ts` re-exports it. `manifest/contracts/v1.ts` is
+typed `Record<HookName, HookSignature>`, so the compiler *enumerates* the names
+and a missing entry is a type error. `manifest/schema.ts` builds its `hooks` block
+from the array. Three lists gone, the type-checker is the gate, and no
+textual-parse test is needed at all.
 
-### D11: Two providers get a hook in this change; the rest keep today's behaviour
+This forces the three divergences (`reconcile_routes`, `on_upstream_publish`,
+`health_check`) to be resolved rather than blessed — celilo#821's acceptance item
+1, which it says has to happen first anyway.
 
-- **caddy** (`public_web`) — required, because deleting `web-route-cleanup.ts` is
-  in scope and caddy has to take over what it did: rm the consumer's
-  `/srv/www/<slug>` roots and re-render the Caddyfile without them.
-- **iptables** (`firewall`) — required, because migrating `wireguard`'s
-  self-cleaning `on_uninstall` (rule 3) makes the withdrawal iptables' job.
+**Lands as its own PR, before this one**, closing celilo#821. It is separable, it
+is a deletion, and this change then adds one name to one list.
 
-Every other provider declares no hook, `runNamedHook` returns `notDefined`, the
-dispatch succeeds, and behaviour is exactly as it is today. That is not a
-compromise on rule 1: rule 1 governs a cleanup that *fails*, not one that was
-never written.
+### D10: Every provider that mints per-consumer state gets the hook
 
-Two specific providers, since the issue names them:
+Not a subset. The full map, from `CAPABILITY_MODULE_MAP` cross-referenced against
+every manifest's `provides` / `requires` / `optional`:
 
-- **authentik / `idp`** — the OIDC-client withdrawal is the issue's motivating
-  example, and it needs an `idp` teardown surface that does not exist yet.
-  Follow-up issue, filed as part of this change.
-- **namecheap / `dns_registrar`** — needs nothing. The ledger's consumer set
-  (`dns_registration_consumers`) already cascades so the row dies with its last
-  consumer, and Namecheap DDNS has no delete API for the remote record, as
-  `db/schema.ts:661` already records.
+| provider | capability | withdraws on consumer removal |
+|---|---|---|
+| caddy | `public_web` | route rows, `/srv/www/<slug>`, the Caddyfile block |
+| iptables | `firewall` | port forwards, trusted sources |
+| greenwave, axon | `firewall` | edge forwards — the D3/D5 refcount case |
+| authentik | `idp` | the OIDC client. Needs a new `idp` teardown method — the motivating case in celilo#847 |
+| forgejo | `source_forge` | the **registered runner** (`issue_runner_token` → forgejo-runner / forgejo-builder) and `registerRepo` state. This is celilo#631, which already notes "the API exists; the capability function does not" |
+| generic-cpanel-hosting-provider | `external_web` | the consumer's published docroot on the cPanel host |
 
-### D12: The five self-cleaning consumers are unwound in this change
+Verified to need **nothing**, rather than assumed:
 
-| module | hook | what it withdraws today | becomes |
+- **namecheap / `dns_registrar`** — the consumer set cascades, and
+  `services/dns-registrations.ts:52` already prunes registrations left with zero
+  consumers on read. The remote record cannot be deleted (no Namecheap DDNS delete
+  API, `schema.ts:661`). Nothing left for a hook to do.
+- **knot-unbound-internal, technitium / `dns_internal`** — no module declares it
+  under `requires`/`optional`; per-host records are already withdrawn by the
+  `system.destroyed` event path in `performModuleRemove`.
+- **greenwave, axon, knot-unbound-internal, technitium / `dhcp_server`** — consumed
+  optionally, and nothing is minted per consumer.
+- **signal / `notification`**, **celilo-registry / `registry_publish`** — no module
+  declares either as a dependency; nothing per-consumer exists.
+
+A provider needing nothing declares no hook, `runNamedHook` returns `notDefined`,
+and the dispatch succeeds.
+
+### D11: Withdrawal comes off the consumer-facing capability surface
+
+The operator's question — *"I'm not sure why firewall offers that function"* — has
+a clean answer: after this change nothing calls it.
+
+Every consumer-side caller of `firewall.unexposeService`,
+`firewall.withdrawTrustedSource` and `public_web.unregister_routes` is one of the
+five teardown scripts D12 deletes. Checked across `modules/`, `apps/celilo/src`
+and `packages/`: the remaining hits are the provider-side *implementations*, the
+`private_web` sibling (celilo#840, not landed), and comments.
+
+So the methods are removed from `FirewallCapability` and `PublicWebCapability`.
+The implementations stay, demoted to internal functions the provider's own
+`on_consumer_removed` calls. A consumer can *acquire* state and never withdraw it;
+withdrawal is the provider's, which is the rule stated as a type rather than as
+prose nobody reads.
+
+`supportsTrustedSources()` / `requireTrustedSources()` keep working — they probe
+`registerTrustedSource`, not the withdrawal.
+
+### D12: The five self-cleaning consumers lose their capability calls
+
+Five modules currently reach into a provider and withdraw their own state from
+their own teardown script — the departing module telling the firewall to forget
+it. Under the rule above that is the provider's job, so **the calls are deleted**
+from these five. Leaving them would run every withdrawal twice.
+
+| module | script | calls deleted | moves to |
 |---|---|---|---|
-| `wireguard` | `on_uninstall.ts` | `firewall.withdrawTrustedSource`, `firewall.unexposeService` | iptables' |
-| `caddy` | `teardown.ts` | `firewall.unexposeService` (its own 80/443) | iptables' |
-| `forgejo` | `teardown.ts` | `firewall.unexposeService`, `public_web.unregister_routes` | iptables' + caddy's |
-| `authentik` | `teardown.ts` | `public_web.unregister_routes` | caddy's |
-| `npm-cache-node` | `teardown.ts` | `public_web.unregister_routes` | caddy's |
+| `wireguard` | `on_uninstall.ts` | `firewall.withdrawTrustedSource`, `firewall.unexposeService` | iptables |
+| `caddy` | `teardown.ts` | `firewall.unexposeService` (its own 80/443) | iptables |
+| `forgejo` | `teardown.ts` | `firewall.unexposeService`, `public_web.unregister_routes` | iptables + caddy |
+| `authentik` | `teardown.ts` | `public_web.unregister_routes` | caddy |
+| `npm-cache-node` | `teardown.ts` | `public_web.unregister_routes` | caddy |
 
-Each keeps whatever else its teardown does (caddy's is the interesting one — it
-also clears its own config) and loses only the capability calls.
+Each keeps everything else its teardown does. `wireguard`'s hook is left with only
+its "the interface stays running, it is the recovery path" logic, which is
+correct and unrelated.
 
-**The transition window is real and is survivable.** The fleet runs whatever
-module version is deployed, so a celilo that dispatches the hook will meet
-consumers still carrying the old self-cleaning teardown, and both will run. Every
-one of these operations is idempotent by contract — `unexposeService` "may be a
-no-op on providers that don't support programmatic removal", `withdrawTrustedSource`
-is documented idempotent, `deleteRoutesByModule` on an empty set does nothing —
-so the double withdrawal is harmless. **Each is verified in task 5.0 rather than
-trusted**, and that is why the design specifies no ordering between the consumer's
-`on_uninstall` and the provider dispatch.
+Because D11 deletes the methods from the interface, this migration cannot be half
+done: a teardown that still calls one will not compile.
 
-### D13: Dispatch is sequential and stops at the first failure
+### D13: Dispatch continues past a failure
 
-With several providers, one can succeed before another fails. The removal then
-blocks with caddy having already stopped serving a module that still exists.
+Sequential, deterministic order (sorted by provider module id), and **every
+provider is told even if an earlier one failed**. Operator's decision: *"any
+provider that errors is errored but that doesn't affect other providers from also
+uninstalling."*
 
-Rather than pretend that is avoidable, minimise and report it: dispatch
-sequentially in a deterministic order (sorted by provider module id), stop at the
-first failure, and name in the error which providers already converged. Retry is
-safe because every hook is a converge-to-desired-state (D4), not a delta.
+The earlier draft stopped at the first failure to minimise partial application.
+That is the wrong trade once removal no longer blocks (D6): stopping early leaves
+*more* providers holding state for a module that is about to disappear, which is
+the failure this change exists to fix. Each failure is independently recorded on
+its own provider.
 
-A pre-flight that could rule out failure does not exist — the failure is a remote
-SSH away.
+## Risks / Trade-offs
+
+**A redeploy that drops an exposure still leaks.** `exposeService` upserts and
+nothing removes a forward a consumer stopped wanting — that is true today and D11
+does not make it worse (no consumer called `unexposeService` on the redeploy path
+anyway), but removing the method from the interface closes the door on fixing it
+that way. The real fix is declarative: `exposeService` becomes "these are my
+forwards", the provider converges to it, and removal is just the empty set — the
+same operation as `on_consumer_removed`. Out of scope; **file it before starting**.
+
+**A provider marked ERROR keeps serving.** Intentional (D6), but it means an
+operator can miss it if they never run `system audit`. Mitigated by the audit
+finding being `blocked` severity.
+
+**The transition window.** A celilo that dispatches the hook will meet consumers
+still carrying the old self-cleaning teardown, and both will run. Every one of
+those operations is idempotent by contract — but **task 5.0 verifies that against
+the implementations rather than the doc comments**, because that claim is load
+bearing and unverified.
 
 ## Implementation Plan
 
-**1. The hook name (do this first — D10)**
+**0. celilo#821 first, as its own PR (D9)**
 
-1.1 Add `on_consumer_removed` to `packages/capabilities/src/types.ts` `HookName`,
-    `apps/celilo/src/hooks/types.ts` `HookName`, `manifest/contracts/v1.ts`
-    (with its `inputs` table), and `manifest/schema.ts`.
-1.2 Write the four-list sync gate with the grandfather table (#821 acceptance 2/3).
-1.3 Prove it fails: remove the name from one list, watch it go red, restore.
+0.1 One `HOOK_NAMES` tuple in `@celilo/capabilities`; derive the type, the
+    contract table (`Record<HookName, …>`), and the Zod block from it.
+0.2 Delete the other three lists; resolve the three divergences.
+0.3 Prove it: adding a name to the contract table without the tuple is a type
+    error. Close celilo#821.
 
-**2. Ownership for port forwards (D5)**
+**1. Consumer identity (D2)**
 
-2.1 `port_forwards.registered_by` + drizzle migration (destructive; Phase 0).
-2.2 `PortForward.registeredBy` in `packages/capabilities/src/firewall.ts`;
-    `PortForwardStore.list()` returns it; `add()` does **not** accept it.
-2.3 `services/port-forwards.ts` stamps it from the consuming module id, the way
-    `services/trusted-sources.ts` already does.
-2.4 Inject a read view (`capabilities.port_forwards`) into the firewall
-    provider's own hooks, symmetric with the `web_routes` view at
-    `capability-loader.ts:566`.
+1.1 `readonly consumerModuleId` on each capability interface, stamped by
+    `capability-loader` the way `providerModuleId` already is.
+1.2 `port_forwards.registered_by`, in the unique index (D5), + migration.
+1.3 `PortForwardStore.list()` carries it; `add()` does not accept it.
+1.4 `renderRuleset` dedupes on the rule tuple, with its own test.
+1.5 Inject a `port_forwards` read view into the firewall provider's own hooks,
+    symmetric with the `web_routes` view at `capability-loader.ts:566`.
 
-**3. The dispatch (D1–D4, D7, D9, D13)**
+**2. The hook + dispatch (D1, D3, D4, D6, D7, D8, D13)**
 
-3.1 New `services/consumer-cleanup.ts`, split plan/execute (Rule 10.4):
+2.1 Add `on_consumer_removed` to the (now single) hook list.
+2.2 New `services/consumer-cleanup.ts`, split plan/execute (Rule 10.4):
     - `planConsumerCleanup(manifest, providerRows, moduleStates)` — **pure**.
-      Returns `Array<{ providerId, capabilities: string[], skip?: 'paused' | 'not-deployed' }>`,
-      sorted by `providerId`.
+      Returns `Array<{ providerId, skip?: 'paused' | 'not-deployed' }>`, sorted.
     - `runConsumerCleanup(plan, db, logger)` — dispatches via `runNamedHook`,
-      stops at the first failure, returns `{ notified, skipped, failure? }`.
-3.2 Extract the candidate-building loop shared with `module-remove.ts`'s guard
-    block so `paused` / `deployed` have one definition.
-3.3 Call it in `performModuleRemove` where `cleanupWebRoutesForModule` is called
-    now — after `on_uninstall`, before `terraform destroy`. On failure return the
-    D7 message and do **not** touch `modules.state`.
-3.4 Delete `services/web-route-cleanup.ts`, its test, and the import.
+      continues past failures, marks each failing provider ERROR, returns
+      `{ notified, skipped, failures }`.
+2.3 Call it in `performModuleRemove` where `cleanupWebRoutesForModule` is called
+    now — after `on_uninstall`, before `terraform destroy`.
+2.4 Extend `audit/undeployed-modules.ts` to surface `errorMessage` (D6).
+2.5 Delete `services/web-route-cleanup.ts`, its test, and the import.
 
-**4. The two providers (D11)**
+**3. Remove withdrawal from the capability surface (D11)**
 
-4.1 `modules/caddy`: `scripts/on-consumer-removed.ts` — rm each
-    `/srv/www/<slug>` for the consumer's static routes, then `reconcileCaddyfile`
-    over `getAllRoutes()` minus that consumer. Reuses `reconcile.ts` verbatim, so
-    the deploy path and this path cannot diverge (the ISS-0032 rule).
-4.2 `modules/iptables`: `scripts/on-consumer-removed.ts` — `converge()` over the
-    forwards and trusted sources not registered by the consumer.
-4.3 Both manifests declare the hook; both bump `manifest.yml#version` (patch).
+3.1 Drop `unexposeService`, `withdrawTrustedSource` from `FirewallCapability`;
+    drop `unregister_routes` from `PublicWebCapability`.
+3.2 Demote the implementations to provider-internal functions.
 
-**5. Unwind the self-cleaners (D12)**
+**4. The providers (D10)**
+
+4.1 caddy, iptables, greenwave, axon — converge excluding the consumer.
+4.2 authentik — new `idp` teardown method + hook.
+4.3 forgejo — runner deregistration (closes/overlaps celilo#631).
+4.4 generic-cpanel-hosting-provider — remove the consumer's docroot.
+4.5 Every touched module bumps `manifest.yml#version` (patch).
+
+**5. The five consumers (D12)**
 
 5.0 First, verify each withdrawal really is idempotent — read the provider
     implementation, do not trust the doc comment. If one is not, fix it here.
-5.1 Strip the capability calls from `wireguard`, `caddy`, `forgejo`, `authentik`,
-    `npm-cache-node` teardowns; keep everything else those hooks do.
-5.2 Bump each `manifest.yml#version` (patch).
+5.1 Delete the capability calls; keep everything else those teardowns do.
 
 **6. Gates**
 
-6.1 The recurrence gate (Testing Strategy below).
+6.1 The recurrence gate (below).
 6.2 `CELILO_SUBSYSTEMS.md` — the new hook and the removal-path change.
-6.3 Changesets: `@celilo/cli` minor, `@celilo/capabilities` minor.
-6.4 File the authentik `idp` follow-up (D11).
+6.3 Changesets: `@celilo/cli` and `@celilo/capabilities` — **major**, since D11
+    removes methods from a published interface.
+6.4 File the declarative-exposure issue from Risks.
 
 ## Testing Strategy
 
-**Unit — the plan is pure, so most of this is cheap**
+**Unit**
 
-`services/consumer-cleanup.test.ts` against `planConsumerCleanup`:
+`services/consumer-cleanup.test.ts` against the pure `planConsumerCleanup`:
+`requires` ∪ `optional` both collected; two providers of one capability → two
+entries; one provider of two consumed capabilities → **one** entry; PAUSED →
+`skip: 'paused'`; IMPORTED → `skip: 'not-deployed'`; requires nothing → empty plan.
 
-- `requires` ∪ `optional` are both collected (D2).
-- Two providers of one capability → two entries (D3).
-- One provider of two consumed capabilities → **one** entry with both names (D1).
-- A PAUSED provider → `skip: 'paused'` (D6).
-- An IMPORTED provider → `skip: 'not-deployed'` (D9).
-- A module requiring nothing → empty plan, and therefore no dispatch at all.
+`port-forwards.test.ts`: `registered_by` is stamped from the consumer and cannot
+be overridden by a caller; **two consumers exposing the same forward produce two
+rows, and withdrawing one leaves the rule rendered** (the D3/D5 refcount case,
+which is the bug most likely to ship silently).
 
-Plus `port-forwards.test.ts`: `registered_by` is stamped from the consumer and
-cannot be overridden by a caller (D5).
+`ruleset-renderer.test.ts`: duplicate rows from two owners render one DNAT rule.
 
 **Integration — the recurrence gate**
 
-Two fixtures under `test-fixtures/modules/`, following the existing
-`ensure-test-provider` / `ensure-test-consumer` pair:
-
-- `cleanup-test-provider` — provides a capability, declares `on_consumer_removed`,
-  and that hook **unconditionally throws**. Being the fixture that fails is its
-  entire job.
-- `cleanup-test-consumer` — requires that capability.
-
-`test-integration/module/consumer-cleanup-blocks-removal.test.ts`, one `CLIContext`:
+Fixtures under `test-fixtures/modules/`, following the existing
+`ensure-test-provider` / `ensure-test-consumer` pair: `cleanup-test-provider`
+declares `on_consumer_removed` and that hook **unconditionally throws**;
+`cleanup-test-consumer` requires the capability. One `CLIContext`:
 
 1. Import both, mark the provider deployed.
-2. `module remove cleanup-test-consumer` → **fails**, error names the provider.
-3. `module list` → the consumer is **still there**, and its state is not ERROR (D7).
-4. `module remove cleanup-test-consumer --force` → still fails (D8).
-5. `module pause cleanup-test-provider`, then remove → **succeeds**, and the
-   output warns that the provider was skipped (D6).
+2. `module remove cleanup-test-consumer` → **succeeds** (D6).
+3. The consumer is gone from `module list`.
+4. The **provider** is `ERROR`, and its `errorMessage` names the consumer.
+5. With a second, healthy provider also in the plan: it still ran (D13).
+6. Paused provider variant → skipped, warned, and **not** marked ERROR (D7).
 
-**Prove the gate fails (Rule 7.6).** Delete the `return { success: false }` in
-`performModuleRemove` and confirm steps 2–4 go red; paste the observed failure
-into the PR. A gate nobody has seen fail is not a gate — and this one asserts a
-*refusal*, the shape most likely to pass because the code never ran.
+**Prove the gate fails (Rule 7.6).** Swallow the hook error in
+`runConsumerCleanup` and confirm 4 and 5 go red; paste the observed output into
+the PR. This gate asserts a *recording*, the shape most likely to pass because
+nothing ran.
 
-**e2e — no new suite needed, and that is the point**
-
-Two existing suites already assert the real-world outcome, and both use `--force`,
-so under D8 they exercise the new path:
+**e2e — two existing suites already assert the real outcome**
 
 - `modules/caddy/e2e/caddy-uninstall.test.ts` pre-asserts the DNAT rules exist,
-  removes caddy, and asserts they are gone. After D12 that withdrawal is
-  iptables' work — if the migration is wrong, this goes red on real iptables
-  output.
-- `modules/wireguard/e2e/wireguard-deploy.test.ts:379` removes wireguard with
-  `--force`.
+  removes caddy, asserts they are gone. After D12 that withdrawal is iptables'
+  work — if the migration is wrong, this goes red on real iptables output.
+- `modules/wireguard/e2e/wireguard-deploy.test.ts:379` removes wireguard. Extend
+  it with the assertion caddy's already has: wireguard's UDP DNAT and its
+  trusted-source rule are gone from `fw-main` afterwards.
 
-Extend the wireguard suite with the assertion caddy's already has: after removal,
-wireguard's UDP DNAT and its trusted-source rule are gone from `fw-main`.
-
-These need `cele2e build-infra` (workspace package sources change).
+Both need `cele2e build-infra` (workspace package sources change).
 
 ## Critical Files
 
 **Core dispatch**
-- `apps/celilo/src/cli/commands/module-remove.ts` — the call site (`:254`) and the
-  D7 failure path
+- `apps/celilo/src/cli/commands/module-remove.ts` — the call site (`:254`)
 - `apps/celilo/src/services/consumer-cleanup.ts` — **new**; plan + execute
 - `apps/celilo/src/services/web-route-cleanup.ts` + `.test.ts` — **deleted**
-- `apps/celilo/src/services/remove-guard.ts` — the `paused` / `deployed`
-  predicates, shared
-- `apps/celilo/src/hooks/run-named-hook.ts` — dispatch; `LIFECYCLE_HOOKS` at `:103`
-  must NOT gain the new name (D6)
+- `apps/celilo/src/services/remove-guard.ts` — `paused` / `deployed` predicates
+- `apps/celilo/src/hooks/run-named-hook.ts:103` — `LIFECYCLE_HOOKS` must NOT gain
+  the new name (D7)
+- `apps/celilo/src/services/audit/undeployed-modules.ts:42` — surface `errorMessage`
 
-**The four lists (D10)**
-- `packages/capabilities/src/types.ts` — `HookName`
-- `apps/celilo/src/hooks/types.ts` — `HookName`
-- `apps/celilo/src/manifest/contracts/v1.ts` — signature table
-- `apps/celilo/src/manifest/schema.ts` — the `hooks` block
+**Hook names (D9, separate PR)**
+- `packages/capabilities/src/types.ts` — `HOOK_NAMES`, the one list
+- `apps/celilo/src/hooks/types.ts`, `manifest/contracts/v1.ts`,
+  `manifest/schema.ts` — derive, stop declaring
 
-**Ownership (D5)**
-- `packages/capabilities/src/firewall.ts` — `PortForward`, `PortForwardStore`
-- `apps/celilo/src/db/schema.ts` — `port_forwards` + migration
-- `apps/celilo/src/services/port-forwards.ts` — stamps `registered_by`
-- `apps/celilo/src/hooks/capability-loader.ts:566` — provider read-view precedent
+**Consumer identity (D2, D5)**
+- `apps/celilo/src/hooks/capability-loader.ts` — stamps `consumerModuleId`; `:566`
+  is the provider read-view precedent
+- `packages/capabilities/src/firewall.ts` — `PortForward`, `PortForwardStore`,
+  and the D11 removals
+- `packages/capabilities/src/public-web.ts:211` — the D11 removal
+- `apps/celilo/src/db/schema.ts` `port_forwards` + migration
+- `apps/celilo/src/services/port-forwards.ts`
+- `modules/iptables/scripts/ruleset-renderer.ts` — dedupe
 
-**Modules**
-- `modules/caddy/scripts/{teardown.ts,reconcile.ts}` + new hook
-- `modules/iptables/scripts/{firewall-functions.ts}` + new hook
-- `modules/{wireguard,forgejo,authentik,npm-cache-node}` teardowns
+**Providers** — `caddy`, `iptables`, `greenwave`, `axon`, `authentik`, `forgejo`,
+`generic-cpanel-hosting-provider`
 
-**Tests**
-- `apps/celilo/test-fixtures/modules/cleanup-test-{provider,consumer}/` — **new**
-- `modules/caddy/e2e/caddy-uninstall.test.ts`,
-  `modules/wireguard/e2e/wireguard-deploy.test.ts`
+**Consumers** — `wireguard`, `caddy`, `forgejo`, `authentik`, `npm-cache-node`
 
-## Open questions for review
+## Review ledger
 
-1. **D9** — skipping pre-deploy providers is the one skip not in the decided
-   semantics. Nod, or should a never-deployed provider block the removal too?
-2. **D11** — is shipping the mechanism with only caddy and iptables acceptable,
-   with authentik's `idp` withdrawal as a follow-up issue? The alternative is
-   growing this change by an `idp` teardown surface.
-3. **D10** — writing #821's gate here (grandfathering the three divergences)
-   versus depending on #821 landing first.
+Every inline comment from the first review, and where it went.
+
+| comment | resolution |
+|---|---|
+| "`capabilities` has a smell… the right place is all capability calls" | D1 drops the input; D2 is the fix |
+| "if the provider throws, the consuming package still gets uninstalled" | D6 — reversal recorded, relayed |
+| "once per provider — yes of course" | D1 unchanged |
+| "watch out for the bug where notifying greenwave/axon… unless it was the last one" | D3 + D5; confirmed latent today (no owner in the unique index) |
+| "great; agreed" on converge-as-if-gone | D4 unchanged |
+| "EVERY capability call gets the consumer_id" | D2 |
+| "agreed" on the paused skip | D7 |
+| "THAT PROVIDER is in an error state" / "we can't assume we know what happened" | D6 — ERROR on the provider, with that reasoning |
+| "agreed… `--no-reconcile` probably YAGNI" | dropped; moot under D6 |
+| "yes, of course" on pre-deploy skip | D8 |
+| "this sounds bad… this all sounds terrible… why not do this?" | D9 rewritten — one list, three deleted, #821 first |
+| "nope, nope, nope" on two providers | D10 — all of them, with a verified map |
+| "what does unwound mean" | D12 rewritten in plain terms |
+| "wireguard doesn't call `withdrawTrustedSource`… not sure why firewall offers that function" | D11 — removed from the interface; caller check says nothing else uses it |
+| "dispatch is sequential; any provider that errors is errored" | D13 reversed |
