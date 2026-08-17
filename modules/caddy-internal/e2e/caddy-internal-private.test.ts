@@ -2,22 +2,22 @@
  * The fleet-only ingress, end to end.
  *
  * What this suite exists to prove is a set of ABSENCES, and absences are what
- * e2e is uniquely able to check. A unit test can assert that
- * `firewall.exposeService` was not called; only the simulated internet can say
- * that the name does not resolve from outside, that no packet gets in, and that
- * the certificate came from an authority celilo runs rather than one the world
- * trusts.
+ * e2e is uniquely able to check. A unit test can assert what the hook asked the
+ * firewall for; only the simulated internet can say that the name does not
+ * resolve from outside, that no packet gets in, and that the certificate came
+ * from an authority celilo runs rather than one the world trusts.
  *
  * So the assertions are deliberately paired. For every "it works from inside"
  * there is a "and not from outside", measured from the `publicInternet`
  * observer — a container on `internet-external` whose only resolver is the
  * public one and whose default route is the internet gateway.
  *
- * The no-port-exposed assertion reads `/etc/iptables/rules.v4`, celilo's
- * RENDERED output, rather than the live table: a rule absent from the live
- * table may simply not have converged yet, whereas a rule absent from the
- * render is absent because nothing asked for it. Same reasoning as the
- * wireguard suite, inverted.
+ * The ingress lives in `dmz` and is reached from the LAN through a dedicated
+ * `internal`-subnet address the firewall DNATs (celilo#879), so the exposure
+ * assertions are about SHAPE rather than absence: the forward exists, and it is
+ * internal-side only. They read `/etc/iptables/rules.v4`, celilo's RENDERED
+ * output, rather than the live table: a rule absent from the live table may
+ * simply not have converged yet, whereas the render says what was asked for.
  *
  * The stages share one network and run in order.
  */
@@ -40,9 +40,12 @@ const KNOT_DIR = join(MODULES_DIR, 'knot-unbound-internal');
 const FOO_DIR = join(MODULES_DIR, 'hello-private-foo');
 const BAR_DIR = join(MODULES_DIR, 'hello-private-bar');
 
-/** The ingress lives in `internal`, with the devices it serves. See the manifest. */
-const INGRESS_IP = '10.226.1.60';
-/** The resolver lives in `dmz` — it needs each client's real source address. */
+/**
+ * The ingress lives in `dmz`, in front of the things it fronts (celilo#879).
+ * This is its OWN address there — what an in-zone client dials directly.
+ */
+const INGRESS_HOST_IP = '10.226.10.60';
+/** The resolver lives in `dmz` too — it needs each client's real source address. */
 const DNS_IP = '10.226.10.53';
 /**
  * The rig's `dns-int` STUB, read from the rig rather than written as a literal
@@ -61,6 +64,13 @@ let net: NetworkHandle;
 let stageError: string | null = null;
 /** IPAM-allocated when the resolver deploys; how an internal device queries it. */
 let dnsIngressIp = '';
+/**
+ * IPAM-allocated when the ingress deploys — an `internal`-subnet address the
+ * firewall DNATs onto :80/:443 on the dmz box. This is how a LAN device reaches
+ * a dmz-resident ingress, and the whole substance of celilo#879: it is an
+ * internal-side DNAT, not a port forward on the external interface.
+ */
+let webIngressIp = '';
 
 function requireStage(stage: string): void {
   if (stageError) throw new Error(`Skipped: ${stage} stage failed — ${stageError}`);
@@ -81,13 +91,17 @@ function probe(): VantageProbe {
  * of one, which is stronger, not weaker — a broken record fails the first
  * assertion instead of hiding inside a connection error.
  *
+ * The address is `webIngressIp`, not the ingress's dmz IP: a LAN device has no
+ * route into the 10-net and must arrive through the firewall's internal-side
+ * DNAT. Pinning the dmz address here would test a path no LAN device has.
+ *
  * NO `-k`. The certificate must validate against the internal CA or this fails;
  * that IS the assertion.
  */
 async function fetchFromLan(path: string): Promise<{ stdout: string; exitCode: number }> {
   return net.exec(
     'observer-internal',
-    `curl -sS --max-time 8 --cacert /tmp/celilo-internal-ca.crt --resolve ${FQDN}:443:${INGRESS_IP} https://${FQDN}${path}`,
+    `curl -sS --max-time 8 --cacert /tmp/celilo-internal-ca.crt --resolve ${FQDN}:443:${webIngressIp} https://${FQDN}${path}`,
     20_000,
   );
 }
@@ -150,8 +164,7 @@ describe('caddy-internal serves the fleet and nothing else', () => {
     try {
       net = await network()
         .topology('default')
-        .internal({ 'caddy-int': INGRESS_IP })
-        .dmz({ 'dns-int': DNS_IP })
+        .dmz({ 'dns-int': DNS_IP, 'caddy-int': INGRESS_HOST_IP })
         .observe('internalDevice', 'publicInternet')
         .start();
 
@@ -168,15 +181,15 @@ describe('caddy-internal serves the fleet and nothing else', () => {
       await net.publishModule(BAR_DIR);
 
       progress('adding machines', 'machines added');
-      // EARMARKED, both of them. Placement is first-fit by zone and fw-main is
-      // itself an `internal` machine in the pool — without the earmark the
-      // ingress can land on the firewall, and the failure reads as a topology
-      // bug rather than a placement one.
+      // EARMARKED, both of them. Placement is first-fit by zone and both boxes
+      // are now `dmz` — without the earmark the resolver can take the ingress's
+      // machine, and the failure reads as a topology bug rather than a
+      // placement one.
       await net.celilo(
         `machine add ${DNS_IP} --ssh-user root --ssh-key-file /root/.ssh/id_ed25519 --zone dmz --earmark knot-unbound-internal`,
       );
       await net.celilo(
-        `machine add ${INGRESS_IP} --ssh-user root --ssh-key-file /root/.ssh/id_ed25519 --zone internal --earmark caddy-internal`,
+        `machine add ${INGRESS_HOST_IP} --ssh-user root --ssh-key-file /root/.ssh/id_ed25519 --zone dmz --earmark caddy-internal`,
       );
 
       // The rig parks its `dns-int` SIMULATOR container on a fixed internal
@@ -239,6 +252,18 @@ describe('caddy-internal serves the fleet and nothing else', () => {
       // needs an ACME directory to point at; this ingress has no ACME step to
       // configure, and calling it would set a knob nothing reads.
       await net.celilo('module deploy caddy-internal', 240_000);
+
+      // The `internal`-subnet address IPAM allocated for the LAN-facing DNAT.
+      // Read rather than written as a literal: the whole point is that celilo
+      // picks it, and a hardcoded expectation would pass while the mechanism
+      // was broken.
+      const ingressConfig = await net.celilo('module show-config caddy-internal', {
+        check: false,
+      });
+      webIngressIp =
+        ingressConfig.stdout.match(/\bingress_ip[^\n]*?(\d+\.\d+\.\d+\.\d+)/)?.[1] ?? '';
+      expect(webIngressIp).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
+      expect(webIngressIp).not.toBe(INGRESS_HOST_IP);
 
       // It serves its hostname with nothing behind it yet — which is the state
       // that makes Caddy mint the local CA, so the first consumer to ask for the
@@ -334,13 +359,13 @@ describe('caddy-internal serves the fleet and nothing else', () => {
       name: FQDN,
       method: 'dns',
       server: dnsIngressIp,
-      expected: INGRESS_IP,
+      expected: webIngressIp,
     });
 
-    // ...and the ingress is directly reachable, with no DNAT in the path: a LAN
-    // device and this ingress are on the same segment, which is why the module
-    // lives in `internal` rather than dmz.
-    await probe().assertReachable({ from: 'internalDevice', host: INGRESS_IP, port: 443 });
+    // ...and that address is reachable. A LAN device has no route into the
+    // 10-net, so this is the firewall's internal-side DNAT working — the
+    // mechanism the old `zone: internal` placement claimed did not exist.
+    await probe().assertReachable({ from: 'internalDevice', host: webIngressIp, port: 443 });
 
     progress('fetching both consumers over TLS', 'both sites served');
     const foo = await fetchFromLan('/foo/');
@@ -365,7 +390,7 @@ describe('caddy-internal serves the fleet and nothing else', () => {
       // name only in subjectAltName, which is what every current TLS client
       // actually checks. Asserting on the subject looked right and could only
       // ever fail.
-      `echo | openssl s_client -connect ${INGRESS_IP}:443 -servername ${FQDN} 2>/dev/null | openssl x509 -noout -ext subjectAltName -issuer`,
+      `echo | openssl s_client -connect ${webIngressIp}:443 -servername ${FQDN} 2>/dev/null | openssl x509 -noout -ext subjectAltName -issuer`,
       20_000,
     );
     expect(cert.stdout).toContain(`DNS:${FQDN}`);
@@ -396,40 +421,57 @@ describe('caddy-internal serves the fleet and nothing else', () => {
     // It should be, and it is not — celilo#861. The rendered egress rule is
     // `-A FORWARD -o <egress> -j ACCEPT`, and in the default topology the egress
     // interface IS the internal zone's interface, so every internal host is
-    // reachable from anything that can route to it. Measured from this very
-    // vantage: 10.226.1.60:443 and :22 both accept, while :9999 is refused, so
-    // the probe discriminates and the exposure is real rather than an artifact.
+    // reachable from anything that can route to it. Measured from the same
+    // vantage when the ingress lived in `internal`: :443 and :22 both accepted
+    // while :9999 was refused, so the probe discriminates and the exposure was
+    // real rather than an artifact.
     //
     // That is a firewall-module property, not something `caddy-internal` can
-    // cause or fix: stage 8 proves this module asks for no forward at all. The
-    // assertion is written and left OUT rather than softened into something that
-    // passes, because a green suite here would say the private ingress is
-    // invisible from the internet when it is not. Restore it — as
-    // `probe().assertUnreachable({ from: 'publicInternet', host: INGRESS_IP,
+    // cause or fix: stage 8 proves this module's forward is on an
+    // `internal`-subnet address the internet cannot address, and asks for
+    // nothing on the external interface. The assertion is written and left OUT
+    // rather than softened into something that passes, because a green suite
+    // here would say the private ingress is invisible from the internet when
+    // that has not been checked. Restore it — as
+    // `probe().assertUnreachable({ from: 'publicInternet', host: webIngressIp,
     // port: 443 })` — as the recurrence gate when #861 lands.
 
     progress.done('the private ingress is invisible from the internet');
   }, 120_000);
 
-  // ── Stage 8: no port was exposed, in the RENDERED ruleset ─────────────────
-  test('stage 8: the rendered firewall ruleset forwards nothing to the ingress', async () => {
+  // ── Stage 8: the forward is internal-side only, in the RENDERED ruleset ───
+  test('stage 8: the ingress is DNATed on its internal address and nowhere else', async () => {
     requireStage('consumers');
 
     const rendered = (await net.exec('fw-main', 'cat /etc/iptables/rules.v4')).stdout;
 
     // The ruleset must be a real render, not an `iptables-save` dump from before
-    // the first converge — otherwise "no DNAT to the ingress" would pass for the
-    // wrong reason, on a file that could not have contained one anyway.
+    // the first converge — otherwise every claim below would pass for the wrong
+    // reason, on a file that could not have contained a forward anyway.
     expect(rendered).toContain('-A FORWARD');
 
-    // Nothing DNATs to the ingress, and no per-service allow names it. This is
-    // the assertion `firewall.exposeService` would break: it writes a
-    // `--to-destination <ip>` DNAT plus a FORWARD accept for the exposed port.
-    const ingressLines = rendered.split('\n').filter((line) => line.includes(INGRESS_IP));
-    expect(ingressLines).toEqual([]);
-    expect(rendered).not.toContain(`--to-destination ${INGRESS_IP}`);
+    const dnatToIngress = rendered
+      .split('\n')
+      .filter((line) => line.includes(`--to-destination ${INGRESS_HOST_IP}:`));
 
-    progress.done('no port is exposed for the private ingress');
+    // The positive half: the LAN-facing DNAT exists. Without it a LAN device
+    // resolves a name it cannot reach — the outcome the old `zone: internal`
+    // comment predicted and this wiring prevents (celilo#879).
+    expect(dnatToIngress.some((line) => line.includes('--dport 443'))).toBe(true);
+    expect(dnatToIngress.some((line) => line.includes('--dport 80'))).toBe(true);
+
+    // The negative half, and the one that matters: EVERY such rule matches on
+    // the dedicated `internal`-subnet address, and none is interface-scoped to
+    // the external interface. Drop `ingressIp` from the `exposeService` call and
+    // the renderer emits an `-i <wan> -d <public ip>` DNAT instead — a private
+    // ingress published to the internet, with nothing else in the suite saying
+    // so.
+    for (const line of dnatToIngress) {
+      expect(line).toContain(`-d ${webIngressIp} `);
+      expect(line).not.toMatch(/-A PREROUTING -i /);
+    }
+
+    progress.done('the private ingress is reachable from inside and forwarded nowhere else');
   }, 120_000);
 
   // ── Stage 9: withdrawal is scoped to the consumer that asked ──────────────

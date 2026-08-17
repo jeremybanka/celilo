@@ -29,12 +29,23 @@ access to the fleet. Treat it that way.
 If you want to give someone narrower access to one service, this is the wrong
 tool — put that service behind the idp and give them an account.
 
-### Enrolment only works from the internal zone
+### Enrolment only works from inside the fleet
 
 A device that is not yet on the VPN cannot reach a manager that is only reachable
 over the VPN. Rather than open an internet-facing enrolment path — which would
-give back everything the private-only design buys — enrolment happens from the
-`internal` zone.
+give back everything the private-only design buys — enrolment happens from
+inside.
+
+The app itself lives in `app`, one tier behind `caddy-internal` in `dmz`, and is
+never reached directly. Three audiences reach the ingress in front of it, and all
+three are inside:
+
+- a device on the operator's LAN (the `internal` zone), through the ingress IP
+  the firewall DNATs on the internal side;
+- a system already inside `dmz`/`app`/`secure`, at the ingress's own zone
+  address;
+- an administrator already on the VPN, whose client subnet is a registered
+  trusted source.
 
 Practically: a new administrator enrols while physically on the network, or over
 an existing VPN session, and thereafter connects from anywhere. There is no
@@ -69,10 +80,11 @@ revocation. Zero on both means the tunnel carries exactly what the app expects.
   browser ──generates keypair──┐
                                ▼
                      wireguard-manager  ──registers──▶  control_plane_vpn
-                       (internal zone)                    (wireguard)
+                         (app zone)                       (wireguard)
                                ▲                               │
                     private_web│                               │renders
-                  (caddy-internal)                             ▼
+                  (caddy-internal,                             ▼
+                     dmz zone)
                                │                         wg0 on the box
                           idp (authentik)
 ```

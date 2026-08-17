@@ -20,24 +20,29 @@ import { CADDYFILE_PATH, type PrivateRoute, renderCaddyfile } from './private-ro
 export interface ReconcileDeps {
   routes: PrivateRoute[];
   hostnames: string[];
-  /** The ingress's own address — where the Caddyfile is shipped. */
-  ingressIp: string;
+  /**
+   * The ingress host's OWN address (its dmz IP) — where the Caddyfile is
+   * shipped. Deliberately not called `ingressIp`: since celilo#879 that name
+   * means the firewall's `internal`-subnet DNAT address, which is a different
+   * address on a different box.
+   */
+  systemIp: string;
   run: Runner;
   logger: HookLogger;
 }
 
 /** Render the Caddyfile from the route table and converge it on the host. */
 export function reconcileCaddyfile(deps: ReconcileDeps): void {
-  const { routes, hostnames, ingressIp, run, logger } = deps;
+  const { routes, hostnames, systemIp, run, logger } = deps;
 
-  if (!ingressIp) {
+  if (!systemIp) {
     throw new Error(
       'caddy-internal: no deployed system, so there is no host to converge the Caddyfile on. Deploy the module before registering routes.',
     );
   }
 
   const result = applyRenderedConfig({
-    target: { ipv4_address: ingressIp },
+    target: { ipv4_address: systemIp },
     path: CADDYFILE_PATH,
     content: renderCaddyfile(routes, hostnames),
     validate: 'caddy validate --config {path} --adapter caddyfile',

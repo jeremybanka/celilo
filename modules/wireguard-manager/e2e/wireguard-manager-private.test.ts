@@ -48,8 +48,8 @@ const DOMAIN = 'iamtheinternet.org';
 const CADDY_IP = '10.226.10.10';
 const DNS_IP = '10.226.10.53';
 const AUTHENTIK_IP = '10.226.20.30';
-const INGRESS_IP = '10.226.1.60';
-const MANAGER_IP = '10.226.1.61';
+const INGRESS_IP = '10.226.10.60';
+const MANAGER_IP = '10.226.20.61';
 const FIREWALL_IP = '10.226.1.254';
 
 /** The manager's own name, served by internal DNS only. */
@@ -99,9 +99,11 @@ describe('wireguard-manager runs behind the idp on the private ingress', () => {
     try {
       net = await network()
         .topology('default')
-        .dmz({ caddy: CADDY_IP, 'dns-int': DNS_IP })
-        .app({ authentik: AUTHENTIK_IP })
-        .internal({ 'caddy-int': INGRESS_IP, 'vpn-manager': MANAGER_IP })
+        // Both ingresses in `dmz`, both their backends in `app` (celilo#879).
+        // The private pair mirrors the public one rather than sitting beside
+        // the devices it serves.
+        .dmz({ caddy: CADDY_IP, 'dns-int': DNS_IP, 'caddy-int': INGRESS_IP })
+        .app({ authentik: AUTHENTIK_IP, 'vpn-manager': MANAGER_IP })
         .observe('internalDevice', 'publicInternet')
         .start();
 
@@ -303,7 +305,7 @@ describe('wireguard-manager runs behind the idp on the private ingress', () => {
     requireStage('manager');
 
     // If a `dns_registrar` call ever creeps into this module, this is what says
-    // so. The manager is reachable from the internal zone and nowhere else — D11.
+    // so. The manager is reached through caddy-internal and nowhere else — D11.
     await probe().assertNxdomain({ from: 'publicInternet', name: MANAGER_FQDN });
 
     // And nothing ASKED for inbound. Read from celilo's RENDERED ruleset rather

@@ -22,6 +22,8 @@ export type CaddyInternalConfig = {
   target_node?: string;
   /** LXC template path (auto-derived from container service, not needed for machine deployments) */
   lxc_template?: string;
+  /** Dedicated internal-subnet ingress IP DNAT'd to this ingress's :80/:443 (IPAM-allocated) */
+  ingress_ip?: string;
   /** Linux hostname for the container (used by Terraform). Distinct from the FQDNs in `hostnames` — this is just the kernel-level hostname. */
   hostname: string;
   /** FQDNs this ingress serves. The first entry is the canonical default — `defaultHostname`, and the hostname a route attaches to when it names none. Each is registered in the fleet's INTERNAL DNS view only; none is published publicly, and asking for one that is would defeat the point. */

@@ -376,12 +376,17 @@ certificate ships in the same bundle**.
 > `node_modules`, but is **31 tracked files** — 11 scripts, 5 ansible, 3 terraform,
 > a manifest and a README.
 
-### D11: Enrolment from the `internal` zone only
+### D11: Enrolment from inside the fleet only
 
 A device that is not yet on the VPN cannot reach a manager reachable only over the
 VPN. Rather than open an internet-facing enrolment path — which would give back
-everything D10 buys — enrolment happens from the `internal` zone. Stated as a
-limitation in the README rather than discovered by the first remote administrator.
+everything D10 buys — enrolment happens from inside. Stated as a limitation in the
+README rather than discovered by the first remote administrator.
+
+**Amended (celilo#879, and see "Ratified during implementation" below): this is a
+REACHABILITY requirement, not a placement one.** The original text said "from the
+`internal` zone", and the modules encoded it as `requires.system.zone: internal`.
+That is not what it needs.
 
 ### D12: Revocation takes effect at the next reconcile, and the UI says so
 
@@ -428,9 +433,31 @@ argument was the main reason the draft reached for a celilo-side table.
 
 ## Ratified during implementation
 
-Three amendments the implementation raised and the operator ratified. Recorded
-here because an approved design is a contract: a decision that lives only in a PR
+Amendments the implementation raised and the operator ratified. Recorded here
+because an approved design is a contract: a decision that lives only in a PR
 description is one the next reader will contradict.
+
+### D11 is about reachability; the ingress belongs in `dmz` and the app in `app`
+
+Both modules shipped with `requires.system.zone: internal`, and `caddy-internal`'s
+manifest defended it: *"a dmz-resident private ingress would be unreachable by the
+only consumers it exists for"*. That conflates a PUBLIC port-forward with an
+INTERNAL-SIDE ingress IP, and celilo already ships the second — the `dns_internal`
+resolver has been dmz-resident and reachable from the LAN through an
+IPAM-allocated `internal`-subnet DNAT since ISS-0156.
+
+So the placement is now the same shape as the public path: `caddy-internal` in
+`dmz`, `wireguard-manager` in `app` behind it. Three audiences reach the ingress,
+all inside — LAN devices at `ingress_ip` (`firewall.exposeService({ ingressIp })`,
+which renders one DNAT on the firewall's internal side and nothing on the external
+interface), in-zone systems at its dmz address, and VPN clients as a registered
+trusted source.
+
+The reachability requirement D11 states is unchanged and is now actually met from
+more places than before. The old placement could not serve a browser inside
+`dmz`/`app`/`secure` at all, because the firewall's tier chain runs from
+less-trusted to more-trusted — a consequence the manifest stated and accepted, and
+which the correct placement simply does not have (celilo#879).
 
 ### The ownership signal is `registered_peers` existing, NOT absent-vs-empty on `peers`
 

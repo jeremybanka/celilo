@@ -106,8 +106,8 @@ function realWriteRoutes(routes: PrivateRoute[]): void {
  * so a new release adds new filenames while index.html is overwritten. Wiping
  * the directory first 404s the chunks a browser mid-session still references.
  */
-function realUploadDirectory(ingressIp: string, sourceDir: string, destDir: string): number {
-  const target = { ipv4_address: ingressIp };
+function realUploadDirectory(systemIp: string, sourceDir: string, destDir: string): number {
+  const target = { ipv4_address: systemIp };
   const source = shellEscape(sourceDir.endsWith('/') ? sourceDir : `${sourceDir}/`);
   const dest = shellEscape(destDir);
 
@@ -128,7 +128,7 @@ function realUploadDirectory(ingressIp: string, sourceDir: string, destDir: stri
 
     const made = remoteExec(target, `mkdir -p ${dest}`, { timeoutMs: 30_000 });
     if (!made.ok) {
-      throw new Error(`could not create ${destDir} on ${ingressIp}: ${made.stderr || made.stdout}`);
+      throw new Error(`could not create ${destDir} on ${systemIp}: ${made.stderr || made.stdout}`);
     }
 
     // Additive on purpose (the ISS-0102 reasoning): build output is
@@ -140,7 +140,7 @@ function realUploadDirectory(ingressIp: string, sourceDir: string, destDir: stri
     });
     if (!unpacked.ok) {
       throw new Error(
-        `could not unpack the site onto ${ingressIp}: ${unpacked.stderr || unpacked.stdout}`,
+        `could not unpack the site onto ${systemIp}: ${unpacked.stderr || unpacked.stdout}`,
       );
     }
 
@@ -166,7 +166,7 @@ export interface PrivateWebDeps {
   consumerModuleId: string;
   run?: Runner;
   writeRoutes?: (routes: PrivateRoute[]) => void;
-  uploadDirectory?: (ingressIp: string, sourceDir: string, destDir: string) => number;
+  uploadDirectory?: (systemIp: string, sourceDir: string, destDir: string) => number;
 }
 
 export function createPrivateWeb(deps: PrivateWebDeps) {
@@ -181,7 +181,7 @@ export function createPrivateWeb(deps: PrivateWebDeps) {
   } = deps;
 
   const hostnames = parseHostnames(config.hostnames);
-  const ingressIp = systems[0]?.ipv4_address ?? '';
+  const systemIp = systems[0]?.ipv4_address ?? '';
 
   // Seeded once and maintained in memory for the life of the capability object,
   // which the loader rebuilds on every hook run. Within a run this accumulator
@@ -218,7 +218,7 @@ export function createPrivateWeb(deps: PrivateWebDeps) {
     // the running config is still the one celilo has a record of.
     writeRoutes(next);
     routes = next;
-    reconcileCaddyfile({ routes, hostnames, ingressIp, run, logger });
+    reconcileCaddyfile({ routes, hostnames, systemIp, run, logger });
   };
 
   return {
@@ -231,7 +231,7 @@ export function createPrivateWeb(deps: PrivateWebDeps) {
       const hostname = resolveHostname(request.hostname);
       const slug = slugFor(moduleId, request.path);
 
-      const filesUploaded = uploadDirectory(ingressIp, request.sourceDir, webRoot(slug));
+      const filesUploaded = uploadDirectory(systemIp, request.sourceDir, webRoot(slug));
       commit(
         upsertRoute(routes, {
           module_id: moduleId,
@@ -310,7 +310,7 @@ export function createPrivateWeb(deps: PrivateWebDeps) {
       for (const route of departing.filter((r) => r.type === 'static')) {
         const dir = webRoot(route.slug);
         const result = runAppCommand(
-          { ipv4_address: ingressIp },
+          { ipv4_address: systemIp },
           `rm -rf ${shellEscape(dir)}`,
           run,
           { timeoutMs: SSH_TIMEOUT_MS },
@@ -331,12 +331,12 @@ export function createPrivateWeb(deps: PrivateWebDeps) {
       // a CA certificate is one careless read away from being handed out after
       // the CA has been regenerated (the celilo#626 shape), and this one is
       // what a person's browser is being asked to trust.
-      const result = runAppCommand({ ipv4_address: ingressIp }, CA_ROOT_COMMAND, run, {
+      const result = runAppCommand({ ipv4_address: systemIp }, CA_ROOT_COMMAND, run, {
         timeoutMs: SSH_TIMEOUT_MS,
       });
       if (!result.ok) {
         throw new Error(
-          `caddy-internal: could not read the internal CA certificate from ${ingressIp}: ${result.stderr || result.stdout}. Caddy writes it the first time it issues a certificate — if no route has been served yet there is nothing to hand out.`,
+          `caddy-internal: could not read the internal CA certificate from ${systemIp}: ${result.stderr || result.stdout}. Caddy writes it the first time it issues a certificate — if no route has been served yet there is nothing to hand out.`,
         );
       }
       return requirePem(result.stdout);

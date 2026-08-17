@@ -1,11 +1,16 @@
 /**
  * caddy-internal — on_uninstall.
  *
- * Reverses on_install's ONE external side effect: the internal DNS records.
- * They live on a different host (the resolver), so a terraform destroy of this
- * container does not take them with it — left behind, the fleet keeps resolving
- * a name to an address nothing answers on. There is no firewall rule to undo,
- * because none was ever installed.
+ * Reverses the one on_install side effect this module has to reverse itself:
+ * the internal DNS records. They live on a different host (the resolver), so a
+ * terraform destroy of this container does not take them with it — left behind,
+ * the fleet keeps resolving a name to an address nothing answers on.
+ *
+ * The ingress-IP DNAT is deliberately NOT undone here. Withdrawal is not on the
+ * firewall consumer surface at all (openspec/changes/consumer-removal-cleanup,
+ * D11): the firewall provider's own `on_consumer_removed` re-renders its
+ * ruleset with this module's rows excluded. Two withdrawal paths that can
+ * disagree is what left orphaned DNAT rules on the box.
  *
  * Everything is best-effort: a teardown failure must not block `module remove`.
  */
@@ -32,12 +37,16 @@ export async function caddyInternalTeardown(deps: CaddyInternalTeardownDeps): Pr
   const { config, systems, logger, capabilities, run = execRunner } = deps;
 
   const system = systems[0];
-  const ingressIp = system?.ipv4_address ?? '';
+  const systemIp = system?.ipv4_address ?? '';
+  // The address on_install actually wrote into the record — the LAN-facing
+  // ingress IP where one was allocated, this host's own address otherwise.
+  // Deleting by a different value leaves the record behind (celilo#879).
+  const recordValue = config.ingress_ip || systemIp;
 
-  if (capabilities.dns_internal && ingressIp) {
+  if (capabilities.dns_internal && recordValue) {
     for (const fqdn of parseHostnames(config.hostnames)) {
       try {
-        await capabilities.dns_internal.deleteRecord({ host: fqdn, type: 'A', value: ingressIp });
+        await capabilities.dns_internal.deleteRecord({ host: fqdn, type: 'A', value: recordValue });
         logger.info(`caddy-internal: removed internal record for ${fqdn}`);
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
@@ -68,7 +77,7 @@ export async function caddyInternalTeardown(deps: CaddyInternalTeardownDeps): Pr
     { timeoutMs: 15_000 },
   );
   if (clean.ok) {
-    logger.info(`caddy-internal: cleared config, local CA and web roots on ${ingressIp}`);
+    logger.info(`caddy-internal: cleared config, local CA and web roots on ${systemIp}`);
   }
 }
 

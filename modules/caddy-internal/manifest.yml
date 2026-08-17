@@ -3,16 +3,18 @@
 # A SECOND Caddy, serving the fleet and nothing else.
 #
 # `caddy` and `caddy-internal` are siblings, not variants: the differences are
-# the whole point rather than configuration. caddy calls
-# `firewall.exposeService`, registers a PUBLIC A record through `dns_registrar`,
-# and gets its certificate from ACME HTTP-01 — a chain that structurally needs
-# inbound :80. This module does none of those things. Names go into the fleet's
-# internal DNS view, the certificate comes from Caddy's own local CA, and no
-# port is opened. Those ABSENCES are the capability (design D10).
+# the whole point rather than configuration. caddy exposes :80/:443 on the
+# firewall's EXTERNAL interface, registers a PUBLIC A record through
+# `dns_registrar`, and gets its certificate from ACME HTTP-01 — a chain that
+# structurally needs inbound :80 from the internet. This module does none of
+# those things. Names go into the fleet's internal DNS view, the certificate
+# comes from Caddy's own local CA, and the only port forward it asks for is on a
+# dedicated `internal`-subnet ingress IP that the outside world cannot address.
+# Those ABSENCES are the capability (design D10).
 celilo_contract: "1.0"
 id: caddy-internal
 name: Caddy (fleet-only ingress)
-version: 0.2.0
+version: 0.3.0
 description: >-
   Caddy serving HTTP to the fleet and to nothing else. Internal DNS, an
   internally-issued certificate, no public ingress. Provides the private_web
@@ -37,28 +39,36 @@ optional:
     - name: dns_internal
       version: 1.0.0
 
+    # How `internal`-zone devices reach this dmz-resident ingress: on_install
+    # DNATs the IPAM-allocated `ingress_ip` (an `internal`-subnet address) onto
+    # :80/:443 here. Internal-side only — `exposeService` with `ingressIp` set
+    # renders ONE DNAT on that address and never touches the external interface,
+    # which is why a private ingress can use it. Absent → no firewall at all, so
+    # the network is flat and the ingress is directly reachable anyway.
+    - name: firewall
+      version: 1.0.0
+
 requires:
   system:
     cpu: 1
     memory: 512
     disk: 10
     storage: local-lvm
-    # `internal`, and this is load-bearing rather than a default.
+    # `dmz`, mirroring the public `caddy` — an ingress belongs in front of the
+    # things it fronts, not beside the devices it serves (celilo#879).
     #
-    # The people this serves are on the operator's LAN — that is the `internal`
-    # zone, and it is where enrolment must happen (design D11: a device not yet
-    # on the VPN cannot reach a manager reachable only over the VPN). A LAN
-    # device has NO route into the segmented zones; it reaches a dmz service
-    # only through the firewall's DNAT ingress, and installing one of those is
-    # exactly what this module must never do. So a dmz-resident private ingress
-    # would be unreachable by the only consumers it exists for.
+    # This used to say `internal`, defended by the claim that a dmz-resident
+    # private ingress would be unreachable from the LAN. That conflated a PUBLIC
+    # port-forward with an INTERNAL-SIDE ingress IP. celilo ships the second:
+    # on_install allocates `ingress_ip` from the `internal` subnet and DNATs it
+    # to :80/:443 here, with nothing on the external interface — the same
+    # mechanism the dmz-resident resolver has used for :53 since ISS-0156.
     #
-    # The consequence, stated rather than discovered: a system in dmz/app/secure
-    # cannot reach this ingress either (the tier chain runs the other way).
-    # caddy-internal reaches THEM — the internal subnet holds celilo's control
-    # plane and is a trusted source into every tier — so reverse-proxy backends
-    # in the segmented zones work. Serving a segmented-zone CLIENT does not.
-    zone: internal
+    # Placing it here is what makes the rest work: a browser in dmz/app/secure
+    # can reach it (the tier chain runs the other way, so an `internal`-resident
+    # ingress could never serve one), backends in `app` are one tier downstream,
+    # and VPN clients reach it as a registered trusted source.
+    zone: dmz
 
 provides:
   capabilities:
@@ -77,6 +87,17 @@ variables:
       type: string
       required: false
       description: LXC template path (auto-derived from container service, not needed for machine deployments)
+      source: infrastructure
+
+    # Dedicated firewall-DNAT'd ingress IP on the `internal` subnet (celilo#879).
+    # Declaring this infrastructure variable opts the module into IPAM allocating
+    # a free `internal`-subnet address at generate time; on_install passes it to
+    # firewall.exposeService({ ingressIp }) so LAN devices reach this
+    # dmz-resident ingress. Any name ending in `ingress_ip` opts in.
+    - name: ingress_ip
+      type: string
+      required: false
+      description: Dedicated internal-subnet ingress IP DNAT'd to this ingress's :80/:443 (IPAM-allocated)
       source: infrastructure
 
     - name: hostname

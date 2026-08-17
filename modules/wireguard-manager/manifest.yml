@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: wireguard-manager
 name: WireGuard Client Manager
-version: 0.1.0
+version: 0.2.0
 description: >-
   Self-service enrolment for the control-plane VPN. An administrator signs in,
   their browser generates a keypair, and the app allocates an address and
@@ -39,12 +39,18 @@ requires:
     memory: 512
     disk: 10
     storage: local-lvm
-    # D11: enrolment happens from the `internal` zone. A device that is not yet
-    # on the VPN cannot reach a manager that is only reachable over the VPN, and
-    # opening an internet-facing enrolment path would give back everything D10
-    # buys. Stated as a limitation in the README rather than discovered by the
-    # first remote administrator.
-    zone: internal
+    # `app`, one tier behind the `dmz` ingress that fronts it — the same shape
+    # authentik, forgejo and celilo-registry already have behind the public
+    # caddy (celilo#879). Nothing reaches this app directly; everything arrives
+    # through caddy-internal, which is what makes the identity header the app
+    # trusts trustworthy.
+    #
+    # D11's requirement is unchanged and is a REACHABILITY one, not a placement
+    # one: a device not yet on the VPN must be able to enrol, so caddy-internal
+    # publishes an `internal`-subnet ingress IP that LAN devices reach through
+    # the firewall's internal-side DNAT. No internet-facing path is opened, and
+    # that is still what D10 buys.
+    zone: app
 
 variables:
   owns:
