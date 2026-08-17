@@ -35,10 +35,10 @@ Full write-up: celilo#847.
   dispatches it during `module remove`, once per provider of a capability the
   departing module consumed, carrying the departing consumer's id. The provider
   withdraws its own state.
-- **Every capability call carries the consumer's id**, framework-stamped. The
-  capability-loader already builds each interface per consumer and throws that id
-  away; recording it is what lets a provider answer "what do I hold for this
-  module" without being told.
+- **Every framework-injected store stamps the consumer's id.** The call already
+  carries it — `CapabilityFactoryContext.consumerModuleId` shipped in
+  `@celilo/capabilities` 1.5.0 — but `port_forwards` records no owner, so the
+  firewall cannot answer "what do I hold for this module".
 - **A failed withdrawal never blocks the removal.** The removal proceeds and the
   *provider* is marked ERROR — the hook is a full converge, so a failure means its
   state is unknown, not merely stale.
@@ -78,6 +78,9 @@ Full write-up: celilo#847.
 - celilo#847 — this issue.
 - celilo#846 — the barrier audit this came out of; another agent owns it.
 - celilo#821 — the four hook-name lists that have already drifted.
-- celilo#840 — `private_web`, which adopts this hook when it lands.
+- celilo#857 — `caddy-internal` / `private_web`, the first module that will adopt
+  this hook, and already keeping its route table in its own module config.
+  (Supersedes the celilo#840 reference in celilo#847's body; #840 was closed as
+  wrong by design.)
 - `openspec/changes/wireguard-manager/` D7 — the pause hazard reused here as an
   escape hatch.

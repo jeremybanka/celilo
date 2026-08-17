@@ -31,9 +31,11 @@ registry goes quiet and the machine keeps serving.
 Three facts make the fix small. `services/remove-guard.ts:78` already derives
 "who consumes capability X" from manifests — the primitive is half-built, used
 only to refuse removals. `hooks/run-named-hook.ts:104` already refuses
-non-lifecycle hooks on a PAUSED module. And `loadCapabilityFunctions` already
-constructs every capability interface **per consumer**, so the consumer's id is
-sitting at the point where every provider call is made — and is thrown away.
+non-lifecycle hooks on a PAUSED module. And the consumer's id already reaches
+every capability call — `CapabilityFactoryContext.consumerModuleId`, shipped in
+`@celilo/capabilities` 1.5.0 — so the hard part of attributing minted state is
+done. What is missing is one store that never recorded it (D5a) and anyone to
+tell the provider the consumer is leaving.
 
 ## Goals / Non-Goals
 
@@ -78,26 +80,36 @@ to fix it. Told-at-removal-time is a workaround for not-recorded-at-mint-time.
 capabilities one consumer used; dispatching per capability would run the same
 withdrawal twice.
 
-### D2: Every capability call carries the consumer's id
+### D2: Every capability call carries the consumer's id — and half of this already exists
 
-This is the foundation the rest of the change stands on.
+This is the foundation the rest of the change stands on, and **most of it is
+already built. Do not build it again.**
 
-`loadCapabilityFunctions(consumingModuleId, db, logger)` builds the interface for
-one specific consumer, so the id is already in hand at construction time. Today it
-is used for exactly two things — `public_web`'s captured `moduleId` and
-`TrustedSourceStore`'s `registered_by` stamp — and discarded everywhere else. So:
+`CapabilityFactoryContext.consumerModuleId: string` shipped in
+`@celilo/capabilities` 1.5.0 and is on `main`
+(`packages/capabilities/src/define-capability-function.ts:94`) — required, not
+optional, empty string when the provider runs its own hook.
+`loadCapabilityFunctions` already threads it, in three places
+(`capability-loader.ts:301`, `:339`, `:1045`). It was added so a module-provided
+capability could scope per-consumer state at all: `createPublicWeb` had always
+received it as `moduleId` and compiled factories had not, which made
+`unregisterRoutes()` structurally impossible.
 
-1. **Every framework-injected store stamps it**, by construction, so a provider
-   cannot forget to. `PortForwardStore` is the gap being closed; the pattern is
-   `TrustedSourceStore`'s, verbatim: the store stamps, the provider never
-   supplies, so a registration cannot be attributed to the wrong module.
-2. **Every capability interface exposes `readonly consumerModuleId`**, mirroring
-   the `providerModuleId` that `FirewallCapability` already carries. That is how a
-   provider minting state in *its own* world — authentik's OIDC client, forgejo's
-   runner registration — names it after the consumer, so it can find it again.
+Verified against `origin/main` rather than taken on report. An earlier draft of
+this design proposed adding it, on the strength of reading a worktree that was 19
+commits behind.
 
-Without (2), a provider can only clean up what celilo happens to track for it,
-and the motivating case in celilo#847 (the orphaned OIDC client) stays unfixable.
+So a provider minting state in *its own* world — authentik's OIDC client,
+forgejo's runner registration — can already name it after the consumer and find it
+again. What this change adds is the other half:
+
+**Every framework-injected store stamps it, by construction**, so a provider
+cannot forget to. `TrustedSourceStore` already does (`trusted_sources.registered_by`,
+`schema.ts:631`). `PortForwardStore` is the gap — `port_forwards` on `main` still
+has no owner column at all, which is D5(a).
+
+The rule the two halves share: the store stamps, the provider never supplies, so a
+registration cannot be attributed to the wrong module.
 
 ### D3: A capability has many providers; all are told, and the chain must refcount
 
@@ -405,8 +417,8 @@ bearing and unverified.
 
 **1. Consumer identity (D2)**
 
-1.1 `readonly consumerModuleId` on each capability interface, stamped by
-    `capability-loader` the way `providerModuleId` already is.
+1.1 **Nothing to do** — `CapabilityFactoryContext.consumerModuleId` already exists
+    and is already threaded (D2). Confirm against `main` before touching it.
 1.2 `port_forwards.registered_by`, in the unique index (D5a), + migration.
 1.3 `PortForwardStore.list()` carries it; the write does not accept it.
 1.4 `renderRuleset` dedupes on the rule tuple, with its own test.
@@ -526,8 +538,10 @@ Both need `cele2e build-infra` (workspace package sources change).
   `manifest/schema.ts` — derive, stop declaring
 
 **Consumer identity (D2, D5)**
-- `apps/celilo/src/hooks/capability-loader.ts` — stamps `consumerModuleId`; `:566`
-  is the provider read-view precedent
+- `apps/celilo/src/hooks/capability-loader.ts` — already stamps `consumerModuleId`
+  (`:301`, `:339`, `:1045`); `:566` is the provider read-view precedent
+- `packages/capabilities/src/define-capability-function.ts:94` — `consumerModuleId`,
+  shipped in 1.5.0; read it before proposing to add it
 - `packages/capabilities/src/firewall.ts` — `PortForward`, `PortForwardStore`,
   and the D11 removals
 - `packages/capabilities/src/public-web.ts:211` — the D11 removal
@@ -562,3 +576,5 @@ Every inline comment from the first review, and where it went.
 | "wireguard doesn't call `withdrawTrustedSource`… not sure why firewall offers that function" | D11 — removed from the interface; caller check says nothing else uses it |
 | "dispatch is sequential; any provider that errors is errored" | D13 reversed |
 | "rather than file #855, it should be part of this plan" | D5b — folded in, issue closed as part of this change |
+| wireguard-peer-authority (#470): `consumerModuleId` already shipped in 1.5.0 | D2 rewritten — verified on `origin/main`, no longer proposes building it |
+| wireguard-peer-authority (#470): #840 was closed as wrong by design; use #857 | reference corrected in the proposal |
