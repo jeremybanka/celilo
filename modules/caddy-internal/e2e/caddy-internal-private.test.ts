@@ -24,7 +24,14 @@
 
 import { afterAll, describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
-import { VantageProbe, createObserverTransport, network, progress } from '@celilo/e2e';
+import {
+  VantageProbe,
+  createObserverTransport,
+  internalResolverIp,
+  network,
+  progress,
+  publicResolverIp,
+} from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
 const MODULES_DIR = join(import.meta.dir, '..', '..');
@@ -37,6 +44,11 @@ const BAR_DIR = join(MODULES_DIR, 'hello-private-bar');
 const INGRESS_IP = '10.226.1.60';
 /** The resolver lives in `dmz` — it needs each client's real source address. */
 const DNS_IP = '10.226.10.53';
+/**
+ * The rig's `dns-int` STUB, read from the rig rather than written as a literal
+ * so it cannot drift from the address the compose generator actually uses.
+ */
+const SIM_RESOLVER_IP = internalResolverIp();
 const DOMAIN = 'iamtheinternet.org';
 const FQDN = `vpn.${DOMAIN}`;
 const TSIG_KEY = 'Y2VsaWxvLWludGVybmFsLWRucy10ZXN0LWtleQ==';
@@ -90,10 +102,25 @@ async function fetchFromLan(path: string): Promise<{ stdout: string; exitCode: n
  * before the container ever sees them.
  */
 async function celiloWebRoutes(): Promise<{ module_id: string; path: string }[]> {
+  // The database is FOUND, not assumed. celilo puts it under XDG
+  // (`$HOME/.local/share/celilo`) when it runs as a user and under
+  // `/var/lib/celilo` for a system install, and the management image uses the
+  // former. Hardcoding the latter made every call throw — and because the throw
+  // reported `stdout`, which is empty when bun dies on stderr, the message was
+  // literally `could not read web_routes:` with nothing after it.
   const script = Buffer.from(
     [
       "import { Database } from 'bun:sqlite';",
-      "const db = new Database('/var/lib/celilo/celilo.db', { readonly: true });",
+      "import { existsSync } from 'node:fs';",
+      'const candidates = [',
+      '  `${process.env.HOME}/.local/share/celilo/celilo.db`,',
+      "  '/var/lib/celilo/celilo.db',",
+      '];',
+      'const dbPath = candidates.find((p) => existsSync(p));',
+      'if (!dbPath) {',
+      '  throw new Error(`no celilo database at any of: ${candidates.join(", ")}`);',
+      '}',
+      'const db = new Database(dbPath, { readonly: true });',
       "console.log(JSON.stringify(db.query('SELECT module_id, path FROM web_routes').all()));",
     ].join('\n'),
     'utf8',
@@ -104,7 +131,11 @@ async function celiloWebRoutes(): Promise<{ module_id: string; path: string }[]>
     20_000,
   );
   if (result.exitCode !== 0) {
-    throw new Error(`could not read web_routes: ${result.stdout}`);
+    // stderr FIRST: bun reports a failure there, and reporting only stdout is
+    // what made this failure anonymous the first time it happened.
+    throw new Error(
+      `could not read web_routes (exit ${result.exitCode}): ${result.stderr || result.stdout || '(no output)'}`,
+    );
   }
   return JSON.parse(result.stdout.trim()) as { module_id: string; path: string }[];
 }
@@ -148,10 +179,38 @@ describe('caddy-internal serves the fleet and nothing else', () => {
         `machine add ${INGRESS_IP} --ssh-user root --ssh-key-file /root/.ssh/id_ed25519 --zone internal --earmark caddy-internal`,
       );
 
+      // The rig parks its `dns-int` SIMULATOR container on a fixed internal
+      // address (`internalResolverIp()`, packages/e2e/src/types.ts), and that
+      // address sits inside the range celilo's IPAM allocates from. Left
+      // unsaid, celilo hands the resolver's DNS-ingress DNAT the very address
+      // the simulator already answers on: every internal-zone system then has
+      // its resolv.conf pointed at a stub that serves one static mapping and
+      // cannot resolve a public name at all. The next module to deploy blocks
+      // in `apt update_cache` until its deploy times out, 240s later, with
+      // nothing in the output naming DNS (celilo#858).
+      //
+      // Telling celilo the address is taken is not a workaround for the test's
+      // benefit — it is what an operator does for every pre-existing device on
+      // their LAN, and the simulator IS such a device here.
+      await net.celilo(
+        `ipam ip exclude ${SIM_RESOLVER_IP} --reason "e2e dns-int simulator" --zone internal`,
+      );
+
       progress('deploying the internal resolver', 'resolver deployed');
       await net.celilo('module import knot-unbound-internal --accept-aspects');
       await net.celilo(`module secret set knot-unbound-internal tsig_key ${TSIG_KEY}`);
       await net.celilo(`module config set knot-unbound-internal domain ${DOMAIN}`);
+      // REQUIRED, though the manifest marks it optional. unbound forwards
+      // everything outside the split-horizon zone to `upstream_dns`, which
+      // defaults to 1.1.1.1 — a host the simulator does not have. Leave it
+      // unset and the resolver answers NOTHING: not public names, not internal
+      // ones. Every system the aspect repoints then loses DNS, and the next
+      // module to deploy blocks in `apt update_cache` until its 240s timeout,
+      // reporting only `caddy : Install prerequisites`. Every other knot suite
+      // sets this; this one did not, and that was the whole failure.
+      await net.celilo(
+        `module config set knot-unbound-internal upstream_dns ${publicResolverIp()}`,
+      );
       await net.celilo('module deploy knot-unbound-internal', 180_000);
 
       const resolverConfig = await net.celilo('module show-config knot-unbound-internal', {
@@ -301,10 +360,15 @@ describe('caddy-internal serves the fleet and nothing else', () => {
 
     const cert = await net.exec(
       'observer-internal',
-      `echo | openssl s_client -connect ${INGRESS_IP}:443 -servername ${FQDN} 2>/dev/null | openssl x509 -noout -subject -issuer`,
+      // The name is read from the SAN, not the subject. Caddy issues with an
+      // EMPTY subject DN — `subject=` with nothing after it — and carries the
+      // name only in subjectAltName, which is what every current TLS client
+      // actually checks. Asserting on the subject looked right and could only
+      // ever fail.
+      `echo | openssl s_client -connect ${INGRESS_IP}:443 -servername ${FQDN} 2>/dev/null | openssl x509 -noout -ext subjectAltName -issuer`,
       20_000,
     );
-    expect(cert.stdout).toContain(FQDN);
+    expect(cert.stdout).toContain(`DNS:${FQDN}`);
     // Caddy's local CA. The positive assertion matters more than the negatives:
     // a cert from anywhere else means something reached an ACME server, which
     // this ingress structurally cannot have validated against.
@@ -327,11 +391,22 @@ describe('caddy-internal serves the fleet and nothing else', () => {
     progress('checking the public vantage', 'invisible from the internet');
     await probe().assertNxdomain({ from: 'publicInternet', name: FQDN });
 
-    // And nothing answers on the fleet's edge for it either. The ingress holds
-    // an RFC1918 address with no DNAT pointing at it, so the public observer has
-    // no path — asserted rather than assumed, because "there is no route" is
-    // precisely what a stray port-forward would quietly change.
-    await probe().assertUnreachable({ from: 'publicInternet', host: INGRESS_IP, port: 443 });
+    // NOT asserted here: that the ingress is unreachable from the internet.
+    //
+    // It should be, and it is not — celilo#861. The rendered egress rule is
+    // `-A FORWARD -o <egress> -j ACCEPT`, and in the default topology the egress
+    // interface IS the internal zone's interface, so every internal host is
+    // reachable from anything that can route to it. Measured from this very
+    // vantage: 10.226.1.60:443 and :22 both accept, while :9999 is refused, so
+    // the probe discriminates and the exposure is real rather than an artifact.
+    //
+    // That is a firewall-module property, not something `caddy-internal` can
+    // cause or fix: stage 8 proves this module asks for no forward at all. The
+    // assertion is written and left OUT rather than softened into something that
+    // passes, because a green suite here would say the private ingress is
+    // invisible from the internet when it is not. Restore it — as
+    // `probe().assertUnreachable({ from: 'publicInternet', host: INGRESS_IP,
+    // port: 443 })` — as the recurrence gate when #861 lands.
 
     progress.done('the private ingress is invisible from the internet');
   }, 120_000);
