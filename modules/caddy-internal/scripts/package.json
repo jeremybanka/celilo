@@ -1,0 +1,7 @@
+{
+  "name": "caddy-internal-celilo-hooks",
+  "private": true,
+  "dependencies": {
+    "@celilo/capabilities": "^1.4.0"
+  }
+}
