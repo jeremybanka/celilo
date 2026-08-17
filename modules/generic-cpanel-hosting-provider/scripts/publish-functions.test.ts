@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { MissingProviderInputError } from '@celilo/capabilities';
 import { createMockFetcher, createMockRunner, createSilentLogger } from '@celilo/capabilities';
 import { parseAccount, parseSecretMap, spaFallbackHtaccess } from './cpanel-core';
+import type { Publication } from './publications';
 import { createCpanelExternalWeb } from './publish-functions';
 
 const ACCOUNTS = { 'example.com': 'theglo18@example.com:7822' };
@@ -35,9 +36,14 @@ function subject(overrides: Partial<Parameters<typeof createCpanelExternalWeb>[0
     UPLOAD_RESPONSE,
   ]);
   const fetcher = createMockFetcher([SERVES_200]);
+  // The publication ledger, captured instead of shelled out to celilo. It is
+  // what lets `on_consumer_removed` find a directory on an off-fleet host again
+  // (openspec/changes/consumer-removal-cleanup).
+  const written: Publication[][] = [];
   return {
     runner,
     fetcher,
+    written,
     web: createCpanelExternalWeb({
       accounts: ACCOUNTS,
       docrootOverrides: {},
@@ -45,6 +51,9 @@ function subject(overrides: Partial<Parameters<typeof createCpanelExternalWeb>[0
       fetchImpl: fetcher.fetch,
       logger: createSilentLogger(),
       stagingDir: mkdtempSync(join(tmpdir(), 'celilo-ext-web-stage-')),
+      consumerModuleId: 'tango-nexus',
+      publications: [],
+      writePublications: (publications) => written.push(publications),
       ...overrides,
     }),
   };
@@ -154,6 +163,9 @@ describe('publishStaticSite', () => {
       fetchImpl: fetcher.fetch,
       logger: createSilentLogger(),
       stagingDir: mkdtempSync(join(tmpdir(), 'celilo-ext-web-stage-')),
+      consumerModuleId: 'tango-nexus',
+      publications: [],
+      writePublications: () => {},
     });
     await expect(
       web.publishStaticSite({
@@ -162,6 +174,28 @@ describe('publishStaticSite', () => {
         hostname: 'example.com',
       }),
     ).rejects.toThrow(/returned 404/);
+  });
+
+  // The ledger is what the removal hook reads to find a directory on a host
+  // celilo does not govern. Recorded only after the route actually serves —
+  // an entry for a publish that failed would send the hook deleting something
+  // it never wrote (openspec/changes/consumer-removal-cleanup).
+  test('records the publication against the calling module, after it serves', async () => {
+    const { web, written } = subject();
+    await web.publishStaticSite({
+      path: '/nexus',
+      sourceDir: makeSourceDir(),
+      hostname: 'example.com',
+    });
+
+    expect(written.at(-1)).toEqual([
+      {
+        module_id: 'tango-nexus',
+        hostname: 'example.com',
+        path: '/nexus',
+        destination: expect.stringContaining('/nexus'),
+      },
+    ]);
   });
 
   test('writes a route-scoped .htaccess only when spaFallback is set', async () => {

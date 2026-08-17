@@ -154,7 +154,7 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
   // reach it needs must say so rather than deploying "successfully" into a
   // tunnel that can see nothing.
   const trustedFirewall = requireTrustedSources(firewall, {
-    subnet: config.client_subnet,
+    subnets: [config.client_subnet],
     consumer: 'wireguard',
   });
 
@@ -368,8 +368,11 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
   }
 
   // 7. The reach itself — in the registry, so every converge re-emits it.
+  // The COMPLETE set this module claims, not an addition (D5b): changing
+  // `client_subnet` used to leave the previous one reaching every zone forever,
+  // because nothing ever declared it withdrawn.
   await trustedFirewall.registerTrustedSource({
-    subnet: config.client_subnet,
+    subnets: [config.client_subnet],
     description: `WireGuard admin VPN clients (${config.interface})`,
   });
   logger.success(

@@ -15,7 +15,7 @@
     },
     "apps/celilo": {
       "name": "@celilo/cli",
-      "version": "0.27.0",
+      "version": "1.0.0",
       "bin": {
         "celilo": "./bin/celilo",
       },
@@ -197,7 +197,7 @@
     },
     "packages/capabilities": {
       "name": "@celilo/capabilities",
-      "version": "1.5.0",
+      "version": "2.0.0",
       "dependencies": {
         "drizzle-orm": "^0.40.1",
         "tldts": "^7.4.2",
@@ -217,7 +217,7 @@
     },
     "packages/e2e": {
       "name": "@celilo/e2e",
-      "version": "0.16.0",
+      "version": "0.16.1",
       "bin": {
         "cele2e": "./bin/cele2e",
         "cele2e-wait": "./bin/cele2e-wait",
@@ -227,7 +227,7 @@
         "celilo-e2e-infra": "./bin/e2e-infra",
       },
       "dependencies": {
-        "@celilo/capabilities": "^1.5.0",
+        "@celilo/capabilities": "^2.0.0",
         "@celilo/cli-display": "^0.2.0",
         "@celilo/event-bus": "^0.6.0",
         "@celilo/terraform-fake": "^0.3.0",
@@ -269,7 +269,7 @@
     },
     "packages/mcp-dev-server": {
       "name": "@celilo/mcp-dev-server",
-      "version": "0.2.6",
+      "version": "0.2.7",
       "bin": {
         "celilo-dev-mcp": "./bin/celilo-dev-mcp",
       },

@@ -398,6 +398,15 @@ describe('wireguard admin VPN', () => {
     // ...and nothing at all is trusted from the VPN range any more.
     expect(reachLines.filter((l) => l.includes(VPN_SUBNET))).toEqual([]);
 
+    // The UDP DNAT goes too, and this half is the one that changed hands
+    // (openspec/changes/consumer-removal-cleanup, D12): wireguard's own
+    // `on_uninstall` used to call `firewall.unexposeService`, and no longer
+    // does — the FIREWALL withdraws it, from its `on_consumer_removed` hook.
+    // The assertion is deliberately the same as before, against real iptables
+    // output: if the migration is wrong, the rule is simply still here.
+    const natRules = (await net.exec('fw-main', 'iptables -t nat -L PREROUTING -n')).stdout;
+    expect(natRules).not.toContain(`dpt:${LISTEN_PORT}`);
+
     progress.done('VPN reach is rendered, survives converge, and is real');
   }, 300_000);
 });

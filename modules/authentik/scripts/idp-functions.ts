@@ -23,10 +23,31 @@ export interface CreateAuthentikIdpDeps {
   fetchImpl: Fetcher;
   apiUrl: string;
   token: string;
+  /**
+   * The module CALLING this capability, stamped onto every application it has
+   * authentik create (openspec/changes/consumer-removal-cleanup, D2). It is what
+   * lets `withdrawConsumer` find an OIDC client again when its owner is removed
+   * — without it the provider holds a client it cannot attribute to anyone, and
+   * the removal path has nothing to go on.
+   *
+   * Empty when the provider runs its own hooks; those paths do not create
+   * clients, and `withdrawConsumer` takes the departing id as an argument.
+   */
+  consumerModuleId?: string;
+}
+
+/**
+ * The authentik `Application.meta_publisher` value that marks celilo as the
+ * owner and names the module that asked for it. A free-text field authentik
+ * shows in its own UI, so an operator looking at the application sees who it
+ * belongs to — the attribution is not hidden in a side table celilo alone reads.
+ */
+export function ownerTag(moduleId: string): string {
+  return `celilo:${moduleId}`;
 }
 
 export function createAuthentikIdp(deps: CreateAuthentikIdpDeps): IdpCapability {
-  const { fetchImpl, apiUrl, token } = deps;
+  const { fetchImpl, apiUrl, token, consumerModuleId = '' } = deps;
 
   async function authentikApi(path: string, options: RequestInit = {}): Promise<Response> {
     return fetchImpl(`${apiUrl}${path}`, {
@@ -167,7 +188,16 @@ export function createAuthentikIdp(deps: CreateAuthentikIdpDeps): IdpCapability 
               slug,
               provider: provider.pk,
               policy_engine_mode: 'any',
+              meta_publisher: ownerTag(consumerModuleId),
             }),
+          });
+        } else {
+          // Re-stamp: an application created before ownership was recorded is
+          // otherwise unattributable forever, and a redeploy is the one moment
+          // we can say who it belongs to.
+          await authentikApiJson(`/api/v3/core/applications/${slug}/`, {
+            method: 'PATCH',
+            body: JSON.stringify({ meta_publisher: ownerTag(consumerModuleId) }),
           });
         }
 
@@ -219,6 +249,7 @@ export function createAuthentikIdp(deps: CreateAuthentikIdpDeps): IdpCapability 
           slug,
           provider: provider.pk,
           policy_engine_mode: 'any',
+          meta_publisher: ownerTag(consumerModuleId),
         }),
       });
 
@@ -403,7 +434,7 @@ export function createAuthentikIdp(deps: CreateAuthentikIdpDeps): IdpCapability 
 
 export default defineCapabilityFunction<'idp', AuthentikConfig, AuthentikSecrets>({
   capability: 'idp',
-  handler: ({ secrets, systems }) => {
+  handler: ({ secrets, systems, consumerModuleId }) => {
     const containerIp = systems[0]?.ipv4_address ?? '';
     const apiUrl = `http://${containerIp}:9000`;
     const token = secrets.authentik_bootstrap_token;
@@ -412,6 +443,6 @@ export default defineCapabilityFunction<'idp', AuthentikConfig, AuthentikSecrets
       throw new Error('IDP capability requires a deployed system and authentik_bootstrap_token');
     }
 
-    return createAuthentikIdp({ fetchImpl: fetch, apiUrl, token });
+    return createAuthentikIdp({ fetchImpl: fetch, apiUrl, token, consumerModuleId });
   },
 });

@@ -3,6 +3,6 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@celilo/capabilities": "^1.5.0"
+    "@celilo/capabilities": "^2.0.0"
   }
 }

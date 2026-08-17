@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: forgejo
 name: Forgejo
-version: 0.4.1
+version: 0.5.0
 description: >-
   Self-hosted Forgejo git forge. Phase 1.1 of openspec/specs/forgejo-runner/spec.md ships
   the bare deploy: Forgejo running on port 3000, accessible inside
@@ -62,6 +62,22 @@ provides:
 
 variables:
   owns:
+    - name: runner_registrations
+      type: array
+      required: false
+      default: []
+      description: >-
+        Which module owns which CI runner, written by the `source_forge`
+        capability when it issues a registration token.
+
+        A registration token is per-SCOPE and rotating, so it cannot identify a
+        consumer, and the runner registers ITSELF afterwards under a name the
+        forge has no other way to attribute. Recording it here is what lets
+        `on_consumer_removed` deregister exactly one module's runner instead of
+        guessing (openspec/changes/consumer-removal-cleanup; celilo#632 will make
+        this unnecessary by returning a revocable runner id at registration).
+      source: user
+
     - name: target_node
       type: string
       required: false
@@ -300,8 +316,10 @@ hooks:
   on_install:
     script: ./scripts/setup.ts
     timeout: 180000
-  on_uninstall:
-    script: ./scripts/teardown.ts
+  # A consumer that registered a CI runner here is going away — deregister it
+  # (openspec/changes/consumer-removal-cleanup, closing celilo#631).
+  on_consumer_removed:
+    script: ./scripts/on-consumer-removed.ts
     timeout: 60000
   health_check:
     script: ./scripts/health-check.ts

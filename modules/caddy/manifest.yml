@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: caddy
 name: Caddy Web Server
-version: 2.2.0
+version: 2.3.0
 description: Caddy reverse proxy with automatic HTTPS via HTTP-01 ACME challenges. Uses dns_registrar to register its hostname. Provides public_web capability for HTTPS ingress.
 
 requires:
@@ -32,7 +32,6 @@ provides:
       functions:
         - register_route
         - upload_static_assets
-        - unregister_routes
       # No `managed_hostname` ensure (ISS-0035): web_routes is the source of
       # truth, so a route's hostname is served by construction — register_route
       # no longer back-fills config.hostnames. The provider's reconcile derives
@@ -105,8 +104,14 @@ hooks:
   reconcile_routes:
     script: ./scripts/reconcile-routes.ts
     timeout: 90000
+  # A consumer that published a site here is going away — re-render without its
+  # routes and reclaim its /srv/www roots
+  # (openspec/changes/consumer-removal-cleanup).
+  on_consumer_removed:
+    script: ./scripts/on-consumer-removed.ts
+    timeout: 90000
 
-# register_route / unregister_routes (in the public_web capability) emit
+# register_route (in the public_web capability) emits
 # `public_web.routes_changed`; the dispatcher delivers it here so caddy
 # re-renders its Caddyfile from web_routes — caddy reacts to route changes
 # from ANY consumer without a redeploy. See openspec/specs/public-web-provider-reconcile/spec.md.

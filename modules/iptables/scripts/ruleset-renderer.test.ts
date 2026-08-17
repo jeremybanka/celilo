@@ -19,6 +19,7 @@ function fw(partial: Partial<PortForward> = {}): PortForward {
     port: 443,
     protocol: 'TCP',
     description: 'test',
+    registeredBy: 'caddy',
     ...partial,
   };
 }
@@ -249,7 +250,7 @@ describe('renderRuleset — zone-tier matrix (default-DROP)', () => {
     expect(out).toBe(
       [
         '# Managed by celilo — rendered from the port-forward registry. DO NOT EDIT BY HAND:',
-        '# the next converge (exposeService/unexposeService) overwrites this file.',
+        '# the next converge (exposeService / on_consumer_removed) overwrites this file.',
         '*nat',
         ':PREROUTING ACCEPT [0:0]',
         ':INPUT ACCEPT [0:0]',
@@ -432,5 +433,40 @@ describe('renderRuleset — multiple forwards + idempotence', () => {
     expect(a).toContain('--dport 80 -j DNAT');
     expect(a).toContain('--dport 443 -j DNAT');
     expect(a).toContain('--to-destination 10.0.20.42:2222');
+  });
+});
+
+// Ownership is a SET (openspec/changes/consumer-removal-cleanup, D5a): two
+// consumers wanting the same forward are two ROWS, so that one leaving cannot
+// delete a rule the other still needs. Two rows describe ONE rule, and the
+// renderer is where that stops being a duplicate — before this, a second module
+// claiming an existing forward silently doubled its DNAT and FORWARD lines.
+describe('renderRuleset — a forward owned by two consumers renders once', () => {
+  test('identical rules from different owners collapse', () => {
+    const shared = { internalIp: '10.0.20.5', port: 443, protocol: 'TCP' as const };
+    const one = renderRuleset([fw({ ...shared, registeredBy: 'caddy' })], EXT);
+    const two = renderRuleset(
+      [
+        fw({ ...shared, registeredBy: 'caddy', description: 'caddy' }),
+        fw({ ...shared, registeredBy: 'forgejo', description: 'forgejo' }),
+      ],
+      EXT,
+    );
+
+    // Byte-identical: a second claim on an existing forward changes who wants
+    // it, never what the box does.
+    expect(two).toBe(one);
+  });
+
+  test('genuinely different forwards from two owners both render', () => {
+    const out = renderRuleset(
+      [
+        fw({ port: 443, registeredBy: 'caddy' }),
+        fw({ port: 2222, internalIp: '10.0.20.42', registeredBy: 'forgejo' }),
+      ],
+      EXT,
+    );
+    expect(out).toContain('10.0.20.5');
+    expect(out).toContain('10.0.20.42');
   });
 });
