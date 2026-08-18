@@ -220,6 +220,31 @@ export function injectProxmoxDns(content: string, hasNameserver: boolean): strin
 }
 
 /**
+ * Omit the optional Proxmox network VLAN tag when a zone is explicitly
+ * untagged.
+ *
+ * Celilo represents an untagged zone by leaving `network.<zone>.vlan` unset.
+ * Module templates historically rendered `tag = $self:vlan` unconditionally,
+ * which makes variable resolution fail even though the Proxmox provider treats
+ * an omitted `tag` attribute as the correct untagged configuration. Removing
+ * only that exact framework variable line preserves literal tags and other
+ * tag expressions authored by a module.
+ *
+ * Policy function (Rule 10.1) - pure string transformation, no I/O.
+ *
+ * @param content - Raw terraform template content (pre variable-resolution)
+ * @param hasVlan - Whether `$self:vlan` resolves to a configured VLAN ID
+ * @returns Content with the optional tag line omitted for an untagged zone
+ */
+export function omitUntaggedProxmoxVlan(content: string, hasVlan: boolean): string {
+  if (hasVlan) {
+    return content;
+  }
+
+  return content.replace(/^[ \t]*tag[ \t]*=[ \t]*\$self:vlan[ \t]*(?:#.*)?(?:\r?\n|$)/gm, '');
+}
+
+/**
  * Extract the node a Proxmox guest is deployed on from a parsed terraform state
  * object — an LXC (proxmox_lxc) or a VM (proxmox_vm_qemu). Pure logic (Rule 10),
  * split from the file read for testability. Prefers the explicit `target_node`
@@ -1244,7 +1269,10 @@ export async function generateTemplates(options: GenerateOptions): Promise<Gener
       // every proxmox_lxc resource before resolution (terraform files only).
       const content =
         !isAnsibleTemplate && template.targetPath.endsWith('.tf')
-          ? injectProxmoxDns(template.content, Boolean(context.selfConfig.lxc_nameserver))
+          ? injectProxmoxDns(
+              omitUntaggedProxmoxVlan(template.content, context.selfConfig.vlan !== undefined),
+              Boolean(context.selfConfig.lxc_nameserver),
+            )
           : template.content;
       const result = isAnsibleTemplate
         ? await convertSecretsToJinja(content, context, db)

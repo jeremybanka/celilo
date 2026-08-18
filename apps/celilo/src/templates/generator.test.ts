@@ -13,6 +13,7 @@ import {
   getOutputFilename,
   injectProxmoxDns,
   isTemplateFile,
+  omitUntaggedProxmoxVlan,
   readTemplateFiles,
   storageFromTfState,
   targetNodeFromTfState,
@@ -768,6 +769,40 @@ resource "proxmox_lxc" "container" {
       expect(out).toContain(
         '      ignore_changes = [nameserver, network[0].hwaddr, rootfs[0].volume, ssh_public_keys]',
       );
+    });
+  });
+
+  describe('omitUntaggedProxmoxVlan', () => {
+    const LXC = [
+      'resource "proxmox_lxc" "dns" {',
+      '  target_node = "$self:target_node"',
+      '  network {',
+      '    bridge = "$self:bridge"',
+      '    tag = $self:vlan',
+      '    ip = "$self:target_ip"',
+      '  }',
+      '}',
+    ].join('\n');
+
+    test('omits the optional VLAN tag for an untagged zone', () => {
+      const out = omitUntaggedProxmoxVlan(LXC, false);
+      expect(out).not.toContain('$self:vlan');
+      expect(out).toContain('    bridge = "$self:bridge"');
+      expect(out).toContain('    ip = "$self:target_ip"');
+    });
+
+    test('retains the VLAN tag when the zone has a VLAN ID', () => {
+      expect(omitUntaggedProxmoxVlan(LXC, true)).toBe(LXC);
+    });
+
+    test('preserves literal and non-self VLAN tag expressions', () => {
+      const authored = ['tag = 30', 'tag = var.vlan', 'tag = $system:network.dmz.vlan'].join('\n');
+      expect(omitUntaggedProxmoxVlan(authored, false)).toBe(authored);
+    });
+
+    test('removes an indented tag line with a trailing comment', () => {
+      const content = '    tag = $self:vlan # optional VLAN\r\n    ip = "dhcp"\r\n';
+      expect(omitUntaggedProxmoxVlan(content, false)).toBe('    ip = "dhcp"\r\n');
     });
   });
 });
