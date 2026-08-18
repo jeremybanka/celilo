@@ -301,14 +301,36 @@ key" is where an implementer silently guesses):
 | property access | `capabilitiesMap.dns_internal` | **X3** |
 
 Property access is not optional: X3 (`variables/context.ts:588`) is a violation
-this audit lists and the first two forms do not see it. Measured across the tree —
-literal + key alone is 98 hits / 59 rows / 21 files; adding property access is 256
-/ 93 / 45. The larger baseline only ever shrinks.
+this audit lists and the first two forms do not see it.
+
+> **Corrected 2026-08-18, at implementation.** The figures previously here — *"98
+> hits / 59 rows / 21 files; adding property access is 256 / 93 / 45"* — were
+> wrong. The property-access measurement came from a probe script whose regex had
+> been damaged by a careless `sed` edit: inside a template literal `\\.` had
+> collapsed to `\.`, so the dot became a wildcard and `.firewall` matched *any
+> character* followed by the word. That inflated the count roughly 2.3x, and the
+> inflated number was reported and recorded without re-validating the edited
+> script. Recorded rather than quietly replaced, because the shape of the mistake
+> is the one this document keeps warning about: a measurement that cannot fail
+> loudly is not a measurement.
+
+Re-measured against `main` @ `111fbd77`, within the scan's real scope (i.e. after
+the exclusions below, which is what the gate actually enforces):
+
+| rule | hits | rows | files |
+|---|---|---|---|
+| literal + object key | 70 | 44 | 18 |
+| **+ property access — what the gate uses** | **80** | **48** | **22** |
+
+The delta is modest and it is the right four files: property access is the only
+reason the gate sees `variables/context.ts` (**X3**), `cli/commands/token.ts`
+(**X7**), and the two `services/alerting/` transport loaders. The conclusion
+stands on those four files, not on the magnitude. The baseline only ever shrinks.
 
 **Exclusions, both load-bearing:**
 
 - `packages/capabilities/src/capability-registry.ts` — it contains every name
-  twice by construction (interface key + array entry). That is 26 of the 93 rows
+  twice by construction (interface key + array entry) — 13 rows carrying 26 hits,
   and they can never shrink: they are the definition, not the debt.
   `capability-contract.ts` stays baselined — it is a contract (X10) but it is not
   the name source, so watching it costs nothing.

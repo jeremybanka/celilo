@@ -60,6 +60,7 @@ export const IN_FLIGHT_STATES = [
 
 /**
  * Modules table - stores module metadata and manifest data
+ * @owner celilo — the module registry itself
  */
 export const modules = sqliteTable(
   'modules',
@@ -112,6 +113,7 @@ export const modules = sqliteTable(
  * `valueJson` only for arrays/objects. That was Defect 1 — TS types
  * generated from the manifest claimed `number` while the runtime
  * value was string. Now closed.
+ * @owner celilo — generic per-module KV; the migration destination (T9)
  */
 export const moduleConfigs = sqliteTable(
   'module_configs',
@@ -134,6 +136,7 @@ export const moduleConfigs = sqliteTable(
 /**
  * Capabilities table - stores registered capabilities provided by modules
  * Example: namecheap module provides dns_registrar capability
+ * @owner celilo — the brokering table, who provides what (T8)
  */
 export const capabilities = sqliteTable('capabilities', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -154,6 +157,7 @@ export const capabilities = sqliteTable('capabilities', {
  * Capability secrets table - stores encrypted secrets owned by capabilities
  * Values are encrypted with AES-256-GCM using master key
  * Example: dns-external capability owns TSIG secret
+ * @owner celilo — custody of ciphertext keyed by capability id; holds no format knowledge
  */
 export const capabilitySecrets = sqliteTable(
   'capability_secrets',
@@ -178,6 +182,7 @@ export const capabilitySecrets = sqliteTable(
 /**
  * Secrets table - stores encrypted secrets per module
  * Values are encrypted with AES-256-GCM using master key
+ * @owner celilo — custody of ciphertext keyed by module; holds no format knowledge
  */
 export const secrets = sqliteTable('secrets', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -196,6 +201,7 @@ export const secrets = sqliteTable('secrets', {
  * System configuration - system-wide settings
  * Used for $system: variables in templates
  * Examples: DNS servers, network settings, domain names
+ * @owner celilo — generic operator KV
  */
 export const systemConfig = sqliteTable('system_config', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -210,6 +216,7 @@ export const systemConfig = sqliteTable('system_config', {
  * System secrets table - stores encrypted system-level secrets
  * Values are encrypted with AES-256-GCM using master key
  * Examples: Proxmox root password, API tokens, SSH keys
+ * @owner celilo — generic operator KV, encrypted
  */
 export const systemSecrets = sqliteTable('system_secrets', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -225,6 +232,7 @@ export const systemSecrets = sqliteTable('system_secrets', {
 /**
  * Module integrity table - stores checksums and signature for package verification
  * Used for runtime auditing to detect tampering, missing files, or extra files
+ * @owner celilo — package checksums + signature, tamper detection
  */
 export const moduleIntegrity = sqliteTable('module_integrity', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -242,6 +250,7 @@ export const moduleIntegrity = sqliteTable('module_integrity', {
  * IPAM (IP Address Management) allocations table
  * Tracks VMID and IP address assignments per module
  * Prevents conflicts and enables automatic allocation from zone subnets
+ * @owner celilo — IPAM is a core primitive
  */
 export const ipAllocations = sqliteTable('ip_allocations', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -258,6 +267,7 @@ export const ipAllocations = sqliteTable('ip_allocations', {
  * IP reservations table
  * Allows users to reserve IPs for infrastructure or external services
  * IPAM allocator skips reserved IPs
+ * @owner celilo — IPAM is a core primitive
  */
 export const ipReservations = sqliteTable('ip_reservations', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -272,6 +282,7 @@ export const ipReservations = sqliteTable('ip_reservations', {
  * VMID reservations table
  * Allows users to reserve VMIDs for existing VMs or external systems
  * IPAM allocator skips reserved VMIDs
+ * @owner celilo — IPAM is a core primitive; infra-provider columns; out of scope per S17, not blessed
  */
 export const vmidReservations = sqliteTable('vmid_reservations', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -284,6 +295,7 @@ export const vmidReservations = sqliteTable('vmid_reservations', {
  * Module builds table
  * Tracks build metadata for modules with custom compilation requirements
  * Example: Caddy with RFC2136 DNS provider, custom Go binaries
+ * @owner celilo — build metadata per module version
  */
 export type BuildStatus = 'success' | 'failed' | 'in_progress';
 
@@ -381,6 +393,7 @@ export function isAllocatableZone(zone: NetworkZone): zone is AllocatableZone {
  * Container services table
  * Stores container service providers (Proxmox, Digital Ocean, etc.)
  * that can provision new containers/VMs on demand
+ * @owner celilo — infra-provider registry; infra-provider columns; out of scope per S17, not blessed
  */
 export const containerServices = sqliteTable('container_services', {
   id: text('id').primaryKey(), // UUID
@@ -405,6 +418,7 @@ export const containerServices = sqliteTable('container_services', {
  * Machines table
  * Stores pre-existing machines (Raspberry Pi, VPS, bare metal)
  * that users have added to the pool for hosting modules
+ * @owner celilo — the machine pool
  */
 export const machines = sqliteTable('machines', {
   id: text('id').primaryKey(), // UUID
@@ -450,6 +464,7 @@ export const machines = sqliteTable('machines', {
 /**
  * Module infrastructure table
  * Tracks which infrastructure (machine or container service) is used for each module
+ * @owner celilo — which infra hosts which module; infra-provider columns; out of scope per S17, not blessed
  */
 export const moduleInfrastructure = sqliteTable('module_infrastructure', {
   id: text('id').primaryKey(), // UUID
@@ -491,6 +506,7 @@ export const moduleInfrastructure = sqliteTable('module_infrastructure', {
  * `$infra:<name>.…`. `hostname` is the runtime DNS hostname (often == name, but
  * user/well-known-assignable), used by DNS and events. See
  * openspec/specs/module-systems-addressing/spec.md.
+ * @owner celilo — deployment state per addressed host; infra-provider columns; out of scope per S17, not blessed
  */
 export const moduleSystems = sqliteTable(
   'module_systems',
@@ -538,6 +554,7 @@ export const moduleSystems = sqliteTable(
  * Tracks routes registered by modules via public_web capability functions.
  * Routes are registered during on_install hooks and removed during on_uninstall.
  * The public_web provider (Caddy) uses these to generate its configuration.
+ * @owner capability:public_web — reverse-proxy configuration; migrates to the provider (T1)
  */
 export const webRoutes = sqliteTable(
   'web_routes',
@@ -576,6 +593,7 @@ export const webRoutes = sqliteTable(
  * Keyed by `firewall_ip` (the converge target) so multiple firewalls each render
  * their own set. Shared-core (not a per-module JSON file) so any firewall
  * provider reconciles against the one canonical store.
+ * @owner capability:firewall — one row is one DNAT rule; migrates to the provider (T2)
  */
 export const portForwards = sqliteTable(
   'port_forwards',
@@ -632,6 +650,7 @@ export const portForwards = sqliteTable(
  *
  * Distinct from a port forward: that publishes one backend on specific ports;
  * this is a whole origin subnet permitted to initiate into the segmented tiers.
+ * @owner capability:firewall — the firewall ruleset; migrates to the provider (T3)
  */
 export const trustedSources = sqliteTable(
   'trusted_sources',
@@ -678,6 +697,7 @@ export const trustedSources = sqliteTable(
  * until its LAST consumer is removed. The remote DNS record itself stays
  * (Namecheap DDNS has no delete API).
  * See designs/DISPATCHER_DAEMON_AND_TIMER_EVENTS.md (B2).
+ * @owner celilo — claim ledger, deliberately stores no address (T4)
  */
 export const dnsRegistrations = sqliteTable(
   'dns_registrations',
@@ -721,6 +741,7 @@ export const dnsRegistrations = sqliteTable(
  * last module that wants the name goes away (design.md D5).
  *
  * The introducing module is the earliest row by `id`.
+ * @owner celilo — the consumer SET, dies with the last consumer (T5)
  */
 export const dnsRegistrationConsumers = sqliteTable(
   'dns_registration_consumers',
@@ -755,6 +776,7 @@ export const dnsRegistrationConsumers = sqliteTable(
  * modules at once — so absences are counted rather than reported, and become
  * their own finding only once they persist. A subject that answers has its row
  * dropped, which is what makes the count consecutive.
+ * @owner celilo — the audit subsystem's state about its own ability to observe (T7)
  */
 export const publicDnsEvidence = sqliteTable('public_dns_evidence', {
   subject: text('subject').primaryKey(),
@@ -775,6 +797,7 @@ export const publicDnsEvidence = sqliteTable('public_dns_evidence', {
  * `celilo system doctor` reads this to assert service hostnames resolve to
  * the firewall natIp (LAN-reachable) and not a zone-side container IP that
  * a LAN device can't route to. Rows die with either module via FK cascade.
+ * @owner capability:dns_internal — resolver configuration; migrates to the provider (T6)
  */
 export const dnsInternalRecords = sqliteTable(
   'dns_internal_records',
@@ -814,6 +837,7 @@ export const dnsInternalRecords = sqliteTable(
 /**
  * Backup storage providers - destinations for backup archives
  * Supports local filesystem and S3-compatible storage (AWS S3, MinIO, Backblaze B2, Wasabi)
+ * @owner celilo — backup destinations; infra-provider columns; out of scope per S17, not blessed
  */
 export type BackupStorageProvider = 'local' | 's3';
 
@@ -837,6 +861,7 @@ export const backupStorages = sqliteTable('backup_storages', {
 /**
  * Backup records - metadata for each backup taken
  * Tracks both system state backups and module data backups
+ * @owner celilo — backup metadata
  */
 export type BackupType = 'module_data' | 'system_state';
 export type BackupStatus = 'in_progress' | 'completed' | 'failed';
@@ -878,6 +903,7 @@ export const backups = sqliteTable('backups', {
  * The `pid` column carries the process that started the operation; a row whose
  * pid is no longer alive is treated as abandoned (the process crashed before
  * the completion update landed) and ignored by in-flight checks.
+ * @owner celilo — in-flight operation tracking
  */
 export type ModuleOperationKind =
   | 'deploy'
@@ -918,6 +944,7 @@ export const moduleOperations = sqliteTable('module_operations', {
  * approvals don't linger.
  *
  * See openspec/specs/base-module-aspects/spec.md D2 + D7.
+ * @owner celilo — operator consent, per module version + scope hash
  */
 export const aspectApprovals = sqliteTable(
   'aspect_approvals',
@@ -961,6 +988,7 @@ export const aspectApprovals = sqliteTable(
  * ponytail: one key per principal (a person wanting a second device makes a
  * second principal, e.g. `alice-laptop`). If multiple keys per identity is ever
  * needed, split into an `api_keys` child table — not worth it yet.
+ * @owner celilo — remote-API identity + grants
  */
 export const apiPrincipals = sqliteTable('api_principals', {
   id: text('id').primaryKey(), // UUID
@@ -1008,6 +1036,7 @@ export type AlertState = 'pending' | 'firing' | 'acked' | 'suppressed' | 'resolv
 /**
  * People celilo can reach. Deliberately independent of any transport or
  * module — a person exists before any notification module is deployed.
+ * @owner celilo — deliberately independent of any transport or module
  */
 export const people = sqliteTable('people', {
   id: text('id').primaryKey(), // UUID
@@ -1029,6 +1058,7 @@ export const people = sqliteTable('people', {
  * adding a recipient would require redeploying the module. signal-cli holds
  * one credential (its own registration); recipients are addresses, not
  * credentials. See design D8.
+ * @owner celilo — who celilo pages and how; the calibration example in section 5
  */
 export const routes = sqliteTable(
   'routes',
@@ -1064,6 +1094,7 @@ export const routes = sqliteTable(
 /**
  * Named, reusable escalation policy. Steps reference ROUTES rather than
  * people — "page Peter" is ambiguous about which transport to use.
+ * @owner celilo — named escalation policy
  */
 export const escalationPolicies = sqliteTable('escalation_policies', {
   id: text('id').primaryKey(), // UUID
@@ -1079,7 +1110,11 @@ export const escalationPolicies = sqliteTable('escalation_policies', {
   updatedAt: integer('updated_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
 });
 
-/** One ordered step of an escalation policy. Delay is from escalation start. */
+/**
+ * One ordered step of an escalation policy. Delay is from escalation start.
+ *
+ * @owner celilo — the ordered steps of one
+ */
 export const escalationSteps = sqliteTable(
   'escalation_steps',
   {
@@ -1105,6 +1140,7 @@ export const escalationSteps = sqliteTable(
  * The module manifest's `hooks.health_check.interval` is only a SUGGESTION;
  * this row is the effective schedule and an operator edit survives module
  * upgrades. See design D3.
+ * @owner celilo — what runs, how often, how failures route
  */
 export const monitors = sqliteTable(
   'monitors',
@@ -1139,6 +1175,7 @@ export const monitors = sqliteTable(
  * whether the last run actually ran (design D5) — without a persisted
  * outcome there is nothing to distinguish "found nothing wrong" from
  * "couldn't look".
+ * @owner celilo — did the run execute at all
  */
 export const monitorRuns = sqliteTable('monitor_runs', {
   id: integer('id').primaryKey({ autoIncrement: true }),
@@ -1155,6 +1192,7 @@ export const monitorRuns = sqliteTable('monitor_runs', {
  * A deliberate, time-boxed suppression source. Today only deploys create
  * these — a deploy is the same suppression mechanism as a machine-down alert,
  * with a window as the source instead of an ancestor alert (design D7).
+ * @owner celilo — time-boxed deliberate suppression
  */
 export const suppressionWindows = sqliteTable('suppression_windows', {
   id: text('id').primaryKey(), // UUID
@@ -1174,6 +1212,7 @@ export const suppressionWindows = sqliteTable('suppression_windows', {
  * `acked`, `suppressed`, and `silenced` are deliberately THREE separate
  * concerns (design S5) — collapsing any two is how alerting systems become
  * untrustworthy.
+ * @owner celilo — the alert lifecycle
  */
 export const alerts = sqliteTable(
   'alerts',
@@ -1265,6 +1304,7 @@ export const alerts = sqliteTable(
  * Per DELIVERY, not per alert: the token identifies WHO replied, which is
  * what "an ack from the secondary is broadcast to everyone paged" needs, and
  * doubles as the audit trail (design D10).
+ * @owner celilo — one outbound message + its reply token
  */
 export const notificationDeliveries = sqliteTable('notification_deliveries', {
   id: text('id').primaryKey(), // UUID
