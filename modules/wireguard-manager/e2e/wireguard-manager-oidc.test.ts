@@ -533,32 +533,6 @@ describe('wireguard-manager authenticates people itself', () => {
       );
       await net.celilo('module deploy wireguard-manager', 900_000);
 
-      // ── WORKAROUND for celilo#902, and it is a workaround ──────────────
-      //
-      // A base-module aspect fans out to every system that exists WHEN THE
-      // PROVIDING MODULE DEPLOYS, and to nothing afterwards. `caddy-internal`
-      // and `wireguard-manager` are both created after the resolver, so
-      // knot's `dns-client-config` aspect never reaches them: their
-      // /etc/resolv.conf still names the resolver they booted with, an
-      // internal FQDN resolves through PUBLIC DNS to the firewall's external
-      // address, and the connection is refused for want of hairpin NAT.
-      //
-      // That matters here specifically because the app now fetches the
-      // issuer's discovery document — it is the first module in the tree to
-      // need internal name resolution from an `app`-zone host, which is why
-      // nothing had noticed. Measured on the rig: caddy and authentik (before
-      // the resolver) carry knot's address, caddy-internal and this module
-      // (after it) carry the public one.
-      //
-      // Redeploying the resolver re-runs the fan-out, now that every system
-      // exists. It uses celilo's own surface rather than editing resolv.conf
-      // or /etc/hosts on a deployed container, which would be a prohibited
-      // cheat and would also hide the very thing this stage depends on. DELETE
-      // THIS once celilo#902 lands; the login stage below is what will notice
-      // if it comes back.
-      progress('re-running the resolver aspect over the new systems', 'fleet resolves internally');
-      await net.celilo('module deploy knot-unbound-internal', 900_000);
-
       // on_install copies the tunnel's LIVE parameters into this module's own
       // config; without them the app serves configs that connect to nothing.
       const config = await net.celilo('module show-config wireguard-manager', { check: false });
@@ -577,10 +551,18 @@ describe('wireguard-manager authenticates people itself', () => {
       // and got a document carrying every endpoint it needs.
       //
       // Asserted here rather than left to the browser stage on purpose. When
-      // celilo#902 bit, the only symptom was Playwright timing out waiting for
-      // authentik's login form 30 seconds later — a failure that names the
+      // celilo#902 bit — a base-module aspect never reaching a system created
+      // after its provider, so this host kept a resolver that cannot see
+      // internal names — the only symptom was Playwright timing out waiting for
+      // authentik's login form thirty seconds later, a failure that names the
       // browser and not the cause. This turns the same fault into one line
-      // that says the app cannot reach its idp.
+      // saying the app cannot reach its idp.
+      //
+      // celilo#902 is fixed, and this is now the regression gate for it: this
+      // suite carried a deliberate workaround (redeploying the resolver so its
+      // fan-out re-ran) until that landed, and the workaround is gone. If the
+      // aspect ever stops reaching a late-created system again, this line is
+      // what goes red, and it says so in one sentence.
       progress('checking the app can reach its idp', 'discovery answers');
       const discovery = await net.execOnModuleHost(
         'wireguard-manager',
@@ -592,7 +574,7 @@ describe('wireguard-manager authenticates people itself', () => {
     } catch (err) {
       fail('manager', err);
     }
-  }, 2_400_000);
+  }, 1_200_000);
 
   // ── Stage 6: a LAN device resolves the private name and reaches it ───────
   test('stage 6: the private name resolves internally and answers', async () => {
