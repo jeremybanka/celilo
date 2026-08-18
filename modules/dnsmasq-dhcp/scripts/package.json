@@ -1,0 +1,8 @@
+{
+  "name": "dnsmasq-dhcp-celilo-hooks",
+  "private": true,
+  "dependencies": {
+    "@celilo/capabilities": "^2.0.0"
+  }
+}
+

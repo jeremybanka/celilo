@@ -1,0 +1,31 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "title": "dnsmasq Internal DHCP Configuration",
+  "required": [
+    "server_ip",
+    "interface",
+    "pool_start",
+    "pool_end",
+    "dns_servers",
+    "domain_name",
+    "lease_time"
+  ],
+  "properties": {
+    "server_ip": { "type": "string", "title": "Management IP" },
+    "interface": { "type": "string", "title": "Serving Interface", "default": "enp3s0" },
+    "subnet": { "type": "string", "title": "Internal Subnet" },
+    "gateway": { "type": "string", "title": "Gateway" },
+    "pool_start": { "type": "string", "title": "Pool Start" },
+    "pool_end": { "type": "string", "title": "Pool End" },
+    "dns_servers": {
+      "type": "array",
+      "title": "DNS Servers",
+      "default": ["1.1.1.1", "9.9.9.9"],
+      "items": { "type": "string" },
+      "minItems": 1
+    },
+    "domain_name": { "type": "string", "title": "Domain Name", "default": "home.arpa" },
+    "lease_time": { "type": "string", "title": "Lease Time", "default": "12h" }
+  }
+}
