@@ -5,6 +5,7 @@
 
 import type { Database } from 'bun:sqlite';
 import { celiloIntro, promptPassword } from '../cli/prompts';
+import type { ModuleManifest } from '../manifest/schema';
 import { encryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
 
@@ -19,6 +20,46 @@ export interface SecretValidationResult {
   success: boolean;
   error?: string;
   missingSecrets?: MissingCapabilitySecret[];
+}
+
+/**
+ * Check whether an unset capability-secret row is backed by a configured
+ * provider module secret through `secret_ref`.
+ *
+ * Capability registration deliberately stores metadata-only rows even when
+ * the manifest delegates storage to `$secret:<name>`. In that case the NULL
+ * capability value is expected and must not trigger a second secret prompt.
+ */
+function hasConfiguredSecretRef(
+  moduleId: string,
+  manifest: ModuleManifest | null,
+  capabilityName: string,
+  secretName: string,
+  db: Database,
+): boolean {
+  const capability = manifest?.provides?.capabilities?.find(
+    (candidate) => candidate.name === capabilityName,
+  );
+  const secret = capability?.secrets?.find((candidate) => candidate.name === secretName);
+  const match = secret?.secret_ref?.match(/^\$secret:(.+)$/);
+
+  if (!match) {
+    return false;
+  }
+
+  const referencedSecret = db
+    .prepare(
+      `SELECT 1
+       FROM secrets
+       WHERE module_id = ? AND name = ?
+         AND encrypted_value IS NOT NULL
+         AND iv IS NOT NULL
+         AND auth_tag IS NOT NULL
+       LIMIT 1`,
+    )
+    .get(moduleId, match[1]);
+
+  return referencedSecret !== null && referencedSecret !== undefined;
 }
 
 /**
@@ -43,6 +84,11 @@ export async function validateCapabilitySecrets(
     return { success: true }; // No capabilities = no secrets needed
   }
 
+  const moduleResult = db.prepare('SELECT manifest_data FROM modules WHERE id = ?').get(moduleId) as
+    | { manifest_data: string }
+    | undefined;
+  const manifest = moduleResult ? (JSON.parse(moduleResult.manifest_data) as ModuleManifest) : null;
+
   // Check for secrets with NULL encrypted_value
   const missingSecrets: MissingCapabilitySecret[] = [];
 
@@ -56,6 +102,10 @@ export async function validateCapabilitySecrets(
       .all(capability.id) as Array<{ name: string; description: string | null }>;
 
     for (const secret of secrets) {
+      if (hasConfiguredSecretRef(moduleId, manifest, capability.capability_name, secret.name, db)) {
+        continue;
+      }
+
       missingSecrets.push({
         capabilityId: capability.id,
         capabilityName: capability.capability_name,

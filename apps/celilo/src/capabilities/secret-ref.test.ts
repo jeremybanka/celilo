@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { createDbClient } from '@/db/client';
 import { encryptSecret } from '@/secrets/encryption';
 import { getOrCreateMasterKey } from '@/secrets/master-key';
+import { validateCapabilitySecrets } from './secret-validation';
 import { getCapabilitySecret } from './secrets';
 
 let testDirs: string[] = [];
@@ -108,6 +109,11 @@ describe('Capability secret_ref resolution', () => {
       )
       .run(capabilityId.id, 'tsig', 'TSIG secret for DNS updates');
 
+    // A configured secret_ref satisfies generation validation without
+    // duplicating the secret into capability_secrets.
+    const validation = await validateCapabilitySecrets('dns-external', db.$client);
+    expect(validation).toEqual({ success: true });
+
     // Test: Resolve capability secret via secret_ref
     const result = await getCapabilitySecret('dns_external', 'tsig', db.$client);
 
@@ -171,6 +177,17 @@ describe('Capability secret_ref resolution', () => {
        VALUES (?, ?)`,
       )
       .run(capabilityId.id, 'tsig');
+
+    const validation = await validateCapabilitySecrets('dns-external', db.$client);
+    expect(validation.success).toBe(false);
+    expect(validation.missingSecrets).toEqual([
+      {
+        capabilityId: capabilityId.id,
+        capabilityName: 'dns_external',
+        secretName: 'tsig',
+        description: null,
+      },
+    ]);
 
     // Test: Should throw error about missing module secret
     await expect(getCapabilitySecret('dns_external', 'tsig', db.$client)).rejects.toThrow(
@@ -241,6 +258,9 @@ describe('Capability secret_ref resolution', () => {
       )
       .run(capabilityId.id, 'api_key', encrypted.encryptedValue, encrypted.iv, encrypted.authTag);
 
+    const validation = await validateCapabilitySecrets('test-module', db.$client);
+    expect(validation).toEqual({ success: true });
+
     // Test: Should read from capability_secrets table
     const result = await getCapabilitySecret('test_capability', 'api_key', db.$client);
 
@@ -304,6 +324,10 @@ describe('Capability secret_ref resolution', () => {
        VALUES (?, ?)`,
       )
       .run(capabilityId.id, 'api_key');
+
+    const validation = await validateCapabilitySecrets('test-module', db.$client);
+    expect(validation.success).toBe(false);
+    expect(validation.missingSecrets?.map((secret) => secret.secretName)).toEqual(['api_key']);
 
     // Test: Should throw helpful error
     await expect(getCapabilitySecret('test_capability', 'api_key', db.$client)).rejects.toThrow(
