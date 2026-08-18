@@ -76,19 +76,58 @@ playwright-core 1.60.0  →  chromium revision 1223  →  ~/.cache/ms-playwright
 
 `lunacycle` passes no `executablePath` at either launch site. Its
 `celilo/scripts/package.json` has no `postinstall`. Its manifest declares no
-browser. `celilo system doctor` does not know browsers exist. The Chromium that
-makes today's check pass arrived on celilo-mgr by a route nothing records.
+browser. `celilo system doctor` does not know browsers exist.
+
+### What is actually on celilo-mgr — measured, not inferred
+
+The first two drafts of this document said the browser "arrived by a route
+nothing records", because no agent could look. The operator granted a shell.
+Looking changed three claims, so the measurements come first:
+
+```
+/var/celilo/.cache/ms-playwright/          owned celilo:celilo
+  chromium_headless_shell-1193/   Jul 31   → Chromium 140.0.7339.186
+  chromium_headless_shell-1223/   Aug  1   → Chromium 148.0.7778.0
+  ffmpeg-1011/                    Jun 19
+```
+
+1. **Both revisions are present and both execute.** So the question that gated
+   lunacycle PR #54 — does `chromium-1223` exist on that box — is **answered yes**.
+   The pin bump is safe there today.
+2. **They are `chromium_headless_shell`, not full `chromium`.** There is no full
+   Chromium build on the box at all, and `chromium.launch()` under the bundled
+   `playwright-core` 1.55.1 has been driving the shell successfully all along.
+   D1's browser choice is corrected accordingly.
+3. **The cache is the celilo SERVICE USER's**, `/var/celilo` being its home — not
+   `/root`, not a human's. So it is not misplaced, which was the guess.
+
+And the route is identifiable after all. The module store holds `lunacycle`'s
+**whole repository**, not just its hook bundle, and that repository's root
+`package.json` — present on the box at
+`/var/celilo/modules/lunacycle/package.json` — carries:
+
+```json
+"postinstall": "playwright install chromium-headless-shell",
+"playwright-core": "~1.60.0"
+```
+
+That is what put revision 1223 there on Aug 1, while the bundled hook copy stayed
+at 1.55.1 → 1193 (installed Jul 31). So the honest statement is not "nothing
+installs the browser". It is worse, and more interesting: **an operator-owned
+repository's `postinstall` is executing on the management host**, satisfying a
+dependency no celilo contract knows about. It happens to work, it happens to
+fetch a compatible build, and nothing in celilo asked for it or would notice if
+it stopped.
 
 Three consequences, in increasing order of how much they should bother us:
 
 1. **Unreproducible.** Rebuild the management host from the `celilo-mgmt` module
-   — the documented path — and the check breaks, for a reason nothing in the
-   repo explains.
-2. **Unverifiable.** There is no command that answers "will the next browser
-   check be able to start?" We could not answer it while writing this document:
-   the celilo MCP surface accepts validated celilo argv only, so `ls
-   ~/.cache/ms-playwright` is not available to an agent, and `system doctor`
-   does not cover it. That single unknown currently gates lunacycle PR #54.
+   — the documented path — and no browser appears. The check works only because a
+   module's own repo happens to fetch one.
+2. **Unverifiable.** There is still no command that answers "will the next browser
+   check be able to start?" It took an operator-granted shell and a filesystem
+   search to answer it once; `system doctor` does not cover it, and the celilo MCP
+   surface accepts validated celilo argv only.
 3. **Unsafe to bump, unattended.** `celilo-mgmt.registry-poll` runs `celilo
    module upgrade --poll` on `timer.tick.15m`; `lunacycle` has
    `upgrade_policy: always-safe`. A published client bump reaches celilo-mgr
@@ -176,7 +215,7 @@ tree rather than any user's home directory.
 
 ```
 /var/lib/celilo/browsers/                     PLAYWRIGHT_BROWSERS_PATH for the install
-/var/lib/celilo/browsers/chromium-1223/…
+/var/lib/celilo/browsers/chromium_headless_shell-1223/…
 /var/lib/celilo/browsers/current/chrome        → symlink to the pinned build's binary
 /var/lib/celilo/browsers/current/celilo-browser.json   → what is installed (D2)
 ```
@@ -205,39 +244,67 @@ once, and is deliberately not bundled here.
 
 Four things are load-bearing here.
 
-**A shared tree, not `~/.cache`.** Hooks run as the `celilo` service user. A
-browser in some human operator's cache is reachable only by accident of who last
-ran what — which is the most likely explanation for how the current binary got
-there. `/var/lib/celilo` is where celilo's own state already lives.
+**A tree celilo owns, not a package manager's cache.** The guess here was that the
+current binary sat in some human's home directory; measurement disproved it — it
+is in `/var/celilo/.cache/ms-playwright`, the service user's own cache, correctly
+readable by the account that runs hooks. The argument for moving it is therefore
+not "it is in the wrong place" but **who owns the lifecycle**: a path under
+`~/.cache` belongs to whichever `playwright install` last ran there, so its
+contents are a side effect rather than a declared state, and today's contents are
+precisely that side effect. A celilo-owned tree next to celilo's other state makes
+it a thing the deploy asserts.
 
 **A stable symlink, not a version-keyed path.** `/var/lib/celilo/browsers/current/chrome`
 is the contract. Consumers never learn a revision number; celilo never has to
 publish one; bumping the pin is a symlink flip that needs no consumer republish.
 
 **A descriptor file next to the symlink.** The install writes
-`current/celilo-browser.json` recording the Playwright version, the browser
-version and the revision. It is the single source for three readers: the resolver
+`current/celilo-browser.json` recording the browser name, the Playwright version,
+the browser version, the revision, a `schemaVersion` and the `celilo-mgmt` version
+that wrote it. It is the single source for three readers: the resolver
 (D2), `system doctor` (D4), and the drift audit (D9). Writing it at install time
 rather than shelling out to `--version` on every read keeps the read path a file
 parse, and means the facts cannot disagree between those three.
 
-**Full Chromium, not `chromium-headless-shell`.** `lunacycle`'s repo-root
-`postinstall` fetches the headless shell while its hook calls plain
-`chromium.launch()` — a mismatch worth removing rather than reproducing. The
-shell is a stripped build; the marginal disk on a host with a 50 GB
-`requires.system.disk` does not justify a second axis of "which binary did you
-mean". Under D2 the distinction stops mattering anyway: an explicit
-`executablePath` bypasses channel resolution entirely.
+**`chromium-headless-shell`, not full Chromium — reversed after measuring.** The
+first draft chose full Chromium, calling the consumer's headless-shell
+`postinstall` "a mismatch worth removing rather than reproducing". That was
+written without looking at the box. There is no full Chromium on celilo-mgr; both
+installed builds are headless shells, and `chromium.launch()` has been driving one
+successfully in production the whole time. Provisioning full Chromium would
+therefore *change* what works rather than preserve it, and would do so on a
+3.7 GB Pi where the shell is the smaller and better-evidenced choice. Provision
+what is demonstrably working.
+
+**The ceiling this accepts**, stated rather than discovered later: the headless
+shell cannot run headed. `HookContext.debug` is documented as "Run in debug mode
+(e.g., Playwright headless: false)", and the archived `namecheap-api` module used
+exactly that for a visible browser. On a headless management host reached over
+SSH that capability has no user, so the trade is easy — but it is a real
+narrowing, and a consumer needing headed Chromium, PDF rendering or extensions is
+the trigger to provision the full build alongside.
 
 On the two packages that ride along: `playwright install-deps` pulls the OS
-libraries (it needs root and apt — both available in an Ansible task), and
-`fonts-liberation` is the font package named above. The fonts are not cosmetic:
-celilo-mgr today has no fonts
-installed at all, so headless Chromium draws zero glyphs, every text node gets a
-zero-size box, and Playwright reports a perfectly present element as `hidden`.
-`lunacycle`'s smoke check works around this with `state: 'attached'` and a long
-comment explaining why. One apt package turns visibility back into an assertion
-consumers may make.
+libraries (it needs root and apt — both available in an Ansible task), and a font
+package.
+
+**Why fonts, twice corrected.** The premise everyone was working from — including
+`lunacycle`'s own source comment, which says celilo-mgr has "no fonts installed at
+all, no /usr/share/fonts, no fontconfig" — **is stale.** The box today has
+`fontconfig`, `libfreetype6`, `fonts-dejavu-core` and `fonts-dejavu-mono`, and
+`fc-list` returns 8 faces. So the vivid version of this argument (zero glyphs,
+every text node a zero-size box, a present element reported `hidden`) does not
+describe the current host, and neither does its successor (a screenshot that is a
+blank rectangle). Both were true when that comment was written; neither is now.
+
+What survives is smaller and still worth the line: a *freshly built* management
+host has whatever the base image ships, which is not guaranteed to include a text
+face, and D7's artifacts are only worth retaining if a screenshot has glyphs in
+it. So the role asserts a font package rather than assuming one — cheap
+insurance, honestly labelled, and no longer load-bearing for anybody's assertion
+style. `lunacycle` should keep `state: 'attached'` regardless, for the reason its
+comment gives second: visibility is the e2e suite's job, not a production health
+check's.
 
 *Alternatives considered.* **Distro Chromium via apt** — on Ubuntu 24.04 arm64
 (what celilo-mgr runs) `chromium` is a snap-only transitional package;
@@ -252,14 +319,17 @@ unattended, during a health check, is the failure this change exists to prevent.
 ```ts
 // packages/capabilities/src/browser.ts
 export interface ProvisionedBrowser {
+  browser: 'chromium';         // only value today; costly to add once callers destructure
   executablePath: string;
   browserVersion: string;      // e.g. '133.0.6943.16'
   playwrightVersion: string;   // the version celilo pinned and installed with
   revision: string;            // e.g. '1223'
 }
 export function resolveBrowser(): ProvisionedBrowser;  // throws BrowserUnavailableError
-export function moduleArtifactDir(modulePath: string): string;
-export class BrowserUnavailableError extends Error {}
+export function moduleArtifactDir(modulePath: string, runKey: string): string;
+export class BrowserUnavailableError extends Error {
+  readonly reason: 'not_provisioned' | 'unusable';     // D3
+}
 ```
 
 Consumers call it and pass the path through:
@@ -275,6 +345,18 @@ parse either way) and means a module can assert what it needs and fail with a
 sentence an operator can act on, instead of failing later inside Playwright with
 one an operator cannot. celilo still hands out *facts*, not a browser; the D2
 boundary is unchanged.
+
+**What the record deliberately omits.** Nothing about headless-vs-headed, channel,
+or launch flags — those are the consumer's business, and putting them here would
+be handing out a browser rather than facts. Also nothing about fonts: the only
+consumer that could use such a flag has argued *against* making the assertion it
+would unlock (D7), and the party who actually needs to know fonts are present is
+the operator reading a screenshot, so it belongs in `system doctor` (D4) rather
+than in a record consumers read.
+
+The descriptor file carries a `schemaVersion` and the `celilo-mgmt` version that
+wrote it. Three readers and a writer that is an Ansible role certain to change is
+exactly the shape that regrets not having one.
 
 **Why a function and not `HookContext.browserExecutablePath`.** This was the
 design's first instinct and it is wrong, in a way that is worth recording because
@@ -321,14 +403,53 @@ every module — the cost this change is trying to reduce. `@celilo/e2e` already
 made this call deliberately ("bring your own playwright", `packages/e2e/README.md:292`)
 and it was right. celilo hands out a path, not a browser.
 
-### D3: A browser that is present but unlaunchable must surface as a named check
+### D3: "No browser here" and "the browser is broken" are different severities
 
-`resolveBrowser()` throwing is only half the contract. The consumer must catch it
-and report it attributably rather than letting it escape, because celilo's own
-contract (`module-health-checks`: "a run that could not execute reports nothing
-about the checks") deliberately reports nothing per-check when a hook dies —
-correct behaviour for an unreachable system, and exactly what turns an escaped
-browser error into an unattributable module-level alert.
+**This decision changed after review, because D1's gating broke it.** The first
+draft said any unusable browser is a *failing* check. That was defensible while
+D1 installed unconditionally — "absent" then genuinely meant "something is
+broken". Once `install_browser` defaults to false, absent is the NORMAL state,
+and a single severity produces a regression on every default host.
+
+The consumer review traced it precisely, and celilo's own contract makes it worse
+than it first looks. `lunacycle` throws on any failing item
+(`celilo/scripts/health-check.ts:194`), and celilo maps `any fail → unhealthy →
+the module stays INSTALLED` while `any warn, no fail → degraded → still VERIFIED`
+(`openspec/specs/module-health-checks/spec.md`). So a one-severity rule would take
+a working module from VERIFIED to permanently-INSTALLED on any host that had not
+flipped a flag it never knew about. Today that case degrades to `warn` on purpose:
+
+> `addCheck('smoke_spa', 'warn', 'playwright-core not available on celilo CLI host: …')`
+
+That existing behaviour — "this host is not equipped for browser checks, say so
+and carry on" — is correct and must survive.
+
+So the resolver distinguishes two states, because they call for two different
+operator actions:
+
+| state | means | severity |
+|---|---|---|
+| `not_provisioned` | no browser was ever installed here | non-fatal; name the flag |
+| `unusable` | one was installed and no longer works — dangling symlink, not executable, missing libs | failing |
+
+`BrowserUnavailableError` carries `reason: 'not_provisioned' \| 'unusable'`. Note
+this is a *different* distinction from the one D3 already asked for: "no browser
+on this host" vs "the page did not render" separates infrastructure from
+application, which is necessary and not sufficient. Severity is decided by
+never-installed vs installed-and-broken, and only the second is a regression.
+
+(When the per-module declaration D8 defers eventually arrives, a module that has
+declared it needs a browser can promote `not_provisioned` to a failure for itself.
+That is the right eventual home for the policy and it needs two consumers to
+justify. Until then, non-fatal preserves what works.)
+
+The rest of D3 is unchanged. `resolveBrowser()` throwing is only half the
+contract: the consumer must catch it and report it attributably rather than
+letting it escape, because celilo's own contract (`module-health-checks`: "a run
+that could not execute reports nothing about the checks") deliberately reports
+nothing per-check when a hook dies — correct behaviour for an unreachable system,
+and exactly what turns an escaped browser error into an unattributable
+module-level alert.
 
 So the requirement is on the consumer side and belongs in the spec. It needs
 **two clauses**, because the two call sites have different output surfaces and a
@@ -350,9 +471,9 @@ most want to still have. lunacycle#56 covers both forms; its scope was widened
 during this review.
 
 The `BrowserUnavailableError` type exists to make both guards easy to write
-correctly — a consumer can distinguish "no browser on this host" (an
-infrastructure fault) from "the page did not render" (the thing the check is
-actually for) without string-matching.
+correctly — a consumer can distinguish "no browser on this host" from "the page
+did not render", and within the first, `not_provisioned` from `unusable`, all
+without string-matching.
 
 ### D4: `system doctor` learns about the browser
 
@@ -365,9 +486,16 @@ It needs one small extension: every current entry is checked with `command -v
 `/var/lib/celilo/browsers/current/chrome` exists, is executable, and reports a
 version. That is a second check *kind* in the same table, not a new subsystem.
 
-This turns consequence 2 above into a command. It is also the cheapest possible
-mitigation for the whole class: an operator, or an agent, can answer "will the
-next browser check start?" before finding out at 3am.
+The check also reports whether a text font is present, because that is what
+decides whether a retained screenshot (D7) is readable and there is no reason for
+a consumer-facing record to carry it (D2).
+
+This turns consequence 2 above into a command, and it took an operator-granted
+shell plus a filesystem search to answer it once by hand. It matters more once D3
+makes a not-provisioned browser non-fatal: the check itself goes quiet on an
+unequipped host, so **`system doctor`'s row becomes the only place an operator
+learns the browser is missing** — which is the right place, and worth saying out
+loud rather than leaving implicit.
 
 *Not an audit category.* `DriftCategory` drives `builtin_check` monitors and
 alerting keys; adding one means a scheduled monitor and a page. "The management
@@ -478,10 +606,31 @@ Decisions:
   alert. `HealthCheckItem.details` already exists and already flows through
   alerting — no contract change needed for a consumer that wants to name the
   artifact itself; the framework-collected paths ride alongside on the result.
-- **Retention: the last 5 runs per module, pruned on write.** A 15-minute monitor
-  is ~96 runs a day; unbounded full-page screenshots on a management host is a
-  disk-space alert waiting to happen (and celilo has a `disk_space` builtin check
-  that would fire on it).
+- **The framework hands out a per-run directory; the consumer keeps its
+  filenames.** Retention means nothing until something namespaces per run, and
+  review found this genuinely ambiguous — `lunacycle` writes FIXED names
+  (`spa-failure.png` / `.html` / `.requests.txt`) into one directory, overwriting
+  every run, and comments that this is deliberate. Both sides could reasonably
+  assume the other namespaces, and today neither does. It is the framework's job:
+  the executor already brackets the run, so `context.screenshotDir` — and
+  `moduleArtifactDir(modulePath, runKey)` for a subscriber — resolves to a per-run
+  subdirectory. The consumer changes nothing, and its "the interesting artifact is
+  always the most recent failure" instinct stays true *within* a run.
+- **Retention is by AGE, not by count.** The first draft said "the last 5 runs".
+  At a 15-minute cadence that is seventy-five minutes, and it prunes the wrong
+  end: for a persistent failure — the normal case, since a broken deploy stays
+  broken — the FIRST artifact set carries the original cause, and runs 2..N are
+  the same wall re-hit. Count-based pruning keeps the five least informative sets
+  and discards the one worth having, within about an hour of the incident
+  starting. That is the `/tmp` problem in a new form: durable across a reboot, not
+  durable across breakfast, while the operator reads the alert hours later either
+  way.
+
+  So: **retain 24 hours**, with a total-bytes ceiling per module as the backstop
+  (~96 runs a day of full-page screenshots on a management host is a `disk_space`
+  alert waiting to happen, and celilo has a builtin check that would fire on it).
+  Age keeps the first failure of any streak shorter than a day, needs no
+  streak-tracking state, and stays a pure function of mtime.
 - **Artifacts are excluded from module backups.** They are ephemeral diagnostics.
   A backup that grows by a screenshot every fifteen minutes is a worse backup.
 
@@ -548,8 +697,12 @@ softer risk: a client several minor versions from the binary's build drives it
 over a protocol that was versioned together. Usually fine; not guaranteed.
 
 The guardrail, deferred to Phase 4 because it is cheap and not urgent: an audit
-check comparing each module's bundled `playwright-core` version against the pin
-and reporting `drift` when they are far apart. This is the same shape as the
+check comparing each module's bundled `playwright-core` against the pin and
+reporting `drift` when they are far apart. It should compare **revisions, not
+version strings** — the revision is what actually has to match a build, and each
+`playwright-core` states its own in the `browsers.json` inside the package (that
+is where 1193 and 1223 came from). Reading it out of the bundle keeps the audit
+honest and means nobody maintains a version→revision table that will rot. This is the same shape as the
 existing `capability_abi` category, which already compares a module's bundled
 `@celilo/capabilities` against the runtime — so it is a variation on a working
 pattern rather than a new mechanism. It warns; it never blocks.
@@ -629,11 +782,17 @@ at once is how a conflict-free position stops being one.
 - **A protocol gap between a distant client and the pinned binary.** Real,
   unquantified, and strictly better than today's hard failure. D9's warning is
   the mitigation.
-- **The design does not settle whether `chromium-1223` exists on celilo-mgr
-  right now.** It could not be checked from here. It also stops mattering once
-  D2 lands — `executablePath` removes revision-keyed resolution — but it does
-  gate lunacycle PR #54 *today*, before any of this ships. That single `ls
-  /root/.cache/ms-playwright` needs a shell the operator grants.
+- **Three claims in the first two drafts were wrong, and all three were things
+  the authors could not check.** Whether `chromium-1223` was present (it is);
+  whether the browser was a full Chromium (it is a headless shell); whether the
+  host had fonts (it does). Each was reasoned from a plausible source — a code
+  comment, a `postinstall` line, the absence of a record — and each was wrong.
+  The operator granting one shell resolved all three in minutes. The risk this
+  leaves behind is not any of those facts; it is that **the design's remaining
+  unmeasured claims were arrived at the same way.** The ones worth checking before
+  Phase 1 lands are `playwright install-deps`' behaviour on arm64 Ubuntu 24.04,
+  and whether the headless shell tolerates being launched by a client several
+  minors from its own build (today: 1.55.1 driving revision 1193, working).
 - **Declining D5 may be wrong.** If a second browser consumer arrives next month,
   the two will duplicate a token-injection and marker-wait pattern before the
   shared shape is extracted. That is a cheap mistake to make and an expensive one

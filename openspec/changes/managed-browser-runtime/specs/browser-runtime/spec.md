@@ -40,8 +40,9 @@ configuration, and that declaration SHALL be what the installation follows.
 #### Scenario: The installed browser is described
 
 - **WHEN** the browser is provisioned
-- **THEN** the installation SHALL record what it installed — the browser version,
-  the client version it was pinned to, and the build revision
+- **THEN** the installation SHALL record what it installed — the browser name and
+  version, the client version it was pinned to, the build revision, and a schema
+  version identifying the record's own shape
 - **AND** that record SHALL be the single source consulted by the resolver, by
   the operator-facing report, and by any drift check
 
@@ -115,11 +116,25 @@ the two launch sites in the module that has two.
 - **THEN** it SHALL obtain the path by the same means a hook does
 - **AND** SHALL NOT require the dispatcher to inject anything
 
-### Requirement: An unusable browser is a named failing check, not an escaped exception
+### Requirement: An unusable browser is reported attributably, at the right severity
 
 When the provisioned browser is absent, its target is missing, or it is not
 executable, the resolver SHALL throw a typed error whose message names the
 remedy.
+
+The error SHALL distinguish **not provisioned** (no browser was ever installed on
+this host) from **unusable** (one was installed and no longer works). These are
+not shades of the same fault: the first is the expected state of a host that was
+never meant to run browser checks, and the second is a regression of something
+that worked.
+
+A consumer SHALL NOT report *not provisioned* as a failing check. Reporting it as
+a failure would take every module using a browser from verified to unverified on
+any host that had not opted in — the module states a failing check `unhealthy`,
+which withholds verification — so a single severity turns an opt-in tool into a
+fleet-wide outage. A non-fatal report preserves the behaviour that exists today.
+
+A consumer SHALL report *unusable* as a failing check.
 
 A consumer whose check drives a browser SHALL perform BOTH the loading of the
 browser client AND the launch inside the same guard as its assertions, and SHALL
@@ -138,10 +153,18 @@ module-level alert carrying a raw launcher message, suppresses every other check
 in the same hook, and — where the same hook backs both a monitor and deploy
 verification — takes out both.
 
-#### Scenario: The browser is missing when a check runs
+#### Scenario: A check runs on a host with no browser provisioned
 
-- **WHEN** a browser-driven check runs on a host where the provisioned browser is
-  absent
+- **WHEN** a browser-driven check runs on a host where no browser has been
+  installed
+- **THEN** the check SHALL report non-fatally, naming how to provision one
+- **AND** the module SHALL NOT be prevented from verifying on that account
+- **AND** the other checks in the same hook SHALL still run
+
+#### Scenario: The provisioned browser has stopped working
+
+- **WHEN** a browser was provisioned but its executable is missing, not executable,
+  or fails to launch
 - **THEN** the check SHALL record a failing item naming the browser as the cause
 - **AND** the other checks in the same hook SHALL still run
 
@@ -157,7 +180,8 @@ verification — takes out both.
 
 - **WHEN** a consumer catches a resolver error
 - **THEN** it SHALL be able to distinguish "no browser on this host" from "the
-  page did not render" without matching on message text
+  page did not render", and within the first, "never provisioned" from
+  "provisioned and broken", without matching on message text
 
 ### Requirement: A module's artifact directory is resolvable outside a hook
 
@@ -169,11 +193,23 @@ in; a contract carried only there cannot be honoured by an event-bus subscriber.
 The framework SHALL use the same resolution when it creates and collects that
 directory, so the module store's layout has one definition.
 
+The resolved directory SHALL be distinct per run. A consumer writing fixed
+filenames SHALL NOT thereby overwrite a previous run's artifacts; namespacing runs
+is the framework's responsibility, not the consumer's, so that retention has
+something to retain.
+
 #### Scenario: A subscriber writes a failure artifact
 
 - **WHEN** an event-bus subscriber needs to write a diagnostic artifact
 - **THEN** it SHALL resolve the same per-module directory a hook would write to
 - **AND** SHALL NOT write to a temporary location that does not survive a reboot
+
+#### Scenario: Two runs write the same filename
+
+- **WHEN** two runs of the same check each write an artifact under the same
+  filename
+- **THEN** both SHALL be retained
+- **AND** neither run SHALL have to vary its filenames to achieve that
 
 ### Requirement: `system doctor` reports the browser
 
@@ -190,8 +226,17 @@ to start?" by asking, rather than by observing a failure.
   browser
 - **THEN** it SHALL report the browser as missing
 - **AND** SHALL name the remedy, including how to enable its installation
+- **AND** this SHALL be reportable even when no check is failing, since a
+  not-provisioned browser is not a check failure
 
 #### Scenario: The browser is present
 
 - **WHEN** the provisioned browser is present and executable
 - **THEN** `celilo system doctor` SHALL report it, with its version
+
+#### Scenario: Fonts are reported alongside the browser
+
+- **WHEN** `celilo system doctor` reports the browser
+- **THEN** it SHALL also report whether a text font is available
+- **AND** the operator SHALL thereby be able to tell whether a retained screenshot
+  will contain legible text

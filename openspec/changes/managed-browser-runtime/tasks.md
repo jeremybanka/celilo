@@ -15,19 +15,25 @@ value. Phase 4 is optional.
       **default false**), modelled on `install_docker` / `install_terraform` at
       lines 116 and 123. Copy their description style: say plainly why it is off.
 - [ ] 1.2 `modules/celilo-mgmt/ansible/roles/celilo-mgmt/tasks/debian.yml` —
-      install the pinned browser with `PLAYWRIGHT_BROWSERS_PATH=/var/lib/celilo/browsers`,
-      root-owned, readable by the `celilo` service user, behind
-      `when: celilo_install_browser | bool`. Idempotent: skip when the pinned build
-      is already present.
-- [ ] 1.3 Same file — `playwright install-deps` for the OS libraries, and
-      `fonts-liberation` so headless Chromium draws glyphs. Without the fonts,
-      every text node has a zero-size box and a present element reports `hidden`.
+      install the pinned **`chromium-headless-shell`** with
+      `PLAYWRIGHT_BROWSERS_PATH=/var/lib/celilo/browsers`, root-owned, readable by
+      the `celilo` service user, behind `when: celilo_install_browser | bool`.
+      Idempotent: skip when the pinned build is already present. Headless shell,
+      not full Chromium — that is what celilo-mgr actually runs today and what the
+      consumer already fetches (D1, reversed after measuring).
+- [ ] 1.3 Same file — `playwright install-deps` for the OS libraries, and a font
+      package. Note celilo-mgr ALREADY has fontconfig + fonts-dejavu-core/mono
+      (`fc-list` returns 8); the widely-quoted "no fonts at all" comment in
+      `lunacycle`'s source is stale. This asserts a font on a freshly built host
+      rather than fixing a live problem, and it matters for D7 (a screenshot with
+      no glyphs is not worth retaining), not for anyone's assertion style.
 - [ ] 1.4 Same file — point `/var/lib/celilo/browsers/current/chrome` at the
       pinned build. The symlink is the contract (D1); a version bump is a flip.
 - [ ] 1.4b Same file — write `current/celilo-browser.json` recording the browser
-      version, the pinned client version and the revision. One source for the
-      resolver (2.1), `system doctor` (2.4) and the drift audit (4.1); writing it
-      at install time keeps all three read paths a file parse.
+      NAME, the browser version, the pinned client version, the revision, a
+      `schemaVersion`, and the `celilo-mgmt` version that wrote it. One source for
+      the resolver (2.1), `system doctor` (2.4) and the drift audit (4.1); writing
+      it at install time keeps all three read paths a file parse.
 - [ ] 1.5 `modules/celilo-mgmt/ansible/roles/celilo-mgmt/tasks/darwin.yml` —
       decide and implement or explicitly skip. A macOS management host is a
       development path; a clear "not provisioned here" beats a silent gap.
@@ -40,26 +46,33 @@ value. Phase 4 is optional.
 ## Phase 2 — name it, and let the operator ask (D2, D3, D4)
 
 - [ ] 2.1 `packages/capabilities/src/browser.ts` — `resolveBrowser()` returning
-      `{ executablePath, browserVersion, playwrightVersion, revision }` from the
-      symlink plus the descriptor, and `BrowserUnavailableError` carrying a message
-      that names the fix (enable `install_browser` and redeploy `celilo-mgmt`).
-      Filesystem access injectable so it is unit-testable without a browser.
-- [ ] 2.1b Same file — `moduleArtifactDir(modulePath)`, a pure path function, and
-      make `executor.ts:474` consume it instead of computing
-      `<modulePath>/screenshots` inline. One definition of the module store's
-      artifact layout, reachable from a bus subscriber (D2/D7).
+      `{ browser, executablePath, browserVersion, playwrightVersion, revision }`
+      from the symlink plus the descriptor, and `BrowserUnavailableError` carrying
+      `reason: 'not_provisioned' | 'unusable'` (D3 — this discriminant is what
+      keeps a default host from hard-failing) and a message that names the fix
+      (enable `install_browser` and redeploy `celilo-mgmt`). Filesystem access
+      injectable so it is unit-testable without a browser.
+- [ ] 2.1b Same file — `moduleArtifactDir(modulePath, runKey)`, a pure path
+      function returning a PER-RUN directory, and make `executor.ts:474` consume it
+      instead of computing `<modulePath>/screenshots` inline. One definition of the
+      module store's artifact layout, reachable from a bus subscriber (D2/D7), and
+      the thing that makes retention meaningful for a consumer writing fixed
+      filenames.
 - [ ] 2.2 Export both from `packages/capabilities/src/index.ts`. No
       `CapabilityRegistry` entry and no `KNOWN_CAPABILITY_NAMES` entry — this is a
       helper function, not a capability (D5).
-- [ ] 2.3 Unit tests: resolves a present symlink + descriptor; throws when the
-      symlink is absent, when its target is missing, when the target is not
-      executable, and when the descriptor is missing or unparseable. Assert the
-      message names the fix, not just the path. `moduleArtifactDir` as a pure
-      function.
+- [ ] 2.3 Unit tests: resolves a present symlink + descriptor; throws
+      `not_provisioned` when nothing is installed; throws `unusable` when the
+      target is missing, not executable, or the descriptor is unparseable. The
+      reason discriminant is the assertion that matters — a test that only checks
+      "it threw" would not have caught the severity bug review found. Assert the
+      message names the fix. `moduleArtifactDir` as a pure function, including that
+      two run keys give two directories.
 - [ ] 2.4 `apps/celilo/src/system/prereqs.ts` — add a browser entry to
-      `PREREQUISITES`. Needs a second check kind: path-exists + executable +
-      `--version`, rather than `command -v`. Keep it inside the existing table;
-      do not fork a parallel mechanism.
+      `PREREQUISITES`, and a font check alongside it (D4: doctor is where fonts
+      belong, not the consumer-facing record). Needs a second check kind:
+      path-exists + executable + `--version`, rather than `command -v`. Keep it
+      inside the existing table; do not fork a parallel mechanism.
 - [ ] 2.5 `celilo system doctor` renders the new row with an actionable hint that
       names `install_browser`, reading its version from the descriptor. Verify
       against a host where the browser is deliberately absent — Rule 7.6, a gate
@@ -85,8 +98,11 @@ value. Phase 4 is optional.
       artifacts. Carry them into `HealthCheckResult` so they reach the alert. This
       is the one path that runs unattended every fifteen minutes and it is the one
       path that discards them.
-- [ ] 3.4 Retention: keep the last 5 runs per module, prune on write. Test the
-      boundary (5 kept, the 6th evicts the oldest) — the off-by-one is the risk.
+- [ ] 3.4 Retention by AGE (24h) plus a per-module size ceiling, pruned on write.
+      NOT by run count: for a persistent failure the first artifact set carries the
+      cause and later ones repeat it, so count-based pruning discards the useful
+      one — at a 15m cadence, within about an hour. Test that a first-failure set
+      survives a long streak, and that the size ceiling evicts oldest-first.
 - [ ] 3.5 Confirm artifacts are excluded from module backups, and make it so if
       they are not. A backup that grows by a screenshot every fifteen minutes is a
       worse backup.
@@ -95,9 +111,12 @@ value. Phase 4 is optional.
 ## Phase 4 — pin-drift guardrail (D9). Optional.
 
 - [ ] 4.1 An audit check comparing each module's bundled `playwright-core` against
-      the `celilo-mgmt` pin, reporting `drift` when they are far apart. Mirror
-      `capability_abi`, which already compares a bundled `@celilo/capabilities`
-      against the runtime — a variation on a working pattern, not a new mechanism.
+      the `celilo-mgmt` pin, reporting `drift` when they are far apart. Compare
+      REVISIONS, not version strings — each `playwright-core` states its own in the
+      `browsers.json` inside the package (that is where 1193 and 1223 came from),
+      so read it out of the bundle and never maintain a version→revision table.
+      Mirror `capability_abi`, which already compares a bundled
+      `@celilo/capabilities` against the runtime.
 - [ ] 4.2 It warns. It never blocks a deploy. Under D2 a distant client is a soft
       risk, not a hard failure.
 
@@ -132,10 +151,21 @@ value. Phase 4 is optional.
       apt-repo-sim. Trigger: the browser becoming load-bearing for a
       celilo-shipped module rather than an operator-owned one.
 
-## Open, needs the operator
+## Answered by measurement (was: open, needs the operator)
 
-- [ ] Does `chromium-1223` exist on celilo-mgr today? One `ls
-      /root/.cache/ms-playwright`. It does not block this design — D2 makes
-      revision-keyed resolution irrelevant — but it gates lunacycle PR #54 right
-      now, before any of this ships. No agent here can run it: the celilo MCP
-      surface accepts validated celilo argv only.
+- [x] **Does `chromium-1223` exist on celilo-mgr? YES** — the operator granted a
+      shell. `/var/celilo/.cache/ms-playwright/` holds
+      `chromium_headless_shell-1193` (Chromium 140.0.7339.186) and
+      `chromium_headless_shell-1223` (Chromium 148.0.7778.0); both execute. So
+      **lunacycle PR #54 is safe on that box today.**
+- [x] **How did it get there?** `/var/celilo/modules/lunacycle/package.json` — the
+      module store holds the whole repo — carries
+      `"postinstall": "playwright install chromium-headless-shell"` with
+      `playwright-core ~1.60.0`. An operator-owned repo's postinstall runs on the
+      management host. Not "nothing installs it"; something does, and no celilo
+      contract knows.
+- [x] **Filed as celilo#894** (out of scope here): a module's own `package.json`
+      lifecycle scripts executing on celilo-mgr as a side effect of the module
+      store holding the entire repository. That is the mechanism this change routes
+      around rather than fixes, and #894 notes this change should land first or
+      alongside — `lunacycle`'s browser currently depends on that postinstall.
