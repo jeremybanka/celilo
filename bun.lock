@@ -15,7 +15,7 @@
     },
     "apps/celilo": {
       "name": "@celilo/cli",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "bin": {
         "celilo": "./bin/celilo",
       },
@@ -197,7 +197,7 @@
     },
     "packages/capabilities": {
       "name": "@celilo/capabilities",
-      "version": "2.0.0",
+      "version": "2.1.0",
       "dependencies": {
         "drizzle-orm": "^0.40.1",
         "tldts": "^7.4.2",
@@ -227,7 +227,7 @@
         "celilo-e2e-infra": "./bin/e2e-infra",
       },
       "dependencies": {
-        "@celilo/capabilities": "^2.0.0",
+        "@celilo/capabilities": "^2.1.0",
         "@celilo/cli-display": "^0.2.0",
         "@celilo/event-bus": "^0.6.0",
         "@celilo/terraform-fake": "^0.3.0",
