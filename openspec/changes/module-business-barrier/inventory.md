@@ -254,6 +254,24 @@ document on **15 of 37 tables**: `modules`, `module_configs`,
 `monitors`, `alerts`. The `export const` line is also the line the `@owner`
 docblock attaches to, so the parser wants that anchor regardless.
 
+*Match on `sqliteTable(`, then walk back — never the reverse.* The regex that
+checks this document's appendix (`^export const [A-Za-z]+ = sqliteTable\(`) must
+**not** be reused by the gate, and the reason is the difference between the two
+jobs rather than a flaw in the pattern. It requires column zero, the `export`
+keyword, and a letters-only const name. In a checker each of those fails **loudly**
+— a table it misses shows up as a short count and a visible diff row. In a gate
+the identical miss fails **open**: a table the pattern does not match is simply
+never required to carry an `@owner` tag, and nothing anywhere goes red.
+
+The bar is low enough to trip by accident. `export const oauth2Tokens =
+sqliteTable(` defeats it on the digit alone (verified: zero matches), and so does
+a table declared without `export`.
+
+So Scan A anchors on `sqliteTable(` — the token that is definitionally present —
+and walks back to the declaration. **An unparseable declaration is a FAILURE, not
+an absence.** This is the same principle as the sanity assertion that the scan ran
+at all: the gate must be able to tell "nothing to check" from "could not check".
+
 *A docblock is not always adjacent to its table.* `module_builds` (:290),
 `backup_storages` (:820), `backups` (:844) and `module_operations` (:891) have
 exported type aliases between the docblock and the `sqliteTable` call. A naive
