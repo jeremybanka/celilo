@@ -439,6 +439,7 @@ describe('aspect-runner', () => {
           output: success ? 'fake-output' : '',
           error: success ? undefined : 'fake-error',
           plan: { targetSystems: [], skipped: [] },
+          recap: [],
         };
       };
       return { fake, calls };

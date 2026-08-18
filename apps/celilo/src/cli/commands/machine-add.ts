@@ -301,6 +301,28 @@ export async function handleMachineAdd(
         earmarkedModule: earmark || null,
       });
 
+      // A machine joining a zone is a new system by the same definition a
+      // provisioned container is, so the fleet's approved aspects apply to it
+      // too (celilo#902, design D5). Without this, a machine added after an
+      // aspect's provider deployed carries the identical defect: its
+      // /etc/resolv.conf still names whatever it booted with.
+      //
+      // A failure here is a WARNING, not fatal — deliberately unlike the deploy
+      // path, where the same failure aborts. The machine is already in the pool
+      // and nothing is proceeding on a false premise; refusing to add it would
+      // be worse than adding it unconverged and saying so.
+      const { reconcileAspectsForSystems } = await import('../../services/aspect-runner');
+      const reconcile = await reconcileAspectsForSystems({
+        systems: [{ hostname: detectedInfo.hostname, zone }],
+        db: getDb(),
+      });
+      for (const failure of reconcile.failures) {
+        console.log(
+          `⚠ Fleet aspect '${failure.role}' from '${failure.providerModuleId}' failed on ${detectedInfo.hostname}: ${failure.error ?? 'unknown error'}\n` +
+            `  The machine was added. Run \`celilo module deploy ${failure.providerModuleId}\` to converge it.`,
+        );
+      }
+
       const earmarkNote = earmark ? `\n  Earmarked for: ${earmark}` : '';
       const roleNote = role === 'router' ? ` (router - ${interfaces.length} interfaces)` : '';
       celiloOutro(

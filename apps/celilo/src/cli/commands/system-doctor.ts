@@ -38,6 +38,7 @@ import { defineEvents, openBus } from '@celilo/event-bus';
 import cliPkg from '../../../package.json' with { type: 'json' };
 import { getDbPath, getEventBusPath } from '../../config/paths';
 import { getDb } from '../../db/client';
+import type { ModuleManifest } from '../../manifest/schema';
 import {
   type FleetFinding,
   type FleetFindingStatus,
@@ -370,6 +371,107 @@ function renderFleetFinding(f: FleetFinding): string[] {
  * cleanly on a fresh dev box with no DB unless `--fleet` forces it. `--fix`
  * runs only the auto-fixable checks (today: subscribers resync).
  */
+/**
+ * Aspect coverage, measured against every entitled system (celilo#902 design D7).
+ *
+ * Behind `--deep` and never in a default pass, because it SSHes to every
+ * system an approved aspect covers. That gating is also what keeps it honest:
+ * there is no "we have no data yet" state to explain away — the check either
+ * ran and measured, or it did not run.
+ *
+ * `--fix` converges only the hosts measured as MISSING. An `unknown` host is
+ * never converged: celilo does not know what state it is in, so there is
+ * nothing to converge toward, and re-running the role anyway would be inventing
+ * the verdict this check exists to avoid.
+ */
+async function renderAspectCoverage(opts: { fix: boolean }): Promise<{
+  lines: string[];
+  failCount: number;
+  warnCount: number;
+}> {
+  const { verifyAspectCoverage } = await import('../../services/aspect-runner');
+  const { getDb } = await import('../../db/client');
+
+  const lines: string[] = ['Aspect coverage'];
+  const findings = await verifyAspectCoverage({ db: getDb() });
+  if (findings.length === 0) {
+    lines.push(`  ${ANSI.dim}no approved base-module aspects to verify${ANSI.reset}`);
+    return { lines, failCount: 0, warnCount: 0 };
+  }
+
+  const missing = findings.filter((f) => f.state === 'missing');
+  const unknown = findings.filter((f) => f.state === 'unknown' || f.state === 'unreachable');
+  const applied = findings.filter((f) => f.state === 'applied');
+
+  for (const f of applied) {
+    lines.push(`  ${ANSI.green}✓${ANSI.reset} ${f.hostname} has ${f.providerModuleId}/${f.role}`);
+  }
+  for (const f of missing) {
+    lines.push(
+      `  ${ANSI.red}✗${ANSI.reset} ${f.hostname} is MISSING ${f.providerModuleId}/${f.role}`,
+    );
+    if (f.detail) lines.push(`      ${ANSI.dim}${f.detail}${ANSI.reset}`);
+  }
+  for (const f of unknown) {
+    lines.push(
+      `  ${ANSI.yellow}?${ANSI.reset} ${f.hostname} — ${f.providerModuleId}/${f.role} NOT MEASURED`,
+    );
+    if (f.detail) lines.push(`      ${ANSI.dim}${f.detail}${ANSI.reset}`);
+  }
+
+  if (opts.fix && missing.length > 0) {
+    // Converged per PROVIDER with `onlyHostnames`, not through
+    // `reconcileAspectsForSystems`. Entitlement was already established by
+    // `planAspectFanOut` when the finding was measured, and consent was already
+    // confirmed 'approved' — re-deriving either from the zone would only add a
+    // second path that can disagree with the first.
+    const { runAspectFanOut } = await import('../../services/aspect-runner');
+    const { modules } = await import('../../db/schema');
+    const { eq } = await import('drizzle-orm');
+    const db = getDb();
+
+    const byProvider = new Map<string, string[]>();
+    for (const f of missing) {
+      byProvider.set(f.providerModuleId, [
+        ...(byProvider.get(f.providerModuleId) ?? []),
+        f.hostname,
+      ]);
+    }
+
+    lines.push('');
+    lines.push(`  Converging ${missing.length} host/aspect pair(s) measured as missing:`);
+    for (const [providerModuleId, hostnames] of byProvider) {
+      const row = db.select().from(modules).where(eq(modules.id, providerModuleId)).get();
+      const aspect = (row?.manifestData as ModuleManifest | null)?.base_module_aspect;
+      if (!row || !aspect) continue;
+      const result = await runAspectFanOut({
+        moduleId: providerModuleId,
+        aspect,
+        moduleSourcePath: row.sourcePath,
+        options: { trigger: 'on_new_system_in_zone', onlyHostnames: hostnames },
+        db,
+      });
+      const mark = result.success ? `${ANSI.green}✓${ANSI.reset}` : `${ANSI.red}✗${ANSI.reset}`;
+      lines.push(
+        `    ${mark} ${providerModuleId} → ${hostnames.join(', ')}${result.success ? '' : `: ${result.error ?? 'unknown error'}`}`,
+      );
+    }
+    // Re-MEASURED on the next --deep run rather than asserted from this run's
+    // exit status. "The command exited 0" is the verdict, not the contract.
+    lines.push(
+      `  ${ANSI.dim}Re-run \`celilo system doctor --deep\` to confirm against the hosts.${ANSI.reset}`,
+    );
+    return { lines, failCount: 0, warnCount: unknown.length };
+  }
+
+  if (missing.length > 0) {
+    lines.push(
+      `  ${ANSI.dim}Run \`celilo system doctor --deep --fix\` to apply the missing aspects.${ANSI.reset}`,
+    );
+  }
+  return { lines, failCount: missing.length, warnCount: unknown.length };
+}
+
 async function renderFleetSection(opts: { forced: boolean; fix: boolean }): Promise<{
   lines: string[];
   failCount: number;
@@ -551,6 +653,18 @@ export async function handleSystemDoctor(
     lines.push('');
   }
 
+  // Aspect coverage. `--deep` only: it reaches out to every entitled system
+  // over SSH, which a default doctor pass must not do.
+  let aspectFailCount = 0;
+  let aspectWarnCount = 0;
+  if (flags.deep === true) {
+    const coverage = await renderAspectCoverage({ fix });
+    lines.push(...coverage.lines);
+    lines.push('');
+    aspectFailCount = coverage.failCount;
+    aspectWarnCount = coverage.warnCount;
+  }
+
   // Unified summary: anything that fails the run, with a per-cause count.
   const problems: string[] = [];
   if (prereqResult.failingCount > 0) {
@@ -559,6 +673,7 @@ export async function handleSystemDoctor(
   if (driftCount > 0) problems.push(`${driftCount} package(s) behind workspace`);
   if (unresolvedCount > 0) problems.push(`${unresolvedCount} unresolved`);
   if (fleet.failCount > 0) problems.push(`${fleet.failCount} fleet check(s) failing`);
+  if (aspectFailCount > 0) problems.push(`${aspectFailCount} system(s) missing a fleet aspect`);
 
   if (problems.length > 0) {
     return {
@@ -569,10 +684,9 @@ export async function handleSystemDoctor(
   }
 
   // Fleet warnings don't fail the run, but they shouldn't read as a clean bill.
-  if (fleet.warnCount > 0) {
-    lines.push(
-      `${ANSI.yellow}OK with warnings${ANSI.reset} — ${fleet.warnCount} fleet warning(s); see above`,
-    );
+  const warnTotal = fleet.warnCount + aspectWarnCount;
+  if (warnTotal > 0) {
+    lines.push(`${ANSI.yellow}OK with warnings${ANSI.reset} — ${warnTotal} warning(s); see above`);
   } else {
     lines.push(`${ANSI.green}OK${ANSI.reset} — no issues detected`);
   }

@@ -3010,6 +3010,37 @@ password: {{{ $secret:db_password }}}
     creates: /var/log/init.log
 ```
 
+## Base-Module Aspects
+
+A module can declare a `base_module_aspect`: an Ansible role celilo applies to
+every system in the zones the aspect names, not just to the module's own host.
+`knot-unbound-internal`'s `dns-client-config` is the shipping example — it points
+every system's `/etc/resolv.conf` at the internal resolver.
+
+Two things to know when writing one.
+
+**It runs on systems created later, not only on the ones that existed when your
+module deployed.** celilo applies approved aspects to each newly provisioned
+system before that system's own module configures it, so your role must be
+idempotent and must not assume it runs once. Eligibility comes from
+`applicable_zones` plus the operator's import-time approval; you do not need to
+declare `on_new_system_in_zone` to get this.
+
+**Write it out of Ansible modules that support check mode, or the operator
+cannot see whether it worked.** `celilo system doctor --deep` verifies coverage
+by evaluating your role against each host WITHOUT changing it, and reports
+applied / missing / not-measurable. A task that cannot run in check mode is
+skipped rather than evaluated, so a role built from `command:` or `shell:`
+reports "not measurable" forever — celilo will not claim it is applied, because
+nothing was measured, but the operator gets no answer either.
+
+- Prefer: `copy`, `template`, `lineinfile`, `file`, `package`, `service`.
+- If a `command:`/`shell:` is unavoidable, give it an honest `changed_when:`
+  (and `check_mode:` where the command is genuinely read-only) so its evaluation
+  means something.
+
+See `openspec/specs/base-module-aspects/spec.md` for the full contract.
+
 ## Common Patterns
 
 > **Note:** The patterns below are illustrative sketches showing how the

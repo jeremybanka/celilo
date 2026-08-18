@@ -26,6 +26,20 @@
  *
  * Stages use the same `requireStage` skip pattern as other e2e
  * tests so a failure in stage 1 doesn't drown the output.
+ *
+ * WHAT THIS SUITE DOES NOT COVER, and cannot. Every system above is added to
+ * the machine pool BEFORE the resolver deploys, so all three are in the
+ * "existed at fan-out time" half. The other half — a system created AFTER the
+ * provider deployed — was broken the whole time this suite was green
+ * (celilo#902: the fan-out enumerates the fleet once and nothing re-runs it),
+ * and no assertion here could have seen it. That half lives in
+ * `e2e/tests/aspect-fanout-new-systems.test.ts`, which provisions through the
+ * container service because `machine add` cannot express "created later" at all.
+ *
+ * This note is here because this file will keep passing either way, so nothing
+ * else will ever prompt a reader to check. A thorough suite covering three
+ * systems across three zones reads as "aspects are well covered", and that
+ * inference is what let the defect live.
  */
 
 import { afterAll, describe, expect, test } from 'bun:test';
