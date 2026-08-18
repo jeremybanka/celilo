@@ -262,9 +262,9 @@ export async function getCompletions(words: string[], current: number): Promise<
     return filterSuggestions(frameworkKeys, args[4] || '');
   }
 
-  // Module secret subcommands (celilo module secret set/list)
+  // Module secret subcommands (celilo module secret set/get/list)
   if (command === 'module' && args[1] === 'secret' && currentIndex === 2) {
-    const subcommands = ['set', 'list'];
+    const subcommands = ['set', 'get', 'list'];
     return filterSuggestions(subcommands, args[2] || '');
   }
 
@@ -272,7 +272,7 @@ export async function getCompletions(words: string[], current: number): Promise<
   if (
     command === 'module' &&
     args[1] === 'secret' &&
-    (args[2] === 'set' || args[2] === 'list') &&
+    (args[2] === 'set' || args[2] === 'get' || args[2] === 'list') &&
     currentIndex === 3
   ) {
     const db = getDb();
@@ -281,8 +281,13 @@ export async function getCompletions(words: string[], current: number): Promise<
     return filterSuggestions(moduleIds, args[3] || '');
   }
 
-  // Module secret set <module-id> - complete with secret names
-  if (command === 'module' && args[1] === 'secret' && args[2] === 'set' && currentIndex === 4) {
+  // Module secret set/get <module-id> - complete with secret names
+  if (
+    command === 'module' &&
+    args[1] === 'secret' &&
+    (args[2] === 'set' || args[2] === 'get') &&
+    currentIndex === 4
+  ) {
     const db = getDb();
     const module = db
       .select()

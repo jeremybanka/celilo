@@ -100,7 +100,13 @@ const AUTHENTIK_ADMIN = 'akadmin';
 const AUTHENTIK_ADMIN_PASSWORD = 'TestAdmin123!';
 /** Provisioned by the manager's own on_install (D7), in the enrolment group. */
 const SMOKE_USER = 'smoketest_bot';
-const SMOKE_PASSWORD = 'SmokeBot-e2e-8823!';
+/**
+ * NOT a constant. celilo GENERATES this and stores it, so the suite reads it
+ * back rather than choosing one — which is the point: an operator never invents
+ * a password, and the fixture must not either. Filled in at stage 5 from
+ * `celilo module secret get`.
+ */
+let smokePassword = '';
 const ADMIN_GROUP = 'vpn-administrators';
 
 const VPN_SUBNET = '10.255.255.0/24';
@@ -525,39 +531,33 @@ describe('wireguard-manager authenticates people itself', () => {
       await net.celilo(
         `module config set wireguard-manager allowed_ips '${JSON.stringify(ALLOWED_IPS)}'`,
       );
-      // REQUIRED and deliberately un-generated (D7): an account whose password
-      // nothing knows cannot be signed in as, and the login gate below would
-      // silently degrade to "the page rendered".
-      await net.celilo(
-        `module secret set wireguard-manager smoketest_bot_password '${SMOKE_PASSWORD}'`,
-      );
+      // NOTHING SETS smoketest_bot_password. celilo generates it at import
+      // (manifest `generate: random`) and stores it encrypted, which is the
+      // standing rule — celilo is the fleet's password generator and manager
+      // wherever it can be, and an operator never invents one.
+      //
+      // D7 originally called for an operator-supplied secret on the reasoning
+      // that a generated password nothing knows makes the account unusable.
+      // That premise was wrong: generated is only unusable when it is also
+      // DISCARDED. This one is stored and readable, which the next few lines
+      // demonstrate by signing in with it.
       await net.celilo('module deploy wireguard-manager', 900_000);
 
-      // ── WORKAROUND for celilo#902, and it is a workaround ──────────────
-      //
-      // A base-module aspect fans out to every system that exists WHEN THE
-      // PROVIDING MODULE DEPLOYS, and to nothing afterwards. `caddy-internal`
-      // and `wireguard-manager` are both created after the resolver, so
-      // knot's `dns-client-config` aspect never reaches them: their
-      // /etc/resolv.conf still names the resolver they booted with, an
-      // internal FQDN resolves through PUBLIC DNS to the firewall's external
-      // address, and the connection is refused for want of hairpin NAT.
-      //
-      // That matters here specifically because the app now fetches the
-      // issuer's discovery document — it is the first module in the tree to
-      // need internal name resolution from an `app`-zone host, which is why
-      // nothing had noticed. Measured on the rig: caddy and authentik (before
-      // the resolver) carry knot's address, caddy-internal and this module
-      // (after it) carry the public one.
-      //
-      // Redeploying the resolver re-runs the fan-out, now that every system
-      // exists. It uses celilo's own surface rather than editing resolv.conf
-      // or /etc/hosts on a deployed container, which would be a prohibited
-      // cheat and would also hide the very thing this stage depends on. DELETE
-      // THIS once celilo#902 lands; the login stage below is what will notice
-      // if it comes back.
-      progress('re-running the resolver aspect over the new systems', 'fleet resolves internally');
-      await net.celilo('module deploy knot-unbound-internal', 900_000);
+      // Read the generated password back. This is the fixture doing what an
+      // operator would do, through the documented surface, and it means the
+      // login stage below proves BOTH halves of the rule: celilo generated a
+      // usable credential, and celilo can hand it back.
+      progress('reading the generated smoke password', 'password retrieved');
+      const secret = await net.celilo(
+        'module secret get wireguard-manager smoketest_bot_password',
+        60_000,
+      );
+      smokePassword = secret.stdout.trim().split('\n').pop()?.trim() ?? '';
+      // Asserted rather than trusted: an empty read here would surface as
+      // authentik rejecting a blank password, which reads as a broken login
+      // rather than a broken secret store.
+      expect(smokePassword.length).toBeGreaterThan(16);
+      expect(smokePassword).not.toContain(' ');
 
       // on_install copies the tunnel's LIVE parameters into this module's own
       // config; without them the app serves configs that connect to nothing.
@@ -577,10 +577,18 @@ describe('wireguard-manager authenticates people itself', () => {
       // and got a document carrying every endpoint it needs.
       //
       // Asserted here rather than left to the browser stage on purpose. When
-      // celilo#902 bit, the only symptom was Playwright timing out waiting for
-      // authentik's login form 30 seconds later — a failure that names the
+      // celilo#902 bit — a base-module aspect never reaching a system created
+      // after its provider, so this host kept a resolver that cannot see
+      // internal names — the only symptom was Playwright timing out waiting for
+      // authentik's login form thirty seconds later, a failure that names the
       // browser and not the cause. This turns the same fault into one line
-      // that says the app cannot reach its idp.
+      // saying the app cannot reach its idp.
+      //
+      // celilo#902 is fixed, and this is now the regression gate for it: this
+      // suite carried a deliberate workaround (redeploying the resolver so its
+      // fan-out re-ran) until that landed, and the workaround is gone. If the
+      // aspect ever stops reaching a late-created system again, this line is
+      // what goes red, and it says so in one sentence.
       progress('checking the app can reach its idp', 'discovery answers');
       const discovery = await net.execOnModuleHost(
         'wireguard-manager',
@@ -592,7 +600,7 @@ describe('wireguard-manager authenticates people itself', () => {
     } catch (err) {
       fail('manager', err);
     }
-  }, 2_400_000);
+  }, 1_200_000);
 
   // ── Stage 6: a LAN device resolves the private name and reaches it ───────
   test('stage 6: the private name resolves internally and answers', async () => {
@@ -647,7 +655,7 @@ describe('wireguard-manager authenticates people itself', () => {
         // arriving at authentik is already evidence: nothing else redirects here.
         progress(`signing in as ${SMOKE_USER}`, 'credentials accepted');
         try {
-          await signIn(page, SMOKE_USER, SMOKE_PASSWORD);
+          await signIn(page, SMOKE_USER, smokePassword);
         } catch (err) {
           await diagnose(page, 'wgm-login-signin');
           throw err;
