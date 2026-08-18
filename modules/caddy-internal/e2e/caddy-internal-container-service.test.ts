@@ -14,11 +14,23 @@
  * WHY THE GATEWAY IS THE ASSERTION. `packages/e2e/src/proxmox-provisioner.ts`
  * attaches a guest to the rig network chosen by `zoneForGateway(net.gw)` —
  * deliberately keyed off the RENDERED GATEWAY rather than the VLAN tag. So a
- * template naming the wrong zone puts the container on that zone's network
- * while IPAM addressed it for another: it has no route to its own gateway, SSH
- * never answers, and the deploy dies in the SSH wait. That is precisely how it
- * failed in production — `10.0.10.14/24` with `gw = 192.168.0.1` — so a
- * reachability assertion here fails for the same reason and not by proxy.
+ * template naming the wrong zone hands the provisioner one zone's gateway and
+ * another zone's address.
+ *
+ * VERIFIED by reintroducing the literal and re-running. Terraform is handed:
+ *
+ *   net0 = "name=eth0,bridge=vmbr0,gw=10.226.1.254,tag=1,ip=10.226.10.11/24"
+ *
+ * an `internal` gateway on a `dmz` address — the same shape that reached
+ * production as `10.0.10.14/24` with `gw = 192.168.0.1`. Note where it dies:
+ * the rig fails at CREATION (`docker: no configured subnet or ip-range contain
+ * the IP address 10.226.10.11`), not at the SSH wait, because Docker refuses an
+ * address outside the chosen network's subnet where real Proxmox creates the
+ * container happily and only fails 180s later in the SSH wait. The simulator is
+ * STRICTER than production here: same cause, caught earlier and more legibly.
+ * The reachability assertion below is therefore a backstop rather than the
+ * tripwire — do not weaken it on the assumption that creation always catches
+ * this, since a topology whose zones share a subnet would let creation succeed.
  *
  * Both modules deployed here declare `dmz` and both had the defect:
  * caddy-internal's manifest said dmz while its template said internal, and
@@ -27,8 +39,13 @@
  */
 
 import { afterAll, describe, expect, test } from 'bun:test';
+import { join } from 'node:path';
 import { PROXMOX_SIM_IP, ZONE_GATEWAYS, ZONE_SUBNETS, network, progress } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
+
+const MODULES_DIR = join(import.meta.dir, '..', '..');
+const CADDY_INTERNAL_DIR = join(MODULES_DIR, 'caddy-internal');
+const KNOT_DIR = join(MODULES_DIR, 'knot-unbound-internal');
 
 /** Flag/env only by design — never an interview question. Any value works. */
 const TOKEN_ID = 'celilo@pve!e2e';
@@ -86,9 +103,36 @@ describe('caddy-internal provisioned through a container service', () => {
     await net.celilo(`system config set network.${ZONE}.gateway "${ZONE_GATEWAYS[ZONE]}"`, 60_000);
     await net.celilo(`system config set network.${ZONE}.vlan ${vlan}`, 60_000);
 
+    // The `internal` zone is configured too, and it is NOT incidental. Without
+    // it a template naming `$system:network.internal.*` fails at GENERATION
+    // ("System variable not found") — which catches the defect, but by a rig
+    // artifact rather than by the mechanism that broke production. Production
+    // had internal configured, so generation succeeded there and the container
+    // was built with a gateway from the wrong zone; it died in the SSH wait.
+    // Configuring it here makes the reachability assertion below the real gate,
+    // failing for the same reason the real deploy did (Rule 7.6 — verified by
+    // reintroducing the literal and watching this test go red at step 4).
+    const internalSubnet = ZONE_SUBNETS.internal;
+    await net.celilo(`system config set network.internal.subnet "${internalSubnet}"`, 60_000);
+    await net.celilo(
+      `system config set network.internal.gateway "${ZONE_GATEWAYS.internal}"`,
+      60_000,
+    );
+    await net.celilo(
+      `system config set network.internal.vlan ${internalSubnet.split('.')[2]}`,
+      60_000,
+    );
+
     // The resolver first: caddy-internal's on_install THROWS without a
     // dns_internal provider, so without this the deploy below would fail for a
     // reason that has nothing to do with the template.
+    // PUBLISHED from the working tree, not imported from whatever the rig's
+    // registry happens to hold. Without this the suite could deploy a stale
+    // copy and report on code that is not the code under test.
+    progress('publishing local modules', 'modules published');
+    await net.publishModule(KNOT_DIR);
+    await net.publishModule(CADDY_INTERNAL_DIR);
+
     progress('deploying the internal resolver', 'resolver deployed');
     await net.celilo('module import knot-unbound-internal --accept-aspects', 120_000);
     await net.celilo(`module secret set knot-unbound-internal tsig_key ${TSIG_KEY}`, 60_000);
