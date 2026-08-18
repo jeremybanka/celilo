@@ -40,7 +40,14 @@
 
 import { afterAll, describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
-import { PROXMOX_SIM_IP, ZONE_GATEWAYS, ZONE_SUBNETS, network, progress } from '@celilo/e2e';
+import {
+  PROXMOX_SIM_IP,
+  ZONE_GATEWAYS,
+  ZONE_SUBNETS,
+  network,
+  progress,
+  publicResolverIp,
+} from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
 const MODULES_DIR = join(import.meta.dir, '..', '..');
@@ -137,6 +144,26 @@ describe('caddy-internal provisioned through a container service', () => {
     await net.celilo('module import knot-unbound-internal --accept-aspects', 120_000);
     await net.celilo(`module secret set knot-unbound-internal tsig_key ${TSIG_KEY}`, 60_000);
     await net.celilo(`module config set knot-unbound-internal domain ${DOMAIN}`, 60_000);
+    // REQUIRED, and this suite passed for a long time without it only because of
+    // a bug. `upstream_dns` defaults to 1.1.1.1, which the rig does not have, so
+    // unbound answers nothing for external names.
+    //
+    // Terraform provisions each LXC with `nameserver "<knot> <knot> <public>"` —
+    // knot plus a PUBLIC FALLBACK — so caddy-internal's apt worked through the
+    // fallback no matter what knot could resolve. knot's dns-client-config aspect
+    // exists to replace that file with knot alone, which removes the fallback...
+    // but caddy-internal is created AFTER the resolver, and until celilo#902 the
+    // aspect never reached systems created after their provider deployed. So the
+    // aspect never ran here, the fallback survived, and apt kept working.
+    //
+    // With celilo#902 fixed the aspect does reach this host, and without this line
+    // the deploy dies on "Failed to update apt cache after 5 retries" AFTER the
+    // aspect applies cleanly (ok=3 changed=1). Measured, not predicted. Fifteen
+    // other suites already set this; this one did not need to, for the wrong reason.
+    await net.celilo(
+      `module config set knot-unbound-internal upstream_dns ${publicResolverIp()}`,
+      60_000,
+    );
     await net.celilo('module deploy knot-unbound-internal', 600_000);
 
     progress('deploying the private ingress', 'ingress deployed');

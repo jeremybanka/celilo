@@ -85,6 +85,8 @@
         anywhere in the repo (it is covered by e2e only), so this needs a deploy
         harness that does not exist. Building one is out of scope here and is worth
         its own issue rather than a bespoke seam added for one assertion.
+        **Filed as celilo#913** (category:tech-debt, severity:medium), naming what
+        would have to exist so the next person does not re-derive why it was skipped.
 - [x] 5.5 Skip paused providers in the reconcile (D4a) — this is the documented escape
       hatch for a wedged aspect. Test it.
 

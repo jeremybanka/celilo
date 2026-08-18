@@ -400,6 +400,33 @@ gates" above)
   - **Decide whether `cele2e build-infra` is needed before each run.** Given what's changed since the last build, decide whether to rebuild — reference the build-infra trigger list earlier in this file (search for "Changes that require `cele2e build-infra`"). Default to **rebuild-required** if uncertain — a wasted ~30s rebuild is cheaper than a misleading test failure or a wedged simulator (running a test against stale images is the classic trap). `cele2e build-infra && cele2e run <test>` chains fine (build-infra fails loudly and short-circuits the run).
   - **When a run finishes, report it.** Read the structured payload from `celilo events tail --limit 5 | grep -A 8 "e2e.run.completed.<runid>"` (total/passed/failed/durationMs). `events tail` emits plain JSON, so `| jq '.[] | select(.type | startswith("e2e.run.completed")) | .payload'` works too. End your turn with user-facing text naming pass/fail counts and the next step. The runner also prints a `Full logs:` line pointing at `results/<timestamp>/`.
   - For diagnostics, run with `--keep` to keep the network up. The run-lock is held in a **`kept` state** afterwards, so a subsequent `cele2e run` refuses (exit 3, "held by a kept stack") rather than wiping your network — clear it with `cele2e release` (lock only) or `cele2e down` (tear down + release) when done. Iterate against the kept stack with `cele2e run --reuse`.
+  - **⚠️ The rig runs the CLI FROM THE WORKING TREE — you cannot get a "before"
+    baseline by running the suite before you write the fix.** `bun` executes the
+    checkout's TypeScript, so a suite that starts before your edits and reaches
+    its assertions after them measures the FIX. Nothing in the output says which
+    happened, and the run reads as a clean baseline either way.
+
+    This matters specifically for Rule 7.6 — watching a new gate FAIL is the
+    whole point of writing it, and this silently converts that into watching it
+    pass. Measured on celilo#902: a suite fired ~30 seconds before the first
+    implementation edit reported the new-system direction working, because by
+    the time its fourth stage ran, it was.
+
+    **"I ran the suite before writing the fix" is not "the suite ran against
+    code without the fix."** To get a real baseline, run it from a SEPARATE
+    worktree at `origin/main` carrying only the new test file:
+
+    ```bash
+    git worktree add --detach ~/.herdr/worktrees/celilo/<name>-baseline origin/main
+    cp e2e/tests/<your>.test.ts ~/.herdr/worktrees/celilo/<name>-baseline/e2e/tests/
+    cd ~/.herdr/worktrees/celilo/<name>-baseline && bun run setup   # not bun install
+    bash packages/e2e/bin/cele2e build-infra && bash packages/e2e/bin/cele2e run <your-test>
+    ```
+
+    Keep it under `~` (Docker file sharing, see the macOS note below), and
+    `git worktree remove --force` it when done. Same family as the foot-guns
+    above: evidence that looked complete and was not.
+
   - **Debug against the keep'd stack, not a re-fire. EXHAUST THE LIVE SYSTEM FIRST.** A full e2e re-run is 5-10 minutes; iterating probes (Playwright selectors, `docker exec`, curl, ssh) against the keep'd containers is seconds. **Re-firing without high confidence is the single biggest time-waster in this loop** — typically multiple re-fires across a session, each ~6 minutes. So the rule:
     1. **Pre-fire bar:** before EVERY re-fire, you should be able to articulate: "I expect this run to be green because I've verified X, Y, Z on the live stack." If you can't, you're not ready to re-fire — keep probing. "I think this should work" is not enough; "I reproduced the exact failing operation against the keep'd stack and it now succeeds" is enough.
     2. **Reproduce the EXACT failing operation** on the keep'd stack via `docker compose -f packages/e2e/config/docker-compose.test.yml -p <project> exec -T <container> bash -c "<cmd>"`. Do NOT use a bare `docker exec ... bash -c '...'` — that bypasses the host-shell wrapping `dockerExec` actually does (`bash -c "<JSON.stringify(cmd)>"`, where the OUTER host shell parses double-quoted content). That wrapping introduces silent failures that "I ran it manually" won't surface:
