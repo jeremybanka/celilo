@@ -54,7 +54,8 @@ default.
 > re-firing. Treat this section as describing a transitional state: before
 > documenting or relying on a detail, check it against
 > `.forgejo/workflows/release.yml` on **current `origin/main`**, not against
-> this file. Last verified against `08ae36aa` (2026-07-31).
+> this file. Last verified against `d669afff` (2026-08-18); #383 confirmed
+> still open on that date.
 
 ---
 
@@ -99,9 +100,20 @@ module-script fix is stages 1–3, 5, 6.
 
 ### ⚠️ release.yml does TWO INDEPENDENT things, and still needs TWO dispatches
 
-`release.yml` is `workflow_dispatch`-only (the push-to-main trigger is
-deliberately commented out — reconcile changesets with manual alpha publishing, celilo#215). Its first step, *Detect release
-state*, asks **two independent questions** and can answer yes to both:
+`release.yml` is `workflow_dispatch`-only. ⚠️ **The reason is not the one the
+old `TRIGGER:` comment gave** (reconcile changesets with manual alpha
+publishing, celilo#215 — that drift is long gone). Push-to-main was *enabled* on
+2026-08-14 (`bb41ccee`) and removed again on 2026-08-16 (`a2453cbd`) as the
+operator's call: it started the repo's heaviest workflow on the single `docker`
+builder for every merge, and regenerated the Version Packages PR under whatever
+branch was being worked on, so an in-flight change had its base moving
+constantly. Read `release.yml`'s `on:` block before arguing either way — it
+carries a "read this before re-enabling" warning recording what manual-only
+costs (21 changesets once accumulated unreleased).
+
+Its first step, *Detect release state*, runs **`scripts/release-state.ts`**
+(unit-tested in `release-state.test.ts` — read it rather than re-deriving the
+logic) and asks **two independent questions**, and can answer yes to both:
 
 | output | true when | what it drives |
 |---|---|---|
@@ -141,13 +153,18 @@ PR at all** and delivers on the FIRST dispatch. Know what you're in for before
 you dispatch:
 
 ```bash
-# `should_version` — same logic as CI's "Detect release state" step
-bun -e 'const fs=require("fs");console.log(fs.readdirSync(".changeset").filter(f=>f.endsWith(".md")&&f!=="README.md").filter(f=>(fs.readFileSync(".changeset/"+f,"utf8").match(/^---\r?\n([\s\S]*?)\r?\n---/)||[,""])[1].trim()).length)'
-# >0 → this dispatch opens a version PR (and may publish as well);  0 → no version PR
+# Exactly what CI's "Detect release state" step runs — don't re-implement it.
+bun scripts/release-state.ts
+# should_version >0 changesets → this dispatch opens a version PR (and may publish too)
+# should_publish → some npm package OR module manifest version is missing from its
+#                  registry; the script names every stranded one.
 ```
 
-`should_publish` is the other half and needs the registries, so just read it off
-the run: *Detect release state* logs every stranded package and module by name.
+`should_publish` covers **both** published surfaces, npm *and* the celilo module
+registry. It used to ask only about npm, which made a module-only change
+unpublishable in principle — `modules/*` are not npm workspace members, so no
+module at any version could make `stranded` non-empty, the publish step was
+skipped, and the run reported success (celilo#649).
 
 **[1/6] Dispatch release.yml (~5–8 min).** `mcp__gitea__actions_run_write`,
 method `dispatch_workflow`, owner `celilo`, repo `celilo`, workflow_id
@@ -167,7 +184,11 @@ it landed in — the *Detect release state* step logs it.
 
 **[2/6] Merge the "chore: version packages" PR (human, ~1 min — often much
 longer).** *Skip if [1/6] opened no version PR.* It bumps `package.json`
-versions, writes CHANGELOGs, and re-pins every consumer's `@celilo/*` (#399).
+versions, writes CHANGELOGs, re-pins every consumer's `@celilo/*` (#399), and
+regenerates `bun.lock` (#550 — `changeset version` never touches it, so every
+release used to leave main's lockfile recording the previous versions, invisibly
+and self-perpetuatingly, since `--frozen-lockfile` does not catch a workspace
+package's own version field).
 Review it and ask the operator to merge — **merging is theirs, not yours.**
 Check its status with `mcp__gitea__pull_request_read` method `get_status`
 (keys on the head SHA, one status per check — `list_runs` exposes neither
@@ -203,7 +224,15 @@ workspace packages **and** the module registry), `changeset tag`, arm64
 CHANGELOG entry.
 - A **re-run guard** queries the forge for tag `v<version>` and skips
   .deb/apt/release if it already exists (#443) — so a module-only release
-  doesn't red-fail those steps after npm had already shipped.
+  doesn't red-fail those steps after npm had already shipped. It keys on the
+  *Resolve delivery version* output, never on a re-read of `package.json`.
+- ⚠️ **That guard always runs, and must.** It asks the DELIVERY question ("is
+  main's cli version already released?"), which is independent of whether npm
+  needed a publish this time. Gating it on `should_publish` is what stranded the
+  fleet: once npm caught up the flag went false, the .deb could never be built
+  again no matter how often release was dispatched, and apt sat on `1:0.15.0`
+  while npm served `0.16.1` (`abc4a96f` — build the .deb when *apt* is behind,
+  not when npm is).
 - Verify by artifact, not by green: the tag `v<version>` exists, the Forgejo
   release is there, and (for a cli change) the new version is fetchable from
   the apt repo. A green run whose guard skipped the .deb has still shipped
@@ -216,18 +245,24 @@ CHANGELOG entry.
   succeeded before firing again — a run that died in Checkout published
   nothing and is safe to re-fire; one that died after `bun run publish` is
   not.
-- ⚠️ **The `Checkout` step fails intermittently on the builder** — the ce-l3j
-  connect timeout the job's `options: --network host` exists to prevent, which
-  **still recurs**. Both release dispatches on 2026-07-31 (URLs
-  `/actions/runs/1384` and `/1389`) died identically after ~135s:
+- ⚠️ **The `Checkout` step fails intermittently on the builder, and
+  `--network host` does NOT protect you.** Both release dispatches on
+  2026-07-31 (URLs `/actions/runs/1384` and `/1389`) died identically after
+  ~135s:
   ```
   fatal: unable to access 'https://git.celilo.computer/celilo/celilo.git/':
   Failed to connect to git.celilo.computer port 443 after 135504 ms
   ```
-  This is an infra flake, not your release — nothing had published. Both
-  coincided with the heavy `npm-consumer-smoke` Docker job on the same
-  builder; if a Checkout times out, check what else the builder is running
-  before re-firing.
+  Nothing had published, so the run is safe to re-fire — but **do not re-fire
+  before finding the cause.** The job declares `options: --network host` and the
+  Forgejo runner *ignores it*: the job's own log shows a per-task bridge
+  network, so the ce-l3j timeout that line was added to fix was never actually
+  fixed (#539). It went dormant and recurred for four hours the moment a
+  **leaked cele2e stack claimed the real dmz subnet**, blackholing bridge
+  traffic to the forge. So on a Checkout timeout: look for orphaned
+  `celilo-e2e-*` networks on the builder (`cele2e doctor`, `docker network ls`)
+  and for whatever else is loading it, rather than reading it as a flake and
+  re-firing blind.
 
 **[4/6] apt upgrade on celilo-mgr (~1–2 min) — ONLY for a cli change.**
 `celilo_apt_upgrade` — one op: it upgrades the celilo packages **and applies
@@ -264,7 +299,7 @@ regression:
 - **Verify by real signal (§6), never "it ran."** Assert the resolved IP /
   the header / the rendered config — from a vantage that can see a
   regression.
-- **Freshness gates are load-bearing** — stale `bun.lock` (workspace:^ pins go stale on a minor bump, celilo#172),
+- **Freshness gates are load-bearing** — stale `bun.lock` (workspace:^ pins go stale on a minor bump, celilo#172; the CI version commit now regenerates it, #550),
   stale module bundles (modules run their bundled copy, celilo#173), stale apt-repo server, `.deb` version
   ordering. If a fix "shipped" but the signal is wrong, suspect a stale
   artifact in the chain before re-doing work.
@@ -354,9 +389,13 @@ Then rejoin at **[4/6]**.
   particular: `changeset publish` is deliberately NOT used (npm doesn't
   understand bun workspaces and shipped `workspace:^` verbatim, publishing an
   uninstallable `@celilo/cli@0.12.0`). Don't "simplify" it.
-- Why the push-to-main trigger is off: reconcile changesets with manual alpha publishing (celilo#215) (bring-up published 0.5.0 and
-  the alphas by hand, so an auto-run would publish out of sync).
-- Design: `apps/celilo/designs/FORGEJO_CI_PUBLISH.md`.
+- Why the push-to-main trigger is off: **not** celilo#215 any more (that was the
+  bring-up-era alpha reconciliation). It is the 2026-08-16 operator decision
+  recorded in `release.yml`'s `on:` block — builder load and a moving version-PR
+  base. See the ⚠️ under §1.
+- Design: `apps/celilo/designs/FORGEJO_CI_PUBLISH.md` — tracked and readable, but
+  that directory is **gitignored** (CLAUDE.md's design-docs trap: anything NEW
+  written there is silently untracked). Read it; don't add to it.
 - The full chain + every pitfall: memory `project_celilo_release_rollout_chain`.
 - Publishing Protocol + Phase-0 context: `CLAUDE.md`.
 - `.deb` / apt internals: `openspec/specs/apt-package-install/spec.md`, `modules/celilo-apt-repo/`.

@@ -897,6 +897,25 @@ This project is in early development with:
 
 ## Publishing Protocol
 
+**⚠️ Releases run in CI, not on your machine. To ship anything, use
+`/celilo-release`.** `.forgejo/workflows/release.yml` holds the only copy of the
+credentials a release needs — `NPM_TOKEN`, `CELILO_PUBLISH_TOKEN`,
+`APT_UPLOAD_TOKEN` and `RELEASE_PAT` are org-level secrets that exist nowhere
+else — and it does everything through to the artifact being available: the npm
+workspace packages, the celilo module registry, `changeset tag`, the arm64
+`.deb`, the POST to `apt.celilo.computer`, and the Forgejo release. It is
+`workflow_dispatch`-only, so **a release is two dispatches with a human merge of
+the "chore: version packages" PR in between**; forgetting the second one is the
+usual way to think you released and not have. `/celilo-release` owns that dance,
+plus the on-fleet landing (apt upgrade, `module update`, redeploy, verify) that
+CI cannot reach.
+
+Everything below documents `bun run publish` — which is the mechanism CI
+invokes, and locally is an **escape hatch** for when the runners are down or a
+deliberately narrow release CI can't express. **Do not publish locally without
+the operator's explicit OK.** The changeset, versioning and stale-gate rules in
+this section apply on both paths, because they are decided at PR time.
+
 `bun run publish` (driver: `scripts/publish.ts`) ships @celilo/* workspace packages to npm and modules to the celilo registry. Two preflight gates apply:
 
 1. **Workspace stale-version**: a package source change since the last `package.json` bump while the current version is on npm — would cause `bun publish` to silently no-op.
@@ -999,8 +1018,10 @@ bun run publish
 | `--allow-stale` | Bypass both stale checks (stale-manifest AND the bundled-dep gate that enforces "modules run their bundled copy", celilo#173). ⚠️ **Claude must NOT pass `--allow-stale` without the operator's explicit OK** — see the rule below. |
 | `-y` / `--yes` | Auto-confirm publish prompts (including the inline release-touch prompt). Doesn't bypass safeguards. |
 
-### When you (Claude) are driving the publish
+### When you (Claude) are driving a LOCAL publish (escape hatch)
 
+- **First check this is meant to be local at all.** The default is `/celilo-release`
+  and the CI pipeline; a local publish needs the operator to have said so.
 - Always run `bun run publish --dry-run` first and report the full preflight to the user before any action.
 - If only modules drifted, `bun run publish` will offer to touch + commit + continue in one step. The auto-commit message lists the touched module names — that's the documented release event.
 - For workspace drift, pick the semver bump and bump it. Patch-vs-minor-vs-major follows from what changed: a fix is a patch, new backward-compatible surface is a minor, a breaking change is a major. Say which you chose and why when you report; the operator can override.
