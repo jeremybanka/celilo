@@ -609,6 +609,34 @@ export async function getCompletions(words: string[], current: number): Promise<
     return filterSuggestions(subcommands, args[1] || '');
   }
 
+  // IPAM VMID actions
+  if (command === 'ipam' && args[1] === 'vmid' && currentIndex === 2) {
+    const actions = ['reserve', 'unreserve', 'list-reservations'];
+    return filterSuggestions(actions, args[2] || '');
+  }
+
+  // IPAM IP actions
+  if (command === 'ipam' && args[1] === 'ip' && currentIndex === 2) {
+    const actions = ['exclude', 'include', 'edit', 'list-exclusions'];
+    return filterSuggestions(actions, args[2] || '');
+  }
+
+  // The address argument to `ipam ip edit` / `ipam ip include` — both act on an
+  // exclusion that already exists, and nobody remembers which address it was.
+  if (
+    command === 'ipam' &&
+    args[1] === 'ip' &&
+    (args[2] === 'edit' || args[2] === 'include') &&
+    currentIndex === 3
+  ) {
+    const { listReservations } = await import('../ipam/allocator');
+    const reservations = await listReservations(getDb());
+    return filterSuggestions(
+      reservations.map((r: { ipStart: string }) => r.ipStart),
+      args[3] || '',
+    );
+  }
+
   // Completion subcommands
   if (command === 'completion' && currentIndex === 1) {
     const subcommands = ['bash', 'zsh'];

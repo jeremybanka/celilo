@@ -1113,6 +1113,9 @@ _celilo_system() {
             '--from-stdin[Read a JSON map of overrides from stdin instead of positional args]' \
             '*:Config overrides as <key=value> positionals:_files'
           ;;
+        discover-network)
+          # No additional arguments
+          ;;
         config)
           _celilo_system_config
           ;;
@@ -1154,6 +1157,7 @@ _celilo_system_commands() {
   local commands=(
     'init:Initialize system configuration'
     'apply-config:Headless write of <key=value> overrides to systemConfig (for hooks / automation; no prompts, no guidance)'
+    'discover-network:Record the network this box sits on, read from its own routing table. celilo'\''s own write\: `apply-config` refuses network.* keys'
     'config:Get or set system configuration'
     'secret:Get or set system secrets'
     'vault-password:Display Ansible vault password'
@@ -1325,6 +1329,12 @@ _celilo_ipam_ip() {
             '--zone[Network zone (auto-detected from IP)]:zone:(internal dmz app secure)' \
             '1:IP or range:_files'
           ;;
+        edit)
+          _arguments \
+            '--reason[New exclusion reason]:reason:' \
+            '--zone[Network zone (auto-detected from IP)]:zone:(internal dmz app secure)' \
+            '1:IP address of the exclusion to edit:_files'
+          ;;
         list-exclusions)
           # No additional arguments
           ;;
@@ -1337,6 +1347,7 @@ _celilo_ipam_ip_commands() {
   local commands=(
     'exclude:Exclude IP address or range from IPAM allocation'
     'include:Remove IP exclusion (allow IPAM to allocate again)'
+    'edit:Change an existing exclusion'\''s reason in place'
     'list-exclusions:List all IP exclusions'
   )
   _describe 'command' commands

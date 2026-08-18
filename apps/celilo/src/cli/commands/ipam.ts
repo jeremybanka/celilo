@@ -12,6 +12,7 @@ import {
   reserveVMID,
   unreserveIP,
   unreserveVMID,
+  updateReservationReason,
 } from '../../ipam/allocator';
 import { getArg, getFlag, validateRequiredArgs } from '../parser';
 import type { CommandResult } from '../types';
@@ -400,6 +401,98 @@ export async function handleIpamIpUnreserve(
     return {
       success: true,
       message: `Removed exclusion for IP ${ipArg} in zone ${zone}`,
+    };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+/**
+ * Handle IPAM IP edit command (change an exclusion's reason in place)
+ *
+ * Usage: celilo ipam ip edit <ip> --reason <reason> [--zone <zone>]
+ *
+ * Editing beats include-then-exclude: that dance drops the row for a moment
+ * and can race an allocation into the address it was holding. It also matters
+ * because reservations celilo writes itself carry generated reasons that can be
+ * identical between a live row and a dead one (celilo#892) — an operator needs
+ * a way to annotate which is which.
+ *
+ * @param args - Command arguments
+ * @param flags - Command flags
+ * @returns Command result
+ */
+export async function handleIpamIpEdit(
+  args: string[],
+  flags: Record<string, string | boolean>,
+): Promise<CommandResult> {
+  const error = validateRequiredArgs(args, 1);
+  if (error) {
+    return {
+      success: false,
+      error: `${error}\n\nUsage: celilo ipam ip edit <ip> --reason <reason> [--zone <zone>]`,
+    };
+  }
+
+  const ipArg = getArg(args, 0);
+  if (!ipArg) {
+    return {
+      success: false,
+      error: 'IP is required',
+    };
+  }
+
+  const reason = getFlag(flags, 'reason');
+  if (!reason) {
+    return {
+      success: false,
+      error: 'Reason is required. Use --reason "description"',
+    };
+  }
+
+  const db = getDb();
+
+  try {
+    // A range is addressed by its first IP, the same way `include` does it.
+    const ipStart = ipArg.includes('-') ? ipArg.split('-')[0].trim() : ipArg;
+
+    const explicitZone = getFlag(flags, 'zone');
+    const zone = explicitZone || (await inferZoneFromIP(ipStart, db));
+
+    if (!zone) {
+      return {
+        success: false,
+        error: `Cannot determine zone for IP ${ipStart}. Use --zone to specify manually.`,
+      };
+    }
+
+    if (
+      zone !== 'dmz' &&
+      zone !== 'app' &&
+      zone !== 'secure' &&
+      zone !== 'secure-mgmt' &&
+      zone !== 'internal'
+    ) {
+      return {
+        success: false,
+        error: `Invalid zone: ${zone}. Must be internal, dmz, app, or secure`,
+      };
+    }
+
+    const updated = await updateReservationReason(ipStart, zone, reason, db);
+    if (!updated) {
+      return {
+        success: false,
+        error: `No IP exclusion for ${ipStart} in zone ${zone}. List them with: celilo ipam ip list-exclusions`,
+      };
+    }
+
+    return {
+      success: true,
+      message: `Updated exclusion for IP ${ipStart} in zone ${zone}: ${reason}`,
     };
   } catch (err) {
     return {

@@ -4,7 +4,7 @@
  * Prevents conflicts and tracks allocations
  */
 
-import { and, eq } from 'drizzle-orm';
+import { and, eq, like, or } from 'drizzle-orm';
 import type { BunSQLiteDatabase } from 'drizzle-orm/bun-sqlite';
 import type { DbClient } from '../db/client';
 import { ipAllocations, ipReservations, systemConfig, vmidReservations } from '../db/schema';
@@ -244,6 +244,68 @@ export async function unreserveIP(
   await db
     .delete(ipReservations)
     .where(and(eq(ipReservations.ipStart, ip), eq(ipReservations.zone, zone)));
+}
+
+/**
+ * Release every ingress-IP reservation a module holds (celilo#892).
+ *
+ * `ensureIngressIps` reserves an `internal`-subnet address at generate time and
+ * nothing released it at removal, so each install/remove cycle permanently
+ * burned one address from the static range — with no error and no way to tell
+ * the dead row from the live one, since both carry the same reason string.
+ *
+ * TWO reason formats exist in live databases and both must go: the current
+ * `ingress:<module>:<variable>` (since celilo#879) and the pre-879
+ * `dns-ingress:<module>`, which celilo-mgr still holds. Matching only the
+ * current one would leave the installed base leaking.
+ *
+ * Deletion is by REASON, not by the stored config value: a module can hold an
+ * ingress reservation with no `ip_allocations` row (it deploys onto a machine
+ * rather than a container), and the config rows are about to be cascade-deleted
+ * anyway. The reason string is the only thing that names the owner.
+ *
+ * @returns The addresses released, for reporting.
+ */
+export async function releaseIngressReservations(
+  moduleId: string,
+  db: DbOrTransaction,
+): Promise<string[]> {
+  // Module IDs are validated kebab-case, so they carry no LIKE wildcards.
+  const ownedByModule = or(
+    like(ipReservations.reason, `ingress:${moduleId}:%`),
+    eq(ipReservations.reason, `dns-ingress:${moduleId}`),
+  );
+
+  const held = await db.select().from(ipReservations).where(ownedByModule).all();
+  if (held.length === 0) return [];
+
+  await db.delete(ipReservations).where(ownedByModule);
+
+  return held.map((r: typeof ipReservations.$inferSelect) => r.ipStart);
+}
+
+/**
+ * Change an existing reservation's reason in place.
+ *
+ * The alternative — include then re-exclude — drops the row for a moment and
+ * can race an allocation into the address it was holding.
+ *
+ * @returns False when no reservation exists for that IP in that zone.
+ */
+export async function updateReservationReason(
+  ipStart: string,
+  zone: IpamZone,
+  reason: string,
+  db: DbOrTransaction,
+): Promise<boolean> {
+  const ip = stripCIDR(ipStart);
+  const match = and(eq(ipReservations.ipStart, ip), eq(ipReservations.zone, zone));
+
+  const existing = await db.select().from(ipReservations).where(match).all();
+  if (existing.length === 0) return false;
+
+  await db.update(ipReservations).set({ reason }).where(match);
+  return true;
 }
 
 /**
