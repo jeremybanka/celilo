@@ -15,6 +15,7 @@ const emptyDeps = {
     applied: () => [],
     db: fakeDb,
   },
+  browserPin: { consumers: [], provisioned: null },
   capabilityAbi: { modules: [] },
   terraformPlan: {
     modules: [],

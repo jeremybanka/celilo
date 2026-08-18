@@ -122,14 +122,14 @@ value. Phase 4 is optional.
 
 ## Phase 4 — pin-drift guardrail (D9). Optional.
 
-- [ ] 4.1 An audit check comparing each module's bundled `playwright-core` against
+- [x] 4.1 An audit check comparing each module's bundled `playwright-core` against
       the `celilo-mgmt` pin, reporting `drift` when they are far apart. Compare
       REVISIONS, not version strings — each `playwright-core` states its own in the
       `browsers.json` inside the package (that is where 1193 and 1223 came from),
       so read it out of the bundle and never maintain a version→revision table.
       Mirror `capability_abi`, which already compares a bundled
       `@celilo/capabilities` against the runtime.
-- [ ] 4.2 It warns. It never blocks a deploy. Under D2 a distant client is a soft
+- [x] 4.2 It warns. It never blocks a deploy. Under D2 a distant client is a soft
       risk, not a hard failure.
 
 ## Not this change

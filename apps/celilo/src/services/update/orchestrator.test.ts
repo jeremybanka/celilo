@@ -72,6 +72,7 @@ const cleanAudit: AuditDeps = {
   cliVersion: { installedVersion: '0.1.5', fetcher: async () => '0.1.5' },
   schema: { journal: () => null, applied: () => [], db: fakeDb },
   capabilityAbi: { modules: [] },
+  browserPin: { consumers: [], provisioned: null },
   terraformPlan: { modules: [], run: async () => ({ exitCode: 0, stdout: '', stderr: '' }) },
   moduleVersions: { installed: [], fetcher: async () => ({ latest: null }) },
   moduleConfigs: { modules: [] },

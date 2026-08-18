@@ -25,6 +25,7 @@ export type DriftCategory =
   | 'cli_version'
   | 'schema'
   | 'capability_abi'
+  | 'browser_pin'
   | 'terraform_plan'
   | 'module_versions'
   | 'module_configs'
