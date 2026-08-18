@@ -37,6 +37,54 @@ Ground has not moved. The search below extends past the briefed list into
 
 ---
 
+## Re-validation — 2026-08-18, against `main` @ `3fe89265`
+
+63 commits landed between the audit and this re-check, including both halves of
+celilo#847 and the whole of `wireguard-manager`. Every row was re-measured.
+
+**The pattern regrew during the audit, in the PR that was fixing it.**
+
+The `capName === '...'` count went **6 → 7**. The new one is
+`capability-loader.ts:394`:
+
+```ts
+if (capName === 'firewall' && consumingModuleId === capability.moduleId) {
+  result.firewall_registry = result[capName];
+}
+```
+
+It landed in `baf2c70d` — celilo#847 part 1, *the commit whose stated purpose was
+to delete the one hardcoded capability call from core*. That change removed
+`cleanupWebRoutesForModule` and added a new capability-name branch in the same
+diff. Nobody was careless; a provider-view injection is a reasonable thing to
+want, and it is the exact mirror of the `web_routes` view at L9.
+
+This is the strongest evidence in the audit for the gate, and it is worth more
+than the argument was: "each addition looks reasonable on its own" now has a
+dated receipt, from the most safety-conscious change in flight.
+
+`CAPABILITY_MODULE_MAP` also grew 11 → 13 (`private_web`, `control_plane_vpn`).
+
+**What moved**
+
+| Row | Status |
+|---|---|
+| S1 `web-route-cleanup.ts` | **Closed.** Deleted by celilo#847. Replaced by `services/consumer-cleanup.ts`, which is generically named and contains no capability names — the pattern working correctly. |
+| X2 hook-name lists | **Half closed, and the interesting half remains.** celilo#847's D9 consolidated the four hand-maintained lists into one `HOOK_NAMES` in `@celilo/capabilities`, with `satisfies Record<HookName, …>` making the type-checker enforce it bidirectionally. That is a rung-3 barrier and it is well done — the drift problem (celilo#821) is genuinely solved. The *closed list* question is untouched: `on_consumer_removed` still had to be added to core to ship, so a provider still cannot declare a capability hook without a core release. |
+| L10 `CAPABILITY_MODULE_MAP` | Grew by 2. |
+| Loader branches | Grew by 1 (above). |
+
+**What did not move**: every table T1–T9 present, no new tables. X1
+(`well-known.ts`) unchanged — `provider: 'namecheap'` at :86, `port: 9000` at
+:140. X8 `public-web.ts` still 1029 lines. All three CLI verbs present. Services
+S2–S13 all present.
+
+**Net**: 49 rows total (9 tables, 17 services, 12 loader sites, 11 beyond the
+brief). One closed (S1), one added (L12), one new (X11) — **48 open**. The audit
+stands.
+
+---
+
 ## 1. Tables (`apps/celilo/src/db/schema.ts`)
 
 | # | Table | Recommendation | Reason |
@@ -57,7 +105,7 @@ Ground has not moved. The search below extends past the briefed list into
 
 | # | Service | Recommendation | Reason |
 |---|---|---|---|
-| S1 | `web-route-cleanup.ts` | **belongs to the provider** | Deletes routes on module removal, then SSHes the provider host and `rm -rf`s `/srv/www/<slug>`. Core knows caddy's on-disk layout. Replaced by #847's generic consumer-cleanup hook. |
+| S1 | ~~`web-route-cleanup.ts`~~ | **CLOSED 2026-08-18** | Was: deletes routes on removal, then SSHes the provider host and `rm -rf`s `/srv/www/<slug>` — core knowing caddy's on-disk layout. Deleted by celilo#847; `services/consumer-cleanup.ts` replaces it with no capability names in it. |
 | S2 | `public-web-republish.ts` | **belongs to the provider** | Encodes "a caddy redeploy destroys `/srv/www`, so re-run every static consumer's `on_install`". A real problem, but the knowledge is caddy's. Generalise to a provider-declared "after my deploy, my consumers must re-assert" signal — other providers have the same failure and get no help today. |
 | S3 | `dns-provider-backfill.ts` | **split** | Its own header states the correct division ("celilo owns host inventory, the module owns DNS") and then violates it with `isDnsInternalProvider`. The generic half — replay the events a late-deploying subscriber missed — is a real core primitive worth naming. The `dns_internal` gate is not. |
 | S4 | `dns-registrations.ts` | **legitimately celilo** | Writer + loader wrapper for T4. Follows T4. The loader-side wiring is L5. |
@@ -92,6 +140,7 @@ Ground has not moved. The search below extends past the briefed list into
 | L9 | `result.web_routes = routeView` when consumer is the provider (:569) | **belongs to the provider** | Core hands caddy a read-only view of caddy's own route table. Disappears with T1. |
 | L10 | `CAPABILITY_MODULE_MAP` (:73) | **belongs to the provider** | A hardcoded table of capability → script path → legacy factory name for eleven capabilities. A module already names its own scripts in its manifest; core should read that. Note there is already a recurrence gate for this one (`hooks/capability-map-coverage.test.ts`) — it enforces that the hand-maintained table stays complete rather than removing the need for it. |
 | L11 | `resolveFirewallNatIp` (:146), `resolveCaddyZoneIp`, `loadTrustedSubnets` | **belongs to the provider** | Exported helpers that reach into a named provider's config keys (`nat_ip`, `firewall_ip`) from core. Imported by S3, S8, and `templates/`. |
+| L12 | `capName === 'firewall' && consumingModuleId === capability.moduleId` → `firewall_registry` (:394) | **belongs to the provider** | **NEW — landed after the audit, in celilo#847's own commit `baf2c70d`.** The provider-view mirror of L9. Its existence is the argument for the gate: the pattern regrew inside the change that was removing an instance of it. |
 
 ---
 
@@ -111,6 +160,7 @@ These were found by extending the search into areas the brief marked unexplored.
 | X8 | `packages/capabilities/src/public-web.ts` (1072 lines) | **belongs to the provider** | `generateCaddyfile` renders caddy's complete configuration — site blocks, global options, SO_REUSEPORT admin-API notes — plus a 260-line `caddyfile.test.ts`. Shipped in the package every module bundles. This is caddy's product, versioned and released as framework. |
 | X9 | `packages/capabilities/src/interface-classification.ts` | **belongs to the provider** | Firewall interface classification, duplicated at S10. |
 | X10 | `packages/capabilities/src/*.ts` type/contract files (`dns-registrar`, `idp`, `notification`, `control-plane-vpn`, `dhcp-server`, `registry-publish`) | **legitimately celilo** | Interface declarations with zero implementation. A shared contract is what makes provider substitution possible; this is the package doing its job. Listed to draw the line: the problem is *implementation* in the shared package (X8, X9), not *contracts*. |
+| X11 | `apps/celilo/src/secrets/generators.ts` :101-175 | **belongs to the provider** | Found only by lifting the `wireguard-manager` exclusion. Core generates `wireguard-key` and `tsig-key` secret formats, and `deriveSecret` shells **`wg pubkey`** — then, on failure, tells the operator to `brew install wireguard-tools`. Same shape as S8's `iptables-save`: core executing one provider's CLI, on the operator's machine. `tsig-key` is knot/technitium's format. A secret generator is a legitimate core primitive; knowing WireGuard's key algebra is not. |
 
 ---
 
@@ -125,10 +175,34 @@ Proposed: `apps/celilo/src/policy/no-module-business-in-core.test.ts`
 
 Three scans, one baseline file, one sanity test.
 
-**Scan A — tables.** Parse `sqliteTable('<name>'` out of `db/schema.ts`, diff
-against a checked-in allow-list. A new table is a one-line addition to the
-allow-list, which is the point: it puts the question "whose domain is this?" in
-front of a reviewer at the moment it is cheapest to answer.
+**Scan A — tables must declare an owner.** This is the operator's
+`table_purpose.md` idea, moved into the schema so it cannot drift.
+
+The instinct is right and it is the strongest idea in this section: forcing an
+author to state a table's purpose moves the question to the moment of writing,
+which is the only moment it is cheap. But a *separate file* describing tables that
+live in `schema.ts` is a second hand-maintained copy — the exact defect this audit
+indicts twice already (S13's duplicate zone table, celilo#821's four hook lists).
+It would be stale within a quarter.
+
+Put it in the schema as a machine-checkable tag. Every table already carries good
+prose; none carries a declared owner:
+
+```ts
+/**
+ * @owner celilo               — cross-module bookkeeping
+ * @owner capability:firewall  — models one capability's domain
+ */
+```
+
+Scan A then asserts the tag is present and that no `@owner capability:*` table
+exists in core, instead of diffing a name allow-list. Two properties an allow-list
+does not have:
+
+- **A new table cannot be added without typing the word `capability:`** — which is
+  the violation announcing itself, in the author's own hand, before review.
+- **The 49 rulings become executable** rather than prose. This document stops
+  being the source of truth and the schema starts being it.
 
 **Scan B — capability names in core.** Take the names from
 `KNOWN_CAPABILITY_NAMES` in `packages/capabilities/src/capability-registry.ts`
@@ -152,17 +226,34 @@ before the migration lands, which is how this regrew the first time.
 **Two things it will not catch**, stated plainly rather than implied:
 
 - A capability-specific table with a *generic* name (`ingress_rules` rather than
-  `port_forwards`). Scan A catches the table, not the intent — that still needs a
-  reviewer.
+  `port_forwards`), tagged `@owner celilo` by a hurried author. Scan A forces the
+  claim; it cannot check that the claim is true. That residue belongs to review,
+  and it is smaller than it was — an asserted claim is reviewable, a silence is
+  not.
+
 - Provider knowledge expressed without naming the capability: `/srv/www`,
   `iptables-save`, port `9000`. Worth a small fourth scan of provider-specific
   literals, seeded from what this audit found. It will have false positives and
   should probably be a warning rather than a failure.
 
-The structural fix that would make the gate mostly unnecessary is X2 — while
-capability hooks must be enumerated in a `.strict()` core schema, every new
-capability *forces* a core change, and the gate can only document that rather
-than prevent it.
+**Where this sits, and what would beat it.** Controls come in strengths:
+(1) convention, (2) a scanner, (3) type-level impossibility, (4) dependency
+starvation, (5) a package boundary, (6) ergonomic inversion — the right path
+becomes the lazy one.
+
+As originally written this gate was rung 2. `@owner` lifts Scan A toward rung 6.
+celilo#847's D9 is a worked example of rung 3 and it holds.
+
+The barrier worth building next is rung 5, and celilo **already has it — pointing
+one way only.** A module physically cannot import core: `modules/*/scripts` is
+outside the workspace globs and depends solely on `@celilo/capabilities`. That
+rule is never violated, and no test enforces it. The reverse direction has a
+paragraph of prose and 48 open violations. Splitting `@celilo/capabilities` into a
+zero-runtime contract package plus separate core-only and module-only halves would
+give `generateCaddyfile` (X8) nowhere to live except caddy — by resolution
+failure, not policy. Two facts say that seam already exists unmarked: 11 of the
+package's files are pure type with no runtime, and `public-web.ts` is the only
+file in it importing a node builtin.
 
 ---
 
@@ -172,7 +263,11 @@ than prevent it.
 - `packages/mcp*`, `packages/registry-server`, `packages/visualizer`.
 - Drizzle migration files (they follow the schema; migrating T1/T2/T3/T6 will
   need its own plan).
-- `modules/wireguard-manager/` and `modules/caddy-internal/` — out of scope per
-  the brief.
-- The consumer-cleanup hook design (celilo#847) — a separate agent owns it. S1
-  and S2 are its two strongest motivating cases.
+
+Previously excluded, **now folded in** (the agents holding them have finished):
+
+- `modules/wireguard-manager/` and `modules/caddy-internal/` — swept. They hold no
+  core violations themselves, but sweeping them surfaced **X11** below, which the
+  original pass missed because the exclusion also hid core's references to them.
+- celilo#847's consumer-cleanup hook — shipped. S1 is closed by it; S2 still
+  stands.
