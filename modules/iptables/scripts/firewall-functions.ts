@@ -35,6 +35,7 @@ import {
   classifyInterfaces,
   execRunner,
   runAppCommand,
+  subnetContains,
 } from '@celilo/capabilities';
 import type { HookLogger, Runner } from '@celilo/capabilities';
 import {
@@ -223,22 +224,28 @@ function ensureIpAssigned(
   ip: string,
   label: string,
   log: (m: string) => void,
+  preferredIface?: string,
 ): void {
   if (!ip) return;
   const target = { ipv4_address: firewallIp };
-  // escape-hatch: interface-address management (`ip addr`) has no capability and
-  // isn't desired-state (a runtime address on the firewall's own NIC).
-  const ifaceResult = runAppCommand(target, `ip -o addr show to ${firewallIp}/32`, run, {
-    timeoutMs: FIREWALL_SSH_TIMEOUT_MS,
-  });
-  if (!ifaceResult.ok) {
-    log(`Warning: could not ensure ${label} ${ip}: ${ifaceResult.stderr || ifaceResult.stdout}`);
-    return;
-  }
-  const iface = parseInterfaceFromAddrShow(ifaceResult.stdout);
+  let iface = preferredIface;
   if (!iface) {
-    log(`Warning: could not find interface for ${firewallIp}`);
-    return;
+    // Backward-compatible fallback for configurations recorded before an
+    // interface-zone map existed: find the interface carrying firewallIp.
+    // escape-hatch: interface-address management (`ip addr`) has no capability
+    // and isn't desired-state (a runtime address on the firewall's own NIC).
+    const ifaceResult = runAppCommand(target, `ip -o addr show to ${firewallIp}/32`, run, {
+      timeoutMs: FIREWALL_SSH_TIMEOUT_MS,
+    });
+    if (!ifaceResult.ok) {
+      log(`Warning: could not ensure ${label} ${ip}: ${ifaceResult.stderr || ifaceResult.stdout}`);
+      return;
+    }
+    iface = parseInterfaceFromAddrShow(ifaceResult.stdout) ?? undefined;
+    if (!iface) {
+      log(`Warning: could not find interface for ${firewallIp}`);
+      return;
+    }
   }
   // escape-hatch: `ip addr add` — see above.
   const addResult = runAppCommand(target, `ip addr add ${ip}/32 dev ${iface}`, run, {
@@ -358,6 +365,19 @@ export function serializeInterfaceZoneMap(mapping: ReadonlyMap<string, string>):
     .join(',');
 }
 
+/** Resolve a Celilo-managed IP to the physical leg declared for its zone. */
+export function interfaceForManagedIp(
+  ip: string,
+  declaredZones: FirewallConfig['declaredZones'],
+  interfaceZoneMap: string | undefined,
+): string | undefined {
+  const zone = (declaredZones ?? []).find(({ subnet }) => subnetContains(subnet, ip))?.zone;
+  if (!zone) return undefined;
+  return [...parseInterfaceZoneMap(interfaceZoneMap)].find(
+    ([, mappedZone]) => mappedZone === zone,
+  )?.[0];
+}
+
 export function converge(
   run: Runner,
   config: FirewallConfig,
@@ -371,11 +391,25 @@ export function converge(
   // A dry run must remain read-only: adding an address can change routing and
   // service reachability even when the ruleset itself is never applied.
   if (!config.dryRun) {
-    ensureIpAssigned(run, config.firewallIp, config.natIp, 'NAT IP', log);
+    ensureIpAssigned(
+      run,
+      config.firewallIp,
+      config.natIp,
+      'NAT IP',
+      log,
+      interfaceForManagedIp(config.natIp, config.declaredZones, config.interfaceZoneMap),
+    );
     for (const ingressIp of new Set(
       forwards.map((f) => f.ingressIp).filter((ip): ip is string => !!ip),
     )) {
-      ensureIpAssigned(run, config.firewallIp, ingressIp, 'ingress IP', log);
+      ensureIpAssigned(
+        run,
+        config.firewallIp,
+        ingressIp,
+        'ingress IP',
+        log,
+        interfaceForManagedIp(ingressIp, config.declaredZones, config.interfaceZoneMap),
+      );
     }
   }
 

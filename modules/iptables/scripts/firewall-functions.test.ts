@@ -259,6 +259,40 @@ describe('firewall converge — host SSH management boundary', () => {
   });
 });
 
+describe('firewall converge — managed address placement', () => {
+  test('assigns the NAT IP to its declared zone interface, not the SSH interface', () => {
+    const interfaceTable = [
+      '1: lo    inet 127.0.0.1/8 scope global lo',
+      '2: eth0  inet 192.168.0.35/24 scope global eth0',
+      '3: eth2  inet 10.77.20.1/24 scope global eth2',
+    ].join('\n');
+    const { run, calls } = fwMock(interfaceTable);
+
+    converge(
+      run,
+      {
+        firewallIp: '192.168.0.35',
+        natIp: '10.77.20.253',
+        upstreamZone: 'upstream',
+        declaredZones: [
+          { zone: 'upstream', subnet: '192.168.0.0/24' },
+          { zone: 'internal', subnet: '10.77.20.0/24' },
+        ],
+        frontedSubnets: ['10.77.20.0/24'],
+        interfaceBaseline: ['eth0', 'eth2'],
+        interfaceZoneMap: 'eth0=upstream,eth2=internal',
+        controlPlaneSubnet: '10.77.20.0/24',
+        trustedSubnets: ['192.168.0.32/32'],
+      },
+      [],
+      () => {},
+    );
+
+    expect(calls.some((c) => c.cmd.includes('ip addr add 10.77.20.253/32 dev eth2'))).toBe(true);
+    expect(calls.some((c) => c.cmd.includes('ip addr add 10.77.20.253/32 dev eth0'))).toBe(false);
+  });
+});
+
 describe('firewall converge — exposeService (direct external)', () => {
   test('rejects when no external interface exists and no upstream is wired', async () => {
     const { run } = fwMock(ipAddrShowNoExternal);
