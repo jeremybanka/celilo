@@ -113,6 +113,14 @@ export interface FirewallConfig {
    */
   interfaceBaseline?: string[];
   /**
+   * Celilo-managed, last-known interface-to-zone assignments. Unlike the live
+   * address table, this survives a static interface losing carrier, so a
+   * security rule does not disappear merely because its cable is unplugged.
+   * Live classifications always replace stale entries for interfaces we can
+   * currently observe.
+   */
+  interfaceZoneMap?: string;
+  /**
    * The operator's designated external edge, from the firewall's existing
    * `zone.external.ip` config. Only consulted when the box holds MORE THAN ONE
    * publicly routable interface; with exactly one there is nothing to designate.
@@ -312,11 +320,39 @@ function diffAgainstBox(
 export interface ConvergeHooks {
   /** Persist the interface baseline into the firewall module's config (D12). */
   recordBaseline?: (interfaceNames: string[]) => void;
+  /** Persist the learned interface-to-zone map after a clean converge. */
+  recordInterfaceZoneMap?: (mapping: string) => void;
   /**
    * Announce that an interface was isolated. An unattended converge acting on
    * its own must be visible after the fact rather than discovered.
    */
   emitInterfaceDisabled?: (event: { firewallIp: string; iface: string; ip: string }) => void;
+}
+
+const SAFE_INTERFACE_NAME = /^[A-Za-z0-9_.:@-]+$/;
+const SAFE_ZONE_NAME = /^[a-z0-9-]+$/;
+
+/** Parse the Celilo-managed `interface=zone` map defensively; malformed entries are ignored. */
+export function parseInterfaceZoneMap(raw: string | undefined): Map<string, string> {
+  if (!raw) return new Map();
+  return new Map(
+    raw
+      .split(',')
+      .map((entry) => entry.trim().split('='))
+      .filter(
+        (entry): entry is [string, string] =>
+          entry.length === 2 && SAFE_INTERFACE_NAME.test(entry[0]) && SAFE_ZONE_NAME.test(entry[1]),
+      )
+      .sort(([a], [b]) => a.localeCompare(b)),
+  );
+}
+
+/** Stable serialization avoids spurious config writes and makes diffs legible. */
+export function serializeInterfaceZoneMap(mapping: ReadonlyMap<string, string>): string {
+  return [...mapping]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([iface, zone]) => `${iface}=${zone}`)
+    .join(',');
 }
 
 export function converge(
@@ -326,7 +362,7 @@ export function converge(
   log: (m: string) => void,
   hooks: ConvergeHooks = {},
 ): void {
-  const { recordBaseline, emitInterfaceDisabled } = hooks;
+  const { recordBaseline, recordInterfaceZoneMap, emitInterfaceDisabled } = hooks;
   // Assign the shared natIp + every dedicated ingress IP to the firewall's NIC so
   // the DNAT'd addresses are reachable (ISS-0098 / ISS-0156). Runtime, additive.
   ensureIpAssigned(run, config.firewallIp, config.natIp, 'NAT IP', log);
@@ -395,18 +431,22 @@ export function converge(
   // Restrict host SSH on those data-plane legs only, without pinning Linux
   // interface names or teaching this module a second zone taxonomy.
   const dataPlaneZones = new Set((config.zoneTiers ?? []).map((tier) => tier.name));
-  const sshRestrictedIfaces =
-    interfaceTable === null
-      ? []
-      : [
-          ...new Set(
-            classifyInterfaces(parseInterfaceTable(interfaceTable), config.declaredZones ?? [])
-              .filter(
-                (iface) => iface.role === 'zone' && !!iface.zone && dataPlaneZones.has(iface.zone),
-              )
-              .map((iface) => iface.name),
-          ),
-        ];
+  const learnedInterfaceZones = parseInterfaceZoneMap(config.interfaceZoneMap);
+  if (interfaceTable !== null) {
+    for (const iface of classifyInterfaces(
+      parseInterfaceTable(interfaceTable),
+      config.declaredZones ?? [],
+    )) {
+      // A live observation is authoritative. Delete first so a leg repurposed
+      // from dmz to secure-mgmt (or external) cannot inherit its old policy.
+      learnedInterfaceZones.delete(iface.name);
+      if (iface.role === 'zone' && iface.zone) learnedInterfaceZones.set(iface.name, iface.zone);
+    }
+  }
+  const sshRestrictedIfaces = [...learnedInterfaceZones]
+    .filter(([, zone]) => dataPlaneZones.has(zone))
+    .map(([iface]) => iface)
+    .sort();
   const state: FirewallRenderState = {
     natIp: config.natIp,
     externalIface,
@@ -520,6 +560,18 @@ export function converge(
     log(
       `Recorded the interface baseline for ${config.firewallIp}: ${assessment.interfaceNames.join(', ')}. A NEW interface that matches no declaration will be isolated from now on.`,
     );
+  }
+  // A static interface can vanish from `ip addr` when carrier drops. Preserve
+  // its last clean classification so subsequent converges keep its INPUT rules.
+  // Current observations above replace stale entries before this value is
+  // compared, so an intentional repurpose converges to the new zone.
+  const recordedInterfaceZoneMap = serializeInterfaceZoneMap(
+    parseInterfaceZoneMap(config.interfaceZoneMap),
+  );
+  const learnedInterfaceZoneMap = serializeInterfaceZoneMap(learnedInterfaceZones);
+  if (assessment?.clean === true && learnedInterfaceZoneMap !== recordedInterfaceZoneMap) {
+    recordInterfaceZoneMap?.(learnedInterfaceZoneMap);
+    log(`Recorded interface zone assignments: ${learnedInterfaceZoneMap || '(none)'}.`);
   }
   if (diff && diff.attributable.length > 0) {
     log(
@@ -635,6 +687,13 @@ export function realConvergeHooks(log: (m: string) => void): ConvergeHooks {
       execFileSync(
         'celilo',
         ['module', 'config', 'set', 'iptables', 'interface_baseline', interfaceNames.join(',')],
+        { stdio: 'pipe' },
+      );
+    },
+    recordInterfaceZoneMap(mapping) {
+      execFileSync(
+        'celilo',
+        ['module', 'config', 'set', 'iptables', 'interface_zone_map', mapping],
         { stdio: 'pipe' },
       );
     },

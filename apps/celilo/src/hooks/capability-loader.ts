@@ -659,6 +659,9 @@ function buildCapabilityInterface(
           trustedSubnets: zones?.trustedSubnets ?? [],
           controlPlaneSubnet: zones?.controlPlaneSubnet,
           frontedSubnets: zones?.frontedSubnets ?? [],
+          interfaceBaseline: parseInterfaceBaseline(config.interface_baseline),
+          interfaceZoneMap:
+            typeof config.interface_zone_map === 'string' ? config.interface_zone_map : undefined,
         },
         store,
         undefined, // no upstream — the chain path handles that
@@ -1176,6 +1179,10 @@ async function buildFirewallChain(
         // Absent means the box has never converged cleanly, so an interface
         // celilo cannot attribute refuses rather than being disabled.
         interfaceBaseline: parseInterfaceBaseline(provConfig.interface_baseline),
+        interfaceZoneMap:
+          typeof provConfig.interface_zone_map === 'string'
+            ? provConfig.interface_zone_map
+            : undefined,
       },
       store,
       currentUpstream,

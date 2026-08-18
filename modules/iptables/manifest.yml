@@ -56,6 +56,11 @@ variables:
       required: false
       description: "Interfaces celilo understood at the last clean converge (comma-separated). Written by celilo, not the operator."
       source: user
+    - name: interface_zone_map
+      type: string
+      required: false
+      description: "Last-known interface-to-zone assignments (comma-separated interface=zone pairs). Written by celilo so link-down interfaces retain their policy; not set by the operator."
+      source: user
     - name: zones
       type: array
       required: true

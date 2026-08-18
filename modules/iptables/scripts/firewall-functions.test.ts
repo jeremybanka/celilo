@@ -195,6 +195,67 @@ describe('firewall converge — host SSH management boundary', () => {
     expect(ruleset).not.toContain('-A INPUT -i eth1 -p tcp --dport 22 -j DROP');
     expect(ruleset).toContain(':INPUT ACCEPT [0:0]');
   });
+
+  test('retains a learned data-plane restriction while that interface has no carrier', () => {
+    const interfaceTable = [
+      '1: lo    inet 127.0.0.1/8 scope global lo',
+      '2: eth0  inet 192.168.0.254/24 scope global eth0',
+      '3: eth1  inet 10.0.120.1/24 scope global eth1',
+    ].join('\n');
+    const { run, calls } = fwMock(interfaceTable);
+
+    converge(
+      run,
+      {
+        firewallIp: '192.168.0.254',
+        natIp: '192.168.0.253',
+        declaredZones: [
+          { zone: 'internal', subnet: '192.168.0.0/24' },
+          { zone: 'secure-mgmt', subnet: '10.0.120.0/24' },
+          { zone: 'dmz', subnet: '10.0.10.0/24' },
+        ],
+        frontedSubnets: ['192.168.0.0/24', '10.0.120.0/24', '10.0.10.0/24'],
+        zoneTiers: [{ name: 'dmz', subnet: '10.0.10.0/24' }],
+        interfaceZoneMap: 'eth0=internal,eth1=secure-mgmt,eth4=dmz',
+      },
+      [],
+      () => {},
+    );
+
+    expect(convergedRuleset(calls)).toContain('-A INPUT -i eth4 -p tcp --dport 22 -j DROP');
+  });
+
+  test('a live reclassification replaces a stale learned data-plane restriction', () => {
+    const interfaceTable = [
+      '1: lo    inet 127.0.0.1/8 scope global lo',
+      '2: eth0  inet 192.168.0.254/24 scope global eth0',
+      '3: eth4  inet 10.0.120.1/24 scope global eth4',
+    ].join('\n');
+    const { run, calls } = fwMock(interfaceTable);
+    const recorded: string[] = [];
+
+    converge(
+      run,
+      {
+        firewallIp: '192.168.0.254',
+        natIp: '192.168.0.253',
+        declaredZones: [
+          { zone: 'internal', subnet: '192.168.0.0/24' },
+          { zone: 'secure-mgmt', subnet: '10.0.120.0/24' },
+          { zone: 'dmz', subnet: '10.0.10.0/24' },
+        ],
+        frontedSubnets: ['192.168.0.0/24', '10.0.120.0/24', '10.0.10.0/24'],
+        zoneTiers: [{ name: 'dmz', subnet: '10.0.10.0/24' }],
+        interfaceZoneMap: 'eth0=internal,eth4=dmz',
+      },
+      [],
+      () => {},
+      { recordInterfaceZoneMap: (mapping) => recorded.push(mapping) },
+    );
+
+    expect(convergedRuleset(calls)).not.toContain('-A INPUT -i eth4 -p tcp --dport 22 -j DROP');
+    expect(recorded).toEqual(['eth0=internal,eth4=secure-mgmt']);
+  });
 });
 
 describe('firewall converge — exposeService (direct external)', () => {

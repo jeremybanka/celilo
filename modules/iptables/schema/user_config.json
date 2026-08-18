@@ -39,6 +39,11 @@
       "type": "string",
       "title": "Interface baseline",
       "description": "Interface names celilo understood at the last clean converge, comma-separated. Written by celilo itself (D12), not set by hand: it records that an operator brought this firewall to a fully-understood state, which is what lets a NEW undeclared interface be isolated rather than merely refused."
+    },
+    "interface_zone_map": {
+      "type": "string",
+      "title": "Interface zone map",
+      "description": "Last-known interface-to-zone assignments, as comma-separated interface=zone pairs. Written by celilo itself, not set by hand: it preserves interface-scoped policy while a static interface has no carrier and is absent from the live address table."
     }
   }
 }

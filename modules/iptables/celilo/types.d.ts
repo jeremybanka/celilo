@@ -24,6 +24,8 @@ export type IptablesConfig = {
   nat_ip: string;
   /** Interfaces celilo understood at the last clean converge (comma-separated). Written by celilo, not the operator. */
   interface_baseline?: string;
+  /** Last-known interface-to-zone assignments (comma-separated interface=zone pairs). Written by celilo so link-down interfaces retain their policy; not set by the operator. */
+  interface_zone_map?: string;
   /** Zones this firewall has interfaces on */
   zones: unknown[];
   /** Current NAT port mappings (managed by capability functions) */
