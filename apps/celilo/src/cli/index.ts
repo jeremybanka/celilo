@@ -109,6 +109,7 @@ import { handleServiceConfigSet } from './commands/service-config-set';
 import { handleServiceList } from './commands/service-list';
 import { handleServiceReconfigure } from './commands/service-reconfigure';
 import { handleServiceRemove } from './commands/service-remove';
+import { handleServiceSetCredentials } from './commands/service-set-credentials';
 import { handleServiceVerify } from './commands/service-verify';
 import { handleStatus } from './commands/status';
 import { handleSubscribersAdd } from './commands/subscribers-add';
@@ -721,6 +722,7 @@ Subcommands:
     Options:
       --zone <zone>     Filter by network zone
   verify <service-id>   Re-verify a container service connection
+  set-credentials <service-id>  Update a provider endpoint or API credential
   reconfigure <service-id>  Re-run configuration interview (change template, storage, etc.)
   remove <id>           Remove a container service
     Options:
@@ -750,6 +752,9 @@ Examples:
 
   # Verify a service connection
   celilo service verify proxmox-home-lab
+
+  # Move a Proxmox endpoint while retaining its existing token
+  celilo service set-credentials proxmox-home-lab --api-url https://10.77.20.50:8006
 
   # Get service configuration
   celilo service config get proxmox-home-lab
@@ -1748,6 +1753,10 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
 
     if (parsed.subcommand === 'verify') {
       return handleServiceVerify(parsed.args, parsed.flags);
+    }
+
+    if (parsed.subcommand === 'set-credentials') {
+      return handleServiceSetCredentials(parsed.args, parsed.flags);
     }
 
     if (parsed.subcommand === 'reconfigure') {

@@ -252,6 +252,50 @@ export async function getServiceCredentials(serviceId: string): Promise<ServiceC
 }
 
 /**
+ * Replace a container service's encrypted API credentials.
+ *
+ * Credentials identify the remote provider endpoint as well as the principal
+ * used there, so changing either invalidates the previous verification result.
+ * Callers should explicitly re-run service verification after this update.
+ */
+export async function updateServiceCredentials(
+  id: string,
+  credentials: ServiceCredentials,
+): Promise<void> {
+  const service = await getContainerService(id);
+  if (!service) {
+    throw new Error(`Container service not found: ${id}`);
+  }
+
+  const validated =
+    service.providerName === 'proxmox'
+      ? ProxmoxCredentialsSchema.parse(credentials)
+      : service.providerName === 'digitalocean'
+        ? DigitalOceanCredentialsSchema.parse(credentials)
+        : null;
+
+  if (!validated) {
+    throw new Error(
+      `Unsupported provider for credential validation: ${service.providerName}. Supported providers: proxmox, digitalocean`,
+    );
+  }
+
+  const masterKey = await getOrCreateMasterKey();
+  const encrypted = encryptSecret(JSON.stringify(validated), masterKey);
+
+  await getDb()
+    .update(containerServices)
+    .set({
+      apiCredentialsEncrypted: JSON.stringify(encrypted),
+      verified: false,
+      verifiedAt: null,
+      verificationError: null,
+      updatedAt: new Date(),
+    })
+    .where(eq(containerServices.id, id));
+}
+
+/**
  * List container services with optional filters
  */
 export async function listContainerServices(

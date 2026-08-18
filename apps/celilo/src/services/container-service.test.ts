@@ -17,6 +17,8 @@ import {
   getServiceCredentials,
   listContainerServices,
   removeContainerService,
+  updateServiceCredentials,
+  updateVerificationStatus,
 } from './container-service';
 
 describe('container-service', () => {
@@ -269,6 +271,38 @@ describe('container-service', () => {
       await expect(getServiceCredentials('non-existent-id')).rejects.toThrow(
         /Container service not found/,
       );
+    });
+
+    it('re-encrypts replacements and clears stale verification state', async () => {
+      const service = await addContainerService({
+        name: 'Moving Proxmox',
+        providerName: 'proxmox',
+        zones: ['internal'],
+        providerConfig: {},
+        apiCredentials: {
+          api_url: 'https://192.168.0.50:8006',
+          api_token_id: 'root@pam!celilo',
+          api_token_secret: 'existing-secret',
+        },
+      });
+      await updateVerificationStatus(service.id, { success: true, message: 'Connected' });
+
+      await updateServiceCredentials(service.id, {
+        api_url: 'https://10.77.20.50:8006',
+        api_token_id: 'root@pam!celilo',
+        api_token_secret: 'existing-secret',
+      });
+
+      const credentials = await getServiceCredentials(service.id);
+      const updated = await getContainerService(service.id);
+      expect(credentials).toEqual({
+        api_url: 'https://10.77.20.50:8006',
+        api_token_id: 'root@pam!celilo',
+        api_token_secret: 'existing-secret',
+      });
+      expect(updated?.verified).toBe(false);
+      expect(updated?.verifiedAt).toBeNull();
+      expect(updated?.verificationError).toBeNull();
     });
   });
 

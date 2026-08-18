@@ -1059,6 +1059,33 @@ export const COMMANDS: CommandDef[] = [
         args: [{ name: 'service-id', description: 'Service ID', completion: 'service_ids' }],
       },
       {
+        name: 'set-credentials',
+        description: 'Update a provider endpoint or API credential',
+        args: [{ name: 'service-id', description: 'Service ID', completion: 'service_ids' }],
+        flags: [
+          {
+            name: 'api-url',
+            description: 'Proxmox API URL (or $PROXMOX_API_URL)',
+            takesValue: true,
+          },
+          {
+            name: 'api-token-id',
+            description: 'Proxmox API token ID (or $PROXMOX_API_TOKEN_ID)',
+            takesValue: true,
+          },
+          {
+            name: 'api-token-secret',
+            description: 'Proxmox API token secret (or $PROXMOX_API_TOKEN_SECRET)',
+            takesValue: true,
+          },
+          {
+            name: 'api-token',
+            description: 'DigitalOcean API token (or $DIGITALOCEAN_API_TOKEN)',
+            takesValue: true,
+          },
+        ],
+      },
+      {
         name: 'remove',
         description: 'Remove a container service',
         args: [{ name: 'service-id', description: 'Service ID', completion: 'service_ids' }],
