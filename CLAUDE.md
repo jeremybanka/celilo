@@ -444,6 +444,39 @@ gates" above)
        hypothesis; the moment you have it, re-run clean. Do not report findings
        from a stack you have hand-mutated.
 
+  - **⚠️ ALL NEW TESTS ARE WRITTEN AGAINST THE PROXMOX SIMULATOR.** A new suite
+    provisions its systems through a **container_service** (`packages/e2e/simulators/proxmox`),
+    NOT `machine add`. Model it on `e2e/tests/container-service-deploy.test.ts`.
+
+    The machine pool and a container_service are **different deployment modes,
+    and only one of them is what production runs.** A machine is
+    pre-provisioned, so celilo reports `Infrastructure selected: machine` and
+    then `Terraform skipped (using existing machine)` — the module's
+    `terraform/main.tf.tpl` is never rendered and never applied. A suite built
+    that way cannot fail on a Terraform template defect no matter how thorough
+    its assertions are. Production selects `container_service` and runs the
+    template for real.
+
+    Not hypothetical, and the reason this rule exists (celilo#879): moving
+    `caddy-internal` from `internal` to `dmz` left its template pinned to
+    `$system:network.internal.vlan` / `.gateway`. The container came up in dmz
+    at `10.0.10.14/24` carrying the internal VLAN tag and a gateway in another
+    subnet, so SSH never answered and the deploy died after 180s. Its e2e suite
+    passed 9/9 — including a stage written specifically to check the firewall
+    wiring — because every stage ran on a machine. `wireguard-manager` carried
+    the identical defect, undetected, for the same reason. The bug reached prod
+    through a fully green gate.
+
+    At the time this was written **35** suites used `machine add` and **3**
+    exercised a container_service, so this is the common shape and the majority
+    of module templates have never been executed by any gate. Converting the
+    existing 35 is tracked separately; what is NOT negotiable is that new work
+    stops adding to the pile.
+
+    Use `machine add` only for what it actually models — an
+    operator-pre-provisioned VPS/Pi/bare-metal box — and say in the test why.
+    A module celilo provisions itself is tested through the simulator.
+
   - **⚠️ Writing a new e2e fixture — get the setup right in ONE run, not six.**
     Deploy prerequisites fail **one field per run**, ~90s each, and each error
     names only the field it stopped on. Before the first run:
