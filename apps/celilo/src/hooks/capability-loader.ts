@@ -27,6 +27,8 @@ import type {
   TrustedSourceStore,
 } from '@celilo/capabilities';
 import { and, eq } from 'drizzle-orm';
+import { selectCapabilityProvider } from '../capabilities/lookup';
+import { WELL_KNOWN_CAPABILITIES } from '../capabilities/well-known';
 import type { DbClient } from '../db/client';
 import {
   NETWORK_ZONES,
@@ -279,7 +281,20 @@ export async function loadCapabilityFunctions(
       continue;
     }
 
-    const capability = allProviders[0];
+    // A well-known capability's required zone is also its runtime selection
+    // context. Prefer a provider that explicitly serves that zone, then fall
+    // back to a zone-agnostic provider. Without this, multiple DHCP providers
+    // (for example an upstream router plus an internal LAN server) are selected
+    // by database insertion order and a consumer can reconfigure the wrong
+    // network boundary.
+    const selectionZone = WELL_KNOWN_CAPABILITIES[capName]?.required_zone;
+    const capability = selectCapabilityProvider(allProviders, selectionZone);
+    if (!capability) {
+      debugLog(
+        `${capName}: no provider serves required zone ${selectionZone ?? '(unspecified)'}, skipping`,
+      );
+      continue;
+    }
     debugLog(`${capName}: found provider module ${capability.moduleId}`);
 
     const providerModule = db

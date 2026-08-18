@@ -29,6 +29,17 @@ export default function registerHost(context) {
 }
 `;
 
+const TEST_DHCP_SERVER_MODULE = `
+export default function createDhcpServer(context) {
+  return {
+    async setDnsServers() {},
+    async getDnsServers() { return [context.config.marker]; },
+    async setDomainName() {},
+    async getDomainName() { return context.config.marker; },
+  };
+}
+`;
+
 describe('Capability Loader', () => {
   let db: DbClient;
   let tempDir: string;
@@ -95,6 +106,50 @@ describe('Capability Loader', () => {
 
     expect(result).toHaveProperty('dns_registrar');
     expect(result.dns_registrar).toBeTruthy();
+  });
+
+  test('prefers a provider explicitly scoped to the well-known capability zone', async () => {
+    for (const moduleId of ['upstream-dhcp', 'internal-dhcp']) {
+      const modulePath = join(tempDir, moduleId);
+      const scriptsDir = join(modulePath, 'scripts');
+      mkdirSync(scriptsDir, { recursive: true });
+      writeFileSync(join(scriptsDir, 'dhcp-server-functions.ts'), TEST_DHCP_SERVER_MODULE);
+      db.$client.run(
+        `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('${moduleId}', '${moduleId}', '1.0.0', '${modulePath}', '{}')`,
+      );
+      upsertModuleConfig(db, moduleId, 'marker', moduleId);
+    }
+
+    // Insert the zone-agnostic upstream provider first to prove selection is
+    // policy-driven rather than database-order-driven.
+    db.$client.run(
+      `INSERT INTO capabilities (module_id, capability_name, version, data, zones, registered_at) VALUES ('upstream-dhcp', 'dhcp_server', '1.0.0', '{}', NULL, unixepoch())`,
+    );
+    db.$client.run(
+      `INSERT INTO capabilities (module_id, capability_name, version, data, zones, registered_at) VALUES ('internal-dhcp', 'dhcp_server', '1.0.0', '{}', '["internal"]', unixepoch())`,
+    );
+
+    const result = await loadCapabilityFunctions('dns-consumer', db, noopLogger);
+    const dhcp = result.dhcp_server as { getDomainName(): Promise<string> };
+    expect(await dhcp.getDomainName()).toBe('internal-dhcp');
+  });
+
+  test('falls back to a zone-agnostic provider when no explicit zone provider exists', async () => {
+    const modulePath = join(tempDir, 'upstream-dhcp');
+    const scriptsDir = join(modulePath, 'scripts');
+    mkdirSync(scriptsDir, { recursive: true });
+    writeFileSync(join(scriptsDir, 'dhcp-server-functions.ts'), TEST_DHCP_SERVER_MODULE);
+    db.$client.run(
+      `INSERT INTO modules (id, name, version, source_path, manifest_data) VALUES ('upstream-dhcp', 'upstream-dhcp', '1.0.0', '${modulePath}', '{}')`,
+    );
+    db.$client.run(
+      `INSERT INTO capabilities (module_id, capability_name, version, data, zones, registered_at) VALUES ('upstream-dhcp', 'dhcp_server', '1.0.0', '{}', NULL, unixepoch())`,
+    );
+    upsertModuleConfig(db, 'upstream-dhcp', 'marker', 'upstream-dhcp');
+
+    const result = await loadCapabilityFunctions('dns-consumer', db, noopLogger);
+    const dhcp = result.dhcp_server as { getDomainName(): Promise<string> };
+    expect(await dhcp.getDomainName()).toBe('upstream-dhcp');
   });
 
   test('injects a read-only web_routes view into the public_web provider own hooks (ISS-0035)', async () => {

@@ -18,6 +18,43 @@ export interface CapabilityProviderInfo {
   zones: string[] | null;
 }
 
+type CapabilityProviderRow = {
+  id: number;
+  moduleId: string;
+  capabilityName: string;
+  version: string;
+  data: Record<string, unknown>;
+  zones: string[] | null;
+};
+
+/**
+ * Select a provider from an already-loaded candidate set.
+ *
+ * Keeping this policy separate from the database query lets runtime consumers
+ * that already loaded every provider (notably the hook capability loader) use
+ * exactly the same explicit-zone-first semantics as direct lookups.
+ */
+export function selectCapabilityProvider(
+  all: CapabilityProviderRow[],
+  zone?: string,
+): CapabilityProviderInfo | null {
+  if (all.length === 0) return null;
+
+  if (zone) {
+    const zoneMatch = all.find((candidate) => candidate.zones?.includes(zone));
+    if (zoneMatch) return toInfo(zoneMatch);
+
+    const agnostic = all.find(
+      (candidate) => candidate.zones === null || candidate.zones === undefined,
+    );
+    if (agnostic) return toInfo(agnostic);
+
+    return null;
+  }
+
+  return toInfo(all[0]);
+}
+
 /**
  * Find a capability provider, optionally filtered by zone.
  *
@@ -35,27 +72,7 @@ export function findCapabilityProvider(
   zone?: string,
 ): CapabilityProviderInfo | null {
   const all = db.select().from(capabilities).where(eq(capabilities.capabilityName, name)).all();
-
-  if (all.length === 0) return null;
-
-  if (zone) {
-    // First: try to find a provider that explicitly covers this zone
-    const zoneMatch = all.find((c) => {
-      const zones = c.zones as string[] | null;
-      return zones?.includes(zone);
-    });
-    if (zoneMatch) return toInfo(zoneMatch);
-
-    // Second: fall back to zone-agnostic provider (zones is null)
-    const agnostic = all.find((c) => c.zones === null || c.zones === undefined);
-    if (agnostic) return toInfo(agnostic);
-
-    // No match for this zone
-    return null;
-  }
-
-  // No zone specified: return first provider
-  return toInfo(all[0]);
+  return selectCapabilityProvider(all, zone);
 }
 
 /**
@@ -70,14 +87,7 @@ export function findAllCapabilityProviders(name: string, db: DbClient): Capabili
     .map(toInfo);
 }
 
-function toInfo(row: {
-  id: number;
-  moduleId: string;
-  capabilityName: string;
-  version: string;
-  data: Record<string, unknown>;
-  zones: string[] | null;
-}): CapabilityProviderInfo {
+function toInfo(row: CapabilityProviderRow): CapabilityProviderInfo {
   return {
     id: row.id,
     moduleId: row.moduleId,
