@@ -314,7 +314,8 @@ export function moduleExists(moduleId: string, db = getDb()): boolean {
  * Validate well-known capabilities
  *
  * Policy function - checks if module's well-known capabilities are valid:
- * 1. No other module provides the same well-known capability (uniqueness)
+ * 1. No other module provides the same well-known capability in an
+ *    overlapping scope (zone-aware uniqueness)
  * 2. Module's zone matches capability's required zone (zone enforcement)
  *
  * @param manifest - Module manifest
@@ -335,16 +336,30 @@ export async function validateWellKnownCapabilities(
 
     const wellKnown = getWellKnownCapability(capability.name);
 
-    // Check 1: Capability uniqueness - only one module can provide this capability
+    // Check 1: Capability uniqueness within an overlapping scope. An explicit
+    // zone-scoped provider may coexist with a zone-agnostic fallback because
+    // lookup deterministically prefers the explicit match. Two agnostic
+    // providers, or two explicit providers sharing a zone, remain ambiguous.
     const existingCapability = await db
       .select()
       .from(capabilities)
       .where(eq(capabilities.capabilityName, capability.name))
       .all();
 
-    if (existingCapability.length > 0) {
-      const conflictingModule = existingCapability[0];
-      return `Well-known capability '${capability.name}' is already provided by module '${conflictingModule.moduleId}'. A home lab can only have one module providing this capability. Remove '${conflictingModule.moduleId}' before importing this module.`;
+    const newZones = capability.zones ?? null;
+    const conflictingModule = existingCapability.find((candidate) => {
+      const existingZones = candidate.zones ?? null;
+
+      if (newZones === null || existingZones === null) {
+        return newZones === null && existingZones === null;
+      }
+
+      return newZones.some((zone) => existingZones.includes(zone));
+    });
+
+    if (conflictingModule) {
+      const scope = newZones ? ` zone(s) ${newZones.join(', ')}` : ' the zone-agnostic scope';
+      return `Well-known capability '${capability.name}' is already provided in${scope} by module '${conflictingModule.moduleId}'. Remove '${conflictingModule.moduleId}' or use a non-overlapping explicit zone scope before importing this module.`;
     }
 
     // Check 2: Zone enforcement - module must be in the correct zone

@@ -324,8 +324,111 @@ describe('Zero-Configuration Modules', () => {
       const error = await validateWellKnownCapabilities(manifest, db);
       expect(error).toBeTruthy();
       expect(error).toMatch(
-        /well-known capability 'public_web' is already provided by module 'test-caddy'/i,
+        /well-known capability 'public_web' is already provided in the zone-agnostic scope by module 'test-caddy'/i,
       );
+    });
+
+    test('allows a zone-scoped provider alongside a zone-agnostic fallback', async () => {
+      db.insert(capabilities)
+        .values({
+          moduleId: 'axon',
+          capabilityName: 'dhcp_server',
+          version: '1.0.0',
+          data: {},
+          zones: null,
+        })
+        .run();
+
+      const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
+        id: 'dnsmasq-dhcp',
+        name: 'dnsmasq DHCP',
+        version: '1.0.0',
+        description: 'Internal DHCP provider',
+        provides: {
+          capabilities: [
+            {
+              name: 'dhcp_server',
+              version: '1.0.0',
+              zones: ['internal'],
+              data: {},
+            },
+          ],
+        },
+        variables: { imports: [], owns: [] },
+        requires: { capabilities: [] },
+      };
+
+      expect(await validateWellKnownCapabilities(manifest, db)).toBeNull();
+    });
+
+    test('allows well-known providers with disjoint explicit zone scopes', async () => {
+      db.insert(capabilities)
+        .values({
+          moduleId: 'internal-dhcp',
+          capabilityName: 'dhcp_server',
+          version: '1.0.0',
+          data: {},
+          zones: ['internal'],
+        })
+        .run();
+
+      const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
+        id: 'dmz-dhcp',
+        name: 'DMZ DHCP',
+        version: '1.0.0',
+        description: 'DMZ DHCP provider',
+        provides: {
+          capabilities: [
+            {
+              name: 'dhcp_server',
+              version: '1.0.0',
+              zones: ['dmz'],
+              data: {},
+            },
+          ],
+        },
+        variables: { imports: [], owns: [] },
+        requires: { capabilities: [] },
+      };
+
+      expect(await validateWellKnownCapabilities(manifest, db)).toBeNull();
+    });
+
+    test('rejects well-known providers with overlapping explicit zone scopes', async () => {
+      db.insert(capabilities)
+        .values({
+          moduleId: 'first-internal-dhcp',
+          capabilityName: 'dhcp_server',
+          version: '1.0.0',
+          data: {},
+          zones: ['internal'],
+        })
+        .run();
+
+      const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
+        id: 'second-internal-dhcp',
+        name: 'Second internal DHCP',
+        version: '1.0.0',
+        description: 'Conflicting internal DHCP provider',
+        provides: {
+          capabilities: [
+            {
+              name: 'dhcp_server',
+              version: '1.0.0',
+              zones: ['internal'],
+              data: {},
+            },
+          ],
+        },
+        variables: { imports: [], owns: [] },
+        requires: { capabilities: [] },
+      };
+
+      const error = await validateWellKnownCapabilities(manifest, db);
+      expect(error).toMatch(/zone\(s\) internal.*first-internal-dhcp/i);
     });
 
     test('should fail when module zone conflicts with capability requirement', async () => {
