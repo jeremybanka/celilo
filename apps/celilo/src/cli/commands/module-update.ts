@@ -9,7 +9,16 @@
  * The module ID is read from the manifest at the given path.
  */
 
-import { cpSync, existsSync, readFileSync, readdirSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -17,7 +26,7 @@ import { eq } from 'drizzle-orm';
 import { parse as parseYaml } from 'yaml';
 import { registerModuleCapabilities } from '../../capabilities/registration';
 import { getDb } from '../../db/client';
-import { capabilities, modules } from '../../db/schema';
+import { capabilities, moduleIntegrity, modules } from '../../db/schema';
 import { ModuleManifestSchema } from '../../manifest/schema';
 import type { ModuleManifest } from '../../manifest/schema';
 import { cleanupTempDir, extractPackage } from '../../module/packaging/extract';
@@ -57,6 +66,87 @@ type UpdateOutcome =
 interface UpdateOpts {
   quiet?: boolean;
   displayVersion?: string;
+}
+
+interface PackageIntegrityData {
+  checksums: Record<string, string>;
+  signature: string;
+}
+
+const PACKAGE_METADATA_FILES = new Set(['checksums.json', 'signature.sig']);
+const PRESERVED_ENTRIES = new Set(['generated', 'screenshots', 'cookies.json', 'node_modules']);
+const SKIPPED_SOURCE_ENTRIES = new Set(['.git', 'node_modules', '.next', '.cache']);
+
+/**
+ * Read the signed integrity metadata carried by a packaged update.
+ * Directory-based development updates do not necessarily have this metadata,
+ * so callers retain the previous integrity row in that case.
+ */
+function readPackageIntegrity(actualPath: string): PackageIntegrityData | null {
+  const checksumsPath = join(actualPath, 'checksums.json');
+  const signaturePath = join(actualPath, 'signature.sig');
+  if (!existsSync(checksumsPath) || !existsSync(signaturePath)) return null;
+
+  const parsed = JSON.parse(readFileSync(checksumsPath, 'utf-8')) as {
+    files?: Record<string, string>;
+  };
+  if (!parsed.files || typeof parsed.files !== 'object') {
+    throw new Error('Invalid package checksums.json: missing files map');
+  }
+  return {
+    checksums: parsed.files,
+    signature: readFileSync(signaturePath, 'utf-8').trim(),
+  };
+}
+
+/**
+ * Replace package-owned module files without carrying stale files forward.
+ * Runtime/framework state is copied into a sibling staging directory, then a
+ * same-filesystem rename swaps the staged tree into place.
+ */
+function replaceInstalledModule(actualPath: string, installedPath: string): void {
+  const suffix = `${process.pid}-${Date.now()}`;
+  const stagedPath = `${installedPath}.update-${suffix}`;
+  const previousPath = `${installedPath}.previous-${suffix}`;
+
+  rmSync(stagedPath, { recursive: true, force: true });
+  mkdirSync(stagedPath, { recursive: true });
+
+  try {
+    for (const entry of readdirSync(actualPath)) {
+      if (PACKAGE_METADATA_FILES.has(entry) || SKIPPED_SOURCE_ENTRIES.has(entry)) continue;
+      cpSync(join(actualPath, entry), join(stagedPath, entry), { recursive: true, force: true });
+    }
+
+    // Preserve mutable runtime state and framework-installed dependencies.
+    for (const entry of PRESERVED_ENTRIES) {
+      const current = join(installedPath, entry);
+      if (!existsSync(current)) continue;
+      cpSync(current, join(stagedPath, entry), { recursive: true, force: true });
+    }
+
+    // This generated declaration is framework-owned but lives below a
+    // package-owned directory, so preserve it explicitly across the swap.
+    const frameworkTypes = join(installedPath, 'celilo', 'types.d.ts');
+    const frameworkTypesContent = existsSync(frameworkTypes) ? readFileSync(frameworkTypes) : null;
+    if (frameworkTypesContent) {
+      const stagedTypes = join(stagedPath, 'celilo', 'types.d.ts');
+      mkdirSync(join(stagedPath, 'celilo'), { recursive: true });
+      writeFileSync(stagedTypes, frameworkTypesContent);
+    }
+
+    renameSync(installedPath, previousPath);
+    try {
+      renameSync(stagedPath, installedPath);
+    } catch (error) {
+      renameSync(previousPath, installedPath);
+      throw error;
+    }
+    rmSync(previousPath, { recursive: true, force: true });
+  } catch (error) {
+    rmSync(stagedPath, { recursive: true, force: true });
+    throw error;
+  }
 }
 
 /**
@@ -253,18 +343,13 @@ export async function updateOne(
     log.info(`Upgrading ${moduleId}: ${previousVersion} → ${newVersion}`);
   }
 
-  // Copy new module files, preserving generated output and state
-  const installedPath = module.sourcePath;
-  const preserveDirs = new Set(['generated', 'screenshots', 'cookies.json']);
+  // Read the verified package metadata before its extraction directory is
+  // cleaned up. It becomes the new runtime audit baseline after the swap.
+  const packageIntegrity = readPackageIntegrity(actualPath);
 
-  const skipDirs = new Set(['.git', 'node_modules', '.next', '.cache']);
-  const entries = readdirSync(actualPath);
-  for (const entry of entries) {
-    if (preserveDirs.has(entry) || skipDirs.has(entry)) continue;
-    const src = join(actualPath, entry);
-    const dest = join(installedPath, entry);
-    cpSync(src, dest, { recursive: true, force: true });
-  }
+  // Replace package-owned files while preserving generated/runtime state.
+  const installedPath = module.sourcePath;
+  replaceInstalledModule(actualPath, installedPath);
 
   // Clean up temp dir if we extracted a .netapp
   if (tempDir) await cleanupTempDir(tempDir);
@@ -280,6 +365,24 @@ export async function updateOne(
     })
     .where(eq(modules.id, moduleId))
     .run();
+
+  if (packageIntegrity) {
+    db.insert(moduleIntegrity)
+      .values({
+        moduleId,
+        checksums: packageIntegrity.checksums,
+        signature: packageIntegrity.signature,
+      })
+      .onConflictDoUpdate({
+        target: moduleIntegrity.moduleId,
+        set: {
+          checksums: packageIntegrity.checksums,
+          signature: packageIntegrity.signature,
+          updatedAt: new Date(),
+        },
+      })
+      .run();
+  }
 
   // Re-register capabilities
   db.delete(capabilities).where(eq(capabilities.moduleId, moduleId)).run();

@@ -5,12 +5,13 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { type DbClient, getDb } from '../../db/client';
-import { modules } from '../../db/schema';
+import { moduleIntegrity, modules } from '../../db/schema';
+import { computeFileChecksum } from '../../module/packaging/checksum';
 import { classifyVersionChange, handleModuleUpdate, updateOne } from './module-update';
 
 describe('classifyVersionChange', () => {
@@ -153,6 +154,47 @@ description: fixture
     expect(quietResult.status).toBe('success');
     if (quietResult.status !== 'success') return;
     expect(quietResult.newVersion).toBe('1.0.0');
+  });
+
+  test('replaces package-owned files, preserves runtime state, and refreshes integrity', async () => {
+    writeFileSync(join(installedDir, 'stale.txt'), 'remove me');
+    mkdirSync(join(installedDir, 'generated'), { recursive: true });
+    writeFileSync(join(installedDir, 'generated', 'state.json'), '{"keep":true}');
+    mkdirSync(join(installedDir, 'celilo'), { recursive: true });
+    writeFileSync(join(installedDir, 'celilo', 'types.d.ts'), '// framework generated');
+
+    writeFileSync(join(srcDir, 'fresh.txt'), 'new package');
+    const checksums = {
+      'manifest.yml': await computeFileChecksum(join(srcDir, 'manifest.yml')),
+      'fresh.txt': await computeFileChecksum(join(srcDir, 'fresh.txt')),
+    };
+    writeFileSync(join(srcDir, 'checksums.json'), JSON.stringify({ files: checksums }));
+    writeFileSync(join(srcDir, 'signature.sig'), 'new-signature\n');
+
+    db.insert(moduleIntegrity)
+      .values({ moduleId: 'testmod', checksums: { 'stale.txt': 'old' }, signature: 'old' })
+      .run();
+
+    const result = await updateOne(srcDir, db, {}, { quiet: true });
+    expect(result.status).toBe('success');
+    expect(existsSync(join(installedDir, 'stale.txt'))).toBe(false);
+    expect(readFileSync(join(installedDir, 'fresh.txt'), 'utf-8')).toBe('new package');
+    expect(readFileSync(join(installedDir, 'generated', 'state.json'), 'utf-8')).toBe(
+      '{"keep":true}',
+    );
+    expect(readFileSync(join(installedDir, 'celilo', 'types.d.ts'), 'utf-8')).toBe(
+      '// framework generated',
+    );
+    expect(existsSync(join(installedDir, 'checksums.json'))).toBe(false);
+    expect(existsSync(join(installedDir, 'signature.sig'))).toBe(false);
+
+    const integrity = db
+      .select()
+      .from(moduleIntegrity)
+      .where(eq(moduleIntegrity.moduleId, 'testmod'))
+      .get();
+    expect(integrity?.checksums).toEqual(checksums);
+    expect(integrity?.signature).toBe('new-signature');
   });
 
   // Regression for the namecheap stale-findings problem: the upgrade
