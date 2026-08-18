@@ -25,6 +25,7 @@ import {
   reserveVMID,
   unreserveIP,
   unreserveVMID,
+  updateReservationReason,
 } from './allocator';
 
 describe('IPAM Allocator', () => {
@@ -294,6 +295,43 @@ describe('IPAM Allocator', () => {
 
       const reservations = await listReservations(db);
       expect(reservations).toHaveLength(2);
+    });
+
+    // Editing in place, rather than include-then-exclude: that dance drops the
+    // row for a moment and can race an allocation into the held address.
+    test('should edit a reservation reason in place', async () => {
+      await reserveIP('10.0.10.50', 'dmz', 'LB', null, db);
+
+      const updated = await updateReservationReason('10.0.10.50', 'dmz', 'Retired LB', db);
+
+      expect(updated).toBe(true);
+      const reservations = await db.select().from(ipReservations).all();
+      expect(reservations).toHaveLength(1);
+      expect(reservations[0].reason).toBe('Retired LB');
+    });
+
+    test('should leave the address held while editing', async () => {
+      await reserveIP('10.0.10.50', 'dmz', 'LB', null, db);
+
+      await updateReservationReason('10.0.10.50', 'dmz', 'Retired LB', db);
+
+      expect(await isIPAvailable('10.0.10.50', 'dmz', db)).toBe(false);
+    });
+
+    test('should edit only the addressed row', async () => {
+      await reserveIP('10.0.10.50', 'dmz', 'LB', null, db);
+      await reserveIP('10.0.10.51', 'dmz', 'LB', null, db);
+
+      await updateReservationReason('10.0.10.50', 'dmz', 'Retired LB', db);
+
+      const reasons = (await listReservations(db)).map((r) => r.reason);
+      expect(reasons.sort()).toEqual(['LB', 'Retired LB']);
+    });
+
+    test('should report when no reservation exists to edit', async () => {
+      const updated = await updateReservationReason('10.0.10.99', 'dmz', 'Nothing there', db);
+
+      expect(updated).toBe(false);
     });
   });
 

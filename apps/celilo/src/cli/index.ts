@@ -51,6 +51,7 @@ import {
 import { handleFirewallInterfaceList } from './commands/firewall-interface-list';
 import { handleHookRun } from './commands/hook-run';
 import {
+  handleIpamIpEdit,
   handleIpamIpListReservations,
   handleIpamIpReserve,
   handleIpamIpUnreserve,
@@ -1050,6 +1051,7 @@ VMID Commands:
 IP Commands:
   celilo ipam ip exclude <ip-range> --reason <reason> [--zone <zone>]
   celilo ipam ip include <ip-or-range> [--zone <zone>]
+  celilo ipam ip edit <ip> --reason <reason> [--zone <zone>]
   celilo ipam ip list-exclusions
 
 Description:
@@ -1068,6 +1070,9 @@ Examples:
   # Exclude IPs from IPAM allocation (zone auto-detected from IP)
   celilo ipam ip exclude 10.0.10.1-10.0.10.9 --reason "Infrastructure"
   celilo ipam ip exclude 192.168.0.1-192.168.0.150 --reason "DHCP managed range"
+
+  # Re-label an exclusion in place (no include/exclude dance, no allocation race)
+  celilo ipam ip edit 192.168.0.153 --reason "orphaned — safe to include"
 
   # List allocations and reservations
   celilo ipam list-allocations
@@ -2345,7 +2350,7 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
         return {
           success: false,
           error:
-            'IP action required (exclude, include, list-exclusions)\n\nRun "celilo ipam --help" for usage',
+            'IP action required (exclude, include, edit, list-exclusions)\n\nRun "celilo ipam --help" for usage',
         };
       }
       const ipArgs = parsed.args.slice(1);
@@ -2354,6 +2359,9 @@ export async function runCli(argv: string[]): Promise<CommandResult> {
       }
       if (ipSubcommand === 'include') {
         return handleIpamIpUnreserve(ipArgs, parsed.flags);
+      }
+      if (ipSubcommand === 'edit') {
+        return handleIpamIpEdit(ipArgs, parsed.flags);
       }
       if (ipSubcommand === 'list-exclusions') {
         return handleIpamIpListReservations(ipArgs, parsed.flags);

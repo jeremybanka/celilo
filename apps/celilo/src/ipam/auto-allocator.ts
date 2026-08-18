@@ -10,6 +10,7 @@
 import { eq } from 'drizzle-orm';
 import type { DbClient } from '../db/client';
 import { ipAllocations } from '../db/schema';
+import { releaseIngressReservations } from './allocator';
 
 export interface IpamAllocation {
   moduleId: string;
@@ -258,6 +259,12 @@ export async function allocateForModule(
  * @returns True if allocation was removed, false if none existed
  */
 export async function deallocateForModule(moduleId: string, db: DbClient): Promise<boolean> {
+  // Ingress reservations are released FIRST and unconditionally (celilo#892).
+  // A module can hold one with no `ip_allocations` row at all — it deploys onto
+  // a machine rather than a celilo-provisioned container — so releasing it
+  // after the early return below would skip exactly the modules that leak.
+  await releaseIngressReservations(moduleId, db);
+
   // Check if allocation exists before deleting
   const existing = getAllocation(moduleId, db);
   if (!existing) {
