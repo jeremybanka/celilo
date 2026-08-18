@@ -1,5 +1,10 @@
 server:
-  interface: 0.0.0.0
+  # Bind only the local health-check address and the container's service
+  # address. Ubuntu's systemd-resolved owns 127.0.0.53:53 and
+  # 127.0.0.54:53; binding every IPv4 address would collide with those stub
+  # listeners and prevent Unbound from starting.
+  interface: 127.0.0.1
+  interface: {{ target_ip | regex_replace('/.*', '') }}
   port: 53
   do-ip4: yes
   do-udp: yes
