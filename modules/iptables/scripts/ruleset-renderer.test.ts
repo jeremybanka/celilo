@@ -84,6 +84,48 @@ describe('renderRuleset — egress translation (openspec/changes/firewall-conver
     }
   });
 
+  test('downstream: segmented zones cannot initiate into the private uplink network', () => {
+    const lan = '192.168.0.0/24';
+    const out = renderRuleset([], {
+      ...DOWNSTREAM,
+      egressIp: '192.168.0.254',
+      frontedSubnets: [lan, ...TIERS.map((tier) => tier.subnet)],
+      trustedSubnets: [lan],
+    });
+
+    for (const tier of TIERS) {
+      const deny = `-A FORWARD -s ${tier.subnet} -d ${lan} -j DROP`;
+      expect(out).toContain(deny);
+      expect(out.indexOf(deny)).toBeLessThan(out.indexOf('-A FORWARD -o vlan192 -j ACCEPT'));
+    }
+  });
+
+  test('downstream: return traffic is accepted before uplink-network isolation', () => {
+    const lan = '192.168.0.0/24';
+    const out = renderRuleset([], {
+      ...DOWNSTREAM,
+      egressIp: '192.168.0.254',
+      frontedSubnets: [lan],
+      trustedSubnets: [lan],
+    });
+    const established = '-A FORWARD -m state --state ESTABLISHED,RELATED -j ACCEPT';
+    const deny = `-A FORWARD -s ${TIERS[0].subnet} -d ${lan} -j DROP`;
+    expect(out.indexOf(established)).toBeLessThan(out.indexOf(deny));
+  });
+
+  test('downstream: an explicitly trusted segmented subnet retains uplink-LAN access', () => {
+    const lan = '192.168.0.0/24';
+    const trustedTier = TIERS[0].subnet;
+    const out = renderRuleset([], {
+      ...DOWNSTREAM,
+      egressIp: '192.168.0.254',
+      frontedSubnets: [lan],
+      trustedSubnets: [lan, trustedTier],
+    });
+    expect(out).not.toContain(`-A FORWARD -s ${trustedTier} -d ${lan} -j DROP`);
+    expect(out).toContain('-A FORWARD -o vlan192 -j ACCEPT');
+  });
+
   test('downstream: translation is SCOPED to the zone subnets, never a blanket MASQUERADE', () => {
     // A blanket `-o <uplink> -j MASQUERADE` would also rewrite LAN-to-LAN
     // traffic crossing the firewall (D1).
@@ -95,6 +137,7 @@ describe('renderRuleset — egress translation (openspec/changes/firewall-conver
     const out = renderRuleset([], { ...EXT, egressIface: 'eth0', zoneTiers: TIERS });
     expect(out).toContain('-A POSTROUTING -o eth0 -j MASQUERADE');
     expect(out).not.toContain('-A POSTROUTING -s 10.0.10.0/24');
+    expect(out).not.toContain('-j DROP');
   });
 
   test('the leaf and downstream paths never both fire for the same traffic', () => {
