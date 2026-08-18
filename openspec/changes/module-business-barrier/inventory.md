@@ -173,7 +173,12 @@ addition it does not need: an **explicit baseline of known violations**.
 
 Proposed: `apps/celilo/src/policy/no-module-business-in-core.test.ts`
 
-Three scans, one baseline file, one sanity test.
+**Four** scans, one baseline file, one sanity test.
+
+> Scans A/B were revised after a cold read by `celilo/module-barrier-gate`, which
+> prototyped Scan B against the real tree and found that the version below this
+> one **did not catch L12 — its own motivating example.** Every count in this
+> section is measured, not estimated.
 
 **Scan A — tables must declare an owner.** This is the operator's
 `table_purpose.md` idea, moved into the schema so it cannot drift.
@@ -195,26 +200,93 @@ prose; none carries a declared owner:
  */
 ```
 
-Scan A then asserts the tag is present and that no `@owner capability:*` table
-exists in core, instead of diffing a name allow-list. Two properties an allow-list
-does not have:
+Scan A asserts two things, instead of diffing a name allow-list:
+
+1. **Every** `sqliteTable` has an `@owner` tag.
+2. The **set** of `@owner capability:*` tables **equals the baseline** — not that
+   none exist. Four exist today (T1, T2, T3, T6) and Phase 1 changes no behavior,
+   so an assertion that core holds none would be red the day it lands.
+
+Two properties an allow-list does not have:
 
 - **A new table cannot be added without typing the word `capability:`** — which is
   the violation announcing itself, in the author's own hand, before review.
 - **The 49 rulings become executable** rather than prose. This document stops
-  being the source of truth and the schema starts being it.
+  being the source of truth and the schema starts being it. Tagging also forces a
+  ruling on all **37** tables rather than the 9 this audit examined — the other 28
+  were read and are core bookkeeping, with `routes` (alerting) the only one that
+  looks like a violation and is not.
+
+**Parser note, because the failure looks like an author error.** A docblock is not
+always adjacent to its `sqliteTable` — `module_builds` (:288), `backup_storages`
+(:818), `backups` (:841) and `module_operations` (:888) have exported type aliases
+in between. A naive "docblock immediately above" parser reports those four as
+missing a tag they carry, and the natural author response is to paste a second
+docblock, which is worse than the bug. Scan upward past non-blank, non-table
+lines.
 
 **Scan B — capability names in core.** Take the names from
-`KNOWN_CAPABILITY_NAMES` in `packages/capabilities/src/capability-registry.ts`
-(not a second hand-written list — a second copy is the defect in S13), and grep `apps/celilo/src/**` and `packages/capabilities/src/**` for each
-as a string literal or object key, excluding comments and tests. Every hit must
-appear in the baseline with a one-line justification. This is the scan that
-catches the `capName === '...'` branches, `ZONE_REQUIREMENTS`,
-`WELL_KNOWN_CAPABILITIES`, `isFirewallModule`, and `public_web.routes_changed` —
-all of them, with one rule.
+`KNOWN_CAPABILITY_NAMES` in `packages/capabilities/src/capability-registry.ts` —
+not a second hand-written list (that is the defect in S13), and it is already
+`satisfies`-checked against the registry interface so it cannot drift.
+
+**The baseline key is `{file, capability, count}`, and the assertion is on the
+count.** This is the difference between a working gate and a decorative one:
+`capability-loader.ts` already carries 21 `firewall` hits, so at file+capability
+granularity a 22nd is invisible — and the 22nd is exactly `baf2c70d`, the commit
+this whole proposal is built on. A gate that cannot catch its own motivating
+example is not a gate.
+
+**Match these three forms** (stating the regex, because "string literal or object
+key" is where an implementer silently guesses):
+
+| form | example | row it catches |
+|---|---|---|
+| string literal | `capName === 'firewall'` | L1–L12 |
+| object key | `public_web: 'dmz'` | S13, X1 |
+| property access | `capabilitiesMap.dns_internal` | **X3** |
+
+Property access is not optional: X3 (`variables/context.ts:588`) is a violation
+this audit lists and the first two forms do not see it. Measured across the tree —
+literal + key alone is 98 hits / 59 rows / 21 files; adding property access is 256
+/ 93 / 45. The larger baseline only ever shrinks.
+
+**Exclusions, both load-bearing:**
+
+- `packages/capabilities/src/capability-registry.ts` — it contains every name
+  twice by construction (interface key + array entry). That is 26 of the 93 rows
+  and they can never shrink: they are the definition, not the debt.
+  `capability-contract.ts` stays baselined — it is a contract (X10) but it is not
+  the name source, so watching it costs nothing.
+- `apps/celilo/src/policy/**` — the gate's own baseline file lives there and
+  contains all 13 names. Without this the gate fails on itself.
+
+Excluding comments and tests. This is the scan that catches the `capName === '...'`
+branches, `ZONE_REQUIREMENTS`, `WELL_KNOWN_CAPABILITIES`, `isFirewallModule`,
+`public_web.routes_changed` and X3 — all of them, with one rule.
 
 **Scan C — service filenames.** Fail on a new file under `services/` or
 `services/audit/` whose name contains a capability name, unless baselined.
+
+**Scan D — provider-implementation literals.** Provider knowledge does not always
+name the capability. **X11 has zero capability-name hits, is not a table, and is
+not a service file — it is invisible to A, B and C**, and it is a row this audit
+added on re-validation. Without Scan D the three scans cover 47 of 48, not 48.
+
+Seeded with exactly three literals, each of which is a known-true violation in the
+tree today:
+
+| literal | catches |
+|---|---|
+| `iptables-save` | S8 `firewall-reach.ts` — core parsing a firewall's live ruleset |
+| `wg pubkey` | X11 `secrets/generators.ts` — core shelling WireGuard's CLI |
+| `/srv/www` | the caddy asset-layout class (S1's shape, S2) |
+
+A real gate rather than a warning. Three known-true seeds plus a baseline has no
+false-positive problem, and *"a gate nobody has seen fail is not a gate"* (Rule
+7.6) is the argument this section makes everywhere else — a warning nobody fails
+on does not survive it. Grow the seed list only with literals someone has seen in
+a real violation.
 
 **The baseline is the mechanism, not a concession.** Every row in sections 1-4
 above goes in it on day one, with its recommendation and a pointer back here. The
@@ -223,18 +295,19 @@ and may only grow with a justification a reviewer sees. That is what makes it
 survivable — a gate that demands the migration happen first will be deleted
 before the migration lands, which is how this regrew the first time.
 
-**Two things it will not catch**, stated plainly rather than implied:
+**What it still will not catch**, stated plainly rather than implied — this list
+is shorter than it was, because the cold review moved X3 into Scan B and X11 into
+Scan D:
 
 - A capability-specific table with a *generic* name (`ingress_rules` rather than
   `port_forwards`), tagged `@owner celilo` by a hurried author. Scan A forces the
-  claim; it cannot check that the claim is true. That residue belongs to review,
-  and it is smaller than it was — an asserted claim is reviewable, a silence is
-  not.
+  claim; it cannot check the claim is true. That residue belongs to review, and it
+  is smaller than a silence — an asserted claim is reviewable.
+- Provider knowledge expressed as a literal nobody has seen yet. Scan D is seeded
+  from known violations by design; it is a ratchet, not a predictor.
 
-- Provider knowledge expressed without naming the capability: `/srv/www`,
-  `iptables-save`, port `9000`. Worth a small fourth scan of provider-specific
-  literals, seeded from what this audit found. It will have false positives and
-  should probably be a warning rather than a failure.
+**Coverage: 48 of 48 open rows are in scope of some scan**, which was not true of
+the three-scan version.
 
 **Where this sits, and what would beat it.** Controls come in strengths:
 (1) convention, (2) a scanner, (3) type-level impossibility, (4) dependency
