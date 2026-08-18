@@ -145,7 +145,7 @@ describe('checkRenderedSet — downstream uplink isolation', () => {
   const DOWNSTREAM_WITH_LAN: FirewallRenderState = {
     ...HEALTHY,
     egressIp: '192.168.0.254',
-    frontedSubnets: [LAN],
+    frontedSubnets: [MGMT, LAN],
     trustedSubnets: [MGMT, LAN],
   };
 
@@ -164,6 +164,18 @@ describe('checkRenderedSet — downstream uplink isolation', () => {
     );
     expect(finding?.severity).toBe('error');
     expect(finding?.subnets).toEqual([missing]);
+  });
+
+  test('fires when a trusted fronted internal subnet lacks its uplink-network deny', () => {
+    const rendered = renderRuleset([], DOWNSTREAM_WITH_LAN).replace(
+      `-A FORWARD -s ${MGMT} -d ${LAN} -j DROP\n`,
+      '',
+    );
+    const finding = checkRenderedSet(rendered, DOWNSTREAM_WITH_LAN).find(
+      (candidate) => candidate.code === 'uplink-isolation-missing',
+    );
+    expect(finding?.severity).toBe('error');
+    expect(finding?.subnets).toEqual([MGMT]);
   });
 
   test('fires when the deny exists only after the broad egress allow', () => {

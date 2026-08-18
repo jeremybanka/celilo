@@ -136,7 +136,7 @@ describe('renderRuleset — egress translation (openspec/changes/firewall-conver
     expect(out.indexOf(established)).toBeLessThan(out.indexOf(deny));
   });
 
-  test('downstream: an explicitly trusted segmented subnet retains uplink-LAN access', () => {
+  test('downstream: zone trust does not bypass private uplink isolation', () => {
     const lan = '192.168.0.0/24';
     const trustedTier = TIERS[0].subnet;
     const out = renderRuleset([], {
@@ -145,8 +145,23 @@ describe('renderRuleset — egress translation (openspec/changes/firewall-conver
       upstreamSubnet: lan,
       trustedSubnets: [lan, trustedTier],
     });
-    expect(out).not.toContain(`-A FORWARD -s ${trustedTier} -d ${lan} -j DROP`);
+    expect(out).toContain(`-A FORWARD -s ${trustedTier} -d ${lan} -j DROP`);
     expect(out).toContain('-A FORWARD -o vlan192 -j ACCEPT');
+  });
+
+  test('downstream: a trusted fronted internal subnet is isolated from the uplink LAN', () => {
+    const lan = '192.168.0.0/24';
+    const internal = '10.77.20.0/24';
+    const out = renderRuleset([], {
+      ...DOWNSTREAM,
+      egressIp: '192.168.0.254',
+      upstreamSubnet: lan,
+      frontedSubnets: [internal, ...TIERS.map((tier) => tier.subnet)],
+      trustedSubnets: [internal],
+    });
+    const deny = `-A FORWARD -s ${internal} -d ${lan} -j DROP`;
+    expect(out).toContain(deny);
+    expect(out.indexOf(deny)).toBeLessThan(out.indexOf('-A FORWARD -o vlan192 -j ACCEPT'));
   });
 
   test('downstream: translation is SCOPED to the zone subnets, never a blanket MASQUERADE', () => {

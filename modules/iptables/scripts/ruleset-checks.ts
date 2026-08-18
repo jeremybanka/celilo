@@ -129,17 +129,19 @@ export function checkRenderedSet(rendered: string, state: FirewallRenderState): 
     const uplinkSubnet = egressNetworkSubnet(state);
     const egressAllow = ruleIndex(rendered, `-A FORWARD -o ${egressIface} -j ACCEPT`);
     if (uplinkSubnet && egressAllow >= 0) {
-      const trusted = new Set(state.trustedSubnets ?? []);
-      const exposed = tiers
-        .filter((tier) => tier.subnet !== uplinkSubnet && !trusted.has(tier.subnet))
-        .filter((tier) => {
+      const protectedSubnets = new Set([
+        ...(state.frontedSubnets ?? []),
+        ...tiers.map((tier) => tier.subnet),
+      ]);
+      const exposed = [...protectedSubnets]
+        .filter((subnet) => subnet !== uplinkSubnet)
+        .filter((subnet) => {
           const deny = ruleIndex(
             rendered,
-            `-A FORWARD -s ${tier.subnet} -d ${uplinkSubnet} -j DROP`,
+            `-A FORWARD -s ${subnet} -d ${uplinkSubnet} -j DROP`,
           );
           return deny < 0 || deny > egressAllow;
-        })
-        .map((tier) => tier.subnet);
+        });
 
       if (exposed.length > 0) {
         findings.push({

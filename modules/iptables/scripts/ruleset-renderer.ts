@@ -290,22 +290,26 @@ export function renderRuleset(forwards: PortForward[], state: FirewallRenderStat
   // exits a zone interface (not this one), so it stays governed by the tier matrix.
   const egressIface = state.egressIface ?? state.externalIface?.name;
   if (egressIface) {
-    // A downstream firewall's default route and its trusted LAN share one
-    // interface. The broad egress allow below must not turn that physical fact
-    // into an implicit zone → trusted-LAN permission: cross-zone access is
-    // deny-by-default, while internet-bound traffic still exits this interface.
+    // A downstream firewall's default route and its private upstream transit
+    // network share one interface. The broad egress allow below must not turn
+    // that physical fact into an implicit protected-network → upstream-LAN
+    // permission: every network fronted by this firewall stays isolated from
+    // the transit LAN while internet-bound traffic still exits this interface.
     //
-    // ESTABLISHED,RELATED is already first, so replies to LAN/control-plane
-    // initiated flows remain valid. Registering a tier as a trusted source is
-    // the explicit escape hatch for a deployment that intentionally wants that
-    // tier to initiate into the uplink LAN.
+    // ESTABLISHED,RELATED is already first, so replies to upstream-initiated
+    // flows remain valid. `trustedSubnets` deliberately does not bypass this
+    // boundary: trust grants reach across Celilo-managed zones, not into the
+    // separate router/transit network outside this firewall.
     if (!state.externalIface) {
       const uplinkSubnet = egressNetworkSubnet(state);
-      const trusted = new Set(state.trustedSubnets ?? []);
       if (uplinkSubnet) {
-        for (const tier of tiers) {
-          if (tier.subnet !== uplinkSubnet && !trusted.has(tier.subnet)) {
-            forwardLines.push(`-A FORWARD -s ${tier.subnet} -d ${uplinkSubnet} -j DROP`);
+        const protectedSubnets = new Set([
+          ...(state.frontedSubnets ?? []),
+          ...tiers.map((tier) => tier.subnet),
+        ]);
+        for (const subnet of protectedSubnets) {
+          if (subnet !== uplinkSubnet) {
+            forwardLines.push(`-A FORWARD -s ${subnet} -d ${uplinkSubnet} -j DROP`);
           }
         }
       }
