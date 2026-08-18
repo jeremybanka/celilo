@@ -75,7 +75,7 @@ import {
   progress,
   publicResolverIp,
 } from '@celilo/e2e';
-import type { NetworkHandle } from '@celilo/e2e/types';
+import type { BrowserHandle, NetworkHandle } from '@celilo/e2e/types';
 import { chromium } from 'playwright';
 
 const MODULES_DIR = join(import.meta.dir, '..', '..');
@@ -130,6 +130,19 @@ let dnsIngressIp = '';
 let webIngressIp = '';
 /** The config the BROWSER generated, captured from the download. */
 let clientConfig = '';
+/**
+ * ONE browser for both login stages, closed in afterAll.
+ *
+ * Not one per stage. `net.browser()` keys its SOCKS proxy container on
+ * (project, vantage, nameserver), so a second call at the same vantage reuses
+ * the first's container — and if the first has just been closed, `docker --rm`
+ * removal is still in flight while `State.Running` is briefly still true. The
+ * second browser then attaches to a dying proxy and HANGS: measured once at 55
+ * minutes of silence, outliving the per-test timeout, with the last log line
+ * being a cheerful "SOCKS proxy reused". Sharing the browser removes the race
+ * instead of racing it more carefully, and costs one container rather than two.
+ */
+let browserHandle: BrowserHandle | undefined;
 
 function requireStage(stage: string): void {
   if (stageError) throw new Error(`Skipped: ${stage} stage failed — ${stageError}`);
@@ -137,6 +150,21 @@ function requireStage(stage: string): void {
 
 function probe(): VantageProbe {
   return new VantageProbe(createObserverTransport(net));
+}
+
+/**
+ * The shared browser, launched on first use.
+ *
+ * `nameserver` points the proxy at the fleet's OWN resolver. A SOCKS5 client
+ * hands the proxy a hostname and never resolves it itself, so this is what
+ * decides what `vpn.<domain>` means to the browser — and pointing it at the
+ * resolver this fleet deployed is exactly what a real LAN device is handed.
+ */
+async function browserOnLan(): Promise<MinimalBrowser> {
+  if (!browserHandle) {
+    browserHandle = await net.browser({ vantage: 'internal', chromium, nameserver: dnsIngressIp });
+  }
+  return browserHandle.browser as MinimalBrowser;
 }
 
 function fail(stage: string, err: unknown): never {
@@ -240,6 +268,7 @@ async function diagnose(page: MinimalPage, label: string): Promise<void> {
 
 describe('wireguard-manager authenticates people itself', () => {
   afterAll(async () => {
+    await browserHandle?.close();
     await net?.stop();
   });
 
@@ -603,13 +632,8 @@ describe('wireguard-manager authenticates people itself', () => {
     requireStage('manager');
 
     progress('launching a browser on the LAN', 'browser ready');
-    // `nameserver` points the proxy at the fleet's OWN resolver. A SOCKS5 client
-    // hands the proxy a hostname and never resolves it itself, so this is what
-    // decides what `vpn.<domain>` means to the browser — and pointing it at the
-    // resolver this fleet deployed is exactly what a real LAN device does.
-    const handle = await net.browser({ vantage: 'internal', chromium, nameserver: dnsIngressIp });
-    const browser = handle.browser as MinimalBrowser;
-    try {
+    const browser = await browserOnLan();
+    {
       // The internal CA is not in the browser's trust store. This is the ONE
       // sanctioned TLS relaxation — a browser-side flag, never a module-side one.
       const ctx = await browser.newContext({ ignoreHTTPSErrors: true, acceptDownloads: true });
@@ -669,8 +693,6 @@ describe('wireguard-manager authenticates people itself', () => {
       } finally {
         await ctx.close();
       }
-    } finally {
-      await handle.close();
     }
   }, 300_000);
 
@@ -690,12 +712,14 @@ describe('wireguard-manager authenticates people itself', () => {
   test('stage 8: a signed-in non-member is refused by the app', async () => {
     requireStage('manager');
 
-    progress('launching a second browser session', 'browser ready');
-    const handle = await net.browser({ vantage: 'internal', chromium, nameserver: dnsIngressIp });
-    const browser = handle.browser as MinimalBrowser;
-    try {
-      // A FRESH context: the same one would still hold the member's token and
-      // authentik's session, and this test would prove nothing.
+    progress('opening a second browser session', 'session ready');
+    const browser = await browserOnLan();
+    {
+      // A FRESH CONTEXT, and that is the whole isolation this needs: the
+      // member's context still holds their token and authentik's session
+      // cookie, so reusing it would prove nothing. A separate context has
+      // neither, while sharing the browser (and its proxy) avoids the
+      // close-then-relaunch race documented on `browserHandle`.
       const ctx = await browser.newContext({ ignoreHTTPSErrors: true });
       try {
         const page = await ctx.newPage();
@@ -730,8 +754,6 @@ describe('wireguard-manager authenticates people itself', () => {
       } finally {
         await ctx.close();
       }
-    } finally {
-      await handle.close();
     }
   }, 300_000);
 
