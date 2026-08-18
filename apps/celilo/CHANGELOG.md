@@ -1,5 +1,101 @@
 # @celilo/cli
 
+## 1.2.0
+
+### Minor Changes
+
+- d8eb6db: Health-check failure artifacts now reach the operator.
+
+  `HookContext.screenshotDir` already existed and the executor already
+  collected from it, but the scheduled health path — the one that runs
+  unattended every fifteen minutes, and the one nobody is watching — dropped
+  `HookResult`'s artifacts on the floor. The on-demand paths (`module
+run-hook`, deploy) surfaced them; that one did not, so artifacts were
+  discarded exactly when re-running the check by hand was least possible.
+
+  Three changes:
+
+  - The executor collects EVERY file a hook wrote to its per-run directory,
+    not just the newest `.png`. A screenshot without the page content and the
+    observed requests is the least useful third of a post-mortem. `HookResult`
+    carries `artifactPaths: string[]`; `screenshotPath` is deleted rather than
+    deprecated, so the compiler enumerated its three call sites, which now
+    share one renderer instead of three copies of the same concatenation.
+  - `HealthCheckResult` carries them, including on the hook-failed branch,
+    where they matter most: the hook died, so there are no named checks to
+    explain why. They are appended to each failing item's `details`, which is
+    the field that actually reaches an alert — collecting them and stopping
+    short of that would have accomplished nothing.
+  - Retention by AGE (24 hours) plus a per-module size ceiling, pruned on
+    write. NOT by run count: for a persistent failure the first artifact set
+    carries the original cause and later ones repeat it, so a count rule keeps
+    the least informative sets and discards the useful one — at a 15-minute
+    cadence, within about an hour of the incident starting.
+
+  Also fixes a directory leak introduced with per-run artifact directories:
+  the directory was created before the capability pre-flight's early return,
+  which is not inside the `try/finally` that reclaims it, so every such run
+  left an empty directory behind forever. It is now created once all early
+  returns are behind it.
+
+- 22526f6: `celilo system audit` gains a `browser_pin` category: a guardrail comparing
+  each module's bundled `playwright-core` against the browser celilo
+  provisioned.
+
+  It compares REVISIONS, not version strings. The revision is what actually
+  has to match a build, and each `playwright-core` states its own in the
+  `browsers.json` inside the package — which is where 1193 and 1223 came
+  from. Reading it out of the bundle is what keeps this honest; a
+  version→revision table would rot silently and be believed while it did.
+
+  It warns and never blocks. Under the managed-browser-runtime design a
+  consumer passes an explicit `executablePath`, so a client bump can no
+  longer move the browser out from under it — the hard failure is gone. What
+  remains is a client several minors from its browser's build driving it over
+  a protocol the two were versioned together: real, unquantified, and not
+  something to block a deploy on.
+
+  It stays silent in the two cases that are normal rather than wrong: a host
+  with no browser provisioned (installation is opt-in, and `system doctor` is
+  where an absent browser is reported), and a module that bundles no browser
+  client (almost every module). A check that fired in either case would put a
+  permanent finding on every host in the fleet and train operators to ignore
+  the audit.
+
+  Adding a drift category does not create a monitor, so this is a `system
+audit` finding rather than a page.
+
+- b584a3e: Name the browser celilo provisions, and let an operator ask about it.
+
+  `@celilo/capabilities` gains `resolveBrowser()`, which returns the
+  management host's provisioned browser — its executable path, flavour,
+  browser version, pinned client version and revision — or throws a
+  `BrowserUnavailableError` carrying `reason: 'not_provisioned' | 'unusable'`
+  and a message naming the fix. Consumers pass the path to their launcher
+  explicitly, which bypasses Playwright's revision-keyed cache resolution, so
+  bumping a consumer's client can no longer move the browser out from under
+  it. `moduleArtifactDir()` resolves a module's per-run artifact directory
+  from outside a hook, where there is no `HookContext` to read it from.
+
+  `celilo system doctor` gains browser and font rows. Both are declared on
+  every management host, whether or not the browser is installed — a
+  not-provisioned browser is deliberately not a check failure, so the doctor
+  row is the only place an operator finds out one is missing.
+
+### Patch Changes
+
+- 3b49b13: Add the module-business barrier recurrence gate (celilo#846 Phase 1).
+
+  Four scans in `src/policy/no-module-business-in-core.test.ts` against a checked-in
+  baseline seeded with the audit's open rows: tables must declare an `@owner`, core
+  must not name new capabilities, service filenames must not carry a capability
+  name, and provider-implementation literals must not spread. Every table in
+  `db/schema.ts` now carries an `@owner` tag. No behavior change.
+
+- Updated dependencies [d8eb6db]
+- Updated dependencies [b584a3e]
+  - @celilo/capabilities@2.1.0
+
 ## 1.1.0
 
 ### Minor Changes
