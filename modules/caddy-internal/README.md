@@ -12,12 +12,12 @@ connection from the internet. This module does none of that:
 
 | | `caddy` | `caddy-internal` |
 |---|---|---|
-| firewall | `exposeService([80, 443])` | nothing |
+| firewall | `exposeService([80, 443])` on the external interface | `exposeService([80, 443], ingressIp)` — one DNAT on an `internal`-subnet address, nothing external |
 | DNS | public record + internal view | internal view only |
 | certificate | ACME (Let's Encrypt) | Caddy's own local CA (`tls internal`) |
-| zone | `dmz` | `internal` |
+| zone | `dmz` | `dmz` |
 
-Those three absences ARE the capability. `public_web` cannot express them:
+Those absences ARE the capability. `public_web` cannot express them:
 registering a route on a new hostname there *requires* a `dns_registrar` and
 throws when it cannot publish, deliberately, because a served-but-unreachable
 route is the failure it exists to prevent. Inverting that with a `private: true`
@@ -26,23 +26,39 @@ decision D10 in `openspec/changes/wireguard-manager/design.md`.
 
 ## Which network you must be on
 
-**A device must already be on the operator's LAN (the `internal` zone) to reach
-anything this ingress serves.** Nothing here is published to the internet, and
-that is not a gap to be closed later.
+**A client must already be inside the fleet to reach anything this ingress
+serves.** Nothing here is published to the internet, and that is not a gap to be
+closed later.
 
-This matters most for the case the capability was built for: a service that
-hands out VPN enrolment. A device that is not yet on the VPN cannot reach a
-manager reachable only over the VPN, so enrolment happens from the LAN
-(design D11). Opening an internet-facing enrolment path would give back exactly
-what this module buys.
+The ingress lives in `dmz`, in front of the things it fronts, and there are three
+ways in — all of them internal:
 
-The consequence in the other direction is worth stating too: a system in
-`dmz`/`app`/`secure` cannot reach this ingress, because the firewall's tier chain
-runs from less-trusted to more-trusted and `internal` is not downstream of them.
-caddy-internal reaches THEM — the internal subnet holds celilo's control plane
-and is a trusted source into every tier — so reverse-proxy backends in the
-segmented zones work fine. Serving a browser that lives in a segmented zone does
-not.
+| client | address it uses | how |
+|---|---|---|
+| a device on the operator's LAN (`internal`) | `ingress_ip` | the firewall DNATs a dedicated `internal`-subnet address onto :80/:443 here. Internal side only; the external interface is untouched |
+| a system in `dmz`/`app`/`secure` | the ingress's own dmz IP | direct, in-zone |
+| an administrator on the VPN | either | the tunnel's client subnet is a registered trusted source, so it reaches every segmented zone |
+
+Internal DNS answers each audience with the address it can actually route to —
+`ingress_ip` by default, the dmz address as a source-based view override for
+clients already inside the segmented zones. One record, two answers.
+
+The `ingress_ip` is IPAM-allocated at `module generate` time and reserved, so it
+does not move between deploys and nothing else is handed it.
+
+This matters most for the case the capability was built for: a service that hands
+out VPN enrolment. A device that is not yet on the VPN cannot reach a manager
+reachable only over the VPN, so enrolment happens from inside (design D11).
+Opening an internet-facing enrolment path would give back exactly what this
+module buys.
+
+Earlier versions of this module placed the ingress in `internal` instead, on the
+grounds that a LAN device could not reach a `dmz` service without a public port
+forward. That conflated a public forward with an internal-side ingress IP; the
+row above is the mechanism that makes it wrong (celilo#879). Placing the ingress
+in `dmz` is also what lets it serve a browser that lives in a segmented zone —
+the firewall's tier chain runs from less-trusted to more-trusted, so an
+`internal`-resident ingress never could.
 
 ## The certificate, and who has to trust it
 
@@ -91,6 +107,10 @@ name to `hostnames` and redeploy.
 - A `dns_internal` provider (e.g. `knot-unbound-internal`). Required, not
   optional: these names are published nowhere else, so an ingress whose records
   were skipped serves FQDNs that resolve for nobody.
-- A machine or container service in the `internal` zone.
+- A machine or container service in the `dmz` zone.
+- A `firewall` provider (e.g. `iptables`), to DNAT the ingress IP. Optional in
+  the honest sense: without one there are no segmented zones to be behind, so
+  the ingress is directly reachable and the DNAT would have nothing to do. The
+  deploy says so rather than failing.
 
-No firewall provider is required, and none is used.
+No public port is ever opened, with or without a firewall.
