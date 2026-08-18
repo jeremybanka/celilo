@@ -27,6 +27,14 @@ where after-the-fact is fine. For resolver configuration it is not: the module's
 playbook and `on_install` hook have already run against a host that cannot resolve
 internal names.
 
+**The trigger enum made the feature look present.** `on_new_system_in_zone` is a valid
+manifest value (`manifest/schema.ts:806`), validated, covered by tests, and wired to
+nothing. A manifest can declare it today and pass every gate. Nothing turns red when the
+behaviour is absent, because what is missing is the *wiring*, and the wiring had no test.
+That is the same shape as the `@celilo/terraform-fake` defect found on celilo#900 — a
+function gated by tests whose call site was not — and it is why task 1 runs the e2e suite
+against unmodified `main` first.
+
 **There is no record of what an aspect did to which host.** `aspect_approvals` records
 operator consent per (module, version). Nothing records application. So today the
 question "does this system have the aspects its zone entitles it to?" is unanswerable
@@ -46,8 +54,8 @@ action available today is `celilo module deploy <provider>`, which re-fans-out.
 
 **Non-Goals:**
 - The `celilo fleet` command surface (`fleet list` / `status` / `redeploy`). Still
-  specified, still unbuilt; this change adds the data it would read but not the
-  commands. Tracked separately.
+  specified, still unbuilt. `doctor --deep` answers the operator question that matters
+  most (D7) without it.
 - The other unfired triggers: `on_aspect_change`, `on_module_config_change`,
   `on_capability_data_change`.
 - Retrying a failed aspect. D4 in the existing spec is forward-progress-only and stays.
@@ -151,6 +159,56 @@ error, so the operator is not left guessing which of two modules broke.
 **Note the asymmetry is visible in the code and must be commented as intentional**, or
 the next reader will "fix" one direction to match the other.
 
+#### D4a. Blast radius, and the escape hatch
+
+Fatal means one broken or flaky aspect stops **every** new deploy on the fleet, including
+deploys with nothing to do with it. Aspects carry no notion of criticality today, so this
+is all-or-nothing, and it needs a named answer rather than an unexamined one.
+
+The escape hatch already exists and costs nothing to adopt: **`celilo module pause
+<provider>`**. `PAUSED` is a real `ModuleState` and `reconcileAspectsForSystems` skips
+paused modules, exactly as the rest of the control plane does. An operator whose
+non-essential aspect is wedging deploys pauses its provider, deploys, and unpauses. The
+aspect's own module keeps running — pause quiesces the control plane, not the data plane.
+
+This is deliberately **not** a per-aspect `required: false` field. Inventing a criticality
+axis speculatively is what YAGNI is for, and it would have to be approved through the same
+consent flow, which means shipping it changes every scope hash. If operators reach for
+pause often enough that it becomes a ritual, that is the evidence for the field, and it
+can be added then.
+
+The doctor check (D7) reports a paused provider's entitled-but-unconverged systems, so
+pausing to get unstuck cannot quietly become permanent.
+
+#### D4b. What survives a failed inbound aspect
+
+The important half of the fatality question is what state the world is left in, because
+getting it wrong turns a fix for #902 into an IPAM-leak or duplicate-guest generator —
+and this machinery has form (celilo#892, ingress IP reservations leaking on removal).
+
+**The answer is precedent, not new machinery: the inbound reconcile fails in the same
+place, and leaves the same state, as an `executeAnsible` failure already does today.**
+Verified in the current tree:
+
+- **`deployModuleImpl` has no rollback path at all** — no destroy, no allocation release,
+  no `deleteDeployedSystem`. A failed Ansible run at line 1174 already returns
+  `{success: false}` over a live guest with its rows written. D3 puts the reconcile
+  immediately before that call, so it inherits the behaviour rather than inventing one.
+- **The `module_systems` rows survive.** They were written at line 936 and nothing removes
+  them.
+- **The guest survives.** Terraform already applied and its state persists; nothing
+  destroys it.
+- **The IPAM allocation is held, not leaked.** It is keyed to the module, and
+  `autoAllocate` (`ipam/auto-allocator.ts:222`) returns the existing allocation when one
+  exists rather than taking a second. Held-for-the-module is the correct outcome: the
+  system is real and still occupies that address.
+- **`celilo module deploy <module>` is therefore re-runnable and converges on the same
+  system** — same allocation, same terraform state, same rows, no second guest.
+
+So the recovery story is "fix the cause, re-run the deploy", with no cleanup step. Task
+5.4 tests exactly that round trip, because the property is load-bearing and currently
+holds only by the absence of code.
+
 ### D5. `machine add` reconciles through the same entry point
 
 A pool machine joining a zone is a new system by the same definition, and
@@ -163,68 +221,83 @@ is being deployed onto it yet. A failure is reported as a warning naming the asp
 the convergence command; the machine stays added. Nothing downstream is proceeding on a
 false premise, which is what made D4 fatal.
 
-### D6. A new `aspect_applications` table records what actually landed
+### D6. No `aspect_applications` table — the entitled set is derived, and coverage is verified against the host
 
-**Decision: add the table.**
+**Decision, revised after review: store nothing. Derive the "should have" set, and answer
+"does have" by asking the system.**
 
-```
-aspect_applications
-  module_id    text     FK modules.id, cascade      -- the aspect's provider
-  hostname     text                                  -- the target system
-  role         text                                  -- aspect.ansible_role
-  scope_hash   text                                  -- the approved scope it ran under
-  trigger      text                                  -- on_install | on_new_system_in_zone
-  applied_at   integer  timestamp
-  success      integer  boolean
-  error        text     nullable
-  PRIMARY KEY (module_id, hostname)                  -- last application wins
-```
+The first draft of this decision added an `aspect_applications` table recording which
+aspect last applied to which host. The objection that killed it is the right one: **a row
+saying "aspect applied" is a claim about a remote host, and celilo has been burned
+specifically by trusting a stored claim over live state.** celilo#626 is the case —
+`dns_registrations` rows held a pinned `ip` and the refresher faithfully republished a
+dead address over correct public DNS, with every in-fleet check green throughout. The rule
+that came out of it is *verify the contract, not the verdict*, and an applications row is
+a verdict. It can be true when written and false a minute later: a re-provision, an
+operator edit, a package that rewrites the file. The table would be at its most confident
+exactly where it is most likely to be wrong.
 
-This is the only new persistence in the change and it needs justifying, because a
-deploy-time assertion would satisfy the letter of "a recurrence gate" without it: at
-the end of a deploy that created systems, assert every applicable approved aspect ran,
-and fail loudly otherwise. That is cheaper and it is a real gate.
+It is also unnecessary, because both halves of the question are answerable without it:
 
-It is not sufficient, for one reason: it can only ever fire on systems created *after
-this change ships*. The installed base — every system already carrying the defect,
-including the live fleet's `technitium` targets — is invisible to it. A gate that
-cannot see the population the bug is currently in is not the gate this needs. Answering
-"which systems are missing an aspect" without SSH requires a record of what landed, and
-there is none.
+**"Should have" is already computed, by the code that does the fan-out.**
+`planAspectFanOut(aspect)` returns precisely the set of systems an approved aspect applies
+to — machine-pool boxes and container_service LXCs, `api_only` excluded. Running it per
+approved aspect *is* the entitlement set, needs no new query, and cannot go stale, because
+it is derived from the same rows that decide the fan-out. If the two ever disagreed, the
+derived answer would be the correct one.
 
-Two things fall out for free: this is precisely the data the already-specified `fleet
-status` ("per system, which aspects last applied, when, and the result") must read, and
-a per-host row makes the doctor check exact rather than inferential.
+**"Does have" is answered by running the aspect in Ansible check mode.** `--check` against
+the same materialized playbook reports whether the role would change anything; no change
+means the aspect is applied. This is a generic probe — it works for any aspect role
+without the framework knowing what the role does — and it measures the host rather than a
+record of the host. `materializeAspectAnsible` already produces everything it needs;
+`executeAnsible` gains a `check?: boolean` that appends `--check`.
 
-**Rejected alternative:** deriving it from `module_systems.createdAt` vs the provider's
-`lastDeployedAt`. Cheaper, no migration, and wrong — it infers application from
-timestamps, so a fan-out that ran and *failed* reads as applied.
+**And when it reports a gap, the fix is to re-run the aspect.** Aspects are idempotent by
+contract (the existing spec says so) and `dns-client-config` is idempotent by construction
+— `ansible.builtin.copy` is a no-op when the content matches. Re-running is cheap and
+self-healing where a table is neither.
 
-### D7. The recurrence gate is a `system doctor` check; "no record" reports as unknown, not as failure
+**Cost accepted:** the probe SSHes to every entitled system, so it is not "read-only and
+cheap" the way `fleet-checks.ts` intends its checks to be. That is why D7 puts it behind
+its own flag rather than in the default doctor pass.
 
-A new check in `fleet-checks.ts`: for each installed module with an approved, consented
-aspect, for each non-`api_only` system whose zone is in `applicable_zones`, assert a
-successful `aspect_applications` row exists.
+**Consequence for the specified `fleet status`** ("per system, which aspects last applied,
+when, and the result"): with no table it can show entitlement and live coverage, but not
+history. That is a better `fleet status` than one reporting a stale verdict, and if
+history is genuinely wanted later it should be an append-only log of *runs* — which is an
+honest record of what celilo did — not a per-host claim about current state.
 
-Three outcomes, deliberately distinct:
+### D7. The recurrence gate is `celilo system doctor --deep`, which measures rather than reports
 
-- **row, success** — pass.
-- **row, failure** — fail, with the recorded error and the converging command.
-- **no row** — **unknown**, reported with the same converging command but not counted a
-  failure.
+Two different questions are being asked, and only the second needs the doctor:
 
-The `unknown` state exists because of the upgrade: the moment this ships, no fleet has
-any application rows, so treating absence as failure would light up every system on
-every fleet at once and teach operators to ignore the check. Backfilling the rows as
-"applied" would be worse — it would assert something we have not verified, on exactly
-the systems most likely to be wrong. Unknown is the honest state, it clears the first
-time each provider converges, and it does not cry wolf.
+1. **"Does a newly created system get its aspects?"** — gated at deploy time by D4, which
+   is fatal. That gate is proven to fail before the fix lands (task 1.2). It needs no
+   doctor check and no stored state.
+2. **"Is the installed base missing aspects?"** — every system that predates this change,
+   including the live fleet's `technitium` targets. This is what the doctor is for.
 
-### D8. Converging an existing fleet is `celilo module deploy <provider>`
+The check: for each installed, unpaused module with an approved and consented aspect, take
+`planAspectFanOut`'s target set, run the aspect against it in check mode, and report every
+host the role would change as **missing that aspect**, naming the converging command.
+`--fix` re-runs the aspect for real on exactly those hosts.
 
-No backfill migration, no new command. Redeploying a provider re-fans its aspect across
-the whole fleet, fixing the affected systems and populating their application rows. The
-doctor check names this command per finding.
+It lives behind a new `--deep` flag on `system doctor`, alongside the existing `--fleet`
+and `--fix`. Default doctor runs stay cheap and silent; `--deep` reaches out over SSH and
+answers for real.
+
+Putting it behind a flag also disposes of the cry-wolf problem the previous draft needed
+an `unknown` state to manage. There is no "no record" case any more: the check either ran
+and measured, or it did not run. The instinct behind that `unknown` state — *absence of a
+record is not evidence of absence, and presence of one is not proof* — is what argued the
+table away, and it applies to both directions.
+
+### D8. Converging an existing fleet is `celilo module deploy <provider>`, or `doctor --deep --fix`
+
+No backfill, no new command. Redeploying a provider re-fans its aspect across the whole
+fleet, fixing the affected systems; `celilo system doctor --deep --fix` does the same
+scoped to the hosts it measured as missing it. The doctor names both per finding.
 
 Building `celilo fleet redeploy` for a nicer one-shot is real work with its own spec
 surface and is out of scope here.
@@ -244,26 +317,36 @@ module being deployed.
 **The two directions now have opposite failure semantics** (D4). Commented at both call
 sites and stated in the spec delta.
 
+**Ansible check mode can report false changes.** A role whose later task depends on an
+earlier one having actually run will report a change under `--check` even when applied.
+`dns-client-config` is a `copy` task and is exact, but a future aspect might not be. The
+consequence is a false "missing", whose remedy is a harmless idempotent re-run — the safe
+direction to be wrong in, and better than a stored row that is confidently wrong in the
+unsafe direction.
+
+**A criticality axis is deliberately absent** (D4a). If pausing a provider to get past a
+wedged aspect becomes routine, that is the evidence for a per-aspect `required:` field.
+
 ## Migration Plan
 
-One additive Drizzle migration creating `aspect_applications`. No column changes, no
-data migration, nothing to backfill (D7). `apt upgrade` does not run migrations on
-celilo-mgr — the migration must be applied there explicitly as part of the rollout.
+**None.** No schema change, no migration, nothing to backfill (D6). An existing fleet
+converges by redeploying each aspect provider, or by `celilo system doctor --deep --fix`
+once this ships (D8).
 
 ## Open Questions
 
-None blocking. `celilo fleet` remains specified-and-unbuilt; this change makes its data
-available and deliberately does not build it.
+None blocking. `celilo fleet` remains specified-and-unbuilt, and D6 changes what it would
+be able to show — entitlement and live coverage rather than per-host history. Noted there.
 
 ## Critical Files
 
 | file | change |
 |---|---|
-| `apps/celilo/src/services/aspect-runner.ts` | `onlyHostnames` scoping on `planAspectFanOut`; new `reconcileAspectsForSystems()`; write application rows |
+| `apps/celilo/src/services/aspect-runner.ts` | `onlyHostnames` scoping on `planAspectFanOut`; new `reconcileAspectsForSystems()`; skip paused providers |
 | `apps/celilo/src/services/module-deploy.ts` | reconcile call between `waitForSSH` and `executeAnsible` (D3, D4) |
 | `apps/celilo/src/cli/commands/machine-add.ts` | reconcile call after `addMachine` (D5) |
-| `apps/celilo/src/db/schema.ts` + `drizzle/` | `aspect_applications` (D6) |
-| `apps/celilo/src/services/fleet-checks.ts` | the recurrence check (D7) |
-| `apps/celilo/src/cli/commands/system-doctor.ts` | render it |
+| `apps/celilo/src/services/deploy-ansible.ts` | `check?: boolean` → `--check` (D6) |
+| `apps/celilo/src/services/fleet-checks.ts` | the coverage probe (D7) |
+| `apps/celilo/src/cli/commands/system-doctor.ts` | `--deep` flag; render it |
 | `openspec/specs/base-module-aspects/spec.md` | convergence requirement, ordering, failure semantics |
 | `e2e/tests/` | new suite, proxmox simulator, both orderings |

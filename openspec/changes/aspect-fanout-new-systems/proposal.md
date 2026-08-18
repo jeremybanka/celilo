@@ -51,12 +51,13 @@ a written requirement, not a change of intent.
   same definition.
 - **Zone coverage is what gates an inbound reconcile, not the aspect's `triggers` list**
   (design D2). `triggers` stays a provider-side vocabulary.
-- **New `aspect_applications` table** records which aspect last applied to which host,
-  when, and whether it succeeded — the data `fleet status` is already specified to show,
-  and the only way to answer "is any system missing an aspect the fleet provides".
-- **A recurrence gate in `celilo system doctor`**: a system in an applicable zone with no
-  successful application record for an approved aspect is reported, with the command that
-  converges it.
+- **`celilo module pause <provider>` is the escape hatch** for a wedged aspect — it
+  already exists, and the reconcile skips paused providers.
+- **New `celilo system doctor --deep`** verifies aspect coverage by evaluating each
+  approved aspect against its entitled systems in Ansible check mode, and `--fix` converges
+  the ones found missing. **No new table and no migration**: the entitled set is derived
+  from the rows that already decide fan-out, and coverage is measured on the host rather
+  than read from a stored claim.
 - **The spec gains an explicit requirement** for convergence on system creation, its
   ordering guarantee, and its failure semantics.
 
@@ -65,7 +66,7 @@ a written requirement, not a change of intent.
 - `apps/celilo/src/services/aspect-runner.ts` — target scoping, the new reconcile entry point
 - `apps/celilo/src/services/module-deploy.ts` — call site before Ansible
 - `apps/celilo/src/cli/commands/machine-add.ts` — call site after `addMachine`
-- `apps/celilo/src/db/schema.ts` + a Drizzle migration — `aspect_applications`
+- `apps/celilo/src/services/deploy-ansible.ts` — `--check` support
 - `apps/celilo/src/services/fleet-checks.ts` + `cli/commands/system-doctor.ts` — the gate
 - `openspec/specs/base-module-aspects/spec.md`
-- No module manifest changes. No re-approval interview (see D2).
+- No module manifest changes, no schema change, no migration. No re-approval interview (see D2).

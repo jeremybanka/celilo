@@ -55,27 +55,35 @@ retries.
 - **THEN** the deploy SHALL fail, naming the aspect's providing module and the host
 - **AND** celilo SHALL NOT roll back the system's records
 
-### Requirement: Aspect application is recorded per system
+### Requirement: Aspect coverage is verifiable against the systems themselves
 
-celilo SHALL record, for each (aspect provider, target system) pair, the aspect role, the
-approved scope it ran under, the trigger, when it last ran, whether it succeeded, and any
-error. The record SHALL be written for both provider-side fan-out and system-creation
-convergence.
+celilo SHALL be able to report, for every deployed system, which approved base-module
+aspects that system's zone entitles it to and whether each is currently applied.
 
-`celilo system doctor` SHALL report any non-`api_only` system in an aspect's
-`applicable_zones` that has no successful application record for that aspect, naming the
-command that converges it. A system with a recorded failure SHALL be reported as a
-failure; a system with no record at all SHALL be reported as unknown rather than as a
-failure, because absence of a record does not distinguish "never applied" from "applied
-before records existed".
+The entitled set SHALL be derived from the same rows that determine fan-out — deployed
+systems, their zones, and approved aspects' `applicable_zones` — and SHALL NOT be read
+from a record of past application. Whether an aspect is applied SHALL be determined by
+evaluating the aspect against the system without changing it, not by consulting a stored
+claim that it once ran: a record of a past run is not evidence of present state.
+
+Because this verification contacts every entitled system, it SHALL NOT run as part of a
+default `celilo system doctor` pass; it SHALL be requested explicitly. When it reports a
+system as missing an aspect, it SHALL name the command that converges it, and SHALL be
+able to converge it directly.
+
+A module that is paused SHALL NOT have its aspect applied to new systems, and its
+entitled-but-unconverged systems SHALL still be reported, so that pausing a provider to
+work around a failing aspect cannot silently become permanent.
 
 #### Scenario: A system is missing an aspect its zone entitles it to
 
-- **WHEN** `celilo system doctor` runs and a system in an applicable zone has no
-  successful application record for an approved aspect
-- **THEN** the doctor SHALL report it and name the command that converges it
+- **WHEN** aspect coverage is verified and an entitled system does not have an approved
+  aspect applied
+- **THEN** celilo SHALL report that system and aspect, and SHALL name the command that
+  converges it
 
-#### Scenario: An aspect recorded a failure
+#### Scenario: Coverage is reported from live state, not from history
 
-- **WHEN** the last recorded application of an aspect to a system failed
-- **THEN** the doctor SHALL report it as a failure with the recorded error
+- **WHEN** an aspect was applied to a system and the system's configuration has since
+  diverged
+- **THEN** coverage verification SHALL report the system as missing that aspect

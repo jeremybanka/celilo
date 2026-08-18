@@ -10,15 +10,18 @@
 - [ ] 1.3 Add the reverse ordering to the same suite: system first, provider second — the
       `on_install` path, which must stay green throughout.
 
-## 2. Record what aspects actually did
+## 2. Verify coverage against the host, store nothing (design D6)
 
-- [ ] 2.1 Add the `aspect_applications` table to `db/schema.ts` per design D6; generate the
-      Drizzle migration. Additive only, no backfill.
-- [ ] 2.2 `recordAspectApplication()` / `findAspectApplication()` / `listAspectApplications()`
-      in a service alongside `aspect-approvals.ts`. Drizzle operator functions only —
-      `eq(...)`, never `col === val`.
-- [ ] 2.3 Write a row per target from `runAspectFanOut`, for BOTH directions, success and
-      failure. Unit-test that a failed fan-out leaves a `success: false` row with the error.
+- [ ] 2.1 Add `check?: boolean` to `executeAnsible`'s options, appending `--check`. One
+      argument; do not build a second execution path.
+- [ ] 2.2 `verifyAspectCoverage({ db })` in `aspect-runner.ts`: for each installed,
+      **unpaused** module with an approved+consented aspect, take `planAspectFanOut`'s
+      target set and run the aspect in check mode, returning per-(module, host) applied /
+      missing. No new table, no migration — the entitled set is derived from the rows that
+      already decide the fan-out.
+- [ ] 2.3 Unit-test that the entitled set equals `planAspectFanOut`'s plan (same zone
+      filter, same `api_only` skip) and that a paused provider is excluded from
+      application but still reported as entitled.
 
 ## 3. Scope a fan-out to specific systems
 
@@ -50,6 +53,13 @@
       direction's forward-progress semantics, and why.
 - [ ] 5.3 Unit-test both: a passing reconcile lets the deploy continue; a failing one
       returns `success: false` with the provider named, and `executeAnsible` is never called.
+- [ ] 5.4 **Atomicity round trip (design D4b).** Test that after an inbound aspect failure
+      the `module_systems` rows survive, the IPAM allocation is held rather than released or
+      duplicated, and re-running the same deploy converges on the SAME system — same
+      allocation, no second guest. The property currently holds only by the absence of a
+      rollback path, so it needs a test that would notice one being added.
+- [ ] 5.5 Skip paused providers in the reconcile (D4a) — this is the documented escape
+      hatch for a wedged aspect. Test it.
 
 ## 6. Wire the machine-pool path (D5)
 
@@ -57,13 +67,14 @@
 - [ ] 6.2 Failure is a warning naming the aspect and the converging command; the machine
       stays added. Unit-test that.
 
-## 7. The recurrence gate (D7)
+## 7. The coverage gate (D7)
 
-- [ ] 7.1 Add the check to `fleet-checks.ts`: for each approved+consented aspect, for each
-      non-`api_only` system in its `applicable_zones`, classify pass / fail / unknown per D7.
-- [ ] 7.2 Render it in `system doctor`, naming `celilo module deploy <provider>` per finding.
-- [ ] 7.3 Unit-test all three outcomes, including that a fleet with zero application rows
-      reports unknown and not failure.
+- [ ] 7.1 Add `--deep` to `system doctor` and wire `verifyAspectCoverage` into the fleet
+      section behind it. Default passes stay cheap and never SSH.
+- [ ] 7.2 Render each missing (system, aspect) with the converging command; `--fix` re-runs
+      the aspect for real, scoped to the hosts measured as missing.
+- [ ] 7.3 Unit-test applied / missing / paused-provider, and that the check does not run —
+      at all — without `--deep`.
 
 ## 8. Prove the fix
 
@@ -75,8 +86,8 @@
 ## 9. Specs, docs, gates
 
 - [ ] 9.1 Merge the delta spec into `openspec/specs/base-module-aspects/spec.md`.
-- [ ] 9.2 Update `apps/celilo/CELILO_SUBSYSTEMS.md` — aspect convergence is a new
-      framework behaviour with a new entry point.
+- [ ] 9.2 Update `apps/celilo/CELILO_SUBSYSTEMS.md` — aspect convergence and coverage
+      verification are new framework behaviours with new entry points.
 - [ ] 9.3 A real changeset (`bunx changeset`, not `--empty`) — `apps/celilo` is
       `@celilo/cli`. A bug fix in shipped behaviour plus new surface: minor.
 - [ ] 9.4 Repo-root gates green: `bunx biome check .`, `bun run check:typecheck`,
