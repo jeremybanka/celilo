@@ -655,6 +655,8 @@ function buildCapabilityInterface(
         {
           firewallIp: config.firewall_ip as string,
           natIp: config.nat_ip as string,
+          upstreamZone:
+            typeof config.upstream_zone === 'string' ? config.upstream_zone : 'internal',
           zoneTiers: zones?.zoneTiers ?? [],
           trustedSubnets: zones?.trustedSubnets ?? [],
           controlPlaneSubnet: zones?.controlPlaneSubnet,
@@ -806,15 +808,11 @@ interface FirewallZones {
    * `network.<zone>.subnet` across all of `NETWORK_ZONES`, not just the three
    * data-plane tiers.
    *
-   * A downstream firewall must translate for every network behind it, and the
-   * tiers are only the ones that happen to form the dmz→app→secure chain.
-   * `secure-mgmt` and the control-plane VPN are equally behind it and equally
-   * unroutable untranslated. Reading the canonical zone list rather than the tier
-   * list means declaring a zone's subnet is sufficient to get it translated — no
-   * module registration required.
-   *
-   * The egress network is NOT excluded here: the firewall derives that from its
-   * own routing table, so nothing on this side has to guess which zone it is.
+   * A downstream firewall must translate for every placement network behind it,
+   * and the tiers are only the ones that happen to form the dmz→app→secure
+   * chain. `secure-mgmt` is equally behind it and equally unroutable
+   * untranslated. The configured upstream transit zone and `external` are not
+   * behind this firewall and are deliberately absent.
    */
   frontedSubnets: string[];
 }
@@ -945,9 +943,9 @@ function loadFirewallZones(db: DbClient): FirewallZones {
   // shrink. That is exactly what happened: `on_uninstall` withdrew the VPN's
   // trusted source, logged success, and the reach rules were re-rendered anyway.
   // Every zone that HAS a declared subnet, keeping the zone NAME. Interface
-  // classification needs the name — `external` and `internal` are the only two
-  // legs a default route may leave through (design D11), which is not a question
-  // a bare list of subnets can answer.
+  // classification needs the name — `external` and the configured upstream
+  // zone are the only two legs a default route may leave through (design D11),
+  // which is not a question a bare list of subnets can answer.
   //
   // `external` is deliberately absent from this list even when something has set
   // `network.external.subnet`: `external` is the RESIDUAL, decided by
@@ -978,7 +976,9 @@ function loadFirewallZones(db: DbClient): FirewallZones {
     // Fronting a subnet renders translation for it; the control-plane VPN
     // reaches the fleet as a trusted source instead, and giving it a second
     // mechanism would change the rendered ruleset for every existing fleet.
-    frontedSubnets: NETWORK_ZONES.filter((zone) => zone !== 'external').flatMap((zone) => {
+    frontedSubnets: NETWORK_ZONES.filter(
+      (zone) => zone !== 'external' && zone !== 'upstream',
+    ).flatMap((zone) => {
       const subnet = readZoneSubnet(db, zone);
       return subnet ? [subnet] : [];
     }),
@@ -1170,6 +1170,8 @@ async function buildFirewallChain(
       {
         firewallIp,
         natIp,
+        upstreamZone:
+          typeof provConfig.upstream_zone === 'string' ? provConfig.upstream_zone : 'internal',
         dryRun,
         zoneTiers: zones.zoneTiers,
         trustedSubnets: zones.trustedSubnets,

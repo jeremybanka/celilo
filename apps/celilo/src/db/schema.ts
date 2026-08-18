@@ -322,7 +322,10 @@ export const moduleBuilds = sqliteTable('module_builds', {
  * something declares `network.<zone>.subnet` — normally the module that supplies
  * the network. Defining a zone here costs nothing and activates nothing.
  *
- * - internal: the semi-trusted LAN the management server sits on
+ * - upstream: private transit to an upstream router. Non-placement and
+ *   non-allocatable; it describes the network in front of a downstream
+ *   celilo firewall without conflating it with protected `internal` workloads.
+ * - internal: the protected general-purpose workload LAN
  * - dmz: public-facing services
  * - app: internal application services
  * - secure: authentication and database services
@@ -340,6 +343,7 @@ export const moduleBuilds = sqliteTable('module_builds', {
  *   holds a leg on and must translate for.
  */
 export const NETWORK_ZONES = [
+  'upstream',
   'internal',
   'dmz',
   'app',
@@ -361,29 +365,31 @@ export type NetworkZone = (typeof NETWORK_ZONES)[number];
  * Zones an IP allocation or reservation can name: every NetworkZone whose
  * addresses celilo hands out.
  *
- * Two are excluded, for the same underlying reason — somebody else is the
+ * Three are excluded, for the same underlying reason — somebody else is the
  * address authority:
+ *   - `upstream`, whose addresses are assigned by the upstream router;
  *   - `external`, whose systems are addressed by the cloud/VPS provider;
- *   - `vpn`, whose client addresses are assigned by the module terminating the
- *     tunnel. celilo allocating into that subnet would collide with the VPN
- *     server's own assignments.
+ *   - `control-plane-vpn`, whose client addresses are assigned by the module
+ *     terminating the tunnel. celilo allocating into that subnet would collide
+ *     with the VPN server's own assignments.
  *
  * Derived rather than hand-written for the same reason as NetworkZone above —
  * the previous hand-written union was copied into two column definitions and a
  * cast in machine-pool.ts, and the cast had already drifted (it was missing
  * `secure-mgmt`, and its comment claimed the only difference was `external`).
  */
-export type AllocatableZone = Exclude<NetworkZone, 'external' | 'control-plane-vpn'>;
+export type AllocatableZone = Exclude<NetworkZone, 'upstream' | 'external' | 'control-plane-vpn'>;
 
 /** The zones whose addresses celilo hands out, as a runtime list. */
 export const ALLOCATABLE_ZONES: AllocatableZone[] = NETWORK_ZONES.filter(
-  (zone): zone is AllocatableZone => zone !== 'external' && zone !== 'control-plane-vpn',
+  (zone): zone is AllocatableZone =>
+    zone !== 'upstream' && zone !== 'external' && zone !== 'control-plane-vpn',
 );
 
 /**
  * Is this a zone celilo allocates addresses in? Use this rather than testing
- * `zone !== 'external'` by hand — that check predates `vpn` and read as "the one
- * externally-addressed zone" when there are now two.
+ * `zone !== 'external'` by hand — that check predates the other externally
+ * addressed roles and silently makes them allocatable.
  */
 export function isAllocatableZone(zone: NetworkZone): zone is AllocatableZone {
   return (ALLOCATABLE_ZONES as string[]).includes(zone);

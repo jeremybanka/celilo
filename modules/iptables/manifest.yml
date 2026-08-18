@@ -61,6 +61,12 @@ variables:
       required: false
       description: "Last-known interface-to-zone assignments (comma-separated interface=zone pairs). Written by celilo so link-down interfaces retain their policy; not set by the operator."
       source: user
+    - name: upstream_zone
+      type: string
+      required: false
+      description: "Declared zone carrying this firewall's default route"
+      source: user
+      default: internal
     - name: zones
       type: array
       required: true
@@ -77,6 +83,9 @@ variables:
       # `test-integration/manifest/zone-options-cover-network-zones.test.ts`
       # fails if the two lists diverge again.
       options:
+        - value: upstream
+          label: upstream
+          hint: Private transit to an upstream router
         - value: dmz
           label: dmz
           hint: Public-facing services

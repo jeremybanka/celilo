@@ -146,6 +146,8 @@ export interface InterfaceCheckInput {
   designatedExternalIp?: string | null;
   /** The interface carrying the default route, when celilo could read it. */
   defaultRouteInterface?: string | null;
+  /** Declared zone allowed to carry the default route. Defaults to internal for compatibility. */
+  upstreamZone?: string;
   /**
    * The recorded baseline: the interface NAMES from the last converge where
    * celilo understood every one of them (D12).
@@ -285,7 +287,11 @@ export function assessInterfaces(input: InterfaceCheckInput): InterfaceAssessmen
   // measurement is not evidence, and reporting from one celilo never took is how
   // a check starts inventing things.
   if (input.defaultRouteInterface !== undefined) {
-    const route = defaultRouteFinding(classifications, input.defaultRouteInterface);
+    const route = defaultRouteFinding(
+      classifications,
+      input.defaultRouteInterface,
+      input.upstreamZone,
+    );
     if (route) {
       findings.push({
         code: 'default-route-off-edge',

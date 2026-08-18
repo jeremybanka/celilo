@@ -52,6 +52,8 @@ export interface FirewallInterfaceView {
   zones: ZoneDeclaration[];
   /** The interface carrying the default route, when celilo knows it. */
   defaultRouteInterface?: string | null;
+  /** Declared zone allowed to carry the default route. Defaults to internal for compatibility. */
+  upstreamZone?: string;
   /** The operator's designated edge, from the firewall's `zone.external.ip`. */
   designatedExternalIp?: string | null;
 }
@@ -104,7 +106,11 @@ export function auditFirewallInterfaces(view: FirewallInterfaceView): DriftFindi
 
   // ── Blocking: egress leaving through a segment celilo cannot describe ─────
   if (view.defaultRouteInterface !== undefined) {
-    const routeFinding = defaultRouteFinding(classifications, view.defaultRouteInterface);
+    const routeFinding = defaultRouteFinding(
+      classifications,
+      view.defaultRouteInterface,
+      view.upstreamZone,
+    );
     if (routeFinding) {
       findings.push({
         category: 'interface_classification',

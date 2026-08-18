@@ -26,14 +26,33 @@
       "default": ["dmz"],
       "items": {
         "type": "string",
-        "enum": ["internal", "dmz", "app", "secure", "secure-mgmt", "external", "control-plane-vpn"]
+        "enum": [
+          "upstream",
+          "internal",
+          "dmz",
+          "app",
+          "secure",
+          "secure-mgmt",
+          "external",
+          "control-plane-vpn"
+        ]
       }
     },
     "upstream_zone": {
       "type": "string",
       "title": "Upstream Zone",
       "description": "Zone this firewall connects to upstream",
-      "default": "internal"
+      "default": "internal",
+      "enum": [
+        "upstream",
+        "internal",
+        "dmz",
+        "app",
+        "secure",
+        "secure-mgmt",
+        "external",
+        "control-plane-vpn"
+      ]
     },
     "interface_baseline": {
       "type": "string",

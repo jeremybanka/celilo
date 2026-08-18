@@ -23,6 +23,7 @@ import {
 const baseConfig = {
   firewallIp: '192.168.0.254',
   natIp: '192.168.0.253',
+  upstreamZone: 'internal',
   declaredZones: [
     { zone: 'internal', subnet: '192.168.0.0/24' },
     { zone: 'dmz', subnet: '10.0.10.0/24' },
@@ -32,7 +33,7 @@ const baseConfig = {
   // The loader derives this from the same declarations for rendering. Keep the
   // unit fixture honest: declaredZones classifies interfaces; frontedSubnets
   // defines which behind-firewall networks need downstream egress translation.
-  frontedSubnets: ['192.168.0.0/24', '10.0.10.0/24', '10.0.20.0/24', '10.0.30.0/24'],
+  frontedSubnets: ['10.0.10.0/24', '10.0.20.0/24', '10.0.30.0/24'],
 };
 
 const ipAddrShowExternal = [
@@ -365,6 +366,11 @@ describe('firewall converge — upstream delegation', () => {
     // no address. A downstream firewall has no external leg by definition, so
     // eth1 was never the right answer for this shape.
     expect(ruleset).toContain('-A POSTROUTING -s 10.0.20.0/24 -o eth0 -j MASQUERADE');
+    // `internal` is this fixture's configured upstream transit zone. It remains
+    // available for isolation even though it is correctly absent from the set
+    // of downstream networks that need translation.
+    expect(ruleset).toContain('-A FORWARD -s 10.0.20.0/24 -d 192.168.0.0/24 -j DROP');
+    expect(ruleset).not.toContain('-A POSTROUTING -s 192.168.0.0/24 -o eth0 -j MASQUERADE');
   });
 });
 

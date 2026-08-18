@@ -183,6 +183,11 @@ describe('shipped system_config.json covers every placement zone', () => {
     });
   }
 
+  it('accepts the non-allocatable upstream transit network', () => {
+    expect(validateKey('network.upstream.subnet', shipped).valid).toBe(true);
+    expect(validateKey('network.upstream.gateway', shipped).valid).toBe(true);
+  });
+
   // The same defect one step further out: a module can declare
   // `derive_from: "$system:<key>"` for a key the shipped schema never accepts.
   // technitium's `vpn_subnet` derived from `$system:network.vpn.subnet` for

@@ -133,17 +133,26 @@ export interface FirewallRenderState {
    */
   egressIp?: string;
   /**
-   * Every declared zone subnet, read from `network.<zone>.subnet` across
-   * celilo's whole zone list rather than just the three data-plane tiers.
+   * The declared subnet carrying this downstream firewall's default route.
+   *
+   * This remains separate from `frontedSubnets`: the upstream transit network
+   * must be identifiable so segmented zones can be denied access to it, but it
+   * does not live behind this firewall and must never be translated as though
+   * it did. The address on the egress interface still has to fall inside this
+   * subnet before it is trusted as the active uplink network.
+   */
+  upstreamSubnet?: string;
+  /**
+   * Every downstream declared zone subnet, read from `network.<zone>.subnet`
+   * across celilo's whole zone list rather than just the three data-plane tiers.
    *
    * Declaring a zone's subnet is therefore sufficient to have it translated; no
    * module has to register it. That is the difference between `secure-mgmt` and
    * the control-plane VPN being covered because someone deployed the right
    * module, and being covered because the operator said the network exists.
    *
-   * The egress network is NOT filtered out here — `subnetsNeedingTranslation`
-   * discovers it from `egressIp` instead, so no caller has to know which zone
-   * the firewall happens to route out through.
+   * The configured upstream transit zone and `external` are excluded by the
+   * loader because neither lives behind this firewall.
    */
   frontedSubnets?: string[];
 }
@@ -161,6 +170,9 @@ function knownSubnets(state: FirewallRenderState): string[] {
 export function egressNetworkSubnet(state: FirewallRenderState): string | undefined {
   const egressIp = state.egressIp;
   if (!egressIp) return undefined;
+  if (state.upstreamSubnet && subnetContains(state.upstreamSubnet, egressIp)) {
+    return state.upstreamSubnet;
+  }
   return knownSubnets(state).find((subnet) => subnetContains(subnet, egressIp));
 }
 
@@ -175,8 +187,8 @@ export function egressNetworkSubnet(state: FirewallRenderState): string | undefi
  * internet egress and for any uplink-LAN flow policy explicitly allows —
  *
  *   - the segmented tiers (dmz/app/secure),
- *   - every OTHER declared zone subnet (`frontedSubnets`) — `secure-mgmt`,
- *     `external`, and any zone added later; declaring the subnet is enough,
+ *   - every OTHER downstream declared zone subnet (`frontedSubnets`) —
+ *     `secure-mgmt` and any zone added later; declaring the subnet is enough,
  *     no module has to register it,
  *   - celilo's control plane, which is not a tier but may reach LAN services,
  *   - registered trusted sources, e.g. the admin VPN's client subnet, whose

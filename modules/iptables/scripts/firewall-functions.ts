@@ -69,6 +69,8 @@ export interface FirewallConfig {
   firewallIp: string;
   natIp: string;
   dryRun?: boolean;
+  /** Declared zone carrying this downstream firewall's default route. */
+  upstreamZone?: string;
   /**
    * Ordered segmented tiers (most-exposed first, e.g. [dmz, app, secure]) for the
    * default-DROP zone matrix. Injected by the capability-loader from
@@ -90,10 +92,11 @@ export interface FirewallConfig {
    */
   controlPlaneSubnet?: string;
   /**
-   * Every declared zone subnet, from `network.<zone>.subnet` across celilo's
-   * whole zone list. Declaring a zone is enough to have it translated; no module
-   * registration required. The egress network is discovered from the box, not
-   * filtered here.
+   * Every downstream declared zone subnet, from `network.<zone>.subnet` across
+   * celilo's whole zone list. Declaring a downstream zone is enough to have it
+   * translated; no module registration required. Excludes the configured
+   * upstream transit zone and `external`, neither of which lives behind this
+   * firewall.
    */
   frontedSubnets?: string[];
   /**
@@ -394,6 +397,7 @@ export function converge(
           declaredZones: config.declaredZones ?? [],
           designatedExternalIp: config.designatedExternalIp,
           defaultRouteInterface: egressIface ?? null,
+          upstreamZone: config.upstreamZone,
           baseline: config.interfaceBaseline ?? null,
         });
 
@@ -425,6 +429,9 @@ export function converge(
     interfaceTable && egressIface
       ? (parseInterfaceAddress(interfaceTable, egressIface) ?? undefined)
       : undefined;
+  const upstreamSubnet = (config.declaredZones ?? []).find(
+    ({ zone }) => zone === (config.upstreamZone ?? 'internal'),
+  )?.subnet;
   // Zone classification already tells us which physical leg carries each
   // declared network. The ordered tier list is celilo's definition of the
   // segmented data plane; internal and secure-mgmt are intentionally absent.
@@ -455,6 +462,7 @@ export function converge(
     trustedSubnets: config.trustedSubnets,
     controlPlaneSubnet: config.controlPlaneSubnet,
     egressIp,
+    upstreamSubnet,
     frontedSubnets: config.frontedSubnets,
     disabledIfaces: assessment?.toDisable.map((i) => i.name) ?? [],
     sshRestrictedIfaces,

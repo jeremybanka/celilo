@@ -69,6 +69,23 @@ describe('§10.2 — a fully declared firewall produces NO interface findings', 
     expect(auditFirewallInterfaces(view)).toEqual([]);
   });
 
+  test('a downstream firewall may name a separate private upstream transit zone', () => {
+    const view: FirewallInterfaceView = {
+      hostname: 'glovary',
+      interfaces: [
+        { name: 'enp1s0', ip: '192.168.0.35' },
+        { name: 'enp3s0', ip: '10.77.20.1' },
+      ],
+      zones: [
+        { zone: 'upstream', subnet: '192.168.0.0/24' },
+        { zone: 'internal', subnet: '10.77.20.0/24' },
+      ],
+      upstreamZone: 'upstream',
+      defaultRouteInterface: 'enp1s0',
+    };
+    expect(auditFirewallInterfaces(view)).toEqual([]);
+  });
+
   test('loopback does not produce a finding', () => {
     const view = liveFleetShape({
       interfaces: [{ name: 'lo', ip: '127.0.0.1' }, ...liveFleetShape().interfaces.slice(0, 4)],

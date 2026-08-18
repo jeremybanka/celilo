@@ -313,6 +313,12 @@ describe('defaultRouteFinding — D11 (§4.9)', () => {
     role: 'zone',
     zone: 'dmz',
   };
+  const upstream: InterfaceClassification = {
+    name: 'eth0',
+    ip: '192.168.0.35',
+    role: 'zone',
+    zone: 'upstream',
+  };
   const alien: InterfaceClassification = { name: 'wg0', ip: '10.255.255.1', role: 'alien' };
 
   test('default route on the external leg passes — the firewall owns its WAN', () => {
@@ -322,6 +328,16 @@ describe('defaultRouteFinding — D11 (§4.9)', () => {
   test('default route on the internal leg passes — downstream via an upstream router', () => {
     // celilo's own production shape: fw-main egresses via greenwave.
     expect(defaultRouteFinding([internal, dmz], 'eth2')).toBeNull();
+  });
+
+  test('a configured upstream transit leg passes without redefining internal', () => {
+    expect(defaultRouteFinding([upstream, internal], 'eth0', 'upstream')).toBeNull();
+  });
+
+  test('the protected internal leg is not accepted when upstream is configured separately', () => {
+    const finding = defaultRouteFinding([upstream, internal], 'eth2', 'upstream');
+    expect(finding?.message).toContain('zone:internal');
+    expect(finding?.message).toContain('configured upstream leg (upstream');
   });
 
   test('default route on a segmented zone is a finding, naming the leg and its role', () => {

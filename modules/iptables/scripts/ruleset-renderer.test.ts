@@ -110,7 +110,8 @@ describe('renderRuleset — egress translation (openspec/changes/firewall-conver
     const out = renderRuleset([], {
       ...DOWNSTREAM,
       egressIp: '192.168.0.254',
-      frontedSubnets: [lan, ...TIERS.map((tier) => tier.subnet)],
+      upstreamSubnet: lan,
+      frontedSubnets: TIERS.map((tier) => tier.subnet),
       trustedSubnets: [lan],
     });
 
@@ -119,6 +120,7 @@ describe('renderRuleset — egress translation (openspec/changes/firewall-conver
       expect(out).toContain(deny);
       expect(out.indexOf(deny)).toBeLessThan(out.indexOf('-A FORWARD -o vlan192 -j ACCEPT'));
     }
+    expect(out).not.toContain(`-A POSTROUTING -s ${lan} -o vlan192 -j MASQUERADE`);
   });
 
   test('downstream: return traffic is accepted before uplink-network isolation', () => {
@@ -126,7 +128,7 @@ describe('renderRuleset — egress translation (openspec/changes/firewall-conver
     const out = renderRuleset([], {
       ...DOWNSTREAM,
       egressIp: '192.168.0.254',
-      frontedSubnets: [lan],
+      upstreamSubnet: lan,
       trustedSubnets: [lan],
     });
     const established = '-A FORWARD -m state --state ESTABLISHED,RELATED -j ACCEPT';
@@ -140,7 +142,7 @@ describe('renderRuleset — egress translation (openspec/changes/firewall-conver
     const out = renderRuleset([], {
       ...DOWNSTREAM,
       egressIp: '192.168.0.254',
-      frontedSubnets: [lan],
+      upstreamSubnet: lan,
       trustedSubnets: [lan, trustedTier],
     });
     expect(out).not.toContain(`-A FORWARD -s ${trustedTier} -d ${lan} -j DROP`);

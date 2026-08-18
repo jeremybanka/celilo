@@ -234,7 +234,8 @@ export interface ClassificationFinding {
 }
 
 /**
- * The default route must leave through `internal` or `external` (design D11).
+ * The default route must leave through the configured upstream zone or
+ * `external` (design D11).
  *
  * Those are the only two shapes: a firewall that owns its WAN egresses through
  * its own public leg; a downstream firewall egresses via an upstream router on
@@ -249,12 +250,12 @@ export interface ClassificationFinding {
 export function defaultRouteFinding(
   classifications: readonly InterfaceClassification[],
   defaultRouteInterface: string | null,
+  upstreamZone = 'internal',
 ): ClassificationFinding | null {
   if (!defaultRouteInterface) {
     return {
       code: 'default-route-off-edge',
-      message:
-        'No default route found on this firewall. celilo expects egress through the internal or external leg.',
+      message: `No default route found on this firewall. celilo expects egress through the ${upstreamZone} or external leg.`,
     };
   }
   const iface = classifications.find((c) => c.name === defaultRouteInterface);
@@ -264,12 +265,11 @@ export function defaultRouteFinding(
       message: `The default route is on ${defaultRouteInterface}, which holds no address celilo could classify.`,
     };
   }
-  if (iface.role === 'external' || (iface.role === 'zone' && iface.zone === 'internal')) {
+  if (iface.role === 'external' || (iface.role === 'zone' && iface.zone === upstreamZone)) {
     return null;
   }
   const described = iface.role === 'zone' ? `zone:${iface.zone}` : iface.role;
-  const supported =
-    'celilo supports egress only through the external leg (a firewall that owns its WAN) or the internal leg (a downstream firewall routing out via an upstream router). Egress anywhere else leaves through a segment celilo cannot describe.';
+  const supported = `celilo supports egress only through the external leg (a firewall that owns its WAN) or the configured upstream leg (${upstreamZone}, for a downstream firewall routing out via an upstream router). Egress anywhere else leaves through a segment celilo cannot describe.`;
   return {
     code: 'default-route-off-edge',
     message: `The default route is on ${iface.name} (${iface.ip}), which classified as ${described}. ${supported}`,

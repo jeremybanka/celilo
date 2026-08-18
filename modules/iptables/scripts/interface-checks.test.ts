@@ -358,6 +358,39 @@ describe('D11 — the default route must leave through internal or external', ()
     expect(codes(a.findings)).not.toContain('default-route-off-edge');
   });
 
+  test('on a separately declared upstream transit leg: no finding', () => {
+    const a = assessInterfaces({
+      interfaceTable: table(
+        ['eth0', '192.168.0.35'],
+        ['eth1', '10.77.20.1'],
+        ['eth2', '10.77.30.1'],
+      ),
+      declaredZones: [
+        { zone: 'upstream', subnet: '192.168.0.0/24' },
+        { zone: 'internal', subnet: '10.77.20.0/24' },
+        { zone: 'dmz', subnet: '10.77.30.0/24' },
+      ],
+      upstreamZone: 'upstream',
+      defaultRouteInterface: 'eth0',
+      baseline: null,
+    });
+    expect(codes(a.findings)).not.toContain('default-route-off-edge');
+  });
+
+  test('protected internal does not become an implicit uplink when upstream is separate', () => {
+    const a = assessInterfaces({
+      interfaceTable: table(['eth0', '192.168.0.35'], ['eth1', '10.77.20.1']),
+      declaredZones: [
+        { zone: 'upstream', subnet: '192.168.0.0/24' },
+        { zone: 'internal', subnet: '10.77.20.0/24' },
+      ],
+      upstreamZone: 'upstream',
+      defaultRouteInterface: 'eth1',
+      baseline: null,
+    });
+    expect(codes(a.findings)).toContain('default-route-off-edge');
+  });
+
   test('on a segmented zone: blocking, naming the leg', () => {
     const a = assessInterfaces({
       interfaceTable: legs,

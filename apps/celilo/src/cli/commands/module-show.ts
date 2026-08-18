@@ -165,6 +165,7 @@ export async function handleModuleShowZone(args: string[]): Promise<CommandResul
     // compile error here rather than silently rendering as "Unknown zone". Both
     // `internal` and `secure-mgmt` were missing from the previous string-keyed map.
     const zoneDescriptions: Record<NetworkZone, string> = {
+      upstream: 'Upstream transit (Existing LAN or ISP-side network)',
       internal: 'Internal (Semi-trusted network behind the firewall)',
       dmz: 'DMZ (Public-facing services)',
       app: 'Application (Internal services)',

@@ -24,7 +24,7 @@ import { join, resolve } from 'node:path';
 import { CAPABILITY_CONTRACT_VERSIONS } from '@celilo/capabilities';
 import { isKnownCapability } from './capabilities';
 
-const ZONES = ['internal', 'dmz', 'app', 'secure', 'secure-mgmt', 'external'] as const;
+const ZONES = ['upstream', 'internal', 'dmz', 'app', 'secure', 'secure-mgmt', 'external'] as const;
 type Zone = (typeof ZONES)[number];
 
 /** Hooks whose v1 contract permits a `void`/HealthCheckOutput return (so a stub compiles). */
