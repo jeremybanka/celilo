@@ -152,9 +152,16 @@ the resolver succeeded SHALL also be treated as *unusable*, whatever error type
 the browser client raises: a browser that resolved and then will not start has
 stopped working, and SHALL NOT be reclassified.
 
-Neither outcome SHALL abort the rest of the run. Checks in the same run that do
-not need a browser SHALL still execute, so the guard records its result and
-continues rather than returning.
+Neither outcome SHALL abort the rest of the run: checks in the same run that do
+not need a browser SHALL still execute. This is a requirement on the OUTCOME, not
+on the use of any particular control-flow statement — whether an early return
+skips them depends on whether the browser work is inline or in its own function,
+and a blanket prohibition would require restructuring code that is already
+correct.
+
+A consumer whose only output is a job status SHALL still fail that job. Logging
+the failure and then completing normally would report success for a run whose
+browser check did not pass.
 
 A consumer whose check drives a browser SHALL perform BOTH the loading of the
 browser client AND the launch inside the same guard as its assertions, and SHALL

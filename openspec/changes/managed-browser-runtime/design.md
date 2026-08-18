@@ -266,6 +266,22 @@ that wrote it. It is the single source for three readers: the resolver
 rather than shelling out to `--version` on every read keeps the read path a file
 parse, and means the facts cannot disagree between those three.
 
+**The real reason, found later and stronger than that one: the browser is not a
+trustworthy narrator of its own identity.** Three independent ways it misreports,
+each measured rather than reasoned:
+
+1. `chromium.executablePath()` names the FULL browser while a default headless
+   `launch()` opens the SHELL — they disagree on one machine in one run (D4).
+2. A build directory can exist with **no binary inside it**, so anything deciding
+   by path calls it installed right up until launch (D2).
+3. `--version` **cannot distinguish the flavours at all**: a headless shell
+   prints `Google Chrome for Testing 148.0.7778.96`, identical to a full
+   Chrome-for-Testing build — and the string is not even stable across platforms,
+   since celilo-mgr's linux-arm64 non-cft build prints `Chromium 148.0.7778.0`.
+
+Install time is the only moment anyone actually knows what was put there. The
+descriptor records it then because nothing can reconstruct it afterwards.
+
 **`chromium-headless-shell`, not full Chromium — reversed after measuring.** The
 first draft chose full Chromium, calling the consumer's headless-shell
 `postinstall` "a mismatch worth removing rather than reproducing". That was
@@ -510,10 +526,32 @@ that then will not start IS one that has stopped working — but it has to be
 stated, or an implementer will reasonably wonder whether a raw launch error
 should be reclassified. It should not.
 
-**Neither branch may return early.** In both files today the API and WebSocket
-smokes sit *after* the browser block, so `return` inside the guard silently takes
-them with it. `return` is the natural thing to write and it is wrong here; the
-guard records its result and falls through.
+**The other checks must still run — but whether `return` breaks that depends on
+the call site, and this document originally over-generalised it.** The claim was
+"in both files the API and WebSocket smokes sit after the browser block, so
+`return` inside the guard silently takes them with it". That is true of ONE of
+the two files, and implementation measured which:
+
+- `smoke-handler.ts` — the browser block is **inline in the handler body**, with
+  the API and WebSocket smokes after it in the same function. A `return` there
+  does take them with it. This is the case the warning was written for.
+- `health-check.ts` — `runSpaSmoke` is its **own async function** (line 401),
+  awaited by the caller before `runApiSmokeCheck` (186) and `runWsSmokeCheck`
+  (193). A `return` inside it exits only that function and the caller proceeds.
+  The existing `return` in the `loadChromium` catch is therefore harmless, and
+  the defect there was only ever the uncaught throw.
+
+The requirement is the OUTCOME — checks that do not need a browser still run —
+not the absence of a `return`. Stated as a blanket rule it would send an
+implementer to restructure a function that is already correct.
+
+**And the subscriber still has to fail.** The spec says a consumer with no check
+list logs the failure with the same detail; it does not say what the job status
+should be, which left a real gap. Logging and then completing normally would make
+a broken SPA smoke report success — worse than the bug. The shape that satisfies
+both: log, fall through so the API and WebSocket smokes run, then **throw at the
+end**, so the job status stays honest and a success line is never emitted after a
+failure.
 
 The `BrowserUnavailableError` type exists to make both guards easy to write
 correctly — a consumer can distinguish "no browser on this host" from "the page
