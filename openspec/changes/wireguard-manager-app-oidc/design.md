@@ -141,6 +141,23 @@ WireGuard client container in the rig, enrols it through the app, brings the
 interface up from the generated config, and passes traffic over it — not merely
 asserting a peer appears in `wg show`.
 
+### D10 — this ships as ONE change, not code first and proof later
+
+Splitting the auth rewrite from the tests was proposed and REJECTED by the
+operator:
+
+> "the code changes 1-6 are worthless if I can't trust them, as i just found out
+> when attempting to log in to the current wireguard-manager."
+
+That is the whole lesson of this module so far. The header-trust model looked
+correct in review, type-checked, deployed green, and was discovered to be both
+unusable and forgeable only when a person opened the page. The e2e suites are not
+a follow-up to the fix — they are the only thing that distinguishes this fix from
+the last one.
+
+The same reasoning retires the Rule 9.1 objection: "change the auth model" and
+"prove the auth model works" are one deliverable, not two.
+
 ## Implementation Plan
 
 Sequenced so each step is verifiable before the next depends on it.
