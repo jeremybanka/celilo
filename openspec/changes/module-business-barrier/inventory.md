@@ -240,13 +240,26 @@ free-text the tag format already has, per table:
 A reason written beside the table cannot drift from it. A sentence in this
 document can, which is the entire argument for `@owner` in the first place.
 
-**Parser note, because the failure looks like an author error.** A docblock is not
-always adjacent to its `sqliteTable` — `module_builds` (:288), `backup_storages`
-(:818), `backups` (:841) and `module_operations` (:888) have exported type aliases
-in between. A naive "docblock immediately above" parser reports those four as
-missing a tag they carry, and the natural author response is to paste a second
-docblock, which is worse than the bug. Scan upward past non-blank, non-table
-lines.
+**Parser notes.** Two anchoring traps, both measured against the whole file.
+
+*Anchor on the `export const` line, not the table-name string.* `schema.ts` uses
+two forms with no exceptions: **22 tables are single-line**
+(`export const secrets = sqliteTable('secrets', {` — the const and the name share
+a line) and **15 are multi-line** (the name is on the const line + 1). A parser
+anchored on the name string therefore disagrees with every line citation in this
+document on **15 of 37 tables**: `modules`, `module_configs`,
+`capability_secrets`, `module_systems`, `web_routes`, `port_forwards`,
+`trusted_sources`, `dns_registrations`, `dns_registration_consumers`,
+`dns_internal_records`, `aspect_approvals`, `routes`, `escalation_steps`,
+`monitors`, `alerts`. The `export const` line is also the line the `@owner`
+docblock attaches to, so the parser wants that anchor regardless.
+
+*A docblock is not always adjacent to its table.* `module_builds` (:290),
+`backup_storages` (:820), `backups` (:844) and `module_operations` (:891) have
+exported type aliases between the docblock and the `sqliteTable` call. A naive
+"docblock immediately above" parser reports those four as missing a tag they
+carry, and the natural author response is to paste a second docblock — worse than
+the bug. Scan upward past non-blank, non-table lines.
 
 **Scan B — capability names in core.** Take the names from
 `KNOWN_CAPABILITY_NAMES` in `packages/capabilities/src/capability-registry.ts` —
@@ -428,7 +441,7 @@ worth trusting enough to write into the schema.
 | line | table | reason |
 |---|---|---|
 | :64 | `modules` | the module registry itself |
-| :117 | `module_configs` | generic per-module KV; the migration destination (T9) |
+| :116 | `module_configs` | generic per-module KV; the migration destination (T9) |
 | :138 | `capabilities` | the brokering table — who provides what (T8) |
 | :158 | `capability_secrets` | custody of ciphertext keyed by capability id; holds no format knowledge |
 | :182 | `secrets` | same, keyed by module |
