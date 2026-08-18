@@ -49,6 +49,37 @@ describe('checkRenderedSet — a correct rendered set is silent', () => {
   });
 });
 
+describe('checkRenderedSet — firewall host SSH isolation', () => {
+  const WITH_DATA_PLANE_LEG: FirewallRenderState = {
+    ...HEALTHY,
+    sshRestrictedIfaces: ['eth4'],
+  };
+
+  test('a data-plane interface SSH deny is silent', () => {
+    expect(check(WITH_DATA_PLANE_LEG)).toEqual([]);
+  });
+
+  test('a missing data-plane interface SSH deny blocks the apply', () => {
+    const rendered = renderRuleset([], WITH_DATA_PLANE_LEG).replace(
+      '-A INPUT -i eth4 -p tcp --dport 22 -j DROP\n',
+      '',
+    );
+    const finding = checkRenderedSet(rendered, WITH_DATA_PLANE_LEG).find(
+      (candidate) => candidate.code === 'host-ssh-isolation-missing',
+    );
+    expect(finding?.severity).toBe('error');
+    expect(finding?.message).toContain('eth4');
+  });
+
+  test('a broader disabled-interface INPUT deny also satisfies the property', () => {
+    const state = {
+      ...WITH_DATA_PLANE_LEG,
+      disabledIfaces: ['eth4'],
+    };
+    expect(check(state)).toEqual([]);
+  });
+});
+
 describe('checkRenderedSet — egress without translation', () => {
   // The outage, caught at the render rather than three failures downstream.
   test('fires on the pre-fix downstream ruleset (egress permitted, no POSTROUTING)', () => {

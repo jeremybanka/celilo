@@ -160,6 +160,43 @@ function convergedRuleset(calls: { cmd: string; input?: string }[]): string {
   return calls.find((c) => c.cmd.includes('iptables-restore'))?.input ?? '';
 }
 
+describe('firewall converge — host SSH management boundary', () => {
+  test('restricts segmented data-plane legs but leaves internal and secure-mgmt open', () => {
+    const interfaceTable = [
+      '1: lo    inet 127.0.0.1/8 scope global lo',
+      '2: eth0  inet 192.168.0.254/24 scope global eth0',
+      '3: eth1  inet 10.0.120.1/24 scope global eth1',
+      '4: eth4  inet 10.0.10.1/24 scope global eth4',
+    ].join('\n');
+    const { run, calls } = fwMock(interfaceTable);
+
+    converge(
+      run,
+      {
+        firewallIp: '192.168.0.254',
+        natIp: '192.168.0.253',
+        declaredZones: [
+          { zone: 'internal', subnet: '192.168.0.0/24' },
+          { zone: 'secure-mgmt', subnet: '10.0.120.0/24' },
+          { zone: 'dmz', subnet: '10.0.10.0/24' },
+        ],
+        frontedSubnets: ['192.168.0.0/24', '10.0.120.0/24', '10.0.10.0/24'],
+        zoneTiers: [{ name: 'dmz', subnet: '10.0.10.0/24' }],
+        trustedSubnets: ['192.168.0.0/24', '10.0.120.0/24'],
+        controlPlaneSubnet: '192.168.0.0/24',
+      },
+      [],
+      () => {},
+    );
+
+    const ruleset = convergedRuleset(calls);
+    expect(ruleset).toContain('-A INPUT -i eth4 -p tcp --dport 22 -j DROP');
+    expect(ruleset).not.toContain('-A INPUT -i eth0 -p tcp --dport 22 -j DROP');
+    expect(ruleset).not.toContain('-A INPUT -i eth1 -p tcp --dport 22 -j DROP');
+    expect(ruleset).toContain(':INPUT ACCEPT [0:0]');
+  });
+});
+
 describe('firewall converge — exposeService (direct external)', () => {
   test('rejects when no external interface exists and no upstream is wired', async () => {
     const { run } = fwMock(ipAddrShowNoExternal);

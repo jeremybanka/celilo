@@ -32,6 +32,7 @@ import {
   type TrustedSource,
   type TrustedSourceStore,
   applyRenderedConfig,
+  classifyInterfaces,
   execRunner,
   runAppCommand,
 } from '@celilo/capabilities';
@@ -40,6 +41,7 @@ import {
   assessInterfaces,
   blockingInterfaceFindings,
   formatInterfaceRefusal,
+  parseInterfaceTable,
 } from './interface-checks';
 import {
   flattenPorts,
@@ -387,6 +389,24 @@ export function converge(
     interfaceTable && egressIface
       ? (parseInterfaceAddress(interfaceTable, egressIface) ?? undefined)
       : undefined;
+  // Zone classification already tells us which physical leg carries each
+  // declared network. The ordered tier list is celilo's definition of the
+  // segmented data plane; internal and secure-mgmt are intentionally absent.
+  // Restrict host SSH on those data-plane legs only, without pinning Linux
+  // interface names or teaching this module a second zone taxonomy.
+  const dataPlaneZones = new Set((config.zoneTiers ?? []).map((tier) => tier.name));
+  const sshRestrictedIfaces =
+    interfaceTable === null
+      ? []
+      : [
+          ...new Set(
+            classifyInterfaces(parseInterfaceTable(interfaceTable), config.declaredZones ?? [])
+              .filter(
+                (iface) => iface.role === 'zone' && !!iface.zone && dataPlaneZones.has(iface.zone),
+              )
+              .map((iface) => iface.name),
+          ),
+        ];
   const state: FirewallRenderState = {
     natIp: config.natIp,
     externalIface,
@@ -397,6 +417,7 @@ export function converge(
     egressIp,
     frontedSubnets: config.frontedSubnets,
     disabledIfaces: assessment?.toDisable.map((i) => i.name) ?? [],
+    sshRestrictedIfaces,
   };
   const ruleset = renderRuleset(forwards, state);
   const findings = checkRenderedSet(ruleset, state);

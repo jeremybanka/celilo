@@ -32,7 +32,9 @@ export type FindingCode =
   /** celilo's control plane cannot reach a zone it manages. */
   | 'control-plane-unreachable'
   /** celilo's control-plane network could not be determined at all. */
-  | 'control-plane-unknown';
+  | 'control-plane-unknown'
+  /** A segmented data-plane leg can terminate SSH on the firewall host. */
+  | 'host-ssh-isolation-missing';
 
 export interface RenderFinding {
   code: FindingCode;
@@ -65,6 +67,23 @@ export function checkRenderedSet(rendered: string, state: FirewallRenderState): 
   const findings: RenderFinding[] = [];
   const tiers = state.zoneTiers ?? [];
   const egressIface = state.egressIface ?? state.externalIface?.name;
+
+  // --- Data-plane legs cannot terminate SSH on the firewall host ---
+  // Interface-scoped rather than source-scoped: a source CIDR check can be
+  // bypassed by spoofing a trusted address on the untrusted physical leg.
+  const sshExposed = [...new Set(state.sshRestrictedIfaces ?? [])].filter(
+    (iface) =>
+      !hasRule(rendered, `-A INPUT -i ${iface} -p tcp --dport 22 -j DROP`) &&
+      !hasRule(rendered, `-A INPUT -i ${iface} -j DROP`),
+  );
+  if (sshExposed.length > 0) {
+    findings.push({
+      code: 'host-ssh-isolation-missing',
+      severity: 'error',
+      message: `The firewall host can terminate SSH arriving on segmented data-plane interface(s) ${sshExposed.join(', ')}. Those legs are forwarding paths, not management paths.`,
+      subnets: [],
+    });
+  }
 
   // --- Permitted egress is translated egress ---
   if (egressIface && hasRule(rendered, `-A FORWARD -o ${egressIface} -j ACCEPT`)) {

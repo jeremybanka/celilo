@@ -55,6 +55,27 @@ describe('renderRuleset — structure', () => {
     expect(out).toContain('-A FORWARD -m state --state ESTABLISHED,RELATED -j ACCEPT');
     expect(out).not.toContain('-o eth0 -j ACCEPT');
   });
+
+  test('blocks host SSH only on declared data-plane interfaces', () => {
+    const out = renderRuleset([], {
+      ...UPSTREAM,
+      sshRestrictedIfaces: ['eth4', 'eth4'],
+    });
+    expect(out).toContain('-A INPUT -i eth4 -p tcp --dport 22 -j DROP');
+    expect(out.match(/^-A INPUT -i eth4 -p tcp --dport 22 -j DROP$/gm)).toHaveLength(1);
+    expect(out).not.toContain('-A INPUT -i eth0 -p tcp --dport 22 -j DROP');
+    expect(out).not.toContain('-A INPUT -i eth1 -p tcp --dport 22 -j DROP');
+  });
+
+  test('an already-disabled interface needs no redundant SSH-specific deny', () => {
+    const out = renderRuleset([], {
+      ...UPSTREAM,
+      disabledIfaces: ['eth4'],
+      sshRestrictedIfaces: ['eth4'],
+    });
+    expect(out).toContain('-A INPUT -i eth4 -j DROP');
+    expect(out).not.toContain('-A INPUT -i eth4 -p tcp --dport 22 -j DROP');
+  });
 });
 
 // The outage. A DOWNSTREAM firewall (no WAN of its own, default route via an

@@ -67,6 +67,16 @@ export interface FirewallRenderState {
    */
   disabledIfaces?: readonly string[];
   /**
+   * Zone interfaces that must not terminate SSH on the firewall host.
+   *
+   * These are the physical legs classified into segmented data-plane tiers
+   * (`dmz`, `app`, `secure`, or any future tier supplied by the operator). The
+   * INPUT policy deliberately remains ACCEPT so management paths are not
+   * inferred or globally hardened; only TCP/22 arriving on a known data-plane
+   * leg is denied.
+   */
+  sshRestrictedIfaces?: readonly string[];
+  /**
    * The egress (internet-bound) interface — the default route's device. On a leaf
    * this equals `externalIface.name`; on a DOWNSTREAM firewall (no external edge)
    * it's the uplink toward the upstream firewall. The default-DROP FORWARD egress
@@ -249,8 +259,9 @@ function dnatLinesFor(fw: PortForward, state: FirewallRenderState): string[] {
  *     (dmz→app, app→secure) from `state.zoneTiers`,
  *   - the per-service DNAT dest-allows (external → exposed service).
  *
- * INPUT stays ACCEPT — hardening the firewall host's own INPUT chain risks
- * locking out celilo's SSH management and is out of scope here.
+ * INPUT stays ACCEPT, with targeted SSH denies on segmented data-plane legs.
+ * This protects the firewall host without guessing at or globally hardening its
+ * management paths.
  */
 export function renderRuleset(forwards: PortForward[], state: FirewallRenderState): string {
   const natLines: string[] = [];
@@ -361,11 +372,19 @@ export function renderRuleset(forwards: PortForward[], state: FirewallRenderStat
   // Persistent by construction: writing `rules.v4` IS the reboot-persistence, so
   // after a reboot the link returns and these still isolate it — fail-safe.
   const disabledLines: string[] = [];
-  for (const iface of state.disabledIfaces ?? []) {
+  for (const iface of new Set(state.disabledIfaces ?? [])) {
     disabledLines.push(`-A INPUT -i ${iface} -j DROP`);
     disabledLines.push(`-A FORWARD -i ${iface} -j DROP`);
     disabledLines.push(`-A FORWARD -o ${iface} -j DROP`);
   }
+
+  // A declared data-plane leg is understood, so it must remain available for
+  // forwarding, but it is not a management path. Deny SSH to the firewall host
+  // by ingress interface rather than source subnet: a source match could be
+  // bypassed by spoofing a management address on the untrusted physical leg.
+  const hostSshLines = [...new Set(state.sshRestrictedIfaces ?? [])]
+    .filter((iface) => !(state.disabledIfaces ?? []).includes(iface))
+    .map((iface) => `-A INPUT -i ${iface} -p tcp --dport 22 -j DROP`);
 
   return [
     '# Managed by celilo — rendered from the port-forward registry. DO NOT EDIT BY HAND:',
@@ -385,6 +404,7 @@ export function renderRuleset(forwards: PortForward[], state: FirewallRenderStat
     // rendered further down for a zone it happens to share an address family
     // with. iptables is first-match, so these precede everything.
     ...disabledLines,
+    ...hostSshLines,
     ...forwardLines,
     'COMMIT',
     '',
