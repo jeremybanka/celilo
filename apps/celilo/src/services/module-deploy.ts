@@ -932,19 +932,17 @@ async function deployModuleImpl(
     // provider type (machine / proxmox IPAM / DO outputs). This populates
     // ctx.systems for on_install and is the source of truth for system.created
     // and DNS (openspec/specs/module-systems-addressing/spec.md). API-only modules record none.
-    {
-      const { recordDeployedSystemForModule } = await import('./deployed-systems');
-      const recorded = await recordDeployedSystemForModule(
-        moduleId,
-        manifest,
-        plan.infrastructure,
-        db,
+    const { recordDeployedSystemForModule } = await import('./deployed-systems');
+    const recordedSystems = await recordDeployedSystemForModule(
+      moduleId,
+      manifest,
+      plan.infrastructure,
+      db,
+    );
+    if (recordedSystems.length > 0) {
+      log.success(
+        `Recorded ${recordedSystems.length} deployed system(s): ${recordedSystems.map((s) => `${s.hostname} (${s.ipv4_address})`).join(', ')}`,
       );
-      if (recorded.length > 0) {
-        log.success(
-          `Recorded ${recorded.length} deployed system(s): ${recorded.map((s) => `${s.hostname} (${s.ipv4_address})`).join(', ')}`,
-        );
-      }
     }
 
     if (Object.keys(resolution.resolved).length > 0) {
@@ -1150,6 +1148,62 @@ async function deployModuleImpl(
       }
     } else {
       phases.sshWait = true;
+    }
+
+    // Apply the fleet's aspects to the systems THIS deploy just created, before
+    // the module's own playbook runs against them (celilo#902, design D3).
+    //
+    // A base-module aspect fans out to the systems that exist when its PROVIDER
+    // deploys and to nothing afterwards, so a host provisioned here would keep
+    // its boot-time /etc/resolv.conf and be unable to resolve any fleet-internal
+    // name — silently, with a green deploy on top. This is the inbound half.
+    //
+    // Placed here on purpose: after `waitForSSH`, so the host is proven
+    // reachable and the aspect's Ansible does not fail UNREACHABLE on a
+    // still-booting LXC; before `executeAnsible`, so the module's playbook and
+    // its `on_install` hook see a correctly configured host rather than
+    // configuring themselves on top of a broken one.
+    //
+    // FAILURE IS FATAL HERE, and that is DELIBERATELY the opposite of the
+    // outbound direction below, where a failed fan-out never fails the
+    // provider's own deploy (D4). The asymmetry is the point and is not an
+    // oversight to be tidied up: an inbound aspect is a PREREQUISITE of the host
+    // being configured right now, so continuing would configure a host celilo
+    // knows is misconfigured — exactly the outcome celilo#902 produced. Nothing
+    // is rolled back: the rows, the guest and the IPAM allocation all persist,
+    // and re-running this deploy after fixing the cause converges on the same
+    // system.
+    if (recordedSystems.length > 0) {
+      const { reconcileAspectsForSystems } = await import('./aspect-runner');
+      const reconcile = await reconcileAspectsForSystems({
+        systems: recordedSystems.map((sys) => ({ hostname: sys.hostname, zone: sys.zone })),
+        db,
+        // This module's own aspect is fanned out by `on_install` below, across
+        // the whole fleet rather than only these hosts.
+        excludeModuleIds: [moduleId],
+      });
+      if (reconcile.failures.length > 0) {
+        // Name the PROVIDING module, not the one being deployed — otherwise
+        // this reads as a defect in `moduleId` and the operator debugs the
+        // wrong thing.
+        const detail = reconcile.failures
+          .map(
+            (f) =>
+              `  ✗ '${f.providerModuleId}' aspect '${f.role}' on ${f.hostnames.join(', ')}: ${f.error ?? 'unknown error'}`,
+          )
+          .join('\n');
+        return {
+          success: false,
+          phases,
+          error: `Fleet aspects could not be applied to the system(s) this deploy created:\n${detail}\nThese are prerequisites, so '${moduleId}' was not configured on top of them. Fix the cause and re-run \`celilo module deploy ${moduleId}\` — the system is kept and will be reused.`,
+        };
+      }
+      const applied = reconcile.outcomes.filter((o) => o.ran);
+      if (applied.length > 0) {
+        log.success(
+          `Applied ${applied.length} fleet aspect(s) to the new system(s): ${applied.map((o) => `${o.providerModuleId}/${o.role}`).join(', ')}`,
+        );
+      }
     }
 
     let machineId: string | undefined;

@@ -138,7 +138,7 @@ function parseAnsibleLine(line: string): string | null {
  */
 export async function executeAnsible(
   generatedPath: string,
-  options?: { noInteractive?: boolean },
+  options?: { noInteractive?: boolean; check?: boolean },
 ): Promise<AnsibleResult> {
   const ansibleDir = join(generatedPath, 'ansible');
   const inventoryPath = join(ansibleDir, 'inventory', 'hosts.ini');
@@ -161,6 +161,11 @@ export async function executeAnsible(
         shellEscape(inventoryPath),
         '--vault-password-file',
         shellEscape(passwordPath),
+        // `--check` evaluates the play without changing anything, so a caller
+        // can ask "is this already applied?" of the HOST rather than of a
+        // stored record of the host (celilo#902 design D6). One argument, not a
+        // second execution path — everything else about the run is identical.
+        ...(options?.check ? ['--check'] : []),
         shellEscape(playbookPath),
       ],
       cwd: ansibleDir,
@@ -199,4 +204,54 @@ export async function executeAnsible(
   } finally {
     await rm(tempDir, { recursive: true, force: true });
   }
+}
+
+/**
+ * One host's line from Ansible's `PLAY RECAP`.
+ *
+ *   web-01   : ok=5    changed=2    unreachable=0    failed=0    skipped=1  …
+ *
+ * `skipped` is the field that matters and the one it is easy not to look at. A
+ * task that does NOT support check mode is not evaluated — it is skipped, and
+ * reported as skipped rather than changed. So a role built from `command:` /
+ * `shell:` tasks finishes a `--check` run with `changed=0` having never been
+ * applied to the host at all. Read as a boolean that says "applied", which is a
+ * confidently clean answer about an unconverged system. Callers must treat
+ * `skipped > 0` as NOT MEASURED rather than as applied.
+ */
+export interface AnsibleHostRecap {
+  host: string;
+  ok: number;
+  changed: number;
+  unreachable: number;
+  failed: number;
+  skipped: number;
+}
+
+const RECAP_LINE =
+  /^(\S+)\s*:\s*ok=(\d+)\s+changed=(\d+)\s+unreachable=(\d+)\s+failed=(\d+)\s+skipped=(\d+)/;
+
+/**
+ * Parse every host line out of an Ansible run's `PLAY RECAP`.
+ *
+ * Tolerant of ANSI colour and of the recap appearing anywhere in the stream,
+ * because the output here has been through a progress filter. Lines that are
+ * not recap lines are ignored rather than throwing — a run that produced no
+ * recap at all returns an empty array, which callers must not read as success.
+ */
+export function parseAnsibleRecap(output: string): AnsibleHostRecap[] {
+  const recaps: AnsibleHostRecap[] = [];
+  for (const raw of output.split('\n')) {
+    const match = RECAP_LINE.exec(raw.replace(ANSI_ESCAPE, '').trim());
+    if (!match) continue;
+    recaps.push({
+      host: match[1],
+      ok: Number(match[2]),
+      changed: Number(match[3]),
+      unreachable: Number(match[4]),
+      failed: Number(match[5]),
+      skipped: Number(match[6]),
+    });
+  }
+  return recaps;
 }
