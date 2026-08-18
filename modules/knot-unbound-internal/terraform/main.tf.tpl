@@ -31,12 +31,18 @@ resource "proxmox_lxc" "dns_internal" {
     size    = "${self:requires.system.disk}G"
   }
 
+  # Zone-aware: vlan/gateway are auto-derived from this module's
+  # requires.system.zone. These lines said `network.internal.*` while the
+  # manifest declared `dmz` — a live mismatch that would have put the resolver
+  # on the internal VLAN with a dmz address and no route to its gateway. It
+  # never fired because the fleet runs technitium and no gate deploys this
+  # module through a container service (celilo#879, #260).
   network {
     name   = "eth0"
     bridge = "$system:network.bridge"
-    tag    = $system:network.internal.vlan
+    tag    = $self:vlan
     ip     = "$infra:main.cidr"
-    gw     = "$system:network.internal.gateway"
+    gw     = "$self:gateway"
   }
 
   features {

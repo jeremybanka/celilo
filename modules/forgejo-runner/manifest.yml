@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: forgejo-runner
 name: Forgejo Runner
-version: 0.3.0
+version: 0.3.1
 description: >-
   Self-hosted Forgejo Actions runner (host-mode) for celilo CI. Phase B of
   openspec/specs/forgejo-runner/spec.md. Consumes the forgejo server's source_forge capability to
@@ -32,6 +32,22 @@ provides:
 
 variables:
   owns:
+
+    # Auto-derived from requires.system.zone, and DECLARED because celilo
+    # refuses to write an undeclared config key. The terraform template reads
+    # these as $self:gateway / $self:vlan rather than naming a literal zone, so
+    # a future zone change carries the network with it (celilo#879, #260).
+    - name: gateway
+      type: string
+      required: false
+      description: Gateway IP address (auto-derived from zone configuration)
+      source: infrastructure
+
+    - name: vlan
+      type: integer
+      required: false
+      description: VLAN tag for network (auto-derived from zone configuration)
+      source: infrastructure
     - name: target_node
       type: string
       required: false

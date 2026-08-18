@@ -65,11 +65,11 @@ resource "proxmox_vm_qemu" "forgejo_builder" {
     id     = 0
     model  = "virtio"
     bridge = "$system:network.bridge"
-    tag    = $system:network.dmz.vlan
+    tag    = $self:vlan
   }
 
   # cloud-init: static IP + gateway, deploy user, fleet SSH key.
-  ipconfig0 = "ip=$infra:main.cidr,gw=$system:network.dmz.gateway"
+  ipconfig0 = "ip=$infra:main.cidr,gw=$self:gateway"
   ciuser    = "root"
   sshkeys   = <<-EOT
     $system:ssh.public_key

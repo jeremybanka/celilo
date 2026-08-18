@@ -31,12 +31,17 @@ resource "proxmox_lxc" "wireguard_manager" {
     size    = "${self:requires.system.disk}G"
   }
 
+  # Zone-aware: vlan/gateway are auto-derived from this module's
+  # requires.system.zone (celilo#879 moved wireguard-manager internal->app).
+  # Hardcoding a literal zone's network keys breaks silently on a zone change
+  # (#260) — this module carried that defect undetected, because its e2e suite
+  # deploys onto a machine and never renders this template at all.
   network {
     name   = "eth0"
     bridge = "$system:network.bridge"
-    tag    = $system:network.internal.vlan
+    tag    = $self:vlan
     ip     = "$infra:main.cidr"
-    gw     = "$system:network.internal.gateway"
+    gw     = "$self:gateway"
   }
 
   features {
