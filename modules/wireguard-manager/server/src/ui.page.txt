@@ -23,6 +23,17 @@
     background: #000; color: #fff; margin: 0;
     font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, sans-serif;
   }
+  /*
+    The `hidden` attribute has to WIN, and without this it does not.
+    Browsers implement `hidden` as `display: none` in the UA stylesheet, so any
+    author rule that sets `display` — `form { display: flex }` below — beats it
+    on precedence. The result was that the "Add device" form stayed VISIBLE to
+    someone the app had just refused: they could type a device name and click a
+    button whose only possible answer is 403. Caught by the e2e refusal stage
+    asserting the form is not offered, which is exactly what that assertion is
+    for. `!important` is the standard remedy and is scoped to `[hidden]`.
+  */
+  [hidden] { display: none !important; }
   main { max-width: 46rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
   h1 { font-size: 1.35rem; font-weight: 600; margin: 0 0 .25rem; }
   .sub { color: #9a9a9a; margin: 0 0 2rem; }
