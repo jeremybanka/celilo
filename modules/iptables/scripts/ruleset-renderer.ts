@@ -138,34 +138,49 @@ export interface FirewallRenderState {
   frontedSubnets?: string[];
 }
 
+/** Every subnet the renderer can identify, in stable operator-derived order. */
+function knownSubnets(state: FirewallRenderState): string[] {
+  const subnets = new Set<string>((state.zoneTiers ?? []).map((tier) => tier.subnet));
+  for (const subnet of state.frontedSubnets ?? []) subnets.add(subnet);
+  if (state.controlPlaneSubnet) subnets.add(state.controlPlaneSubnet);
+  for (const subnet of state.trustedSubnets ?? []) subnets.add(subnet);
+  return [...subnets];
+}
+
+/** The declared network containing the firewall's default-route address, if known. */
+export function egressNetworkSubnet(state: FirewallRenderState): string | undefined {
+  const egressIp = state.egressIp;
+  if (!egressIp) return undefined;
+  return knownSubnets(state).find((subnet) => subnetContains(subnet, egressIp));
+}
+
 /**
  * The subnets whose egress this firewall must translate.
  *
  * Every network that lives BEHIND this firewall, not just the data-plane tiers:
- * a downstream firewall's egress interface is its LAN leg, so the same rule that
- * carries a zone to the internet is the one that carries it to a host on the
- * LAN. Anything the firewall fronts therefore needs translation to be reachable
- * *at all*, not merely to reach the internet —
+ * a downstream firewall's egress interface is its LAN leg, so internet traffic
+ * and any explicitly permitted traffic to a host on that LAN use the same
+ * translation path. Translation only makes replies routable; it does not grant
+ * permission. Anything the firewall fronts therefore needs translation for
+ * internet egress and for any uplink-LAN flow policy explicitly allows —
  *
  *   - the segmented tiers (dmz/app/secure),
  *   - every OTHER declared zone subnet (`frontedSubnets`) — `secure-mgmt`,
  *     `external`, and any zone added later; declaring the subnet is enough,
  *     no module has to register it,
- *   - celilo's control plane, which is not a tier but must reach LAN services,
+ *   - celilo's control plane, which is not a tier but may reach LAN services,
  *   - registered trusted sources, e.g. the admin VPN's client subnet, whose
  *     whole purpose is reaching things — including on the LAN.
  *
  * Minus the LAN itself, which is already routable there.
  *
- * An unmanaged LAN device replies to its own default gateway — the operator's
- * ISP router — which knows nothing of these networks. Untranslated, the request
- * arrives and the reply is dropped by a box celilo does not manage.
+ * When policy permits such a flow, an unmanaged LAN device replies to its own
+ * default gateway — the operator's ISP router — which knows nothing of these
+ * networks. Untranslated, the request arrives and the reply is dropped by a box
+ * celilo does not manage.
  */
 export function subnetsNeedingTranslation(state: FirewallRenderState): string[] {
-  const subnets = new Set<string>((state.zoneTiers ?? []).map((tier) => tier.subnet));
-  for (const subnet of state.frontedSubnets ?? []) subnets.add(subnet);
-  if (state.controlPlaneSubnet) subnets.add(state.controlPlaneSubnet);
-  for (const subnet of state.trustedSubnets ?? []) subnets.add(subnet);
+  const subnets = new Set<string>(knownSubnets(state));
   // The egress network itself, by CONTAINMENT rather than string equality: the
   // same subnet can arrive from several sources and need not be spelled
   // identically, and nothing has to declare which zone the firewall egresses on.
@@ -228,7 +243,8 @@ function dnatLinesFor(fw: PortForward, state: FirewallRenderState): string[] {
  *
  * FORWARD is deny-by-default (`:FORWARD DROP`); only these are permitted:
  *   - ESTABLISHED,RELATED (return traffic),
- *   - egress `-o <ext>` (any internal zone → internet, paired with MASQUERADE),
+ *   - egress `-o <ext>` (any internal zone → internet, paired with MASQUERADE;
+ *     downstream segmented tiers are denied to the private uplink network first),
  *   - the coarse zone-tier matrix: each tier → the next-more-protected tier
  *     (dmz→app, app→secure) from `state.zoneTiers`,
  *   - the per-service DNAT dest-allows (external → exposed service).
@@ -251,6 +267,27 @@ export function renderRuleset(forwards: PortForward[], state: FirewallRenderStat
   // exits a zone interface (not this one), so it stays governed by the tier matrix.
   const egressIface = state.egressIface ?? state.externalIface?.name;
   if (egressIface) {
+    // A downstream firewall's default route and its trusted LAN share one
+    // interface. The broad egress allow below must not turn that physical fact
+    // into an implicit zone → trusted-LAN permission: cross-zone access is
+    // deny-by-default, while internet-bound traffic still exits this interface.
+    //
+    // ESTABLISHED,RELATED is already first, so replies to LAN/control-plane
+    // initiated flows remain valid. Registering a tier as a trusted source is
+    // the explicit escape hatch for a deployment that intentionally wants that
+    // tier to initiate into the uplink LAN.
+    if (!state.externalIface) {
+      const uplinkSubnet = egressNetworkSubnet(state);
+      const trusted = new Set(state.trustedSubnets ?? []);
+      if (uplinkSubnet) {
+        for (const tier of tiers) {
+          if (tier.subnet !== uplinkSubnet && !trusted.has(tier.subnet)) {
+            forwardLines.push(`-A FORWARD -s ${tier.subnet} -d ${uplinkSubnet} -j DROP`);
+          }
+        }
+      }
+    }
+
     forwardLines.push(`-A FORWARD -o ${egressIface} -j ACCEPT`);
 
     // …and the translation that makes the replies routable. PERMISSION AND
