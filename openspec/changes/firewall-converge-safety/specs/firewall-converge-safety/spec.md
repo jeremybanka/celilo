@@ -8,7 +8,7 @@ This holds whether the firewall owns an external edge or hands off to an upstrea
 
 The translated set SHALL be **every network behind the firewall**, not only the segmented data-plane tiers — the tiers, celilo's control plane, and every registered trusted source — **minus the network its egress interface sits on**, which is already routable there.
 
-Scoping the set to the tiers is insufficient, and not merely for internet access. A downstream firewall's egress interface IS its LAN leg, so one rule governs both destinations: an untranslated network cannot be answered by a host on the LAN either. The reply goes to that host's own default gateway — a router celilo does not manage — which has no route back.
+Scoping the set to the tiers is insufficient. A downstream firewall's egress interface IS its LAN leg, so internet traffic and any explicitly authorized traffic to a host on that LAN share one translation path. If an authorized LAN flow is not translated, the reply goes to that host's own default gateway — a router celilo does not manage — which has no route back. Translation makes replies routable; it SHALL NOT itself authorize a flow.
 
 #### Scenario: Downstream firewall with no external edge
 
@@ -20,7 +20,14 @@ Scoping the set to the tiers is insufficient, and not merely for internet access
 
 - **WHEN** the rendered state carries celilo's control plane, or a trusted source such as an admin VPN's client subnet, that is not one of the segmented tiers
 - **THEN** the ruleset SHALL translate it out the egress interface like any tier
-- **AND** hosts on that network SHALL be answerable by a host on the LAN, not only by the internet
+- **AND** if policy explicitly permits a connection to a host on the LAN, that host SHALL be able to answer it
+
+#### Scenario: Downstream translation does not authorize uplink-LAN access
+
+- **WHEN** a segmented tier uses a private downstream uplink for internet egress
+- **THEN** the ruleset SHALL deny new connections from that tier to the private uplink network before its broad egress-interface allow
+- **AND** the denial SHALL NOT block ESTABLISHED or RELATED replies to connections initiated by a trusted source
+- **AND** a tier explicitly registered as trusted SHALL be exempt from that denial
 
 #### Scenario: The egress network is never translated to itself
 

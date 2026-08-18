@@ -124,6 +124,13 @@
       `secure-mgmt` while there — the firewall fronts `10.0.120.0/24` and could not
       previously say so.
 
+## 8. Preserve zone isolation on a private downstream uplink
+
+- [x] 8.1 Render a tier-to-uplink-network DROP before the broad downstream egress allow, while leaving ESTABLISHED/RELATED first
+- [x] 8.2 Treat an explicitly trusted tier as the deliberate exception and leave leaf-firewall rendering unchanged
+- [x] 8.3 Pin the rule order, trusted exception, and leaf behavior in renderer unit tests
+- [x] 8.4 Clarify that translation provides return-path routability and does not itself authorize uplink-LAN access
+
 ### A note for 7.5, from building this
 
 The first converge on the live fleet is a BOOTSTRAP: there is no `.celilo-prev`, so

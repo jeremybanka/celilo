@@ -193,6 +193,17 @@ and SHALL NOT be pinned to a zone role.
 - **THEN** the connection SHALL be permitted only if an explicit firewall rule
   allows that flow
 
+#### Scenario: A private downstream uplink does not bypass zone isolation
+
+- **WHEN** a segmented data-plane zone reaches the internet through a downstream
+  firewall whose egress interface also sits on a private uplink network
+- **THEN** the firewall SHALL permit internet-bound egress without granting that
+  zone permission to initiate connections to hosts on the private uplink network
+- **AND** return traffic for connections initiated by an explicitly trusted
+  source SHALL remain permitted
+- **AND** granting a segmented zone access to the private uplink network SHALL
+  require explicitly registering that zone subnet as trusted
+
 ### Requirement: Audit logging of security events
 
 Celilo SHALL record security-relevant actions — user login/logout, failed

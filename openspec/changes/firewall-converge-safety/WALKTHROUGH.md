@@ -265,7 +265,8 @@ finding, and `converge()` throws at
 Firewall converge REFUSED for 192.168.0.254 — the rendered ruleset was not applied.
   [egress-without-translation] Egress is permitted out vlan192 for 10.255.255.0/24
   but no POSTROUTING translation covers them — their traffic would leave with
-  un-SNAT'd sources and never be answered, by the internet OR by a host on the LAN.
+  un-SNAT'd sources and never be answered by the internet, or by a LAN host when
+  policy explicitly permits that LAN flow.
 ```
 
 That propagates `converge()` → `convergeNow()` → `registerTrustedSource()` → the
