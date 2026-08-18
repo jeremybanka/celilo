@@ -34,4 +34,8 @@ export type CeliloMgmtConfig = {
   install_docker: boolean;
   /** Whether to install Terraform from HashiCorp's apt repo. Off by default — a management box doesn't need it until it first provisions a container service (Proxmox / Digital Ocean). Set true to pre-install. */
   install_terraform: boolean;
+  /** Whether to install the pinned Chromium headless shell that browser-driven health checks launch. Off by default — it is ~170 MB from an external CDN, and a management box doesn't need it until a module runs a browser check. Set true to provision it; `celilo system doctor` reports its absence either way. */
+  install_browser: boolean;
+  /** Playwright client version the browser build is pinned to. This is the fleet's single browser-version declaration — the install, the stable symlink at /var/lib/celilo/browsers/current/chrome and the recorded descriptor all follow it. Bumping it and redeploying flips the symlink; consumers pass the stable path and are not republished. */
+  playwright_version: string;
 };

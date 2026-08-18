@@ -43,3 +43,18 @@
     name: terraform
     state: present
   become: false
+
+# Browser runtime — deliberately NOT provisioned on macOS. The install
+# path, the /var/lib/celilo/browsers tree and the descriptor are Linux
+# shapes, and a macOS management host is a development path, not a box
+# that runs unattended browser health checks. Fail loudly rather than
+# silently doing nothing: an operator who set install_browser here is
+# expecting a browser afterwards.
+- name: Fail when a browser install is requested on macOS
+  ansible.builtin.fail:
+    msg: >-
+      install_browser is not supported on a macOS management host. The
+      browser runtime is provisioned on Debian/Ubuntu only. Set
+      install_browser=false, or run browser-driven health checks from a
+      Linux management host.
+  when: celilo_install_browser | bool

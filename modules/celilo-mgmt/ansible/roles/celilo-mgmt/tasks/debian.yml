@@ -115,3 +115,191 @@
       ansible.builtin.apt:
         name: terraform
         state: present
+
+# Browser runtime — the Chromium headless shell that browser-driven health
+# checks launch (openspec/changes/managed-browser-runtime/design.md D1).
+# Off by default for the same reason Docker CE and Terraform above are: it
+# is ~170 MB pulled from an external CDN. What is UNCONDITIONAL is the
+# declaration — `celilo system doctor` reports the browser's absence on
+# every management host, whether or not this flag is set.
+#
+# Headless shell rather than full Chromium: that is what celilo-mgr
+# demonstrably runs today, and it is the smaller build on a 4 GB Pi. The
+# accepted ceiling is that it cannot run headed; `flavor` in the descriptor
+# below is what lets a consumer assert on that instead of discovering it as
+# a launch failure.
+- name: Install browser runtime (Debian/Ubuntu)
+  when: celilo_install_browser | bool
+  block:
+    # A screenshot with no glyphs is not worth retaining (D7). celilo-mgr
+    # already has fontconfig + DejaVu today; this asserts one on a freshly
+    # built host rather than fixing a live problem. Outside the converged
+    # guard below so a redeploy restores it if it is ever removed.
+    - name: Ensure a text font is present
+      ansible.builtin.apt:
+        name:
+          - fontconfig
+          - fonts-dejavu-core
+        state: present
+
+    # follow: true, so a symlink pointing at nothing reports absent and we
+    # reinstall — rather than "present" for a path that fails at launch.
+    - name: Check the stable browser path
+      ansible.builtin.stat:
+        path: /var/lib/celilo/browsers/current/chrome
+        follow: true
+      register: celilo_browser_current
+
+    - name: Read what was last installed
+      ansible.builtin.slurp:
+        src: /var/lib/celilo/browsers/current/celilo-browser.json
+      register: celilo_browser_descriptor
+      failed_when: false
+
+    # Converged means: a launchable binary AND a descriptor recording the
+    # version currently pinned. Everything below is skipped in that case,
+    # which is what keeps a routine redeploy off the network entirely — a
+    # management box whose browser is already correct must not fail its
+    # deploy because npm was briefly unreachable.
+    - name: Decide whether the pinned browser is already in place
+      ansible.builtin.set_fact:
+        celilo_browser_converged: >-
+          {{ celilo_browser_current.stat.exists
+             and celilo_browser_descriptor.content is defined
+             and (celilo_browser_descriptor.content | b64decode | from_json).playwrightVersion
+                 == celilo_playwright_version }}
+
+    - name: Provision the pinned browser
+      when: not celilo_browser_converged
+      block:
+        # The Playwright installer is a JS CLI, so it needs bun. On a box
+        # built by the celilo deb, bun is materialized by mise for the
+        # `celilo` user and is not on root's PATH — this role's own
+        # idempotent installer puts one at /usr/local/bin/bun and is a
+        # no-op when it is already there.
+        - name: Ensure bun is available to drive the Playwright installer
+          ansible.builtin.include_tasks: install-bun.yml
+
+        - name: Ensure the celilo browser tree exists
+          ansible.builtin.file:
+            path: /var/lib/celilo/browsers/current
+            state: directory
+            owner: root
+            group: root
+            # World-readable and traversable: the browser is installed by
+            # root and launched by the unprivileged celilo service user.
+            mode: "0755"
+
+        # Ask the pinned client what it WOULD install. This is the only
+        # honest source for the revision — the revision is a property of
+        # the client version, and a hand-maintained version→revision table
+        # rots (D9). Note this asks the INSTALL side ("what would you
+        # fetch"), never `chromium.executablePath()` ("what would you
+        # launch"), which reports the full browser even where only a shell
+        # exists.
+        - name: Ask Playwright which build the pin resolves to
+          ansible.builtin.command:
+            cmd: bun x playwright-core@{{ celilo_playwright_version }} install --dry-run chromium-headless-shell
+          environment:
+            PLAYWRIGHT_BROWSERS_PATH: /var/lib/celilo/browsers
+            PATH: /usr/local/bin:{{ ansible_env.PATH }}
+          register: celilo_browser_plan
+          changed_when: false
+
+        - name: Resolve the pinned build's revision
+          ansible.builtin.set_fact:
+            celilo_browser_revision: >-
+              {{ celilo_browser_plan.stdout | regex_search('chromium_headless_shell-(\d+)', '\1') | first }}
+
+        - name: Note the pinned build directory
+          ansible.builtin.set_fact:
+            celilo_browser_dir: /var/lib/celilo/browsers/chromium_headless_shell-{{ celilo_browser_revision }}
+
+        - name: Check whether the pinned build is already downloaded
+          ansible.builtin.stat:
+            path: "{{ celilo_browser_dir }}"
+          register: celilo_browser_build
+
+        - name: Install the pinned chromium-headless-shell
+          ansible.builtin.command:
+            cmd: bun x playwright-core@{{ celilo_playwright_version }} install chromium-headless-shell
+          environment:
+            PLAYWRIGHT_BROWSERS_PATH: /var/lib/celilo/browsers
+            PATH: /usr/local/bin:{{ ansible_env.PATH }}
+          # Only ever runs when the build is absent, so running it IS a change.
+          changed_when: true
+          when: not celilo_browser_build.stat.exists
+
+        - name: Install the browser's OS library dependencies
+          ansible.builtin.command:
+            cmd: bun x playwright-core@{{ celilo_playwright_version }} install-deps chromium-headless-shell
+          environment:
+            PATH: /usr/local/bin:{{ ansible_env.PATH }}
+          changed_when: true
+          when: not celilo_browser_build.stat.exists
+
+        # The executable's path inside the build differs by architecture —
+        # linux-x64 ships chrome-headless-shell-linux64/chrome-headless-shell,
+        # linux-arm64 ships chrome-linux/headless_shell. Find it rather than
+        # encoding a per-arch table.
+        - name: Locate the headless-shell executable
+          ansible.builtin.find:
+            paths: "{{ celilo_browser_dir }}"
+            patterns:
+              - chrome-headless-shell
+              - headless_shell
+            recurse: true
+            file_type: file
+          register: celilo_browser_binary
+
+        # A build directory with no executable inside it is a real case,
+        # not a hypothetical: it satisfies every path check and then fails
+        # at launch. Fail the deploy here rather than leaving a symlink
+        # pointing at nothing.
+        - name: Fail when the build directory contains no executable
+          ansible.builtin.fail:
+            msg: >-
+              Installed {{ celilo_browser_dir }} but found no headless-shell
+              executable inside it. Remove that directory and redeploy
+              celilo-mgmt to reinstall the browser.
+          when: celilo_browser_binary.matched == 0
+
+        # The stable path is the contract (D1). Consumers never learn a
+        # revision number; bumping playwright_version is a symlink flip.
+        - name: Point the stable path at the pinned build
+          ansible.builtin.file:
+            src: "{{ celilo_browser_binary.files[0].path }}"
+            dest: /var/lib/celilo/browsers/current/chrome
+            state: link
+            force: true
+
+        - name: Read the installed browser version
+          ansible.builtin.command:
+            cmd: /var/lib/celilo/browsers/current/chrome --version
+          register: celilo_browser_version
+          changed_when: false
+
+        # The descriptor is the single source read by resolveBrowser(), by
+        # `celilo system doctor` and by the pin-drift audit. Written at
+        # install time so all three read a file rather than spawning the
+        # browser. It is also what the converged check above reads, so it
+        # is written LAST — a half-finished install leaves no descriptor
+        # and the next deploy retries.
+        - name: Record what was installed
+          ansible.builtin.copy:
+            content: |
+              {{
+                {
+                  'schemaVersion': 1,
+                  'browser': 'chromium',
+                  'flavor': 'headless-shell',
+                  'browserVersion': celilo_browser_version.stdout | regex_search('([\d.]+)', '\1') | first,
+                  'playwrightVersion': celilo_playwright_version,
+                  'revision': celilo_browser_revision,
+                  'writtenBy': 'celilo-mgmt ' ~ celilo_mgmt_version,
+                } | to_nice_json
+              }}
+            dest: /var/lib/celilo/browsers/current/celilo-browser.json
+            owner: root
+            group: root
+            mode: "0644"

@@ -70,6 +70,25 @@ export {
 } from './errors';
 export type { MissingProviderInputErrorOptions } from './errors';
 
+// The provisioned browser runtime and the module artifact directory.
+// Plain functions, NOT capabilities — an event-bus subscriber has no hook
+// context to carry them on (openspec/changes/managed-browser-runtime D2).
+// Deliberately absent from CapabilityRegistry / KNOWN_CAPABILITY_NAMES.
+export {
+  BROWSER_DESCRIPTOR_PATH,
+  BROWSER_EXECUTABLE_PATH,
+  BROWSER_ROOT,
+  BrowserUnavailableError,
+  moduleArtifactDir,
+  nodeBrowserFilesystem,
+  resolveBrowser,
+} from './browser';
+export type {
+  BrowserFilesystem,
+  BrowserUnavailableReason,
+  ProvisionedBrowser,
+} from './browser';
+
 // Capability registry
 export type {
   CapabilityRegistry,

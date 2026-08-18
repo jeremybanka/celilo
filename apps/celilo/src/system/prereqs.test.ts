@@ -14,6 +14,8 @@
  */
 
 import { describe, expect, test } from 'bun:test';
+import { unlinkSync, writeFileSync } from 'node:fs';
+import { BROWSER_EXECUTABLE_PATH } from '@celilo/capabilities';
 import {
   PREREQUISITES,
   checkPrerequisite,
@@ -52,6 +54,8 @@ describe('PREREQUISITES table', () => {
     expect(names).toContain('git');
     expect(names).toContain('curl');
     expect(names).toContain('unzip');
+    expect(names).toContain('browser');
+    expect(names).toContain('fonts');
   });
 });
 
@@ -310,6 +314,75 @@ describe('checkPrerequisite', () => {
     expect(result.present).toBe(true);
     expect(result.version).toBeNull();
     expect(result.meetsMinimum).toBe(false);
+  });
+});
+
+// ── Absolute-path prerequisites (the browser) ─────────────────────────
+
+describe('absolute-path prerequisites', () => {
+  test('a real executable at an absolute path is present, with its version', () => {
+    // `bun --version` prints a bare semver, and Bun.which finds a real path
+    // for it — so this exercises the absolute-path branch end to end.
+    const bunPath = Bun.which('bun');
+    if (!bunPath) throw new Error('bun is not on PATH');
+    const result = checkPrerequisite({
+      name: 'browser',
+      description: 'stand-in for the provisioned browser',
+      command: bunPath,
+      versionFlag: '--version',
+      versionRegex: /(\d+\.\d+\.\d+)/,
+      minVersion: null,
+    });
+    expect(result.present).toBe(true);
+    expect(result.binaryPath).toBe(bunPath);
+    expect(result.version).toMatch(/^\d+\.\d+\.\d+$/);
+  });
+
+  test('a DIRECTORY at the declared path is not present', () => {
+    // The case that motivates the whole check: a build directory with no
+    // binary in it satisfies a path test and then fails at launch.
+    const result = checkPrerequisite({
+      name: 'browser',
+      description: 'stand-in for the provisioned browser',
+      command: '/tmp',
+      versionFlag: '--version',
+      versionRegex: /(\d+\.\d+\.\d+)/,
+      minVersion: null,
+    });
+    expect(result.present).toBe(false);
+    expect(result.binaryPath).toBeNull();
+  });
+
+  test('a non-executable file at the declared path is not present', () => {
+    const path = `/tmp/celilo-prereq-not-executable-${process.pid}`;
+    writeFileSync(path, 'not a browser', { mode: 0o644 });
+    try {
+      const result = checkPrerequisite({
+        name: 'browser',
+        description: 'stand-in for the provisioned browser',
+        command: path,
+        versionFlag: '--version',
+        versionRegex: /(\d+\.\d+\.\d+)/,
+        minVersion: null,
+      });
+      expect(result.present).toBe(false);
+    } finally {
+      unlinkSync(path);
+    }
+  });
+
+  test('the browser row names install_browser as its remedy', () => {
+    const spec = PREREQUISITES.find((p) => p.name === 'browser');
+    if (!spec) throw new Error('browser spec missing');
+    expect(spec.command).toBe(BROWSER_EXECUTABLE_PATH);
+    expect(getInstallHint('browser', 'apt')).toContain('install_browser');
+  });
+
+  test('fc-match output yields the resolved font family', () => {
+    const spec = PREREQUISITES.find((p) => p.name === 'fonts');
+    if (!spec) throw new Error('fonts spec missing');
+    const sample = 'DejaVuSans.ttf: "DejaVu Sans" "Book"';
+    expect(sample.match(spec.versionRegex)?.[1]).toBe('DejaVu Sans');
   });
 });
 
