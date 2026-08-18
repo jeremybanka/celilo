@@ -39,10 +39,19 @@ Most of what "a platform service" implies is already built. Verified in code:
 - **Alerting.** Alert keys (`module:<id>/check:<name>`), oncall policy,
   escalation policy, and an ancestor-resolving suppression tree
   (`apps/celilo/src/services/alerting/`).
-- **Management-host tooling.** `PREREQUISITES` in `apps/celilo/src/system/prereqs.ts`
-  declares bun, ansible, ansible-galaxy, terraform, ssh, git, curl, unzip, each
-  with per-package-manager install hints, checked by `celilo system doctor`. The
-  `celilo-mgmt` Ansible role installs them.
+- **Management-host tooling, and the pattern for adding to it.** `PREREQUISITES`
+  in `apps/celilo/src/system/prereqs.ts` declares bun, ansible, ansible-galaxy,
+  terraform, ssh, git, curl, unzip, each with per-package-manager install hints,
+  checked by `celilo system doctor`. Installation is the `celilo-mgmt` Ansible
+  role's job — and note carefully that the two tools installed from a THIRD-PARTY
+  repository are **gated behind a manifest boolean defaulting to false**:
+  `install_docker` and `install_terraform` (`modules/celilo-mgmt/manifest.yml:116,123`),
+  each guarded in `debian.yml` by `when: celilo_install_… | bool`. Terraform is
+  declared in `PREREQUISITES` — so `system doctor` reports its absence with a
+  remedy — while the role installs it only on request, "off by default — a
+  management box doesn't need it until it first provisions a container service".
+  That is celilo's established shape for external-repo management tooling, and
+  D1 follows it exactly.
 - **Browser affordances, already in the hook contract.** `HookContext.debug`
   ("Run in debug mode (e.g., Playwright headless: false)") and
   `HookContext.screenshotDir`, both at `packages/capabilities/src/types.ts:81-84`.
@@ -122,10 +131,13 @@ binary that gets exec'd for five seconds every fifteen minutes. Framing it as a
 service invites a daemon, a pool, and an API, none of which the defect requires.
 
 What *does* survive contact with the code is the strongest form of the operator's
-instinct: **celilo should own the browser the way it owns terraform.** celilo
-already installs terraform on the management host, pins nothing about which
-modules use it, and asserts its presence in `system doctor`. A browser is the
-same kind of thing and is conspicuously absent from that list.
+instinct: **celilo should own the browser the way it owns terraform.** Worth being
+precise about what that means, because it is less than it sounds: celilo declares
+terraform as a management-host prerequisite and reports its absence with a remedy,
+while *installing* it only when asked (`install_terraform`, default false). The
+browser is the same kind of thing and is absent from both halves — nothing
+declares it and nothing installs it. Matching terraform is therefore the goal, not
+a stronger claim than terraform makes for itself.
 
 ## Goals / Non-Goals
 
@@ -156,16 +168,42 @@ same kind of thing and is conspicuously absent from that list.
 ### D1: celilo installs one Chromium, into a shared tree, behind a stable symlink
 
 `celilo-mgmt`'s Debian task list gains an install step alongside terraform and
-ansible: Playwright's own installer, run once at a pinned version, into a
-root-owned shared tree rather than any user's home directory.
+Docker, gated the same way they are: **`install_browser`, a manifest boolean
+defaulting to false**, guarded by `when: celilo_install_browser | bool`. When it
+is on, the role installs Playwright's own browser build at the pinned version,
+its OS library dependencies, **and a font package**, into a root-owned shared
+tree rather than any user's home directory.
 
 ```
-/var/lib/celilo/browsers/               PLAYWRIGHT_BROWSERS_PATH for the install
+/var/lib/celilo/browsers/                     PLAYWRIGHT_BROWSERS_PATH for the install
 /var/lib/celilo/browsers/chromium-1223/…
-/var/lib/celilo/browsers/current/chrome  → symlink to the pinned build's binary
+/var/lib/celilo/browsers/current/chrome        → symlink to the pinned build's binary
+/var/lib/celilo/browsers/current/celilo-browser.json   → what is installed (D2)
 ```
 
-Three things are load-bearing here.
+**Why gated rather than unconditional.** This is the question the design most
+nearly got wrong. Unconditional installation is the tidier story and it is not
+what celilo does: every management-host tool that comes from a third-party
+repository — Docker CE, Terraform — is behind a manifest boolean defaulting to
+false, while still being *declared* so `system doctor` names its absence. A
+browser is ~170 MB pulled from an external CDN, which is squarely in that class.
+
+The defect is not fixed by installing unconditionally; it is fixed by the
+dependency becoming **declared, discoverable and reproducible**. Today the failure
+is a mystery binary that nothing records and no command can ask about. After this
+it is a `system doctor` row that says the browser is absent and names the flag
+that installs it.
+
+Being precise about the cost, since it is a real one: `PrerequisiteSpec`
+(`apps/celilo/src/system/prereqs.ts:35`) has no notion of an optional tool, so a
+declared browser reports as missing on every host that has not enabled it — with
+an install hint, but still. That is already exactly what terraform does today
+(declared, `minVersion: '1.6.0'`, and installed only when `install_terraform` is
+set), so this change does not introduce the wart; it joins it. Adding an
+`optional` flag to the table would be a reasonable follow-on for both tools at
+once, and is deliberately not bundled here.
+
+Four things are load-bearing here.
 
 **A shared tree, not `~/.cache`.** Hooks run as the `celilo` service user. A
 browser in some human operator's cache is reachable only by accident of who last
@@ -176,6 +214,13 @@ there. `/var/lib/celilo` is where celilo's own state already lives.
 is the contract. Consumers never learn a revision number; celilo never has to
 publish one; bumping the pin is a symlink flip that needs no consumer republish.
 
+**A descriptor file next to the symlink.** The install writes
+`current/celilo-browser.json` recording the Playwright version, the browser
+version and the revision. It is the single source for three readers: the resolver
+(D2), `system doctor` (D4), and the drift audit (D9). Writing it at install time
+rather than shelling out to `--version` on every read keeps the read path a file
+parse, and means the facts cannot disagree between those three.
+
 **Full Chromium, not `chromium-headless-shell`.** `lunacycle`'s repo-root
 `postinstall` fetches the headless shell while its hook calls plain
 `chromium.launch()` — a mismatch worth removing rather than reproducing. The
@@ -184,9 +229,10 @@ shell is a stripped build; the marginal disk on a host with a 50 GB
 mean". Under D2 the distinction stops mattering anyway: an explicit
 `executablePath` bypasses channel resolution entirely.
 
-The role also installs the OS library dependencies (`playwright install-deps`,
-which needs root and apt — both available in an Ansible task) and
-`fonts-liberation`. The fonts are not cosmetic: celilo-mgr today has no fonts
+On the two packages that ride along: `playwright install-deps` pulls the OS
+libraries (it needs root and apt — both available in an Ansible task), and
+`fonts-liberation` is the font package named above. The fonts are not cosmetic:
+celilo-mgr today has no fonts
 installed at all, so headless Chromium draws zero glyphs, every text node gets a
 zero-size box, and Playwright reports a perfectly present element as `hidden`.
 `lunacycle`'s smoke check works around this with `state: 'attached'` and a long
@@ -201,27 +247,54 @@ to pull, a runtime to keep healthy, and a networking hop, to run a process that
 already runs fine. **Install on first use** — a lazy download that fails
 unattended, during a health check, is the failure this change exists to prevent.
 
-### D2: The seam is `resolveBrowserExecutable()` in `@celilo/capabilities`, not a hook-context field
+### D2: The seam is `resolveBrowser()` in `@celilo/capabilities`, not a hook-context field
 
 ```ts
 // packages/capabilities/src/browser.ts
-export function resolveBrowserExecutable(): string;  // throws BrowserUnavailableError
+export interface ProvisionedBrowser {
+  executablePath: string;
+  browserVersion: string;      // e.g. '133.0.6943.16'
+  playwrightVersion: string;   // the version celilo pinned and installed with
+  revision: string;            // e.g. '1223'
+}
+export function resolveBrowser(): ProvisionedBrowser;  // throws BrowserUnavailableError
+export function moduleArtifactDir(modulePath: string): string;
 export class BrowserUnavailableError extends Error {}
 ```
 
-Consumers call it and pass the result through:
+Consumers call it and pass the path through:
 
 ```ts
-const browser = await chromium.launch({ executablePath: resolveBrowserExecutable() });
+const browser = await chromium.launch({ executablePath: resolveBrowser().executablePath });
 ```
 
-**Why a function and not `HookContext.browserExecutablePath`.** `lunacycle` has
-two launch sites and only one of them is a hook. `celilo/scripts/smoke-handler.ts`
-is an event-bus subscriber subprocess; the bus dispatcher injects neither config
-nor secrets nor a `HookContext` (the handler shells out to `celilo module config
-get` for exactly that reason). A field on `HookContext` would serve one of the
-two call sites in the one module that needs it. A function both sites can import
-serves both, needs no injection, and is trivially testable.
+**Why a record and not just the path.** A consumer may legitimately depend on a
+browser version or a feature that arrived in one — the operator raised exactly
+this in review. Returning the descriptor D1 writes costs nothing (it is one file
+parse either way) and means a module can assert what it needs and fail with a
+sentence an operator can act on, instead of failing later inside Playwright with
+one an operator cannot. celilo still hands out *facts*, not a browser; the D2
+boundary is unchanged.
+
+**Why a function and not `HookContext.browserExecutablePath`.** This was the
+design's first instinct and it is wrong, in a way that is worth recording because
+`HookContext.debug` and `HookContext.screenshotDir` sit right there looking like
+the obvious extension point.
+
+`lunacycle` has two launch sites and only one of them is a hook.
+`celilo/scripts/smoke-handler.ts` imports `defineHandler` from
+`@celilo/event-bus/handler`, not `defineHook` from `@celilo/capabilities` — so it
+is not that its `HookContext` is empty, it is that **no `HookContext` exists on
+that path at all**. It is a different framework. Its own docblock says why:
+
+> "Secrets + config aren't injected by the bus dispatcher (the hook runner's
+> privilege model doesn't extend to subscriber subprocesses), so the handler
+> shells out to `celilo module {config,secret} get` …"
+
+A field on `HookContext` could never have reached it. A function both sites can
+import serves both, needs no injection, and is trivially testable. The same
+asymmetry drives `moduleArtifactDir()` in D7 — the subscriber cannot reach
+`context.screenshotDir` for the same reason it cannot reach an executable path.
 
 Modules already bundle `@celilo/capabilities` — it is the one thing they are
 allowed to import — so this adds no new dependency. It does mean a module runs
@@ -250,20 +323,33 @@ and it was right. celilo hands out a path, not a browser.
 
 ### D3: A browser that is present but unlaunchable must surface as a named check
 
-`resolveBrowserExecutable()` throwing is only half the contract. The consumer
-must catch it and record a named failing item rather than letting it escape,
-because celilo's own contract (`module-health-checks`: "a run that could not
-execute reports nothing about the checks") deliberately reports nothing
-per-check when a hook dies — correct behaviour that turns an escaped browser
-error into an unattributable module-level alert.
+`resolveBrowser()` throwing is only half the contract. The consumer must catch it
+and report it attributably rather than letting it escape, because celilo's own
+contract (`module-health-checks`: "a run that could not execute reports nothing
+about the checks") deliberately reports nothing per-check when a hook dies —
+correct behaviour for an unreachable system, and exactly what turns an escaped
+browser error into an unattributable module-level alert.
 
-So the requirement is on the consumer side and belongs in the spec: a browser
-check SHALL bring the launch inside the same guard as the assertions, and report
-`fail` with the resolver's message. lunacycle#56 is this exact bug, already
-filed, and lunacycle PR #55's test harness makes the regression test about two
-lines.
+So the requirement is on the consumer side and belongs in the spec. It needs
+**two clauses**, because the two call sites have different output surfaces and a
+single clause is unsatisfiable on one of them:
 
-The `BrowserUnavailableError` type exists to make that guard easy to write
+- **In a hook**, which aggregates named checks: bring the launch inside the same
+  guard as the assertions and report `fail` with the resolver's message.
+- **In a bus subscriber**, where there is no check list and the only output is a
+  job status: catch with the same detail, log it, and let the checks that do not
+  need a browser still run.
+
+The second clause is not hypothetical tidiness. `smoke-handler.ts` has the same
+defect in a worse form than the hook does: its dynamic `import('playwright-core')`
+is unguarded too (the hook at least wraps its loader and degrades to a `warn`),
+there is no `addCheck` on that path at all, and `max_attempts: 1` means no retry.
+In both files the API and WebSocket smokes sit *after* the browser block, so a
+launch failure silently takes them with it — which is the part an operator would
+most want to still have. lunacycle#56 covers both forms; its scope was widened
+during this review.
+
+The `BrowserUnavailableError` type exists to make both guards easy to write
 correctly — a consumer can distinguish "no browser on this host" (an
 infrastructure fault) from "the page did not render" (the thing the check is
 actually for) without string-matching.
@@ -370,8 +456,21 @@ cleared on reboot, and the operator reading the alert is not on that host.
 
 Decisions:
 
-- Artifacts are written to `context.screenshotDir`. It is per-module, inside the
-  module store, and survives a reboot. No new storage surface, no new config.
+- Artifacts are written to the module's artifact directory: `context.screenshotDir`
+  in a hook, and `moduleArtifactDir(modulePath)` from `@celilo/capabilities`
+  anywhere else. It is per-module, inside the module store, and survives a reboot.
+  No new storage surface, no new config.
+- **The subscriber needs the second form for the same reason it needs
+  `resolveBrowser()` (D2)** — it has no `HookContext`, so `screenshotDir` is not
+  reachable there. `lunacycle` currently hardcodes `SPA_ARTIFACT_DIR =
+  '/tmp/lunacycle-smoke'` in *both* files, deliberately matched so "whichever path
+  fails, the artifacts land in the same place". That instinct is right and the
+  destination is wrong; a shared resolver keeps the instinct and fixes the
+  destination.
+- **The executor consumes the same function.** It computes
+  `<modulePath>/screenshots` inline today (`executor.ts:474`). One definition, or
+  the module store's layout is encoded in two places that can drift.
+
 - The executor collects **every** file written during the run, not only the newest
   `.png`. A screenshot without the DOM and the observed request list is the least
   useful third of a post-mortem.
@@ -406,11 +505,17 @@ cap that; N independent modules structurally cannot.
 
 We are not building the cap now, for a reason that is worth stating rather than
 hiding: **celilo cannot cap what it cannot identify.** A browser semaphore
-requires knowing which hooks launch browsers, which requires a manifest
-declaration, which is a schema change for one consumer. The lazy correct order
-is to add the declaration *when the second consumer arrives* — at which point it
-buys both the semaphore and conditional installation, and is justified by two
-data points instead of zero.
+requires knowing which CONSUMING MODULES launch browsers, which requires a
+manifest declaration, which is a schema change for one consumer. The lazy correct
+order is to add it *when the second consumer arrives*, justified by two data
+points instead of zero.
+
+Note this is a different declaration from D1's `install_browser`, and the two are
+easy to conflate. `install_browser` is management-module configuration answering
+"does THIS HOST have a browser" — an operator's statement about a machine. The
+deferred one answers "does THIS MODULE need one" — an author's statement about
+code, which is what a scheduler would need in order to serialise them, and what
+would let installation become automatic rather than operator-flipped.
 
 **Trigger:** a second module that launches a browser on a watched monitor. The
 work at that point is a `requires.management: [browser]`-shaped declaration, a
@@ -430,7 +535,12 @@ memory pressure on celilo-mgr, or a probe that must originate outside the fleet.
 
 `celilo-mgmt`'s manifest carries the pinned Playwright version as a module
 variable with a default. That is the single place the fleet's browser version is
-declared, and it is what the Ansible install and the `current` symlink follow.
+declared; the Ansible install and the `current` symlink follow it, and the
+descriptor file records what actually landed. A module that depends on a
+particular browser version or feature reads it through `resolveBrowser()` (D2)
+and can assert on it directly — so "what is on this box" is answerable by the
+consumer at runtime, by the operator via `system doctor`, and by the audit below,
+all from the same file.
 
 Under D2 a consumer's own client version no longer decides *which binary* runs,
 so the skew that started this cannot recur as a hard failure. What remains is a
@@ -451,8 +561,9 @@ are the value and the guardrail. See `tasks.md`.
 
 1. **Provision** — `celilo-mgmt` installs and symlinks the pinned browser, fonts
    and OS deps. Nothing consumes it yet; nothing can break.
-2. **Name it** — `resolveBrowserExecutable()` + `BrowserUnavailableError` in
-   `@celilo/capabilities`; browser prerequisite in `system doctor`.
+2. **Name it** — `resolveBrowser()`, `moduleArtifactDir()` and
+   `BrowserUnavailableError` in `@celilo/capabilities`; browser prerequisite in
+   `system doctor`.
 3. **Artifacts** — health path carries them, executor collects all of them,
    retention prunes them, backups exclude them.
 4. **Guardrail** — pin-drift audit check. Optional.
@@ -465,19 +576,43 @@ at once is how a conflict-free position stops being one.
 
 ## Testing strategy
 
-- **Unit.** `resolveBrowserExecutable()` against an injected filesystem: resolves
-  a present symlink, throws `BrowserUnavailableError` naming the fix when absent,
-  when the target is missing, and when it is not executable. The prereq check
-  against a fake runner. Retention pruning at the boundary (exactly 5 kept, 6th
-  run evicts the oldest) — the off-by-one is the whole risk.
+- **Unit.** `resolveBrowser()` against an injected filesystem: resolves a present
+  symlink and descriptor, throws `BrowserUnavailableError` naming the fix when the
+  symlink is absent, when its target is missing, when it is not executable, and
+  when the descriptor is missing or unparseable. `moduleArtifactDir()` as a pure
+  path function. The prereq check against a fake runner. Retention pruning at the
+  boundary (exactly 5 kept, 6th run evicts the oldest) — the off-by-one is the
+  whole risk.
 - **Integration.** A `health_check` hook whose artifacts land in `screenshotDir`
   reaches `HealthCheckResult`; a hook that writes three files gets three
   collected, not one. Golden files are not implicated (no generator change).
-- **e2e (`cele2e`).** The management image is built by `build-infra`, so a browser
-  installed by the `celilo-mgmt` role is provable there: assert the symlink
-  exists and `--version` answers. Whether to bake the browser into the e2e
-  management image is a real cost question (~170 MB per rebuild) — recommend a
-  dedicated small test rather than adding it to every suite's image.
+- **e2e (`cele2e`) — and what `install_browser: false` buys here.** The operator
+  asked in review whether this works the same way in e2e, guessing it might come
+  in through the celilo apt. It does not, and the answer is worth spelling out
+  because it is the main reason D1 is gated.
+
+  The e2e management image is baked by `build-infra` running `install.sh` inside
+  a vanilla container (`packages/e2e/docker/Dockerfile.management`), and that
+  script installs celilo with `bun add -g @celilo/cli` routed to the
+  **npm-registry-sim**, not from apt. (`e2e/tests/bootstrap-apt.test.ts` and the
+  apt-repo-sim cover the `.deb` path separately.) So the browser does not arrive
+  with the image either way — it would arrive when `celilo-mgmt` is *deployed as
+  a module*, which `modules/celilo-mgmt/e2e/celilo-mgmt-deploy.test.ts` does.
+
+  And that is where an unconditional install would have been a genuine problem
+  rather than a slow one: the e2e topology is a faithful simulation with no real
+  internet, which is precisely why npm-registry-sim, apt-repo-sim and
+  celilo-website-sim exist. `playwright install chromium` reaches an external CDN.
+  Unconditional, the celilo-mgmt deploy suite would either fail or have to be
+  given real egress — and giving it real egress is the prohibited cheat, not the
+  fix. With `install_browser: false` the suite is untouched, for the same reason
+  Docker CE's and Terraform's installs are untouched today.
+
+  Covering the install itself in e2e therefore needs a browser-download simulator
+  (Playwright honours a download-host override, so it is the same shape as the
+  sims that already exist). That is real work for one install step and it is
+  **deferred, not forgotten** — trigger: the browser becoming load-bearing for a
+  celilo-shipped module rather than an operator-owned one.
 - **The gate we do not have.** Nothing in celilo's CI runs a browser today, and
   this change does not add one. It makes the *absence* of a browser detectable
   (D4) rather than testing browsers themselves. Saying so plainly beats a gate
@@ -485,10 +620,12 @@ at once is how a conflict-free position stops being one.
 
 ## Risks / trade-offs
 
-- **~170 MB on every management host, including ones with no browser consumer.**
-  Accepted, matching terraform and ansible, which are equally unconditional and
-  equally unused by most fleets. Conditional install needs the declaration D8
-  defers; buying it now for one consumer is the wrong order.
+- **`install_browser` defaults to false, so the defect is not fixed until an
+  operator flips it.** The honest cost of matching the Docker/Terraform pattern.
+  Mitigated by the half that is unconditional: the browser is *declared*, so
+  `system doctor` names its absence and the remedy on any host that needs it.
+  Trading a silent mystery binary for a loud documented switch is the whole point;
+  a default-on switch would additionally have broken the e2e simulation.
 - **A protocol gap between a distant client and the pinned binary.** Real,
   unquantified, and strictly better than today's hard failure. D9's warning is
   the mitigation.
@@ -508,7 +645,9 @@ at once is how a conflict-free position stops being one.
 |---|---|
 | `modules/celilo-mgmt/ansible/roles/celilo-mgmt/tasks/debian.yml` | Where terraform/ansible/docker install; where the browser joins them |
 | `modules/celilo-mgmt/manifest.yml` | The pinned version, as a module variable |
-| `packages/capabilities/src/browser.ts` (new) | `resolveBrowserExecutable()`, `BrowserUnavailableError` |
+| `packages/capabilities/src/browser.ts` (new) | `resolveBrowser()`, `moduleArtifactDir()`, `BrowserUnavailableError` |
+| `packages/e2e/docker/Dockerfile.management` | Why the e2e image never carries the browser (Testing Strategy) |
+| `modules/celilo-mgmt/manifest.yml:116,123` | `install_docker` / `install_terraform` — the gating pattern D1 follows |
 | `packages/capabilities/src/index.ts` | Export surface modules import from |
 | `apps/celilo/src/system/prereqs.ts` | `PREREQUISITES`, `system doctor` |
 | `apps/celilo/src/hooks/executor.ts:474,545` | `screenshotDir` creation, `findRecentScreenshot` → collect-all |

@@ -2,10 +2,14 @@
 
 ### Requirement: celilo provisions the browser on the management host
 
-celilo SHALL install a browser on the management host as part of the management
-system, in the same way it installs ansible and terraform. A module SHALL NOT be
-required to install a browser, and SHALL NOT be expected to find one that
-something else installed.
+celilo SHALL be able to install a browser on the management host as part of the
+management system, in the same way it installs Docker and Terraform: on request,
+through management-module configuration. A module SHALL NOT be required to install
+a browser, and SHALL NOT be expected to find one that something else installed.
+
+The browser SHALL be DECLARED as a management-host prerequisite unconditionally,
+whether or not it is installed, so that its absence is reportable on a host that
+needs one.
 
 The browser SHALL be installed into a shared, root-owned location readable by the
 service user that runs hooks — never into an individual operator's home
@@ -14,16 +18,32 @@ directory, where its presence depends on who last ran what.
 The version SHALL be declared in exactly one place, as management-module
 configuration, and that declaration SHALL be what the installation follows.
 
-#### Scenario: A management host is built from scratch
+#### Scenario: A management host is built from scratch with the browser enabled
 
-- **WHEN** a management host is deployed from the management module
+- **WHEN** a management host is deployed from the management module with browser
+  installation enabled
 - **THEN** the pinned browser SHALL be present and launchable
-- **AND** no manual step SHALL be required to make a browser-driven check work
+- **AND** no further manual step SHALL be required to make a browser-driven check
+  work
+
+#### Scenario: A management host that needs no browser
+
+- **WHEN** a management host is deployed with browser installation not enabled
+- **THEN** no browser SHALL be downloaded or installed
+- **AND** the deployment SHALL NOT require reaching an external download host
 
 #### Scenario: The browser is already at the pinned version
 
 - **WHEN** the management deployment runs again
 - **THEN** the installation SHALL be skipped rather than repeated
+
+#### Scenario: The installed browser is described
+
+- **WHEN** the browser is provisioned
+- **THEN** the installation SHALL record what it installed — the browser version,
+  the client version it was pinned to, and the build revision
+- **AND** that record SHALL be the single source consulted by the resolver, by
+  the operator-facing report, and by any drift check
 
 #### Scenario: Text must be measurable
 
@@ -41,6 +61,11 @@ NOT require any consumer to be republished.
 Consumers SHALL obtain that path from a resolver function exported by
 `@celilo/capabilities`, and SHALL pass it to the browser launcher as an explicit
 executable path.
+
+The resolver SHALL additionally report the installed browser and client versions,
+so that a consumer depending on a particular version or feature can assert on it
+and fail with an actionable message rather than failing later inside the browser
+client.
 
 An explicit executable path is required rather than optional: a Playwright client
 otherwise resolves its browser through a cache directory keyed by a revision that
@@ -60,6 +85,12 @@ from under a consumer.
 - **WHEN** a consumer's bundled browser-client dependency is upgraded
 - **THEN** the browser it launches SHALL be unchanged
 - **AND** no reinstallation on the management host SHALL be required
+
+#### Scenario: A consumer requires a particular browser version
+
+- **WHEN** a consumer needs a browser version or feature it cannot assume
+- **THEN** it SHALL be able to read the installed versions from the resolver
+- **AND** SHALL be able to report an unmet requirement as its own named failure
 
 #### Scenario: The pinned version is bumped
 
@@ -90,9 +121,14 @@ When the provisioned browser is absent, its target is missing, or it is not
 executable, the resolver SHALL throw a typed error whose message names the
 remedy.
 
-A consumer whose check drives a browser SHALL perform the launch inside the same
-guard as its assertions, and SHALL report a named failing check item rather than
-allowing the error to escape the hook.
+A consumer whose check drives a browser SHALL perform BOTH the loading of the
+browser client AND the launch inside the same guard as its assertions, and SHALL
+report the failure attributably rather than allowing it to escape.
+
+Where the consumer produces named check items, it SHALL record a named failing
+item. Where the consumer has no check list — an event-bus subscriber, whose only
+output is a job status — it SHALL log the failure with the same detail. In BOTH
+cases, checks in the same run that do not need a browser SHALL still run.
 
 This is a requirement rather than a suggestion because of how the framework
 already behaves: a hook that fails to execute deliberately reports nothing about
@@ -109,11 +145,35 @@ verification — takes out both.
 - **THEN** the check SHALL record a failing item naming the browser as the cause
 - **AND** the other checks in the same hook SHALL still run
 
+#### Scenario: A browser-driven subscriber cannot launch
+
+- **WHEN** a browser launch fails in an execution context that produces no named
+  check items
+- **THEN** the failure SHALL be logged with the same detail a named item would
+  carry
+- **AND** the non-browser checks in the same run SHALL still run and report
+
 #### Scenario: The error is distinguishable from an application failure
 
 - **WHEN** a consumer catches a resolver error
 - **THEN** it SHALL be able to distinguish "no browser on this host" from "the
   page did not render" without matching on message text
+
+### Requirement: A module's artifact directory is resolvable outside a hook
+
+The per-module directory a module writes diagnostic artifacts to SHALL be
+resolvable from `@celilo/capabilities`, not only from the hook context.
+
+The hook context is not available in every execution context a module runs code
+in; a contract carried only there cannot be honoured by an event-bus subscriber.
+The framework SHALL use the same resolution when it creates and collects that
+directory, so the module store's layout has one definition.
+
+#### Scenario: A subscriber writes a failure artifact
+
+- **WHEN** an event-bus subscriber needs to write a diagnostic artifact
+- **THEN** it SHALL resolve the same per-module directory a hook would write to
+- **AND** SHALL NOT write to a temporary location that does not survive a reboot
 
 ### Requirement: `system doctor` reports the browser
 
@@ -129,7 +189,7 @@ to start?" by asking, rather than by observing a failure.
 - **WHEN** `celilo system doctor` runs on a management host with no provisioned
   browser
 - **THEN** it SHALL report the browser as missing
-- **AND** SHALL name the remedy
+- **AND** SHALL name the remedy, including how to enable its installation
 
 #### Scenario: The browser is present
 

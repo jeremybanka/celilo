@@ -46,22 +46,31 @@ the browser**.
 The answer splits, because the question is two questions with different answers.
 
 **The browser RUNTIME becomes celilo's, because it is management-host tooling.**
-celilo-mgr already gets ansible, terraform, git, curl and (conditionally) docker
-installed by the `celilo-mgmt` role, and `system doctor` already asserts they are
-present. A browser belongs in exactly that list and is missing from it.
+The `celilo-mgmt` role installs bun, ansible, git and curl unconditionally, and
+Docker CE and Terraform *on request* (`install_docker` / `install_terraform`,
+both defaulting to false, because both come from a third-party repository).
+`system doctor` declares and reports all of them either way. A browser belongs in
+exactly that list, is missing from both halves of it, and — being ~170 MB from an
+external CDN — belongs in the on-request half.
 
 - **`celilo-mgmt` installs one pinned Chromium** into a shared, root-owned tree
-  (`/var/lib/celilo/browsers`), with its OS library dependencies and a minimal
-  font package, and points a stable symlink at it:
+  (`/var/lib/celilo/browsers`), with its OS library dependencies and a font
+  package, and points a stable symlink at it:
   `/var/lib/celilo/browsers/current/chrome`. The symlink is the contract; a
-  version bump is a symlink flip.
-- **`resolveBrowserExecutable()` in `@celilo/capabilities`** returns that path or
-  throws a typed `BrowserUnavailableError` naming the fix. Callers pass the result
-  as `executablePath`, which bypasses revision-keyed resolution entirely — so a
+  version bump is a symlink flip. Gated behind `install_browser`, a manifest
+  boolean defaulting to false — exactly how `install_docker` and
+  `install_terraform` already gate third-party-repo tooling
+  (`modules/celilo-mgmt/manifest.yml:116,123`). What is unconditional is the
+  *declaration*, so a host that needs a browser and lacks one says so.
+- **`resolveBrowser()` in `@celilo/capabilities`** returns the executable path
+  plus the installed browser and Playwright versions, or throws a typed
+  `BrowserUnavailableError` naming the fix. Callers pass the path as
+  `executablePath`, which bypasses revision-keyed resolution entirely — so a
   client-version bump stops being able to move the browser out from under a
   consumer. It is a plain function, not a hook-context field, because
-  `lunacycle` has two launch sites and only one of them is a hook (the other is
-  an event-bus subscriber subprocess, which gets no `HookContext`).
+  `lunacycle` has two launch sites and only one of them is a hook: the other
+  imports `defineHandler` from `@celilo/event-bus/handler`, where no
+  `HookContext` exists at all.
 - **`system doctor` gains a browser prerequisite**, so "the browser is missing" is
   something an operator finds by asking, not by a 3am page.
 
@@ -88,7 +97,7 @@ on reboot, and named in an alert an operator reads from their laptop.
 - **No celilo schema change.** No new table, no migration, no new capability, no
   new hook name, no manifest schema change.
 - **No flag day for `lunacycle`.** Everything here is additive; the module keeps
-  working unchanged and adopts `resolveBrowserExecutable()` when it is ready.
+  working unchanged and adopts `resolveBrowser()` when it is ready.
 
 ## What this deliberately does not build
 
