@@ -91,8 +91,13 @@ export interface HookResult {
   success: boolean;
   outputs: Record<string, unknown>;
   error?: string;
-  /** Path to failure screenshot, if captured */
-  screenshotPath?: string;
+  /**
+   * Every file the hook wrote to its per-run artifact directory.
+   * All of them, not just the newest image: a screenshot without the
+   * DOM and the observed requests is the least useful third of a
+   * post-mortem.
+   */
+  artifactPaths?: string[];
   /** Duration in milliseconds */
   duration: number;
   /**
@@ -120,3 +125,16 @@ import type { HookName } from '@celilo/capabilities';
  * Hook manifest section - maps hook names to definitions
  */
 export type HookManifest = Partial<Record<HookName, HookDefinition>>;
+
+/**
+ * Render collected artifacts for an operator-facing error message.
+ *
+ * One definition, because three call sites rendered the single old
+ * `screenshotPath` three separate times and would have drifted the moment
+ * one of them learned about the others.
+ */
+export function describeArtifacts(artifactPaths: string[] | undefined): string {
+  if (!artifactPaths || artifactPaths.length === 0) return '';
+  const label = artifactPaths.length === 1 ? 'Artifact saved' : 'Artifacts saved';
+  return `\n\n${label}:\n  ${artifactPaths.join('\n  ')}`;
+}

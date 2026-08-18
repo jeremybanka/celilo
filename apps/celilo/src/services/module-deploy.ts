@@ -15,6 +15,7 @@ import { capabilities, machines, modules } from '../db/schema';
 import { loadCapabilityFunctions } from '../hooks/capability-loader';
 import { invokeHook } from '../hooks/executor';
 import { createGaugeLogger } from '../hooks/logger';
+import { describeArtifacts } from '../hooks/types';
 import type { HookDefinition, HookLogger, HookResult } from '../hooks/types';
 import { type ModuleManifest, getSingularSystemSpec } from '../manifest/schema';
 import { decryptSecret } from '../secrets/encryption';
@@ -624,10 +625,9 @@ async function deployModuleImpl(
 
         if (!hookResult.success) {
           gauge.stop(false);
-          let errorMsg = hookResult.error || 'Configuration validation failed';
-          if (hookResult.screenshotPath) {
-            errorMsg += `\n\nScreenshot saved: ${hookResult.screenshotPath}`;
-          }
+          const errorMsg =
+            (hookResult.error || 'Configuration validation failed') +
+            describeArtifacts(hookResult.artifactPaths);
           return {
             success: false,
             error: errorMsg,

@@ -174,6 +174,7 @@ export function failingKeysFromHealthItems(
   moduleId: string,
   items: HealthCheckItemLike[],
   monitorSeverity: AlertSeverity,
+  artifactPaths?: string[],
 ): FailingKey[] {
   const failing: FailingKey[] = [];
   for (const item of items) {
@@ -183,8 +184,27 @@ export function failingKeysFromHealthItems(
       key: moduleCheckAlertKey(moduleId, item.name),
       severity,
       message: item.message,
-      details: item.details,
+      details: withArtifacts(item.details, artifactPaths),
     });
   }
   return failing;
+}
+
+/**
+ * Append the run's artifact paths to an item's details.
+ *
+ * `details` is the field that reaches the operator through alerting, so
+ * this is the last link in the chain — collecting artifacts and carrying
+ * them on the result accomplishes nothing if they stop here.
+ *
+ * They go on EVERY failing item of the run rather than being attributed to
+ * one, because the framework collects per RUN and cannot know which check
+ * wrote which file. A consumer that wants a specific attribution already
+ * has one: it names the artifact in its own `details`, which is preserved
+ * above whatever the framework appends.
+ */
+function withArtifacts(details: string | undefined, artifactPaths?: string[]): string | undefined {
+  if (!artifactPaths || artifactPaths.length === 0) return details;
+  const rendered = `Artifacts:\n  ${artifactPaths.join('\n  ')}`;
+  return details ? `${details}\n\n${rendered}` : rendered;
 }

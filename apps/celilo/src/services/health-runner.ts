@@ -31,6 +31,16 @@ export interface HealthCheckResult {
   status: 'healthy' | 'degraded' | 'unhealthy' | 'no-checks' | 'error';
   checks: HealthCheckItem[];
   error?: string;
+  /**
+   * Files the hook wrote to its per-run artifact directory.
+   *
+   * This path is the one that runs UNATTENDED every fifteen minutes, and
+   * it used to drop `HookResult`'s artifacts on the floor entirely — the
+   * on-demand paths (`module run-hook`, deploy) surfaced them and this one
+   * did not, so the artifacts were discarded exactly when nobody was
+   * watching to re-run the check by hand.
+   */
+  artifactPaths?: string[];
 }
 
 export interface HealthCheckOptions {
@@ -191,11 +201,15 @@ export async function runModuleHealthCheck(
   presentation.finish(hookResult.success);
 
   if (!hookResult.success) {
+    // Artifacts matter MOST here: the hook died, so there are no named
+    // checks to explain why, and whatever it managed to write is all the
+    // operator gets.
     return {
       moduleId,
       status: 'error',
       checks: [],
       error: hookResult.error,
+      artifactPaths: hookResult.artifactPaths,
     };
   }
 
@@ -220,7 +234,7 @@ export async function runModuleHealthCheck(
     db.update(modules).set({ state: nextState }).where(eq(modules.id, moduleId)).run();
   }
 
-  return { moduleId, status, checks };
+  return { moduleId, status, checks, artifactPaths: hookResult.artifactPaths };
 }
 
 /**
