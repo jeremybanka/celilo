@@ -236,6 +236,28 @@ describe('applyRenderedConfig', () => {
     expect(cmd).not.toMatch(/mv[^\n]*celilo-bak[^\n]*celilo-prev/);
   });
 
+  test('can keep state artifacts outside a daemon include directory', () => {
+    const mock = createMockRunner([
+      { match: /^ssh /, result: { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '' } },
+    ]);
+    applyRenderedConfig({
+      target: system,
+      path: '/etc/dnsmasq.d/celilo-internal.conf',
+      statePath: '/var/lib/celilo/config-state/dnsmasq-internal',
+      content: 'port=0\n',
+      validate: 'dnsmasq --test --conf-file={path}',
+      apply: 'systemctl restart dnsmasq',
+      runner: mock.run,
+    });
+
+    const cmd = mock.calls[0].cmd;
+    expect(cmd).toContain('/var/lib/celilo/config-state/dnsmasq-internal.celilo-bak');
+    expect(cmd).toContain('/var/lib/celilo/config-state/dnsmasq-internal.celilo-prev');
+    expect(cmd).toContain('rm -f');
+    expect(cmd).toContain('/etc/dnsmasq.d/celilo-internal.conf.celilo-bak');
+    expect(cmd).toContain('/etc/dnsmasq.d/celilo-internal.conf.celilo-prev');
+  });
+
   test('surfaces a validate failure as ok:false (config not activated)', () => {
     const mock = createMockRunner([
       { match: /^ssh /, result: { ok: false, stdout: '', stderr: 'CELILO_VALIDATE_FAILED' } },

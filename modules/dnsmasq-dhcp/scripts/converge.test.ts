@@ -37,4 +37,9 @@ describe('convergeDnsmasq', () => {
     ]);
     expect(() => convergeDnsmasq(config, mock.run)).toThrow('restart failed');
   });
+
+  test('keeps Celilo state outside the dnsmasq include directory', async () => {
+    const source = await Bun.file(new URL('./converge.ts', import.meta.url)).text();
+    expect(source).toContain("statePath: '/var/lib/celilo/config-state/dnsmasq-internal'");
+  });
 });

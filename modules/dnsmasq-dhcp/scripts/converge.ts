@@ -7,6 +7,9 @@ export function convergeDnsmasq(config: DnsmasqDhcpConfig, run: Runner = execRun
   const result = applyRenderedConfig({
     target: { ipv4_address: config.server_ip },
     path: MANAGED_CONFIG_PATH,
+    // dnsmasq loads every file in /etc/dnsmasq.d. Keep Celilo's rollback and
+    // last-render artifacts elsewhere or dnsmasq parses duplicate directives.
+    statePath: '/var/lib/celilo/config-state/dnsmasq-internal',
     content: renderDnsmasqConfig(config),
     validate: 'dnsmasq --test --conf-file={path}',
     apply: 'systemctl restart dnsmasq',

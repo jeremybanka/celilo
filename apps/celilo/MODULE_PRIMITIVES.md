@@ -79,7 +79,7 @@ for liveness use `probe`.
 serviceCtl(sys, 'caddy', 'reload', run);
 ```
 
-### `applyRenderedConfig({ target, path, content, validate, apply, runner?, timeoutMs? }) → RunResult`
+### `applyRenderedConfig({ target, path, content, validate, apply, statePath?, runner?, timeoutMs? }) → RunResult`
 **The converge primitive.** For config whose *content* your hook computes at
 deploy-time from celilo's DB (caddy's Caddyfile from `web_routes`, knot's views
 from the DNS ledger, the firewall ruleset from the port-forward registry) —
@@ -87,6 +87,11 @@ content a static Ansible render can't know. One atomic on-box script, one SSH
 round-trip: back up → write (`content` rides **stdin**, newline-safe) → `validate`
 (rolled back + not activated if it fails) → `apply` (rolled back if it fails).
 `{path}` is substituted into `validate`/`apply`.
+
+By default, rollback and last-render state are retained beside `path` as
+`.celilo-bak` and `.celilo-prev`. Set `statePath` to a prefix outside daemon
+include directories (such as `/etc/dnsmasq.d`) when the daemon parses every
+neighboring file.
 ```ts
 applyRenderedConfig({
   target: sys, path: '/etc/caddy/Caddyfile', content: rendered,

@@ -325,6 +325,13 @@ export interface ApplyRenderedConfigOptions {
   /** The hook-rendered config content (delivered via stdin). */
   content: string;
   /**
+   * Optional path prefix for Celilo's transactional backup and durable
+   * last-render record. Defaults to `path`, producing `<path>.celilo-bak` and
+   * `<path>.celilo-prev`. Set this outside daemon include directories whose
+   * loaders parse every neighboring file (for example `/etc/dnsmasq.d`).
+   */
+  statePath?: string;
+  /**
    * REQUIRED check run after the file is written — the config is never activated
    * (and is rolled back) unless it passes. `{path}` → the written path. Examples:
    * `caddy validate --config {path} --adapter caddyfile`, `unbound-checkconf`,
@@ -346,8 +353,11 @@ export interface ApplyRenderedConfigOptions {
 export function applyRenderedConfig(o: ApplyRenderedConfigOptions): RunResult {
   const runner = o.runner ?? execRunner;
   const q = shellEscape(o.path);
-  const bak = shellEscape(`${o.path}.celilo-bak`);
-  const prev = shellEscape(`${o.path}.celilo-prev`);
+  const statePath = o.statePath ?? o.path;
+  const bak = shellEscape(`${statePath}.celilo-bak`);
+  const prev = shellEscape(`${statePath}.celilo-prev`);
+  const legacyBak = shellEscape(`${o.path}.celilo-bak`);
+  const legacyPrev = shellEscape(`${o.path}.celilo-prev`);
   const validate = o.validate.replaceAll('{path}', q);
   const apply = o.apply.replaceAll('{path}', q);
   // One-shot script: backup → write (stdin) → validate → apply, restoring the
@@ -355,6 +365,16 @@ export function applyRenderedConfig(o: ApplyRenderedConfigOptions): RunResult {
   // config. Explicit exit codes (no `set -e`) so each failure is attributable.
   const script = [
     `mkdir -p "$(dirname ${q})" 2>/dev/null || true`,
+    `mkdir -p "$(dirname ${prev})" 2>/dev/null || true`,
+    ...(statePath === o.path
+      ? []
+      : [
+          // Migrate/remove artifacts written beside the managed file by older
+          // Celilo versions. Include-directory daemons may parse those files,
+          // so they must be gone before validation or activation.
+          `if [ -f ${legacyPrev} ] && [ ! -f ${prev} ]; then cp -a ${legacyPrev} ${prev} 2>/dev/null || true; fi`,
+          `rm -f ${legacyBak} ${legacyPrev}`,
+        ]),
     `cp -a ${q} ${bak} 2>/dev/null || true`,
     `if ! cat > ${q}; then echo CELILO_WRITE_FAILED >&2; exit 2; fi`,
     `if ! { ${validate} ; }; then cp -a ${bak} ${q} 2>/dev/null || rm -f ${q}; echo CELILO_VALIDATE_FAILED >&2; exit 3; fi`,
