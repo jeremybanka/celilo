@@ -185,6 +185,34 @@ describe('the LXC lifecycle', () => {
     expect(body.data.net0).toBe('name=eth0,bridge=vmbr0,gw=10.0.20.1,ip=10.0.20.13/24,tag=20');
   });
 
+  /**
+   * The wiring, not the function. `lxcReadBackConfig` has its own unit tests,
+   * but the defect was that the HANDLER did not call it — and that shape fails
+   * nowhere except against a real provider: the guest is created, then the plan
+   * that follows dies on `mountpoint.0.file: expected type 'string', got
+   * unconvertible type 'int', value: '10'` with the container already running.
+   */
+  test('a disk reads back as a volume reference, not the allocation request', async () => {
+    await api('/nodes/pve1/lxc', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        vmid: '307',
+        hostname: 'auth',
+        ostemplate: 'local:vztmpl/ubuntu-22.04-standard_22.04-1_amd64.tar.zst',
+        rootfs: 'local-lvm:20',
+        mp0: 'local-lvm:10,mp=/var/lib/authentik',
+        net0: 'name=eth0,bridge=vmbr0,gw=10.0.20.1,ip=10.0.20.16/24,tag=20',
+      }).toString(),
+    });
+    const body = (await json('/nodes/pve1/lxc/307/config')) as {
+      data: Record<string, unknown>;
+    };
+
+    expect(body.data.rootfs).toBe('local-lvm:vm-307-disk-0,size=20G');
+    expect(body.data.mp0).toBe('local-lvm:vm-307-disk-1,size=10G,mp=/var/lib/authentik');
+  });
+
   test('a guest created with start=1 reports running', async () => {
     await createLxc(304);
     const body = (await json('/nodes/pve1/lxc/304/status/current')) as {

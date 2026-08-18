@@ -22,6 +22,19 @@ export interface SocksProxyOptions {
    *   zones via the firewall.
    */
   vantage?: SocksProxyVantage;
+  /**
+   * Resolver the proxy should use instead of the vantage's baked default.
+   *
+   * The PROXY resolves names for a SOCKS5 client: chromium configured with
+   * `socks5://` sends the hostname and never resolves it itself. A test driving
+   * a browser at a name only the fleet's own resolver knows — anything on a
+   * private ingress — therefore has to point the proxy at that resolver.
+   *
+   * More faithful rather than less: the rig's baked stub answers a fixed
+   * split-horizon table, whereas a device on the internal zone is handed the
+   * fleet's resolver. Pass the deployed resolver's DNS-ingress address.
+   */
+  nameserver?: string;
 }
 
 export interface SocksProxyHandle {
@@ -69,8 +82,22 @@ const VANTAGE_CONFIGS: Record<SocksProxyVantage, VantageConfig> = {
   },
 };
 
-function containerNameFor(projectName: string, vantage: SocksProxyVantage): string {
-  return `${projectName}-socks-${vantage}`;
+/**
+ * Deterministic per (project, vantage, resolver).
+ *
+ * The resolver is part of the identity because a proxy is REUSED by name: two
+ * calls differing only in `nameserver` would otherwise silently share one
+ * container, and the second would resolve through the first's resolver. That
+ * failure looks like a DNS bug in the fleet, which is the worst possible place
+ * for it to look like anything.
+ */
+function containerNameFor(
+  projectName: string,
+  vantage: SocksProxyVantage,
+  nameserver?: string,
+): string {
+  const suffix = nameserver ? `-dns-${nameserver.replace(/\./g, '-')}` : '';
+  return `${projectName}-socks-${vantage}${suffix}`;
 }
 
 /**
@@ -85,7 +112,7 @@ export async function startSocksProxy(
   const vantage = options.vantage ?? 'isp-external';
   const cfg = VANTAGE_CONFIGS[vantage];
   const networkName = `${projectName}_${cfg.network}`;
-  const containerName = containerNameFor(projectName, vantage);
+  const containerName = containerNameFor(projectName, vantage, options.nameserver);
 
   // Reuse existing container if one is running for this project + vantage
   const existing = inspectContainer(containerName);
@@ -113,6 +140,7 @@ export async function startSocksProxy(
         `--ip ${cfg.ip}`,
         '--cap-add NET_ADMIN',
         `-e VANTAGE=${vantage}`,
+        ...(options.nameserver ? [`-e NAMESERVER_OVERRIDE=${options.nameserver}`] : []),
         '-p 127.0.0.1::1080',
         PROXY_IMAGE,
       ].join(' '),

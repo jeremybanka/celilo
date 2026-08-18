@@ -99,6 +99,31 @@ under the fleet's internal CA, whose certificate the app bundles with each
 downloaded config — a freshly enrolled device has to trust that CA before the
 manager is reachable over the tunnel it just joined.
 
+## Signing in
+
+**The app authenticates you itself.** Opening the page starts an OIDC
+authorization-code + PKCE login against the idp; the code comes back to
+`/auth/callback`, the app swaps it for an access token server-side (its OIDC
+client is confidential, so the secret stays on the box), and every API call the
+page makes carries that token as a bearer. The app verifies the signature
+against the issuer's JWKS and reads your groups out of the token it verified.
+
+Nothing in front of the app is trusted. There is no session cookie and no
+server-side session store, so signing out is closing the tab.
+
+Two refusals, and they mean different things:
+
+| you see | it means |
+|---|---|
+| the page bounces you to the idp | no token yet — sign in |
+| "requires membership of the '`<admin_group>`' group" | you signed in, and you are not in the enrolment group |
+
+Earlier releases instead trusted an `X-Forwarded-User` header set by an
+authenticating ingress. celilo has never had one, so the header was always
+absent — nobody could sign in — and nothing stripped a client-supplied copy, so
+anyone who could reach the app could claim to be anyone. Both are gone: there is
+no header path left to fall back to.
+
 ## Configuration
 
 Only two values normally need setting:
@@ -107,6 +132,18 @@ Only two values normally need setting:
 celilo module config set wireguard-manager allowed_ips '["10.0.0.0/8"]'
 celilo module config set wireguard-manager admin_group vpn-administrators
 ```
+
+One secret is **required** and the deploy refuses without it:
+
+```bash
+celilo module secret set wireguard-manager smoketest_bot_password '<a password>'
+```
+
+`on_install` provisions a `smoketest_bot` account in `admin_group` with it. That
+account is what the e2e login gate signs in as — an account whose password
+nothing knows cannot be signed in as, and the gate would quietly degrade to "the
+page rendered", which is the exact failure this module already shipped once.
+It is a real member of the enrolment group, so treat its password as one.
 
 `allowed_ips` is the list of managed zone CIDRs a client routes over the tunnel.
 It is required and has **no default on purpose**. The plausible default is

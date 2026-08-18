@@ -495,3 +495,36 @@ editing `registered_peers` by hand — a key the manifest tells operators not to
 touch. The window closes when the manager owns that key. No surface was invented
 for it, because inventing one is a design decision and not an implementation
 detail.
+
+### D9's gate specified infrastructure that was never built
+
+D9 says the enrolment gate is "the `idp` group gating the manager", and the
+manifest and `on_install` both implemented it that way — `create_oidc_client`
+with `groups: [admin_group]`. The gate was then supposed to be ENFORCED by an
+authenticating ingress in front of the app: `server/src/api.ts` believed an
+`X-Forwarded-User` header absolutely and said so, on the stated condition that
+the ingress "MUST authenticate the request and MUST strip any client-supplied
+copy of that header".
+
+**No such ingress exists anywhere in celilo.** `caddy-internal` renders a bare
+`reverse_proxy`; `RegisterReverseProxyRequest` has no field with which to ask
+for authentication; the public caddy has no `forward_auth` either. So the
+condition the file names was never met, in two directions at once: nobody could
+sign in (the header was always absent, and every request was correctly refused),
+and anyone who could reach the host could set the header and become anyone —
+which by this very decision is fleet-administrator access.
+
+The gate's MEANING is unchanged and is what D9 says it is: membership of
+`admin_group` means fleet-wide reach, and it is the whole access-control story
+for the control plane. Only the mechanism moved. The app now runs the OIDC
+authorization-code + PKCE flow itself, verifies the resulting access token
+against the issuer's JWKS, and reads the group claim out of the token it
+verified — instead of believing a header something upstream was supposed to have
+set. `identity_header` is deleted rather than kept as a fallback (Rule 3.9): a
+fallback is precisely where the forgeable path would have survived.
+
+Recorded here because the failure is not that the design was wrong about who
+should be allowed in. It is that a decision can be correct, reviewed, typed,
+deployed green and passed by its own e2e suite while resting on a component
+nobody built — and that only a person opening the page found it. Full design:
+`openspec/changes/wireguard-manager-app-oidc/design.md`.

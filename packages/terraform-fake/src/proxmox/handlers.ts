@@ -13,7 +13,12 @@
  *   - `/cluster/resources` must honour `?type=`.
  */
 import { http, HttpResponse } from 'msw';
-import { qemuReadBackConfig, typeLxcConfig, typeQemuConfig } from './config-types';
+import {
+  lxcReadBackConfig,
+  qemuReadBackConfig,
+  typeLxcConfig,
+  typeQemuConfig,
+} from './config-types';
 import { DuplicateGuestError, type FakeState, type GuestRecord } from './state';
 
 const API = '/api2/json';
@@ -556,9 +561,16 @@ export function createProxmoxHandlers(options: HandlerOptions) {
     http.get(`${API}/nodes/:node/lxc/:vmid/config`, ({ params }) => {
       const guest = findGuest(Number(params.vmid));
       if (!guest) return notFound(String(params.vmid));
-      // Re-typed, not echoed: see config-types.ts. Echoing the form-encoded
-      // create body back panics the provider.
-      return ok({ ...typeLxcConfig(guest.config), hostname: guest.hostname, digest: 'fake' });
+      // Re-typed AND materialized, not echoed: see config-types.ts. Echoing the
+      // form-encoded create body back panics the provider on its numeric
+      // fields, and echoing the disk ALLOCATION request rather than the volume
+      // reference a read returns fails the provider's type assertion on
+      // `mountpoint.0.file` — after the guest has already been created.
+      return ok({
+        ...typeLxcConfig(lxcReadBackConfig(guest.config, guest.vmid)),
+        hostname: guest.hostname,
+        digest: 'fake',
+      });
     }),
 
     http.put(`${API}/nodes/:node/lxc/:vmid/config`, async ({ params, request }) => {

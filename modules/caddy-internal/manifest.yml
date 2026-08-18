@@ -14,7 +14,7 @@
 celilo_contract: "1.0"
 id: caddy-internal
 name: Caddy (fleet-only ingress)
-version: 0.3.1
+version: 0.3.2
 description: >-
   Caddy serving HTTP to the fleet and to nothing else. Internal DNS, an
   internally-issued certificate, no public ingress. Provides the private_web

@@ -5,12 +5,13 @@
  *
  * Every value below is required and none has a fallback. A default token would
  * be a shared secret published in a git repository; a default pool would
- * allocate addresses out of a range the tunnel does not route; a default
- * identity header would let the app trust whatever a client sent. Each of those
- * fails silently and late, so the process refuses to start instead.
+ * allocate addresses out of a range the tunnel does not route; a default issuer
+ * would point the login at nothing. Each of those fails silently and late, so
+ * the process refuses to start instead.
  */
 
-import { handleRequest } from './api';
+import { AUTH_CALLBACK, type TunnelParameters, handleRequest } from './api';
+import { type OidcConfig, createOidcRuntime } from './auth';
 import { poolBounds } from './pool';
 import { DeviceStore } from './store';
 // EMBEDDED, not read from disk. This ships as a single-file
@@ -36,7 +37,10 @@ export interface ServerConfig {
   dbPath: string;
   clientPool: string;
   reconcileToken: string;
-  identityHeader: string;
+  /** How the app authenticates people (design D1/D5). */
+  oidc: OidcConfig;
+  /** The idp group whose members may enrol (design D3). */
+  adminGroup: string;
   /** Served to the browser so it can render the downloadable config. */
   endpoint: string;
   serverPublicKey: string;
@@ -82,10 +86,13 @@ export function configFromEnvironment(): ServerConfig {
     dbPath: process.env.DB_PATH ?? '/var/lib/wireguard-manager/devices.db',
     clientPool: requireCidr('CLIENT_POOL'),
     reconcileToken: required('RECONCILE_TOKEN'),
-    // Named rather than assumed: which header carries the authenticated
-    // identity is a property of the ingress in front, and getting it wrong
-    // means trusting a header a client can set.
-    identityHeader: (process.env.IDENTITY_HEADER ?? 'x-forwarded-user').toLowerCase(),
+    oidc: {
+      issuer: required('OIDC_ISSUER'),
+      clientId: required('OIDC_CLIENT_ID'),
+      clientSecret: required('OIDC_CLIENT_SECRET'),
+      redirectUri: required('OIDC_REDIRECT_URI'),
+    },
+    adminGroup: required('ADMIN_GROUP'),
     endpoint: required('VPN_ENDPOINT'),
     serverPublicKey: required('VPN_SERVER_PUBLIC_KEY'),
     // The managed zones, never 0.0.0.0/0 — see `renderClientConfig`.
@@ -99,7 +106,7 @@ export function configFromEnvironment(): ServerConfig {
 }
 
 /** What the browser needs to assemble a config. No secrets: all of it is public. */
-export function tunnelParameters(config: ServerConfig) {
+export function tunnelParameters(config: ServerConfig): TunnelParameters {
   return {
     endpoint: config.endpoint,
     serverPublicKey: config.serverPublicKey,
@@ -109,31 +116,68 @@ export function tunnelParameters(config: ServerConfig) {
   };
 }
 
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
 export function startServer(config: ServerConfig, ui: string): ReturnType<typeof Bun.serve> {
   const store = new DeviceStore(config.dbPath);
+  const oidc = createOidcRuntime(config.oidc);
 
   return Bun.serve({
     port: config.port,
     async fetch(req: Request): Promise<Response> {
       const url = new URL(req.url);
 
-      if (url.pathname === '/' || url.pathname === '/index.html') {
+      // The page itself is served to ANYONE, and `/auth/callback` serves the
+      // same page — it carries no secrets, only markup and the JS that runs the
+      // login. Requiring a token to fetch the thing that obtains a token is the
+      // circle this app spent its first release stuck in.
+      if (
+        url.pathname === '/' ||
+        url.pathname === '/index.html' ||
+        url.pathname === AUTH_CALLBACK
+      ) {
         return new Response(ui, { headers: { 'content-type': 'text/html; charset=utf-8' } });
       }
 
-      // The tunnel's public parameters. Behind the same identity check as the
-      // rest of `/api/me/*` — not because they are secret, but because an
-      // unauthenticated endpoint on this host is one more thing to reason about.
-      if (url.pathname === '/api/me/tunnel' && req.method === 'GET') {
-        if (!req.headers.get(config.identityHeader)) {
-          return new Response(JSON.stringify({ error: 'unauthenticated' }), {
-            status: 401,
-            headers: { 'content-type': 'application/json' },
-          });
+      // Where to send the browser to sign in. Public by necessity and by
+      // nature: an authorization endpoint, a client id and a redirect URI are
+      // all visible in the address bar the moment a login starts.
+      if (url.pathname === '/auth/config' && req.method === 'GET') {
+        try {
+          return json(await oidc.loginConfig());
+        } catch (error) {
+          // 503 rather than 500: the app is fine, the identity provider is not
+          // reachable, and that is a state that resolves on its own.
+          return json({ error: error instanceof Error ? error.message : String(error) }, 503);
         }
-        return new Response(JSON.stringify(tunnelParameters(config)), {
-          headers: { 'content-type': 'application/json' },
-        });
+      }
+
+      // The code-for-token swap. It lives here rather than in the page because
+      // the OIDC client is confidential: the client secret is on this box and
+      // must not be shipped to a browser. PKCE still runs — the verifier is
+      // generated in the tab and presented here.
+      if (url.pathname === '/auth/token' && req.method === 'POST') {
+        const body = (await req.json().catch(() => null)) as {
+          code?: string;
+          codeVerifier?: string;
+        } | null;
+        if (!body?.code || !body.codeVerifier) {
+          return json({ error: 'code and codeVerifier are required' }, 400);
+        }
+        try {
+          const { accessToken, expiresIn } = await oidc.exchange({
+            code: body.code,
+            codeVerifier: body.codeVerifier,
+          });
+          return json({ accessToken, expiresIn });
+        } catch (error) {
+          return json({ error: error instanceof Error ? error.message : String(error) }, 502);
+        }
       }
 
       return handleRequest(
@@ -141,7 +185,9 @@ export function startServer(config: ServerConfig, ui: string): ReturnType<typeof
           store,
           clientPool: config.clientPool,
           reconcileToken: config.reconcileToken,
-          identityHeader: config.identityHeader,
+          authenticate: oidc.authenticate,
+          adminGroup: config.adminGroup,
+          tunnel: tunnelParameters(config),
         },
         req,
       );

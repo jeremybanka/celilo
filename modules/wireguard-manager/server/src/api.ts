@@ -7,25 +7,27 @@
  *   /api/reconcile/*  — celilo's `reconcile_clients` hook. Bearer token, minted
  *                       by the module for itself at install. Reads every
  *                       device; writes provisioning results back.
- *   /api/me/*         — a person using the UI. Identified by the ingress, which
- *                       authenticates against the idp and passes the result in a
- *                       header. Sees and revokes THEIR OWN devices only.
+ *   /api/me/*         — a person using the UI. Bearer ACCESS JWT, obtained by
+ *                       the page's own OIDC login and verified here against the
+ *                       issuer's JWKS (see auth.ts). Sees and revokes THEIR OWN
+ *                       devices only.
  *
- * ⚠️ THE IDENTITY HEADER IS ONLY AS TRUSTWORTHY AS THE INGRESS. `X-Forwarded-User`
- * (or whatever `identityHeader` names) is believed absolutely, so the ingress
- * MUST authenticate the request and MUST strip any client-supplied copy of that
- * header before proxying. If this app is ever reachable without that proxy in
- * front, anyone can set the header and become anyone — and by design D9 that is
- * fleet-administrator access. The module's deploy is what guarantees the
- * topology; this file cannot check it, so it says so here instead of pretending.
+ * THE APP AUTHENTICATES ITSELF. It used to believe an `X-Forwarded-User` header
+ * and require an authenticating ingress to set it — an ingress that was never
+ * built, which left the header absent (nobody could sign in) and forgeable
+ * (anyone who could reach the host could claim to be anyone, and by design D9
+ * that is fleet-administrator access). Nothing upstream is trusted now: a
+ * request carries a signature this process checks, or it is refused.
  *
- * Every request is refused when the header is absent. There is no anonymous
- * mode and no "default user" — an unauthenticated fallback on a surface that
- * hands out fleet access is the kind of default that survives long enough to be
- * relied on.
+ * TWO refusals, and they are different facts:
+ *   401  no verifiable token — sign in.
+ *   403  a verified person who is not in the enrolment group. D3: membership
+ *        means fleet-wide reach, so this is the whole access-control story for
+ *        the control plane rather than a convenience.
  */
 
 import { randomUUID } from 'node:crypto';
+import { type Authenticator, bearerOf } from './auth';
 import { type DeviceRecord, type DeviceState, toListing, transition } from './device';
 import { allocateAddress } from './pool';
 import type { DeviceStore } from './store';
@@ -33,14 +35,35 @@ import type { DeviceStore } from './store';
 /** `wg pubkey` output: 44 base64 characters ending in `=`. */
 const WG_PUBLIC_KEY = /^[A-Za-z0-9+/]{43}=$/;
 
+/**
+ * Where the idp sends the browser back to. Exported so the path exists in ONE
+ * place: it is a route this app serves, a redirect URI `on_install` registers
+ * with the idp, and a literal the page's JS builds an authorize URL from — and
+ * three copies of it drift into an `invalid redirect_uri` nobody can trace.
+ */
+export const AUTH_CALLBACK = '/auth/callback';
+
+/** The tunnel's public parameters, served so the browser can build a config. */
+export interface TunnelParameters {
+  endpoint: string;
+  serverPublicKey: string;
+  allowedIps: string[];
+  dns?: string;
+  persistentKeepalive?: number;
+}
+
 export interface ApiDeps {
   store: DeviceStore;
   /** CIDR the app allocates client addresses from (design D4). */
   clientPool: string;
   /** Shared secret the reconcile presents. Compared in constant time. */
   reconcileToken: string;
-  /** Header the ingress puts the authenticated person's identifier in. */
-  identityHeader: string;
+  /** Verifies a person's bearer token. Injected so tests need no idp. */
+  authenticate: Authenticator;
+  /** The idp group whose members may enrol (design D3). */
+  adminGroup: string;
+  /** Served at `/api/me/tunnel`. No secrets — all of it is public. */
+  tunnel: TunnelParameters;
   /** Injected so tests are deterministic. */
   now?: () => Date;
   newId?: () => string;
@@ -64,14 +87,8 @@ function secretsMatch(a: string, b: string): boolean {
   return diff === 0;
 }
 
-function bearerOf(req: Request): string | null {
-  const header = req.headers.get('authorization') ?? '';
-  const match = /^Bearer\s+(.+)$/i.exec(header);
-  return match ? match[1] : null;
-}
-
 export async function handleRequest(deps: ApiDeps, req: Request): Promise<Response> {
-  const { store, clientPool, reconcileToken, identityHeader } = deps;
+  const { store, clientPool, reconcileToken, authenticate, adminGroup, tunnel } = deps;
   const now = deps.now ?? (() => new Date());
   const newId = deps.newId ?? (() => randomUUID());
   const url = new URL(req.url);
@@ -128,18 +145,41 @@ export async function handleRequest(deps: ApiDeps, req: Request): Promise<Respon
 
   // ── a person ────────────────────────────────────────────────────────────
   if (path.startsWith('/api/me/')) {
-    const person = req.headers.get(identityHeader);
-    if (!person) {
+    const identity = await authenticate(req);
+    if (!identity) {
       return json(
         {
-          error: `unauthenticated: no ${identityHeader} header. This service must be reached through the ingress that authenticates you.`,
+          error:
+            'unauthenticated: this request carries no access token this app could verify. Sign in first.',
         },
         401,
       );
     }
+    if (!identity.groups.includes(adminGroup)) {
+      // Named rather than vague. Someone refused here has signed in
+      // successfully and needs to know which group to ask for — and the group
+      // is not a secret, it is in the module's own config.
+      return json(
+        {
+          error: `forbidden: enrolling a device requires membership of the '${adminGroup}' group, which grants fleet-wide reach.`,
+        },
+        403,
+      );
+    }
+    const person = identity.person;
+
+    // Behind the same gate as everything else, not because these values are
+    // secret but because one endpoint with different rules is one more thing to
+    // reason about on a host that hands out fleet access.
+    if (path === '/api/me/tunnel' && req.method === 'GET') {
+      return json(tunnel);
+    }
 
     if (path === '/api/me/devices' && req.method === 'GET') {
-      return json({ devices: store.forPerson(person) });
+      // `person` comes back with the list so the page can say who it thinks you
+      // are without decoding the token itself. It is display only — every
+      // decision that matters was already made from the verified claims.
+      return json({ person, devices: store.forPerson(person) });
     }
 
     if (path === '/api/me/devices' && req.method === 'POST') {

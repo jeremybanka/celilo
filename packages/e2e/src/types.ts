@@ -182,6 +182,20 @@ export class CeliloCommandError extends Error {
  */
 export interface ProxyOptions {
   vantage?: 'isp-external' | 'internal';
+  /**
+   * Resolver the proxy should use, overriding the vantage's baked default.
+   *
+   * The proxy is what actually resolves names: a browser configured with
+   * `socks5://` hands the HOSTNAME to the proxy and never resolves it itself.
+   * So a test driving a browser at a name only the fleet's own resolver knows
+   * — anything on a private ingress — must point the proxy at that resolver.
+   *
+   * This is more faithful, not less: the rig's baked stub answers a fixed
+   * split-horizon table, whereas a real device on the internal zone is handed
+   * the fleet's resolver by DHCP. Pass the deployed resolver's DNS-ingress
+   * address here to model that.
+   */
+  nameserver?: string;
 }
 
 export interface SocksProxyHandle {
