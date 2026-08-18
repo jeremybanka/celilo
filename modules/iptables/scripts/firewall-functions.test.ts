@@ -503,6 +503,7 @@ describe('firewall converge — listExposedServices + dry run', () => {
       (m) => logs.push(m),
     );
     expect(calls.some((c) => c.cmd.includes('iptables-restore'))).toBe(false);
+    expect(calls.some((c) => c.cmd.includes('ip addr add'))).toBe(false);
     expect(logs.some((l) => l.includes('[DRY RUN]'))).toBe(true);
   });
 });

@@ -368,11 +368,15 @@ export function converge(
   const { recordBaseline, recordInterfaceZoneMap, emitInterfaceDisabled } = hooks;
   // Assign the shared natIp + every dedicated ingress IP to the firewall's NIC so
   // the DNAT'd addresses are reachable (ISS-0098 / ISS-0156). Runtime, additive.
-  ensureIpAssigned(run, config.firewallIp, config.natIp, 'NAT IP', log);
-  for (const ingressIp of new Set(
-    forwards.map((f) => f.ingressIp).filter((ip): ip is string => !!ip),
-  )) {
-    ensureIpAssigned(run, config.firewallIp, ingressIp, 'ingress IP', log);
+  // A dry run must remain read-only: adding an address can change routing and
+  // service reachability even when the ruleset itself is never applied.
+  if (!config.dryRun) {
+    ensureIpAssigned(run, config.firewallIp, config.natIp, 'NAT IP', log);
+    for (const ingressIp of new Set(
+      forwards.map((f) => f.ingressIp).filter((ip): ip is string => !!ip),
+    )) {
+      ensureIpAssigned(run, config.firewallIp, ingressIp, 'ingress IP', log);
+    }
   }
 
   const interfaceTable = readInterfaceTable(run, config.firewallIp);
