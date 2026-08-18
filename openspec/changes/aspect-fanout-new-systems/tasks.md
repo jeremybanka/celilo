@@ -14,12 +14,22 @@
 
 - [ ] 2.1 Add `check?: boolean` to `executeAnsible`'s options, appending `--check`. One
       argument; do not build a second execution path.
-- [ ] 2.2 `verifyAspectCoverage({ db })` in `aspect-runner.ts`: for each installed,
+- [ ] 2.2 Parse the per-host `PLAY RECAP` line (`<host> : ok=N changed=N ... skipped=N`)
+      into `{ host, changed, skipped, failed, unreachable }`. One regex over output celilo
+      already receives. Unit-test it against real recap text including a host with
+      `skipped>0`.
+- [ ] 2.3 `verifyAspectCoverage({ db })` in `aspect-runner.ts`: for each installed,
       **unpaused** module with an approved+consented aspect, take `planAspectFanOut`'s
-      target set and run the aspect in check mode, returning per-(module, host) applied /
-      missing. No new table, no migration — the entitled set is derived from the rows that
-      already decide the fan-out.
-- [ ] 2.3 Unit-test that the entitled set equals `planAspectFanOut`'s plan (same zone
+      target set and run the aspect in check mode, classifying each host per design D6 —
+      `changed=0,skipped=0` applied / `changed>0` missing / `skipped>0` **unknown**. No new
+      table, no migration — the entitled set is derived from the rows that already decide
+      the fan-out.
+- [ ] 2.4 **`skipped>0` must never classify as applied.** Unit-test that specifically: a
+      recap with zero changes and non-zero skips returns unknown with the stated reason
+      ("the role has tasks check mode cannot evaluate"), not applied. This is the unsafe
+      direction — a confidently clean answer about an unconverged host — and it is the
+      whole reason the classification is not a boolean.
+- [ ] 2.5 Unit-test that the entitled set equals `planAspectFanOut`'s plan (same zone
       filter, same `api_only` skip) and that a paused provider is excluded from
       application but still reported as entitled.
 
@@ -73,8 +83,14 @@
       section behind it. Default passes stay cheap and never SSH.
 - [ ] 7.2 Render each missing (system, aspect) with the converging command; `--fix` re-runs
       the aspect for real, scoped to the hosts measured as missing.
-- [ ] 7.3 Unit-test applied / missing / paused-provider, and that the check does not run —
-      at all — without `--deep`.
+- [ ] 7.3 Render unknown hosts with the reason and do NOT converge them under `--fix` —
+      celilo does not know what state they are in, so there is nothing to converge toward.
+- [ ] 7.4 Unit-test applied / missing / unknown / paused-provider, and that the check does
+      not run — at all — without `--deep`.
+- [ ] 7.5 Note in `reference/MODULE_DEVELOPMENT_GUIDE.md` that an aspect role built from
+      check-capable modules (`copy`, `template`, `lineinfile`, `file`, `package`, `service`)
+      is visible to `doctor --deep`, and one built from `command`/`shell` reports unknown
+      forever unless its tasks carry an honest `check_mode:` / `changed_when:`.
 
 ## 8. Prove the fix
 

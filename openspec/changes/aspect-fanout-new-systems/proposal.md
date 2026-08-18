@@ -54,10 +54,10 @@ a written requirement, not a change of intent.
 - **`celilo module pause <provider>` is the escape hatch** for a wedged aspect — it
   already exists, and the reconcile skips paused providers.
 - **New `celilo system doctor --deep`** verifies aspect coverage by evaluating each
-  approved aspect against its entitled systems in Ansible check mode, and `--fix` converges
-  the ones found missing. **No new table and no migration**: the entitled set is derived
-  from the rows that already decide fan-out, and coverage is measured on the host rather
-  than read from a stored claim.
+  approved aspect against its entitled systems in Ansible check mode, classifying each host
+  applied / missing / **not measurable**; `--fix` converges the missing. **No new table and
+  no migration**: the entitled set is derived from the rows that already decide fan-out, and
+  coverage is measured on the host rather than read from a stored claim.
 - **The spec gains an explicit requirement** for convergence on system creation, its
   ordering guarantee, and its failure semantics.
 

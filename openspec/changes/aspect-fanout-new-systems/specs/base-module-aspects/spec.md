@@ -66,6 +66,13 @@ from a record of past application. Whether an aspect is applied SHALL be determi
 evaluating the aspect against the system without changing it, not by consulting a stored
 claim that it once ran: a record of a past run is not evidence of present state.
 
+Verification SHALL distinguish three outcomes: **applied**, **not applied**, and **not
+measurable**. A system whose aspect role could not be fully evaluated — because the role
+contains steps the evaluation cannot assess without performing them — SHALL be reported as
+not measurable, naming that as the reason, and SHALL NOT be reported as applied. An
+evaluation that assessed nothing SHALL NOT be indistinguishable from one that found
+nothing to change.
+
 Because this verification contacts every entitled system, it SHALL NOT run as part of a
 default `celilo system doctor` pass; it SHALL be requested explicitly. When it reports a
 system as missing an aspect, it SHALL name the command that converges it, and SHALL be
@@ -81,6 +88,14 @@ work around a failing aspect cannot silently become permanent.
   aspect applied
 - **THEN** celilo SHALL report that system and aspect, and SHALL name the command that
   converges it
+
+#### Scenario: An aspect role cannot be evaluated without being run
+
+- **WHEN** coverage is verified for an aspect whose role contains steps that cannot be
+  assessed without performing them
+- **THEN** celilo SHALL report those systems as not measurable, with that as the stated
+  reason
+- **AND** SHALL NOT report them as applied
 
 #### Scenario: Coverage is reported from live state, not from history
 

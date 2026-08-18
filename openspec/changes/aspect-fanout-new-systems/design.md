@@ -247,11 +247,46 @@ it is derived from the same rows that decide the fan-out. If the two ever disagr
 derived answer would be the correct one.
 
 **"Does have" is answered by running the aspect in Ansible check mode.** `--check` against
-the same materialized playbook reports whether the role would change anything; no change
-means the aspect is applied. This is a generic probe — it works for any aspect role
-without the framework knowing what the role does — and it measures the host rather than a
-record of the host. `materializeAspectAnsible` already produces everything it needs;
-`executeAnsible` gains a `check?: boolean` that appends `--check`.
+the same materialized playbook reports whether the role would change anything. This is a
+generic probe — it works for any aspect role without the framework knowing what the role
+does — and it measures the host rather than a record of the host.
+`materializeAspectAnsible` already produces everything it needs; `executeAnsible` gains a
+`check?: boolean` that appends `--check`.
+
+**Check mode has THREE outcomes, not two, and collapsing them reintroduces the bug this
+decision exists to avoid.** A task that does not support check mode is not evaluated — it
+is **skipped**, and reported as skipped rather than changed. So a role built from
+`command:` / `shell:` tasks can complete a check run with zero changed tasks having never
+been applied to that host at all. Read as a boolean, that is a confidently clean answer
+about an unconverged host: the same failure shape as the stored row this decision removed,
+arriving by a different route. `dns-client-config` is exact because
+`ansible.builtin.copy` implements check properly; the hazard is the second aspect anyone
+writes.
+
+The per-host `PLAY RECAP` line carries what is needed, so the classification is one regex
+over output celilo already receives:
+
+| recap | outcome | |
+|---|---|---|
+| `changed=0`, `skipped=0` | **applied** | measured, converged |
+| `changed>0` | **missing** | measured, not converged — `--fix` re-runs |
+| `skipped>0` | **unknown** | *not measured* — the role has tasks check mode cannot evaluate |
+
+`unknown` must say why, in those words, or it reads as a tool failure. It is reported and
+never silently counted as applied.
+
+**This is the same honesty the `unknown` state carried in the first draft**, kept for a
+different and more durable reason. There it covered the cold start — every fleet having no
+records on the day this ships — which time cures, and which putting the check behind a
+flag (D7) retired. Here it covers roles check mode structurally cannot evaluate, which
+time does not cure.
+
+**Guidance for aspect authors** belongs with this: an aspect role built from check-capable
+modules (`copy`, `template`, `lineinfile`, `file`, `package`, `service`) is visible to the
+doctor; one built from `command`/`shell` is not, and reports unknown forever. Prefer the
+former, and where a `command` is unavoidable, give it a `check_mode:` / `changed_when:`
+that makes its evaluation honest. Today `dns-client-config` is the only aspect role in the
+tree and it is check-clean.
 
 **And when it reports a gap, the fix is to re-run the aspect.** Aspects are idempotent by
 contract (the existing spec says so) and `dns-client-config` is idempotent by construction
@@ -279,19 +314,23 @@ Two different questions are being asked, and only the second needs the doctor:
    including the live fleet's `technitium` targets. This is what the doctor is for.
 
 The check: for each installed, unpaused module with an approved and consented aspect, take
-`planAspectFanOut`'s target set, run the aspect against it in check mode, and report every
-host the role would change as **missing that aspect**, naming the converging command.
-`--fix` re-runs the aspect for real on exactly those hosts.
+`planAspectFanOut`'s target set, run the aspect against it in check mode, and classify each
+host applied / missing / unknown per D6. Missing hosts are reported with the converging
+command; `--fix` re-runs the aspect for real on exactly those hosts. Unknown hosts are
+reported with the reason — the role could not be evaluated — and are never converged
+silently, because there is nothing to converge *toward*: celilo does not know whether they
+are applied.
 
 It lives behind a new `--deep` flag on `system doctor`, alongside the existing `--fleet`
 and `--fix`. Default doctor runs stay cheap and silent; `--deep` reaches out over SSH and
 answers for real.
 
-Putting it behind a flag also disposes of the cry-wolf problem the previous draft needed
-an `unknown` state to manage. There is no "no record" case any more: the check either ran
-and measured, or it did not run. The instinct behind that `unknown` state — *absence of a
+Putting it behind a flag disposes of the **cold-start** cry-wolf problem the previous draft
+needed `unknown` to manage: there is no "no record" case any more, because the check either
+ran and measured or it did not run. `unknown` survives for the un-measurable-role case
+instead (D6), which no amount of elapsed time fixes. The instinct behind it — *absence of a
 record is not evidence of absence, and presence of one is not proof* — is what argued the
-table away, and it applies to both directions.
+table away, and it applies just as hard to a clean check run.
 
 ### D8. Converging an existing fleet is `celilo module deploy <provider>`, or `doctor --deep --fix`
 
@@ -317,12 +356,13 @@ module being deployed.
 **The two directions now have opposite failure semantics** (D4). Commented at both call
 sites and stated in the spec delta.
 
-**Ansible check mode can report false changes.** A role whose later task depends on an
-earlier one having actually run will report a change under `--check` even when applied.
-`dns-client-config` is a `copy` task and is exact, but a future aspect might not be. The
-consequence is a false "missing", whose remedy is a harmless idempotent re-run — the safe
-direction to be wrong in, and better than a stored row that is confidently wrong in the
-unsafe direction.
+**Ansible check mode can be wrong in both directions, and only one of them is safe.** A
+role whose later task depends on an earlier one having really run can report a change when
+applied — a false "missing", remedied by a harmless idempotent re-run. A role with
+check-incapable tasks can report no change while never having been applied — a false
+"applied", which is unsafe and is why `skipped>0` classifies as unknown rather than
+applied (D6). The classification is what keeps the unsafe direction from existing; do not
+simplify it to a boolean.
 
 **A criticality axis is deliberately absent** (D4a). If pausing a provider to get past a
 wedged aspect becomes routine, that is the evidence for a per-aspect `required:` field.
@@ -345,7 +385,7 @@ be able to show — entitlement and live coverage rather than per-host history. 
 | `apps/celilo/src/services/aspect-runner.ts` | `onlyHostnames` scoping on `planAspectFanOut`; new `reconcileAspectsForSystems()`; skip paused providers |
 | `apps/celilo/src/services/module-deploy.ts` | reconcile call between `waitForSSH` and `executeAnsible` (D3, D4) |
 | `apps/celilo/src/cli/commands/machine-add.ts` | reconcile call after `addMachine` (D5) |
-| `apps/celilo/src/services/deploy-ansible.ts` | `check?: boolean` → `--check` (D6) |
+| `apps/celilo/src/services/deploy-ansible.ts` | `check?: boolean` → `--check`; per-host `PLAY RECAP` parse (D6) |
 | `apps/celilo/src/services/fleet-checks.ts` | the coverage probe (D7) |
 | `apps/celilo/src/cli/commands/system-doctor.ts` | `--deep` flag; render it |
 | `openspec/specs/base-module-aspects/spec.md` | convergence requirement, ordering, failure semantics |
