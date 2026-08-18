@@ -10,43 +10,43 @@ value. Phase 4 is optional.
 
 ## Phase 1 — provision the browser (D1)
 
-- [ ] 1.1 `modules/celilo-mgmt/manifest.yml` — add `playwright_version` (the
+- [x] 1.1 `modules/celilo-mgmt/manifest.yml` — add `playwright_version` (the
       fleet's single browser-version declaration) and `install_browser` (boolean,
       **default false**), modelled on `install_docker` / `install_terraform` at
       lines 116 and 123. Copy their description style: say plainly why it is off.
-- [ ] 1.2 `modules/celilo-mgmt/ansible/roles/celilo-mgmt/tasks/debian.yml` —
+- [x] 1.2 `modules/celilo-mgmt/ansible/roles/celilo-mgmt/tasks/debian.yml` —
       install the pinned **`chromium-headless-shell`** with
       `PLAYWRIGHT_BROWSERS_PATH=/var/lib/celilo/browsers`, root-owned, readable by
       the `celilo` service user, behind `when: celilo_install_browser | bool`.
       Idempotent: skip when the pinned build is already present. Headless shell,
       not full Chromium — that is what celilo-mgr actually runs today and what the
       consumer already fetches (D1, reversed after measuring).
-- [ ] 1.3 Same file — `playwright install-deps` for the OS libraries, and a font
+- [x] 1.3 Same file — `playwright install-deps` for the OS libraries, and a font
       package. Note celilo-mgr ALREADY has fontconfig + fonts-dejavu-core/mono
       (`fc-list` returns 8); the widely-quoted "no fonts at all" comment in
       `lunacycle`'s source is stale. This asserts a font on a freshly built host
       rather than fixing a live problem, and it matters for D7 (a screenshot with
       no glyphs is not worth retaining), not for anyone's assertion style.
-- [ ] 1.4 Same file — point `/var/lib/celilo/browsers/current/chrome` at the
+- [x] 1.4 Same file — point `/var/lib/celilo/browsers/current/chrome` at the
       pinned build. The symlink is the contract (D1); a version bump is a flip.
-- [ ] 1.4b Same file — write `current/celilo-browser.json` recording the browser
+- [x] 1.4b Same file — write `current/celilo-browser.json` recording the browser
       NAME, the FLAVOUR (`headless-shell` — what D1 provisions — vs `full`), the
       browser version, the pinned client version, the revision, a `schemaVersion`,
       and the `celilo-mgmt` version that wrote it. One source for
       the resolver (2.1), `system doctor` (2.4) and the drift audit (4.1); writing
       it at install time keeps all three read paths a file parse.
-- [ ] 1.5 `modules/celilo-mgmt/ansible/roles/celilo-mgmt/tasks/darwin.yml` —
+- [x] 1.5 `modules/celilo-mgmt/ansible/roles/celilo-mgmt/tasks/darwin.yml` —
       decide and implement or explicitly skip. A macOS management host is a
       development path; a clear "not provisioned here" beats a silent gap.
-- [ ] 1.6 Bump `modules/celilo-mgmt/manifest.yml#version` (minor — new
+- [x] 1.6 Bump `modules/celilo-mgmt/manifest.yml#version` (minor — new
       backward-compatible behaviour). Module content changes take a manifest
       bump, NOT a changeset.
-- [ ] 1.7 Update `apps/celilo/CELILO_SUBSYSTEMS.md` — the browser runtime is a new
+- [x] 1.7 Update `apps/celilo/CELILO_SUBSYSTEMS.md` — the browser runtime is a new
       management-host primitive with an entry point. Part of "done".
 
 ## Phase 2 — name it, and let the operator ask (D2, D3, D4)
 
-- [ ] 2.1 `packages/capabilities/src/browser.ts` — `resolveBrowser()` returning
+- [x] 2.1 `packages/capabilities/src/browser.ts` — `resolveBrowser()` returning
       `{ browser, flavor, executablePath, browserVersion, playwrightVersion,
       revision }` from the symlink plus the descriptor, and
       `BrowserUnavailableError` carrying `reason: 'not_provisioned' | 'unusable'`
@@ -57,16 +57,16 @@ value. Phase 4 is optional.
       **Classify from the BINARY, never from a directory existing** — a revision
       directory with no executable inside it is a real, hit-in-practice case that a
       path check calls "provisioned and fine" right up until launch.
-- [ ] 2.1b Same file — `moduleArtifactDir(modulePath, runKey)`, a pure path
+- [x] 2.1b Same file — `moduleArtifactDir(modulePath, runKey)`, a pure path
       function returning a PER-RUN directory, and make `executor.ts:474` consume it
       instead of computing `<modulePath>/screenshots` inline. One definition of the
       module store's artifact layout, reachable from a bus subscriber (D2/D7), and
       the thing that makes retention meaningful for a consumer writing fixed
       filenames.
-- [ ] 2.2 Export both from `packages/capabilities/src/index.ts`. No
+- [x] 2.2 Export both from `packages/capabilities/src/index.ts`. No
       `CapabilityRegistry` entry and no `KNOWN_CAPABILITY_NAMES` entry — this is a
       helper function, not a capability (D5).
-- [ ] 2.3 Unit tests: resolves a present symlink + descriptor; throws
+- [x] 2.3 Unit tests: resolves a present symlink + descriptor; throws
       `not_provisioned` when nothing is installed; throws `unusable` when the
       target is missing, not executable, or the descriptor is unparseable; and
       **`unusable` — not `not_provisioned` — for a revision directory that exists
@@ -74,7 +74,7 @@ value. Phase 4 is optional.
       — a test that only checks "it threw" would not have caught the severity bug
       review found. Assert the message names the fix. `moduleArtifactDir` as a pure
       function, including that two run keys give two directories.
-- [ ] 2.4 `apps/celilo/src/system/prereqs.ts` — add a browser entry to
+- [x] 2.4 `apps/celilo/src/system/prereqs.ts` — add a browser entry to
       `PREREQUISITES`, and a font check alongside it (D4: doctor is where fonts
       belong, not the consumer-facing record). Needs a second check kind:
       path-exists + executable + `--version`, rather than `command -v`. All three,
@@ -85,13 +85,13 @@ value. Phase 4 is optional.
       in one run — so on a shell-only host it would validate a path that does not
       exist while the binary that actually runs is fine. Leave the comment; this is
       the kind of thing someone "simplifies" later.
-- [ ] 2.5 `celilo system doctor` renders the new row with an actionable hint that
+- [x] 2.5 `celilo system doctor` renders the new row with an actionable hint that
       names `install_browser`, reading its version from the descriptor. Verify
       against a host where the browser is deliberately absent — Rule 7.6, a gate
       nobody has seen fail is not a gate. Note the row must be present (and
       reported missing) on hosts where installation is off; the DECLARATION is
       unconditional even though the install is not.
-- [ ] 2.6 Changeset for `@celilo/capabilities` (minor — additive export) and
+- [x] 2.6 Changeset for `@celilo/capabilities` (minor — additive export) and
       `@celilo/cli` (minor — new doctor check). Read `.changeset/config.json`'s
       `ignore` list first; it is currently empty.
 

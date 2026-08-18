@@ -19,12 +19,13 @@
  * Execution function (Rule 10.1) - performs side effects (script execution)
  */
 
-import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
   type DeployedSystem,
   isCompiledHook,
   isMissingProviderInputError,
+  moduleArtifactDir,
 } from '@celilo/capabilities';
 import {
   type ContractHookSignature,
@@ -391,6 +392,15 @@ function findRecentScreenshot(dir: string, since: number): string | undefined {
   return undefined;
 }
 
+/** Remove a run's artifact directory when the hook wrote nothing into it. */
+function discardIfEmpty(dir: string): void {
+  try {
+    if (readdirSync(dir).length === 0) rmdirSync(dir);
+  } catch {
+    // Best effort — a leftover directory is not worth failing a hook over.
+  }
+}
+
 /**
  * Execute a named hook for a module
  *
@@ -470,8 +480,12 @@ export async function invokeHook(
     };
   }
 
-  // Prepare screenshot directory
-  const screenshotDir = join(modulePath, 'screenshots');
+  // Prepare this run's artifact directory. Per-run, because a hook writing
+  // fixed filenames — a reasonable thing to do — would otherwise overwrite
+  // its own previous artifacts and leave retention nothing to retain.
+  // `moduleArtifactDir` is the one definition of that layout; a bus
+  // subscriber, which gets no HookContext, calls it directly.
+  const screenshotDir = moduleArtifactDir(modulePath, `${hookName}-${startTime}`);
   mkdirSync(screenshotDir, { recursive: true });
 
   // Build context
@@ -575,5 +589,10 @@ export async function invokeHook(
       screenshotPath,
       duration: Date.now() - startTime,
     };
+  } finally {
+    // Most hooks write nothing, and every hook invocation would otherwise
+    // leave an empty directory behind. Discard it; a run that produced
+    // artifacts keeps its directory.
+    discardIfEmpty(screenshotDir);
   }
 }
