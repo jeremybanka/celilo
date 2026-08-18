@@ -15,7 +15,7 @@
     },
     "apps/celilo": {
       "name": "@celilo/cli",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "bin": {
         "celilo": "./bin/celilo",
       },
