@@ -95,7 +95,13 @@ export interface HookResult {
   success: boolean;
   outputs: Record<string, unknown>;
   error?: string;
-  screenshotPath?: string;
+  /**
+   * Every file the hook wrote to its per-run artifact directory.
+   * All of them, not just the newest image: a screenshot without the
+   * DOM and the observed requests is the least useful third of a
+   * post-mortem.
+   */
+  artifactPaths?: string[];
   duration: number;
 }
 

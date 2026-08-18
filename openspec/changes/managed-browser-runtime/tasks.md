@@ -97,39 +97,39 @@ value. Phase 4 is optional.
 
 ## Phase 3 — artifacts that reach the operator (D7)
 
-- [ ] 3.1 `apps/celilo/src/hooks/executor.ts` — replace `findRecentScreenshot`
+- [x] 3.1 `apps/celilo/src/hooks/executor.ts` — replace `findRecentScreenshot`
       with a collect-all: every file written to `screenshotDir` during the run,
       not just the newest `.png`. A screenshot without the DOM and the observed
       requests is the least useful third of a post-mortem.
-- [ ] 3.2 `apps/celilo/src/hooks/types.ts` / `packages/capabilities/src/types.ts` —
+- [x] 3.2 `apps/celilo/src/hooks/types.ts` / `packages/capabilities/src/types.ts` —
       `HookResult` carries the collected artifact paths. Keep `screenshotPath` or
       replace it, but per Rule 3.9 do not leave both: delete the old field from the
       type and let the compiler enumerate the call sites
       (`hook-run.ts:87,113`, `module-deploy.ts:628`).
-- [ ] 3.3 `apps/celilo/src/services/health-runner.ts:175` — stop dropping the
+- [x] 3.3 `apps/celilo/src/services/health-runner.ts:175` — stop dropping the
       artifacts. Carry them into `HealthCheckResult` so they reach the alert. This
       is the one path that runs unattended every fifteen minutes and it is the one
       path that discards them.
-- [ ] 3.4 Retention by AGE (24h) plus a per-module size ceiling, pruned on write.
+- [x] 3.4 Retention by AGE (24h) plus a per-module size ceiling, pruned on write.
       NOT by run count: for a persistent failure the first artifact set carries the
       cause and later ones repeat it, so count-based pruning discards the useful
       one — at a 15m cadence, within about an hour. Test that a first-failure set
       survives a long streak, and that the size ceiling evicts oldest-first.
-- [ ] 3.5 Confirm artifacts are excluded from module backups, and make it so if
+- [x] 3.5 Confirm artifacts are excluded from module backups, and make it so if
       they are not. A backup that grows by a screenshot every fifteen minutes is a
       worse backup.
-- [ ] 3.6 Changeset for `@celilo/cli` (patch or minor depending on 3.2's shape).
+- [x] 3.6 Changeset for `@celilo/cli` (patch or minor depending on 3.2's shape).
 
 ## Phase 4 — pin-drift guardrail (D9). Optional.
 
-- [ ] 4.1 An audit check comparing each module's bundled `playwright-core` against
+- [x] 4.1 An audit check comparing each module's bundled `playwright-core` against
       the `celilo-mgmt` pin, reporting `drift` when they are far apart. Compare
       REVISIONS, not version strings — each `playwright-core` states its own in the
       `browsers.json` inside the package (that is where 1193 and 1223 came from),
       so read it out of the bundle and never maintain a version→revision table.
       Mirror `capability_abi`, which already compares a bundled
       `@celilo/capabilities` against the runtime.
-- [ ] 4.2 It warns. It never blocks a deploy. Under D2 a distant client is a soft
+- [x] 4.2 It warns. It never blocks a deploy. Under D2 a distant client is a soft
       risk, not a hard failure.
 
 ## Not this change

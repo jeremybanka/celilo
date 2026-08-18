@@ -40,6 +40,7 @@ import { runAudit } from '../../services/audit';
 import type { DriftFinding, SystemAuditReport } from '../../services/audit';
 import { loadAbandonedOperations } from '../../services/audit/abandoned-operations';
 import { loadBackupAuditInfo } from '../../services/audit/backup-source';
+import { collectBrowserPinDeps } from '../../services/audit/browser-pin';
 import {
   type LatestCliVersionFetcher,
   fetchLatestCliVersion,
@@ -358,6 +359,7 @@ async function buildAuditDeps(onProgress?: (msg: string) => void) {
         manifest: m.manifestData as ModuleManifest,
       })),
     },
+    browserPin: collectBrowserPinDeps(deployedModules),
     terraformPlan: {
       modules: terraformModules,
       run: realTerraformPlan,

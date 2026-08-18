@@ -13,6 +13,7 @@ import { getDb } from '../../db/client';
 import { modules } from '../../db/schema';
 import { createConsoleLogger, createGaugeLogger } from '../../hooks/logger';
 import { runNamedHook } from '../../hooks/run-named-hook';
+import { describeArtifacts } from '../../hooks/types';
 import type { HookName } from '../../hooks/types';
 import type { ModuleManifest } from '../../manifest/schema';
 import { getArg, hasFlag, validateRequiredArgs } from '../parser';
@@ -83,10 +84,8 @@ export async function handleHookRun(
     });
 
     if (!result.success) {
-      let errorMsg = result.error || 'Hook execution failed';
-      if (result.screenshotPath) {
-        errorMsg += `\n\nScreenshot saved: ${result.screenshotPath}`;
-      }
+      const errorMsg =
+        (result.error || 'Hook execution failed') + describeArtifacts(result.artifactPaths);
       return { success: false, error: errorMsg };
     }
 
@@ -109,10 +108,8 @@ export async function handleHookRun(
 
   if (!result.success) {
     gauge.stop(false);
-    let errorMsg = result.error || 'Hook execution failed';
-    if (result.screenshotPath) {
-      errorMsg += `\n\nScreenshot saved: ${result.screenshotPath}`;
-    }
+    const errorMsg =
+      (result.error || 'Hook execution failed') + describeArtifacts(result.artifactPaths);
     return { success: false, error: errorMsg };
   }
 

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ContractHookSignature } from '../manifest/contracts';
 import {
@@ -269,6 +270,85 @@ describe('Hook Executor', () => {
         timeoutMs: 600_000,
         idleTimeoutMs: 600_000,
       });
+    });
+  });
+
+  describe('invokeHook artifacts', () => {
+    test('collects EVERY file the hook wrote, not just the newest .png', async () => {
+      const { logger } = createCapturingLogger();
+      const result = await invokeHook(
+        __dirname,
+        'container_created',
+        '1.0',
+        { script: './test-fixtures/artifact-writing-hook.ts', timeout: 10000 },
+        { vps_ip: '10.0.0.5' },
+        {},
+        {},
+        logger,
+      );
+
+      expect(result.success).toBe(true);
+      const names = (result.artifactPaths ?? []).map((p) => p.split('/').pop());
+      // The old behaviour returned exactly one of these — the .png — and
+      // threw away the DOM and the request log, which is the least useful
+      // third of a post-mortem on its own.
+      expect(names).toEqual(['spa-failure.html', 'spa-failure.png', 'spa-failure.requests.txt']);
+
+      // Per-run, so a consumer writing FIXED filenames cannot overwrite its
+      // own previous run — which is what makes retention meaningful.
+      const dir = (result.artifactPaths ?? [])[0];
+      expect(dir).toContain('/screenshots/container_created-');
+
+      rmSync(join(__dirname, 'screenshots'), { recursive: true, force: true });
+    });
+
+    test('a hook that writes nothing leaves no directory behind', async () => {
+      // Every hook invocation creates a run directory. If empty ones were
+      // kept, a module would accrue one per run forever — ~96 a day for a
+      // 15-minute monitor — and nothing would ever reclaim them.
+      const { logger } = createCapturingLogger();
+      const result = await invokeHook(
+        __dirname,
+        'container_created',
+        '1.0',
+        { script: './test-fixtures/success-hook.ts', timeout: 10000 },
+        { vps_ip: '10.0.0.5' },
+        {},
+        {},
+        logger,
+      );
+
+      expect(result.success).toBe(true);
+      expect(result.artifactPaths).toBeUndefined();
+      expect(existsSync(join(__dirname, 'screenshots', 'container_created'))).toBe(false);
+      const runDirs = existsSync(join(__dirname, 'screenshots'))
+        ? readdirSync(join(__dirname, 'screenshots'))
+        : [];
+      expect(runDirs).toEqual([]);
+    });
+
+    test('an early return before execution leaks no directory', async () => {
+      // The capability pre-flight returns between "create the directory" and
+      // the try/finally that reclaims it. Creating the directory too early
+      // therefore leaked one on every such run, and nothing cleans them up.
+      const { logger } = createCapturingLogger();
+      const result = await invokeHook(
+        __dirname,
+        'container_created',
+        '1.0',
+        { script: './test-fixtures/success-hook.ts', timeout: 10000 },
+        { vps_ip: '10.0.0.5' },
+        {},
+        {},
+        logger,
+        { requiredCapabilities: ['dns_internal'], capabilities: {} },
+      );
+
+      expect(result.success).toBe(false);
+      const runDirs = existsSync(join(__dirname, 'screenshots'))
+        ? readdirSync(join(__dirname, 'screenshots'))
+        : [];
+      expect(runDirs).toEqual([]);
     });
   });
 

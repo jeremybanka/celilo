@@ -15,6 +15,7 @@ import {
   auditAbandonedOperations,
 } from './abandoned-operations';
 import { type BackupsAuditDeps, auditBackups } from './backups';
+import { type BrowserPinAuditDeps, auditBrowserPin } from './browser-pin';
 import { type CapabilityAbiAuditDeps, auditCapabilityAbi } from './capability-abi';
 import { type CliVersionAuditDeps, auditCliVersion } from './cli-version';
 import { type HealthAuditDeps, auditHealth } from './health';
@@ -48,6 +49,7 @@ export interface AuditDeps {
   cliVersion: CliVersionAuditDeps;
   schema: SchemaAuditDeps;
   capabilityAbi: CapabilityAbiAuditDeps;
+  browserPin: BrowserPinAuditDeps;
   terraformPlan: TerraformPlanAuditDeps;
   moduleVersions: ModuleVersionsAuditDeps;
   moduleConfigs: ModuleConfigsAuditDeps;
@@ -101,6 +103,7 @@ export async function runAudit(
     wrap('cli_version', auditCliVersion(deps.cliVersion)),
     wrap('schema', auditSchema(deps.schema)),
     wrap('capability_abi', auditCapabilityAbi(deps.capabilityAbi)),
+    wrap('browser_pin', auditBrowserPin(deps.browserPin)),
     wrap('terraform_plan', auditTerraformPlan(deps.terraformPlan)),
     wrap('module_versions', auditModuleVersions(deps.moduleVersions)),
     wrap('module_configs', auditModuleConfigs(deps.moduleConfigs)),

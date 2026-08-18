@@ -20,7 +20,7 @@
  */
 
 import { existsSync, mkdirSync, readdirSync, rmdirSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import {
   type DeployedSystem,
   isCompiledHook,
@@ -34,6 +34,7 @@ import {
   supportedContractVersions,
 } from '../manifest/contracts';
 import { isPrivilegedCapability } from '../manifest/validate';
+import { pruneModuleArtifacts } from './artifact-retention';
 import type { HookContext, HookDefinition, HookLogger, HookResult } from './types';
 
 /** Default total timeout: 60 seconds */
@@ -374,22 +375,36 @@ export function checkRequiredCapabilities(
  * @param since - Only consider files created after this timestamp (ms)
  * @returns Path to screenshot, or undefined
  */
-function findRecentScreenshot(dir: string, since: number): string | undefined {
-  if (!existsSync(dir)) return undefined;
-
+/**
+ * Every file the hook wrote to this run's artifact directory.
+ *
+ * No mtime filter is needed and none is wanted: the directory is created
+ * fresh for this run, so everything in it was written by this run. The
+ * previous version returned only the newest `.png`, which discarded the
+ * page content and the observed-request log — the two things that make a
+ * screenshot diagnosable.
+ */
+function collectArtifacts(dir: string): string[] {
   try {
-    const files = readdirSync(dir).filter((f) => f.endsWith('.png'));
-    for (const file of files) {
-      const fullPath = join(dir, file);
-      const stat = statSync(fullPath);
-      if (stat.mtimeMs >= since) {
-        return fullPath;
-      }
-    }
+    return readdirSync(dir)
+      .map((file) => join(dir, file))
+      .filter((path) => {
+        try {
+          return statSync(path).isFile();
+        } catch {
+          return false;
+        }
+      })
+      .sort();
   } catch {
-    // Best effort — don't mask the original error
+    // Best effort — never mask the original error with a readdir failure.
+    return [];
   }
-  return undefined;
+}
+
+/** `undefined` rather than `[]`, so an empty result carries no field at all. */
+function nonEmpty(paths: string[]): string[] | undefined {
+  return paths.length > 0 ? paths : undefined;
 }
 
 /** Remove a run's artifact directory when the hook wrote nothing into it. */
@@ -485,8 +500,11 @@ export async function invokeHook(
   // its own previous artifacts and leave retention nothing to retain.
   // `moduleArtifactDir` is the one definition of that layout; a bus
   // subscriber, which gets no HookContext, calls it directly.
+  // Path now, directory later. Creating it here would leak an empty
+  // directory on every early return between this point and the try/finally
+  // below — the capability pre-flight is one — and nothing ever cleans
+  // those up, so a module accrues one per affected run forever.
   const screenshotDir = moduleArtifactDir(modulePath, `${hookName}-${startTime}`);
-  mkdirSync(screenshotDir, { recursive: true });
 
   // Build context
   const loadedCapabilities = options.capabilities ?? {};
@@ -529,6 +547,13 @@ export async function invokeHook(
     debug,
   );
 
+  // Create the artifact directory only once every early return is behind
+  // us, so the `finally` below is guaranteed to run and reclaim it.
+  mkdirSync(screenshotDir, { recursive: true });
+  // Prune on write, so retention needs no scheduler of its own and cannot
+  // fall behind a module that runs often.
+  pruneModuleArtifacts(dirname(screenshotDir));
+
   // Execute
   try {
     logger.info(`Executing hook: ${hookName}`);
@@ -549,16 +574,17 @@ export async function invokeHook(
     return {
       success: true,
       outputs,
+      artifactPaths: nonEmpty(collectArtifacts(screenshotDir)),
       duration: Date.now() - startTime,
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     logger.error(`Hook ${hookName} failed: ${message}`);
 
-    // Check for screenshots captured by the hook
-    const screenshotPath = findRecentScreenshot(screenshotDir, startTime);
-    if (screenshotPath) {
-      logger.info(`Screenshot saved: ${screenshotPath}`);
+    // Artifacts the hook wrote before it failed — the post-mortem.
+    const artifactPaths = nonEmpty(collectArtifacts(screenshotDir));
+    if (artifactPaths) {
+      logger.info(`Artifacts saved:\n  ${artifactPaths.join('\n  ')}`);
     }
 
     // Recognise the cross-module structured error so the orchestrator can
@@ -571,7 +597,7 @@ export async function invokeHook(
         success: false,
         outputs: {},
         error: message,
-        screenshotPath,
+        artifactPaths,
         duration: Date.now() - startTime,
         missingProviderInput: {
           providerModuleId: error.providerModuleId,
@@ -586,7 +612,7 @@ export async function invokeHook(
       success: false,
       outputs: {},
       error: message,
-      screenshotPath,
+      artifactPaths,
       duration: Date.now() - startTime,
     };
   } finally {

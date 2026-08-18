@@ -77,7 +77,12 @@ async function runCheck(
     }
     return {
       outcome: 'success',
-      failingKeys: failingKeysFromHealthItems(monitor.target, result.checks, severity),
+      failingKeys: failingKeysFromHealthItems(
+        monitor.target,
+        result.checks,
+        severity,
+        result.artifactPaths,
+      ),
     };
   }
 
