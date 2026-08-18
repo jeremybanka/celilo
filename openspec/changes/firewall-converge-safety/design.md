@@ -122,16 +122,17 @@ the zones that host services which talk to the internet. The admin VPN
 (`10.255.255.0/24`) and celilo's control plane (`10.0.120.0/24`) were dismissed
 as split-tunnel or internet-less, therefore unaffected.
 
-**Why that is false.** On a downstream firewall the egress interface *is* the LAN
-leg — the firewall's default route points at the ISP router sitting on the same
-semi-trusted LAN. So one `-o <egress>` rule governs two destinations at once:
-the internet, and every host on that LAN. A network that is not translated is
-therefore not merely internet-less; it cannot be **answered by a LAN host**. It
-can send — the packet arrives fine — and the reply goes to that host's own
+**Why that is incomplete.** On a downstream firewall the egress interface *is*
+the LAN leg — the firewall's default route points at the ISP router sitting on
+the same semi-trusted LAN. Internet traffic and any explicitly authorized LAN
+flow therefore share one translation path. A network that is not translated is
+internet-less; and when policy authorizes it to reach a LAN host, that host
+cannot **answer** it. The request arrives, but the reply goes to that host's own
 default gateway, the ISP router, which has no route to 10-space and drops it.
 
-Reaching the LAN at all is enough to need translation. Internet access is not the
-criterion, and using it as one is what produced the gap.
+Translation coverage is consequently broader than the data-plane tiers, but it
+is not authorization. The filter table still decides which LAN destinations may
+be reached; the nat table only makes replies to permitted flows routable.
 
 **The set.** `subnetsNeedingTranslation(state)` = tiers ∪ every declared zone
 subnet ∪ control plane ∪ registered trusted sources, **minus the network the
