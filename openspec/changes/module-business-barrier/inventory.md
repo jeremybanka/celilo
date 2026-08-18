@@ -91,11 +91,11 @@ stands.
 |---|---|---|---|
 | T1 | `web_routes` (:542) | **belongs to the provider** (split: keep the claim) | `type`, `target_port`, `websocket`, `content_hash` are reverse-proxy configuration. Core never reads them except to hand them back to caddy. The only celilo-owned fact in the row is `module_id` — who owns this route — which is what #847's consumer-cleanup hook needs. |
 | T2 | `port_forwards` (:580) | **belongs to the provider** (split: keep the claim) | One row = one DNAT rule, keyed by `firewall_ip`. The schema comment's argument for shared-core ("any firewall provider reconciles against the one canonical store") is really an argument about the *chain* — see L4; it does not require celilo to own the rule body. |
-| T3 | `trusted_sources` (:621) | **belongs to the provider** (split: keep `registered_by`) | Same shape as T2. `registered_by` exists precisely because "reach into every tier must never be anonymous" — that is celilo's attribution question and should survive the migration. The subnet+firewall pair is the firewall's ruleset. |
-| T4 | `dns_registrations` (:664) | **legitimately celilo** | The strongest counter-example in the schema. It records which module asked for which name and *deliberately stores no address* — that restraint is the fix for #626. A claim ledger, not DNS configuration. Keep as-is; it is the model the other tables should be measured against. |
-| T5 | `dns_registration_consumers` (:707) | **legitimately celilo** | A set of consumers per claim is exactly the cross-module lifecycle question ("die when the last consumer goes"). No provider could own this; it spans providers by construction. Keep. |
-| T6 | `dns_internal_records` (:761) | **belongs to the provider** (split: keep the claim) | Contrast with T4, which it claims to mirror: it stores `ip` AND `zone_routable_ip`, and the comment says the latter "is the durable desired-state the resolver's view config is reconciled from". That is resolver configuration living in celilo's schema. The doctor check that reads it (S12) can ask the provider instead. |
-| T7 | `public_dns_evidence` (:741) | **legitimately celilo** | Counts consecutive undetermined probe runs per subject. This is the audit subsystem's own state about its own ability to observe — no provider's domain. Keep. |
+| T3 | `trusted_sources` (:636) | **belongs to the provider** (split: keep `registered_by`) | Same shape as T2. `registered_by` exists precisely because "reach into every tier must never be anonymous" — that is celilo's attribution question and should survive the migration. The subnet+firewall pair is the firewall's ruleset. |
+| T4 | `dns_registrations` (:682) | **legitimately celilo** | The strongest counter-example in the schema. It records which module asked for which name and *deliberately stores no address* — that restraint is the fix for #626. A claim ledger, not DNS configuration. Keep as-is; it is the model the other tables should be measured against. |
+| T5 | `dns_registration_consumers` (:725) | **legitimately celilo** | A set of consumers per claim is exactly the cross-module lifecycle question ("die when the last consumer goes"). No provider could own this; it spans providers by construction. Keep. |
+| T6 | `dns_internal_records` (:779) | **belongs to the provider** (split: keep the claim) | Contrast with T4, which it claims to mirror: it stores `ip` AND `zone_routable_ip`, and the comment says the latter "is the durable desired-state the resolver's view config is reconciled from". That is resolver configuration living in celilo's schema. The doctor check that reads it (S12) can ask the provider instead. |
+| T7 | `public_dns_evidence` (:759) | **legitimately celilo** | Counts consecutive undetermined probe runs per subject. This is the audit subsystem's own state about its own ability to observe — no provider's domain. Keep. |
 | T8 | `capabilities` (:138) | **legitimately celilo** | The registry of who provides what. This is the brokering table; everything else in this section exists because it was not enough on its own. Keep. |
 | T9 | `module_configs` (:116) | **legitimately celilo** | Generic per-module key/value, already carries arrays and objects, already backed up per module. This is the destination for T1/T2/T3/T6 under the D2 precedent. Keep. |
 
@@ -217,6 +217,29 @@ Two properties an allow-list does not have:
   were read and are core bookkeeping, with `routes` (alerting) the only one that
   looks like a violation and is not.
 
+**Infra-provider columns: say why in the tag, not in this document.** Five
+core-owned tables carry vendor-shaped columns — `module_systems.vmid` ("Proxmox
+VMID"), `module_infrastructure.containerMetadata` ("VMID, droplet ID"),
+`vmid_reservations`, and the closed `providerName` vendor lists on
+`container_services` and `backup_storages`. Apply this document's own test and
+`module_systems.vmid` fails it on the same grounds as `web_routes.websocket`.
+
+They are still `@owner celilo`: S17's ruling holds — celilo's infrastructure
+providers are not module capabilities, and there is no module ABI to break. But a
+bare `@owner celilo` on those five reads as *"considered; vendor columns in core
+are fine"* when what was decided was *"a different question, deliberately out of
+scope"*, and a reader cannot tell those apart.
+
+Do **not** add a third tag value for five tables that are not moving. Use the
+free-text the tag format already has, per table:
+
+```ts
+/** @owner celilo — infra-provider columns; out of scope per S17, not blessed */
+```
+
+A reason written beside the table cannot drift from it. A sentence in this
+document can, which is the entire argument for `@owner` in the first place.
+
 **Parser note, because the failure looks like an author error.** A docblock is not
 always adjacent to its `sqliteTable` — `module_builds` (:288), `backup_storages`
 (:818), `backups` (:841) and `module_operations` (:888) have exported type aliases
@@ -265,8 +288,22 @@ Excluding comments and tests. This is the scan that catches the `capName === '..
 branches, `ZONE_REQUIREMENTS`, `WELL_KNOWN_CAPABILITIES`, `isFirewallModule`,
 `public_web.routes_changed` and X3 — all of them, with one rule.
 
-**Scan C — service filenames.** Fail on a new file under `services/` or
-`services/audit/` whose name contains a capability name, unless baselined.
+**Scan C — service filenames.** Fail on a new file **anywhere under
+`services/**`** whose name contains a capability name, unless baselined.
+
+**Recurse; do not name two directories.** Non-recursive over `services/` +
+`services/audit/` gives 4 hits and recursive gives 5, and the extra one
+(`alerting/notification-responder.ts`) is a false positive — celilo's own alerting
+responder, unrelated to the `notification` capability. Narrowing the scan to dodge
+that one baseline row would leave **five subdirectories unwatched**: `alerting/`,
+`build-bus/`, `update/`, `storage-providers/`, `module-validator/`. `alerting/` is
+precisely where a `notification`-capability leak would land. Trading a one-row
+baseline for a five-directory blind spot is the wrong side of that deal.
+
+**`notification` will produce standing noise in both B and C**, because it is a
+capability name *and* an ordinary English word the alerting subsystem uses
+constantly. Those baseline rows are permanent and are not debt — say so where
+they are written, so the next reader does not try to pay them down.
 
 **Scan D — provider-implementation literals.** Provider knowledge does not always
 name the capability. **X11 has zero capability-name hits, is not a table, and is
@@ -287,6 +324,25 @@ false-positive problem, and *"a gate nobody has seen fail is not a gate"* (Rule
 7.6) is the argument this section makes everywhere else — a warning nobody fails
 on does not survive it. Grow the seed list only with literals someone has seen in
 a real violation.
+
+**A worked example of the test discriminating.** Every ruling in sections 1-4
+rules a table *against* core, which teaches the test poorly — what makes it
+usable is a pair that looks identical and separates. `routes` (alerting) is the
+near-mirror of `web_routes`: both are core storing a record that a provider module
+consumes. They land on opposite sides, for exactly the stated reason.
+
+| | `web_routes` → provider | `routes` → celilo |
+|---|---|---|
+| holds | `type`, `target_port`, `websocket`, `content_hash` | person, transport, address, severity floor, can-ack |
+| what that is | proxy *implementation* config | *who celilo pages, and under what policy* |
+| core reads it? | never — hands it back to caddy | yes, to decide who to page |
+
+`routes.address` is the only column that looks provider-shaped, and it is the
+*claim* half in this document's split language: the identity of a person on a
+transport, not configuration of the transport. Its docblock already makes the T4
+argument unprompted — addresses live in core precisely so adding a recipient does
+not require redeploying the transport, and signal-cli holds one credential, its
+own registration.
 
 **The baseline is the mechanism, not a concession.** Every row in sections 1-4
 above goes in it on day one, with its recommendation and a pointer back here. The
@@ -344,3 +400,67 @@ Previously excluded, **now folded in** (the agents holding them have finished):
   original pass missed because the exclusion also hid core's references to them.
 - celilo#847's consumer-cleanup hook — shipped. S1 is closed by it; S2 still
   stands.
+
+---
+
+## 7. Appendix — the 37 `@owner` rulings
+
+Scan A's tags, ruled for every table in `schema.ts`, not just the 9 this audit
+examined. Line numbers are the `export const` line against `origin/main`
+@ `9981a682`.
+
+Derived twice, independently: once here, once by `celilo/module-barrier-gate`
+reading the docblocks cold before seeing section 1. **Both passes produced the
+same four capability-owned tables.** That agreement is the reason this appendix is
+worth trusting enough to write into the schema.
+
+**`@owner capability:*` — 4**
+
+| line | table | tag |
+|---|---|---|
+| :542 | `web_routes` | `@owner capability:public_web` |
+| :580 | `port_forwards` | `@owner capability:firewall` |
+| :636 | `trusted_sources` | `@owner capability:firewall` |
+| :779 | `dns_internal_records` | `@owner capability:dns_internal` |
+
+**`@owner celilo` — 33**, with the reason to write beside each:
+
+| line | table | reason |
+|---|---|---|
+| :64 | `modules` | the module registry itself |
+| :117 | `module_configs` | generic per-module KV; the migration destination (T9) |
+| :138 | `capabilities` | the brokering table — who provides what (T8) |
+| :158 | `capability_secrets` | custody of ciphertext keyed by capability id; holds no format knowledge |
+| :182 | `secrets` | same, keyed by module |
+| :200 | `system_config` | generic operator KV |
+| :214 | `system_secrets` | same, encrypted |
+| :229 | `module_integrity` | package checksums + signature — tamper detection |
+| :246 | `ip_allocations` | IPAM is a core primitive |
+| :262 | `ip_reservations` | same |
+| :276 | `vmid_reservations` | same — infra-provider columns, out of scope per S17 |
+| :290 | `module_builds` | build metadata per module version |
+| :385 | `container_services` | infra-provider registry — out of scope per S17 |
+| :409 | `machines` | the machine pool |
+| :454 | `module_infrastructure` | which infra hosts which module — infra-provider columns, S17 |
+| :495 | `module_systems` | deployment state per addressed host — infra-provider columns, S17 |
+| :682 | `dns_registrations` | claim ledger, deliberately stores no address (T4) |
+| :725 | `dns_registration_consumers` | the consumer SET — dies with the last consumer (T5) |
+| :759 | `public_dns_evidence` | the audit subsystem's state about its own ability to observe (T7) |
+| :820 | `backup_storages` | backup destinations — infra-provider columns, S17 |
+| :844 | `backups` | backup metadata |
+| :891 | `module_operations` | in-flight operation tracking |
+| :922 | `aspect_approvals` | operator consent, per module version + scope hash |
+| :965 | `api_principals` | remote-API identity + grants |
+| :1012 | `people` | "deliberately independent of any transport or module" (its own docblock) |
+| :1033 | `routes` | who celilo pages and how — the calibration example in section 5 |
+| :1068 | `escalation_policies` | named escalation policy |
+| :1083 | `escalation_steps` | ordered steps of one |
+| :1109 | `monitors` | what runs, how often, how failures route |
+| :1143 | `monitor_runs` | did the run execute at all |
+| :1159 | `suppression_windows` | time-boxed deliberate suppression |
+| :1178 | `alerts` | the alert lifecycle |
+| :1269 | `notification_deliveries` | one outbound message + its reply token |
+
+The five tables carrying `out of scope per S17` are the infra-provider case
+discussed under Scan A: core-owned, but the reason belongs beside the table rather
+than only here.
