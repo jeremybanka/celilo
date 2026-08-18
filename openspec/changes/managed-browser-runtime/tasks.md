@@ -30,8 +30,9 @@ value. Phase 4 is optional.
 - [ ] 1.4 Same file — point `/var/lib/celilo/browsers/current/chrome` at the
       pinned build. The symlink is the contract (D1); a version bump is a flip.
 - [ ] 1.4b Same file — write `current/celilo-browser.json` recording the browser
-      NAME, the browser version, the pinned client version, the revision, a
-      `schemaVersion`, and the `celilo-mgmt` version that wrote it. One source for
+      NAME, the FLAVOUR (`headless-shell` — what D1 provisions — vs `full`), the
+      browser version, the pinned client version, the revision, a `schemaVersion`,
+      and the `celilo-mgmt` version that wrote it. One source for
       the resolver (2.1), `system doctor` (2.4) and the drift audit (4.1); writing
       it at install time keeps all three read paths a file parse.
 - [ ] 1.5 `modules/celilo-mgmt/ansible/roles/celilo-mgmt/tasks/darwin.yml` —
@@ -46,12 +47,16 @@ value. Phase 4 is optional.
 ## Phase 2 — name it, and let the operator ask (D2, D3, D4)
 
 - [ ] 2.1 `packages/capabilities/src/browser.ts` — `resolveBrowser()` returning
-      `{ browser, executablePath, browserVersion, playwrightVersion, revision }`
-      from the symlink plus the descriptor, and `BrowserUnavailableError` carrying
-      `reason: 'not_provisioned' | 'unusable'` (D3 — this discriminant is what
-      keeps a default host from hard-failing) and a message that names the fix
-      (enable `install_browser` and redeploy `celilo-mgmt`). Filesystem access
-      injectable so it is unit-testable without a browser.
+      `{ browser, flavor, executablePath, browserVersion, playwrightVersion,
+      revision }` from the symlink plus the descriptor, and
+      `BrowserUnavailableError` carrying `reason: 'not_provisioned' | 'unusable'`
+      (D3 — this discriminant is what keeps a default host from hard-failing) and a
+      message that names the fix (enable `install_browser` and redeploy
+      `celilo-mgmt`). Filesystem access injectable so it is unit-testable without a
+      browser.
+      **Classify from the BINARY, never from a directory existing** — a revision
+      directory with no executable inside it is a real, hit-in-practice case that a
+      path check calls "provisioned and fine" right up until launch.
 - [ ] 2.1b Same file — `moduleArtifactDir(modulePath, runKey)`, a pure path
       function returning a PER-RUN directory, and make `executor.ts:474` consume it
       instead of computing `<modulePath>/screenshots` inline. One definition of the
@@ -63,16 +68,23 @@ value. Phase 4 is optional.
       helper function, not a capability (D5).
 - [ ] 2.3 Unit tests: resolves a present symlink + descriptor; throws
       `not_provisioned` when nothing is installed; throws `unusable` when the
-      target is missing, not executable, or the descriptor is unparseable. The
-      reason discriminant is the assertion that matters — a test that only checks
-      "it threw" would not have caught the severity bug review found. Assert the
-      message names the fix. `moduleArtifactDir` as a pure function, including that
-      two run keys give two directories.
+      target is missing, not executable, or the descriptor is unparseable; and
+      **`unusable` — not `not_provisioned` — for a revision directory that exists
+      with no binary in it.** The reason discriminant is the assertion that matters
+      — a test that only checks "it threw" would not have caught the severity bug
+      review found. Assert the message names the fix. `moduleArtifactDir` as a pure
+      function, including that two run keys give two directories.
 - [ ] 2.4 `apps/celilo/src/system/prereqs.ts` — add a browser entry to
       `PREREQUISITES`, and a font check alongside it (D4: doctor is where fonts
       belong, not the consumer-facing record). Needs a second check kind:
-      path-exists + executable + `--version`, rather than `command -v`. Keep it
-      inside the existing table; do not fork a parallel mechanism.
+      path-exists + executable + `--version`, rather than `command -v`. All three,
+      for the directory-without-a-binary case. Keep it inside the existing table;
+      do not fork a parallel mechanism.
+      **Never call `chromium.executablePath()` here.** It reports the FULL browser
+      while a headless launch opens the SHELL — measured disagreeing on one machine
+      in one run — so on a shell-only host it would validate a path that does not
+      exist while the binary that actually runs is fine. Leave the comment; this is
+      the kind of thing someone "simplifies" later.
 - [ ] 2.5 `celilo system doctor` renders the new row with an actionable hint that
       names `install_browser`, reading its version from the descriptor. Verify
       against a host where the browser is deliberately absent — Rule 7.6, a gate
@@ -126,11 +138,14 @@ value. Phase 4 is optional.
       both launch sites; the lunacycle#56 guard in BOTH forms (the hook records a
       named `fail`; the subscriber, which has no check list, logs with the same
       detail — and in both files the dynamic `import('playwright-core')` comes
-      inside the guard too, and the API/WS smokes move so a browser failure cannot
-      take them with it); artifacts from the hardcoded `/tmp/lunacycle-smoke` in
+      inside the guard too, both branches FALL THROUGH rather than `return`, and a
+      raw launch error after a successful resolve is `fail`/unusable); artifacts from the hardcoded `/tmp/lunacycle-smoke` in
       both files to `moduleArtifactDir()`; and the stale docblock in
       `smoke-handler.ts` that illustrates `timeout_ms: 120000` where the manifest
-      says `90000`. Separate PR, on that repo, sequenced AFTER lunacycle PRs #54
+      says `90000`, plus the stale "no fonts at all, no /usr/share/fonts, no
+      fontconfig" claim in `spa-smoke.ts` (celilo-mgr has fontconfig and DejaVu
+      today; the `state: 'attached'` POLICY argument stands on its own and should
+      stay). Separate PR, on that repo, sequenced AFTER lunacycle PRs #54
       and #55. Three editors on `health-check.ts` and `smoke-handler.ts` at once is
       how a conflict-free position stops being one.
 - [ ] **A browser-probe capability or builtin check.** Declined in D5/D6. Trigger:

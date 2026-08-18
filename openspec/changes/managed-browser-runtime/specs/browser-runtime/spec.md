@@ -40,9 +40,10 @@ configuration, and that declaration SHALL be what the installation follows.
 #### Scenario: The installed browser is described
 
 - **WHEN** the browser is provisioned
-- **THEN** the installation SHALL record what it installed — the browser name and
-  version, the client version it was pinned to, the build revision, and a schema
-  version identifying the record's own shape
+- **THEN** the installation SHALL record what it installed — the browser name,
+  which FLAVOUR of it (a full browser or a headless-only build), its version, the
+  client version it was pinned to, the build revision, and a schema version
+  identifying the record's own shape
 - **AND** that record SHALL be the single source consulted by the resolver, by
   the operator-facing report, and by any drift check
 
@@ -64,9 +65,14 @@ Consumers SHALL obtain that path from a resolver function exported by
 executable path.
 
 The resolver SHALL additionally report the installed browser and client versions,
-so that a consumer depending on a particular version or feature can assert on it
-and fail with an actionable message rather than failing later inside the browser
-client.
+and which flavour of the browser is installed, so that a consumer depending on a
+particular version or capability can assert on it and fail with an actionable
+message rather than failing later inside the browser client.
+
+Flavour is required, not decorative: a headless-only build cannot run headed. A
+consumer that needs a capability the installed flavour lacks would otherwise
+discover it as a launch failure and report it as a broken browser, which is a
+FAILING check on a correctly provisioned host.
 
 An explicit executable path is required rather than optional: a Playwright client
 otherwise resolves its browser through a cache directory keyed by a revision that
@@ -92,6 +98,13 @@ from under a consumer.
 - **WHEN** a consumer needs a browser version or feature it cannot assume
 - **THEN** it SHALL be able to read the installed versions from the resolver
 - **AND** SHALL be able to report an unmet requirement as its own named failure
+
+#### Scenario: A consumer needs a capability the installed flavour lacks
+
+- **WHEN** a consumer requires a browser capability that the provisioned flavour
+  does not provide
+- **THEN** it SHALL be able to determine that from the resolver before launching
+- **AND** SHALL report it as an unmet requirement rather than as a broken browser
 
 #### Scenario: The pinned version is bumped
 
@@ -134,7 +147,14 @@ any host that had not opted in — the module states a failing check `unhealthy`
 which withholds verification — so a single severity turns an opt-in tool into a
 fleet-wide outage. A non-fatal report preserves the behaviour that exists today.
 
-A consumer SHALL report *unusable* as a failing check.
+A consumer SHALL report *unusable* as a failing check. A launch that fails AFTER
+the resolver succeeded SHALL also be treated as *unusable*, whatever error type
+the browser client raises: a browser that resolved and then will not start has
+stopped working, and SHALL NOT be reclassified.
+
+Neither outcome SHALL abort the rest of the run. Checks in the same run that do
+not need a browser SHALL still execute, so the guard records its result and
+continues rather than returning.
 
 A consumer whose check drives a browser SHALL perform BOTH the loading of the
 browser client AND the launch inside the same guard as its assertions, and SHALL
@@ -167,6 +187,19 @@ verification — takes out both.
   or fails to launch
 - **THEN** the check SHALL record a failing item naming the browser as the cause
 - **AND** the other checks in the same hook SHALL still run
+
+#### Scenario: A revision is installed but its binary is not
+
+- **WHEN** a browser directory is present for the pinned build but contains no
+  usable executable
+- **THEN** the resolver SHALL classify it as provisioned-but-unusable, NOT as
+  never-provisioned
+- **AND** SHALL NOT decide provisioning status from the presence of a directory
+
+#### Scenario: Non-browser checks survive a browser failure
+
+- **WHEN** a browser-driven check fails for any browser-related reason
+- **THEN** every other check in the same run SHALL still execute and report
 
 #### Scenario: A browser-driven subscriber cannot launch
 
@@ -237,6 +270,9 @@ to start?" by asking, rather than by observing a failure.
 #### Scenario: Fonts are reported alongside the browser
 
 - **WHEN** `celilo system doctor` reports the browser
-- **THEN** it SHALL also report whether a text font is available
+- **THEN** it SHALL verify the provisioned executable directly — that it exists,
+  is executable, and reports a version — rather than asking the browser client
+  which executable it would use
+- **AND** it SHALL also report whether a text font is available
 - **AND** the operator SHALL thereby be able to tell whether a retained screenshot
   will contain legible text

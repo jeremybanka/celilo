@@ -282,7 +282,15 @@ shell cannot run headed. `HookContext.debug` is documented as "Run in debug mode
 exactly that for a visible browser. On a headless management host reached over
 SSH that capability has no user, so the trade is easy — but it is a real
 narrowing, and a consumer needing headed Chromium, PDF rendering or extensions is
-the trigger to provision the full build alongside.
+the trigger to provision the full build alongside. That trigger is *assertable*
+rather than discovered by crash, because the record carries `flavor` (D2).
+
+Measured against the real consumer rather than assumed: review drove every
+operation `runSpaSmokeCheck` performs through an explicit `executablePath` against
+a headless shell — context with `ignoreHTTPSErrors`, `addInitScript`, the request
+observer, `goto`, `waitForResponse`, `waitForSelector` in both `attached` and
+`visible` states, `page.screenshot()` producing a real PNG, `page.content()`. All
+passed. The screenshot mattering most, since D7 depends on it.
 
 On the two packages that ride along: `playwright install-deps` pulls the OS
 libraries (it needs root and apt — both available in an Ansible task), and a font
@@ -320,6 +328,7 @@ unattended, during a health check, is the failure this change exists to prevent.
 // packages/capabilities/src/browser.ts
 export interface ProvisionedBrowser {
   browser: 'chromium';         // only value today; costly to add once callers destructure
+  flavor: 'headless-shell' | 'full';   // D1 provisions the shell; see below
   executablePath: string;
   browserVersion: string;      // e.g. '133.0.6943.16'
   playwrightVersion: string;   // the version celilo pinned and installed with
@@ -353,6 +362,28 @@ consumer that could use such a flag has argued *against* making the assertion it
 would unlock (D7), and the party who actually needs to know fonts are present is
 the operator reading a screenshot, so it belongs in `system doctor` (D4) rather
 than in a record consumers read.
+
+**`flavor`, which D1's reversal made necessary.** Consumer review caught this and
+it is the last real hole: once celilo provisions a headless shell, nothing in the
+record distinguishes that from a full Chromium. A consumer needing headed mode
+would pass `headless: false`, fail inside Playwright, and land in the `unusable`
+branch — **a failing check on a correctly-provisioned host**, blaming the browser
+for what is actually a capability mismatch. That is D3's severity bug again in a
+smaller key: two different situations collapsed into one because the record cannot
+tell them apart. One field fixes it, and it gives D1's stated trigger ("a consumer
+needing full Chromium is the trigger to provision it alongside") something a
+consumer can assert on instead of discovering by launch failure.
+
+**A hard constraint on how the resolver decides.** It MUST NOT conclude
+"provisioned" from a directory existing. Review hit the counterexample by
+accident: a revision directory present with no binary inside it, which reports as
+installed to anything checking by path and then fails at launch —
+
+> `browserType.launch: Executable doesn't exist at …/chromium_headless_shell-1223/…`
+
+A resolver that classified `not_provisioned` vs `unusable` by directory presence
+would call that "provisioned and fine" right up until launch. It resolves through
+the symlink target being present, executable, and described.
 
 The descriptor file carries a `schemaVersion` and the `celilo-mgmt` version that
 wrote it. Three readers and a writer that is an Ansible role certain to change is
@@ -470,10 +501,25 @@ launch failure silently takes them with it — which is the part an operator wou
 most want to still have. lunacycle#56 covers both forms; its scope was widened
 during this review.
 
+**A launch failure after a successful resolve is `unusable`.** The consumer's
+guard necessarily spans two error families: `resolveBrowser()` throws the typed
+error, and `chromium.launch()` throws a raw Playwright `Error` (missing OS
+libraries, seccomp, OOM, or a half-installed binary). Sweeping everything
+non-typed into the failing branch is correct — a browser the resolver approved
+that then will not start IS one that has stopped working — but it has to be
+stated, or an implementer will reasonably wonder whether a raw launch error
+should be reclassified. It should not.
+
+**Neither branch may return early.** In both files today the API and WebSocket
+smokes sit *after* the browser block, so `return` inside the guard silently takes
+them with it. `return` is the natural thing to write and it is wrong here; the
+guard records its result and falls through.
+
 The `BrowserUnavailableError` type exists to make both guards easy to write
 correctly — a consumer can distinguish "no browser on this host" from "the page
 did not render", and within the first, `not_provisioned` from `unusable`, all
-without string-matching.
+without string-matching. Review implemented both guards against this shape and
+confirmed it reads cleanly.
 
 ### D4: `system doctor` learns about the browser
 
@@ -485,6 +531,19 @@ It needs one small extension: every current entry is checked with `command -v
 <name>` plus a version flag, and the browser is checked by testing that
 `/var/lib/celilo/browsers/current/chrome` exists, is executable, and reports a
 version. That is a second check *kind* in the same table, not a new subsystem.
+
+**The check probes the provisioned path directly, and must never ask Playwright
+what browser it would use.** `chromium.executablePath()` reports the FULL browser
+while a default `headless: true` launch resolves the SHELL — measured, they
+disagree on the same machine in the same run. On a host like celilo-mgr, where no
+full Chromium exists at all, asking Playwright would validate a path that is not
+there while the binary that actually runs is fine: a red check on a working
+system, or with the polarity reversed, a green one on a file nobody opens. Stated
+here so nobody later "simplifies" the check into asking the client.
+
+For the same reason the check is **exists AND executable AND reports a version**,
+not a path test. Review hit the concrete failure: a revision directory present
+with no binary inside it, which satisfies a path check and then fails at launch.
 
 The check also reports whether a text font is present, because that is what
 decides whether a retained screenshot (D7) is readable and there is no reason for
@@ -702,7 +761,9 @@ reporting `drift` when they are far apart. It should compare **revisions, not
 version strings** — the revision is what actually has to match a build, and each
 `playwright-core` states its own in the `browsers.json` inside the package (that
 is where 1193 and 1223 came from). Reading it out of the bundle keeps the audit
-honest and means nobody maintains a version→revision table that will rot. This is the same shape as the
+honest and means nobody maintains a version→revision table that will rot. Like
+D4, it reads the bundle and the descriptor, never `chromium.executablePath()` —
+that reports the full browser regardless of what a headless launch would open. This is the same shape as the
 existing `capability_abi` category, which already compares a module's bundled
 `@celilo/capabilities` against the runtime — so it is a variation on a working
 pattern rather than a new mechanism. It warns; it never blocks.

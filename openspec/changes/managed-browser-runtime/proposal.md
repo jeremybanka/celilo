@@ -88,7 +88,8 @@ external CDN — belongs in the on-request half.
   (`modules/celilo-mgmt/manifest.yml:116,123`). What is unconditional is the
   *declaration*, so a host that needs a browser and lacks one says so.
 - **`resolveBrowser()` in `@celilo/capabilities`** returns the executable path
-  plus the installed browser and Playwright versions, or throws a typed
+  plus the installed browser flavour and the browser and Playwright versions, or
+  throws a typed
   `BrowserUnavailableError` naming the fix. Callers pass the path as
   `executablePath`, which bypasses revision-keyed resolution entirely — so a
   client-version bump stops being able to move the browser out from under a
