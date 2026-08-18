@@ -17,12 +17,11 @@
  *      claim — the box was understood and something changed — so it is
  *      isolated rather than refused.
  *
- * WHAT TRIGGERS A CONVERGE. Deploying `iptables` does NOT: its `on_install`
- * writes the zone subnets to system config and stops. The ruleset is converged
- * when a consuming module calls `firewall.exposeService`, so every stage here
- * drives the converge the way the fleet does — by deploying the resolver. A
- * first draft of this test deployed only the firewall, saw a green deploy, and
- * concluded classification did not refuse; it had simply never run.
+ * WHAT TRIGGERS A CONVERGE. Deploying `iptables` converges the provider's full
+ * registry-backed ruleset. Consumer registrations converge it again after
+ * changing their claims. That means first-onboarding classification is tested
+ * at the provider deployment itself rather than being deferred until an
+ * unrelated resolver happens to expose a service.
  *
  * ON THE ALIEN SEGMENT BEING REAL. `attachAlienSegment` creates an actual
  * docker network celilo has no subnet for and plugs real containers into it.
@@ -36,15 +35,11 @@
 
 import { afterAll, describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
-import { ZONE_SUBNETS, network, progress, publicResolverIp } from '@celilo/e2e';
+import { ZONE_SUBNETS, network, progress } from '@celilo/e2e';
 import type { NetworkHandle } from '@celilo/e2e/types';
 
 const IPTABLES_MODULE_DIR = join(import.meta.dir, '..');
-const KNOT_MODULE_DIR = join(import.meta.dir, '..', '..', 'knot-unbound-internal');
-
-const DOMAIN = 'iamtheinternet.org';
 const DNS_IP = '10.226.10.53';
-const TSIG_KEY = 'Y2VsaWxvLWludGVybmFsLWRucy10ZXN0LWtleQ==';
 
 /**
  * RFC 1918 space no zone declares — so it is ALIEN, not `external`: `external`
@@ -56,8 +51,8 @@ const ALIEN_SUBNET = '172.31.99.0/24';
 /** The legs the default topology wires fw-main to. */
 const EXPECTED_LEGS = ['internal', 'dmz', 'app', 'secure'] as const;
 
-/** The consuming module whose `exposeService` converges the firewall. */
-const CONVERGE_TRIGGER = 'module deploy knot-unbound-internal';
+/** Re-deployment applies changed declarations and interface state. */
+const CONVERGE_TRIGGER = 'module deploy iptables';
 
 describe('interface classification on a firewall with no external edge', () => {
   let net: NetworkHandle;
@@ -87,33 +82,6 @@ describe('interface classification on a firewall with no external edge', () => {
 
       progress('publishing local modules', 'modules published');
       await net.publishModule(IPTABLES_MODULE_DIR);
-      await net.publishModule(KNOT_MODULE_DIR);
-
-      progress('deploying the firewall', 'firewall deployed');
-      await net.deployFirewall();
-
-      progress('adding the dmz machine', 'machine added');
-      await net.celilo(
-        `machine add ${DNS_IP} --ssh-user root --ssh-key-file /root/.ssh/id_ed25519 --zone dmz`,
-      );
-
-      // fw-main has no external edge on this topology, so a publicly-fronted
-      // service delegates its external half to the upstream router.
-      progress('deploying the upstream router', 'upstream router deployed');
-      await net.celilo('module import namecheap');
-      await net.celilo(
-        `module secret set namecheap ddns_passwords '${JSON.stringify({ [DOMAIN]: 'test123' })}'`,
-      );
-      await net.celilo('module deploy namecheap');
-      await net.deployGreenwave();
-
-      progress('configuring the resolver', 'resolver configured');
-      await net.celilo('module import knot-unbound-internal --accept-aspects');
-      await net.celilo(`module secret set knot-unbound-internal tsig_key ${TSIG_KEY}`);
-      await net.celilo(
-        `module config set knot-unbound-internal upstream_dns ${publicResolverIp()}`,
-      );
-      await net.celilo(`module config set knot-unbound-internal domain ${DOMAIN}`);
 
       // The cable nobody documented — plugged in before celilo has ever
       // converged this box, so there is no baseline and no way to tell a new
@@ -125,8 +93,8 @@ describe('interface classification on a firewall with no external edge', () => {
       });
       alienFirewallIp = assigned['fw-main'] as string;
 
-      progress('converging (expected to refuse)', 'refusal captured');
-      const result = await net.celilo(CONVERGE_TRIGGER, { check: false, timeoutMs: 180_000 });
+      progress('deploying the firewall (expected to refuse)', 'refusal captured');
+      const result = await net.deployFirewall({ check: false });
 
       expect(result.exitCode).not.toBe(0);
       // It must NAME what it could not account for. "1 alien interface" would
@@ -177,7 +145,6 @@ describe('interface classification on a firewall with no external edge', () => {
       // line-start match silently finds nothing and reads as an absence.
       const listed = await net.celilo('firewall interface list');
       const lines = listed.stdout
-        // biome-ignore lint/suspicious/noControlCharactersInRegex: stripping ANSI is the point
         .replace(/\x1b\[[0-9;]*m/g, '')
         .split('\n')
         .map((l) => l.replace(/^[\s│|]+/, ''));

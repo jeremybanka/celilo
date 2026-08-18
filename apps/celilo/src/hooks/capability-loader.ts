@@ -174,9 +174,9 @@ export async function resolveFirewallNatIp(db: DbClient): Promise<string | undef
  * This is the authoritative answer to "which machines are firewalls", and it has
  * to be: a machine's stored `role` is decided by `machine add`, from the zones
  * declared AT THAT MOMENT. The normal order is `machine add` and THEN deploy
- * iptables, whose `on_install` writes the zone subnets — so the firewall is
- * recorded as a plain host and stays that way. A firewall provider naming an IP
- * is a statement, not an inference from a snapshot.
+ * iptables, after the required networks have been resolved — so the firewall
+ * can still be recorded as a plain host and stay that way. A firewall provider
+ * naming an IP is a statement, not an inference from a snapshot.
  */
 export async function listFirewallIps(db: DbClient): Promise<string[]> {
   const providers = db

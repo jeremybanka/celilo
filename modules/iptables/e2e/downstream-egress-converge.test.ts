@@ -90,10 +90,10 @@ describe('downstream firewall keeps its zones on the internet across a converge'
       const routes = await net.exec('fw-isp', 'ip route show');
       expect(routes.stdout).not.toContain(ZONE_SUBNETS.dmz);
 
-      // BASELINE. Before any converge the box reaches the internet through the
-      // firewall's boot-time NAT. If this is already false the test proves
-      // nothing about the converge, so assert it rather than assume it.
-      progress('baseline: dmz reaches the internet before any converge', 'baseline confirmed');
+      // BASELINE. The provider deployment has converged egress NAT. Before a
+      // consumer changes the registry and converges again, prove that traffic
+      // reaches the internet; otherwise the later assertion proves nothing.
+      progress('baseline: dmz reaches the internet after provider converge', 'baseline confirmed');
       await net.waitFor(dmzReachesInternet, 60_000, 'dmz egress before converge');
 
       // Deploy a module that exposes a service. Its `exposeService` is what
@@ -107,7 +107,7 @@ describe('downstream firewall keeps its zones on the internet across a converge'
       // The UPSTREAM firewall. On this topology fw-main has no external edge, so
       // `exposeService` for a publicly-fronted service delegates the external
       // half to greenwave, which DNATs to fw-main's natIp. Without it, caddy's
-      // on_install fails at exposeService before any converge happens.
+      // on_install fails at exposeService before its consumer-triggered converge.
       progress('adding the upstream router', 'upstream router added');
       await net.celilo(`machine add ${greenwaveRouterIp()} --ssh-user root --earmark greenwave`);
 

@@ -513,8 +513,9 @@ export function converge(
  * Ensure egress NAT (MASQUERADE) on the firewall's external interface — the base
  * WAN posture, established independent of any exposed service (a firewall with no
  * forwards still needs internet egress). Idempotent + additive (never wipes the
- * converge'd forwards; it re-saves the live table). The converge'd ruleset
- * renders this same MASQUERADE, so the two agree once any service is exposed.
+ * converge'd forwards; it re-saves the live table). Kept as a narrow repair
+ * primitive; normal provider deployment now applies the complete converged
+ * ruleset directly.
  *
  * No-op with no external edge — NOT because an upstream translates on this
  * firewall's behalf (it doesn't; that assumption took the fleet offline) but
@@ -531,8 +532,7 @@ export function ensureEgressNat(run: Runner, firewallIp: string, log: (m: string
   const target = { ipv4_address: firewallIp };
   const masq = `-t nat -A POSTROUTING -o ${ext.name} -j MASQUERADE`;
   // escape-hatch: additive base-egress MASQUERADE (check-then-add so it's
-  // idempotent) + persist the live table. Not the converge path — this runs at
-  // on_install before any forward exists and must never wipe the forward set.
+  // idempotent) + persist the live table. It must never wipe the forward set.
   const cmd =
     `iptables -t nat -C POSTROUTING -o ${ext.name} -j MASQUERADE 2>/dev/null ` +
     `|| iptables ${masq}; ` +
@@ -687,6 +687,12 @@ export function createFirewallWithDeps(deps: CreateFirewallDeps) {
   };
 
   const base = {
+    /** PROVIDER-SIDE: apply declared base policy plus every registered claim. */
+    async converge(): Promise<void> {
+      convergeNow();
+      log('Converged complete ruleset');
+    },
+
     async exposeService(opts: ExposeServiceOpts): Promise<ExposeServiceResult> {
       if (!opts.ports || opts.ports.length === 0) {
         throw new Error(

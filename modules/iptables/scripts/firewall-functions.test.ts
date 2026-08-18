@@ -29,6 +29,10 @@ const baseConfig = {
     { zone: 'app', subnet: '10.0.20.0/24' },
     { zone: 'secure', subnet: '10.0.30.0/24' },
   ],
+  // The loader derives this from the same declarations for rendering. Keep the
+  // unit fixture honest: declaredZones classifies interfaces; frontedSubnets
+  // defines which behind-firewall networks need downstream egress translation.
+  frontedSubnets: ['192.168.0.0/24', '10.0.10.0/24', '10.0.20.0/24', '10.0.30.0/24'],
 };
 
 const ipAddrShowExternal = [
@@ -327,6 +331,25 @@ describe('firewall converge — withdrawConsumer', () => {
     await fw.withdrawConsumer('caddy');
 
     expect(convergedRuleset(calls)).toContain('--dport 80');
+  });
+});
+
+describe('firewall converge — provider lifecycle', () => {
+  test('converges declared base policy without requiring a consumer forward', async () => {
+    const { run, calls } = fwMock(ipAddrShowNoExternal);
+    const fw = createFirewallWithDeps({
+      hooks: {},
+      run,
+      config: baseConfig,
+      store: memStore(),
+    });
+
+    await fw.converge();
+
+    const ruleset = convergedRuleset(calls);
+    expect(ruleset).toContain('-A POSTROUTING -s 10.0.10.0/24 -o eth0 -j MASQUERADE');
+    expect(ruleset).toContain('-A POSTROUTING -s 10.0.20.0/24 -o eth0 -j MASQUERADE');
+    expect(ruleset).not.toContain('DNAT');
   });
 });
 

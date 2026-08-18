@@ -244,11 +244,13 @@ export interface TrustedSourceCapableFirewall extends FirewallCapability {
  * provider's OWN hooks and into nobody else's, the sibling of `RouteReadView`
  * for `public_web`.
  *
- * `withdrawConsumer` is where the withdrawal D11 took off the consumer surface
- * actually lives. It re-renders and applies this firewall's complete ruleset
- * with the departing consumer's rows excluded — a converge, not a targeted
- * delete, so a forward another consumer still owns survives because someone
- * still claims it rather than because a provider remembered to check (D3/D4).
+ * This view owns full provider reconciliation. `converge` makes declared policy
+ * real on provider lifecycle events; `withdrawConsumer` is where the withdrawal
+ * D11 took off the consumer surface actually lives. The latter re-renders and
+ * applies this firewall's complete ruleset with the departing consumer's rows
+ * excluded — a converge, not a targeted delete, so a forward another consumer
+ * still owns survives because someone still claims it rather than because a
+ * provider remembered to check (D3/D4).
  *
  * It does NOT delete the rows: core deletes those after the hook returns,
  * mostly via the FK cascade on `modules.id`. Deleting first and reconciling
@@ -256,6 +258,17 @@ export interface TrustedSourceCapableFirewall extends FirewallCapability {
  * has it, with no operator-visible cause.
  */
 export interface FirewallProviderView {
+  /**
+   * Re-render and atomically apply this provider's complete ruleset from the
+   * live registries and declared network policy.
+   *
+   * Provider lifecycle hooks use this after configuration changes. Keeping it
+   * on the provider-only view prevents consumers from forcing an unrelated
+   * reconcile while still letting a provider deployment make its declared
+   * base policy real even when no consumer has registered a forward yet.
+   */
+  converge(): Promise<void>;
+
   withdrawConsumer(consumer: string): Promise<void>;
 }
 

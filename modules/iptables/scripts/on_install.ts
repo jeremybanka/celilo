@@ -19,34 +19,33 @@
  *     before the hook runs. Ordering inside a hook could never achieve that
  *     (celilo#759).
  *
- * What remains here is the one thing that IS this module's: egress NAT on its
- * own external interface.
+ * Deployment is also a policy event. Zone declarations, trusted-subnet
+ * overrides, and interface classification can change without any consumer
+ * registering a port forward. The provider must therefore converge its full
+ * registry-backed ruleset here; waiting for an unrelated consumer event leaves
+ * the deployed configuration stored in celilo but absent from the firewall.
  */
 
-import { defineHook, execRunner } from '@celilo/capabilities';
+import { defineHook } from '@celilo/capabilities';
+import type { FirewallProviderView } from '@celilo/capabilities';
 import type { IptablesConfig } from '../celilo/types';
-import { ensureEgressNat } from './firewall-functions';
 
 export default defineHook<IptablesConfig, [], [], 'on_install'>({
   hook: 'on_install',
   requires: [],
   optional: [],
-  handler: async ({ config, logger }) => {
-    // Egress NAT on the firewall's external interface (ISS-0156). celilo OWNS
-    // the firewall's WAN NAT, scoped to the external interface, instead of
-    // relying on a blanket MASQUERADE that would also NAT inter-zone traffic and
-    // break source-based DNS views. No-op when there is no external interface
-    // (upstream-delegation topology).
-    if (config.firewall_ip) {
-      try {
-        ensureEgressNat(execRunner, config.firewall_ip, (m) => logger.info(`iptables: ${m}`));
-      } catch (err) {
-        logger.warn(
-          `iptables: egress NAT setup failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`,
-        );
-      }
+  handler: async ({ capabilities, logger }) => {
+    const registry = (capabilities as Record<string, unknown>).firewall_registry as
+      | FirewallProviderView
+      | undefined;
+    if (!registry) {
+      throw new Error(
+        'on_install: no firewall_registry provider view was injected, so the declared firewall policy was NOT applied',
+      );
     }
 
+    await registry.converge();
+    logger.success('Complete firewall policy converged');
     return { success: true };
   },
 });
