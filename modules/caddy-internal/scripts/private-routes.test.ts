@@ -51,6 +51,47 @@ describe('renderCaddyfile', () => {
     expect(out.indexOf('/vpn/api')).toBeLessThan(out.indexOf('handle_path /vpn/*'));
   });
 
+  /**
+   * D6. This ingress routes, it does not authenticate, so a client-supplied
+   * `X-Forwarded-User` must not survive the hop. `wireguard-manager` shipped
+   * believing that header absolutely: anything able to reach this ingress could
+   * have claimed to be anyone, which by that module's D9 is fleet-administrator
+   * access. Asserted on BOTH proxy shapes because a route mounted at a subpath
+   * renders two `reverse_proxy` blocks, and protecting only one of them is
+   * protecting neither.
+   */
+  test('a proxied route strips a client-supplied X-Forwarded-User', () => {
+    const out = renderCaddyfile(
+      [
+        route({
+          path: '/',
+          type: 'reverse_proxy',
+          target_host: '10.226.20.15',
+          target_port: 3000,
+        }),
+      ],
+      ['vpn.iamtheinternet.org'],
+    );
+    expect(out).toContain('header_up -X-Forwarded-User');
+  });
+
+  test('a subpath route strips it on every block it renders', () => {
+    const out = renderCaddyfile(
+      [
+        route({
+          path: '/vpn',
+          type: 'reverse_proxy',
+          target_host: '10.226.20.15',
+          target_port: 3000,
+        }),
+      ],
+      ['vpn.iamtheinternet.org'],
+    );
+    // Two blocks — `handle_path /vpn/*` and `handle /vpn` — so two strips.
+    expect(out.match(/reverse_proxy /g)).toHaveLength(2);
+    expect(out.match(/header_up -X-Forwarded-User/g)).toHaveLength(2);
+  });
+
   test('a route naming no hostname lands on the canonical default', () => {
     const out = renderCaddyfile(
       [route({ hostname: '' })],

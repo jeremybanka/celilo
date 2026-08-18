@@ -4,6 +4,11 @@ import { configFromEnvironment, tunnelParameters } from './index';
 const REQUIRED = {
   CLIENT_POOL: '10.255.255.128/25',
   RECONCILE_TOKEN: 'token',
+  OIDC_ISSUER: 'https://auth.example.org/application/o/wireguard-manager/',
+  OIDC_CLIENT_ID: 'wireguard-manager-web',
+  OIDC_CLIENT_SECRET: 'client-secret-value',
+  OIDC_REDIRECT_URI: 'https://vpn.example.org/auth/callback',
+  ADMIN_GROUP: 'vpn-administrators',
   VPN_ENDPOINT: 'vpn.example.org:51820',
   VPN_SERVER_PUBLIC_KEY: `${'A'.repeat(43)}=`,
   VPN_ALLOWED_IPS: '10.226.10.0/24, 10.226.20.0/24',
@@ -68,9 +73,11 @@ describe('tunnelParameters', () => {
   test('carries nothing secret — every field is public by construction', () => {
     const params = tunnelParameters(configFromEnvironment());
     const serialised = JSON.stringify(params);
-    // The reconcile token is the one secret in reach of this function, and it
-    // is handed to the BROWSER, so this asserts it cannot leak there.
+    // The reconcile token and the OIDC client secret are the secrets in reach
+    // of this function, and its result is handed to the BROWSER, so this
+    // asserts neither can leak there.
     expect(serialised).not.toContain(REQUIRED.RECONCILE_TOKEN);
+    expect(serialised).not.toContain(REQUIRED.OIDC_CLIENT_SECRET);
     expect(Object.keys(params).sort()).toEqual([
       'allowedIps',
       'dns',

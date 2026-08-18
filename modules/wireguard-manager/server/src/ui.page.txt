@@ -23,6 +23,17 @@
     background: #000; color: #fff; margin: 0;
     font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, sans-serif;
   }
+  /*
+    The `hidden` attribute has to WIN, and without this it does not.
+    Browsers implement `hidden` as `display: none` in the UA stylesheet, so any
+    author rule that sets `display` — `form { display: flex }` below — beats it
+    on precedence. The result was that the "Add device" form stayed VISIBLE to
+    someone the app had just refused: they could type a device name and click a
+    button whose only possible answer is 403. Caught by the e2e refusal stage
+    asserting the form is not offered, which is exactly what that assertion is
+    for. `!important` is the standard remedy and is scoped to `[hidden]`.
+  */
+  [hidden] { display: none !important; }
   main { max-width: 46rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
   h1 { font-size: 1.35rem; font-weight: 600; margin: 0 0 .25rem; }
   .sub { color: #9a9a9a; margin: 0 0 2rem; }
@@ -48,10 +59,10 @@
   .empty { color: #6a6a6a; padding: 1.5rem 0; }
 </style>
 </head>
-<body>
+<body data-auth-state="starting">
 <main>
   <h1>VPN devices</h1>
-  <p class="sub">Enrol a device on the control-plane VPN.</p>
+  <p class="sub" id="who">Enrol a device on the control-plane VPN.</p>
 
   <p class="warn">
     A device enrolled here can reach every managed zone. Its configuration
@@ -61,13 +72,14 @@
   </p>
 
   <p class="err" id="error" hidden></p>
+  <p class="err" id="refused" hidden></p>
 
-  <form id="add">
+  <form id="add" hidden>
     <input id="label" placeholder="Device name, e.g. work laptop" required maxlength="60">
     <button type="submit" id="submit">Add device</button>
   </form>
 
-  <table>
+  <table id="devices" hidden>
     <thead>
       <tr><th>Device</th><th>Address</th><th>Status</th><th></th></tr>
     </thead>
@@ -79,6 +91,105 @@
 <script type="module">
 const $ = (id) => document.getElementById(id);
 const showError = (message) => { const e = $('error'); e.textContent = message; e.hidden = !message; };
+
+/*
+  THE LOGIN. This page authenticates itself against the identity provider and
+  carries the resulting ACCESS TOKEN on every API call.
+
+  It used to rely on an authenticating ingress setting `X-Forwarded-User`. No
+  such ingress was ever built, so the header was both absent — nobody could sign
+  in at all — and forgeable by anyone who could reach the host. Design
+  `wireguard-manager-app-oidc` D5 moved the flow here instead.
+
+  Authorization code + PKCE. The verifier is generated in this tab and never
+  leaves it until it is presented to THIS app's `/auth/token`, which does the
+  swap server-side because the OIDC client is confidential and its secret must
+  not reach a browser.
+
+  `sessionStorage` and not `localStorage`: the token dies with the tab, which is
+  the same lifetime as the private keys this page generates.
+*/
+const TOKEN_KEY = 'wgm.accessToken';
+const VERIFIER_KEY = 'wgm.codeVerifier';
+const STATE_KEY = 'wgm.state';
+
+/** Drives what the page shows, and what an e2e check waits for. */
+function setAuthState(state) {
+  document.body.dataset.authState = state;
+}
+
+const base64url = (bytes) =>
+  btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+const randomToken = () => base64url(crypto.getRandomValues(new Uint8Array(32)));
+
+async function codeChallenge(verifier) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+  return base64url(new Uint8Array(digest));
+}
+
+async function beginLogin() {
+  const res = await fetch('/auth/config');
+  const config = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(config.error || 'the identity provider could not be reached');
+
+  const verifier = randomToken();
+  const state = randomToken();
+  sessionStorage.setItem(VERIFIER_KEY, verifier);
+  sessionStorage.setItem(STATE_KEY, state);
+
+  const authorize = new URL(config.authorizationEndpoint);
+  authorize.search = new URLSearchParams({
+    client_id: config.clientId,
+    response_type: 'code',
+    scope: config.scope,
+    redirect_uri: config.redirectUri,
+    state,
+    code_challenge: await codeChallenge(verifier),
+    code_challenge_method: 'S256',
+  }).toString();
+  location.assign(authorize.toString());
+}
+
+/**
+ * Finish a login if this load is the idp sending us back. Returns true when it
+ * handled the URL, so the caller knows not to start another login.
+ */
+async function completeLogin() {
+  const params = new URLSearchParams(location.search);
+  const code = params.get('code');
+  if (!code && !params.get('error')) return false;
+
+  // Whatever happens, the code and state must not survive in the address bar.
+  const clean = () => history.replaceState(null, '', '/');
+
+  if (params.get('error')) {
+    clean();
+    throw new Error(params.get('error_description') || params.get('error'));
+  }
+
+  const expected = sessionStorage.getItem(STATE_KEY);
+  const verifier = sessionStorage.getItem(VERIFIER_KEY);
+  sessionStorage.removeItem(STATE_KEY);
+  sessionStorage.removeItem(VERIFIER_KEY);
+  // A response whose state does not match the one this tab generated did not
+  // start here, so the code in it is not ours to spend.
+  if (!expected || params.get('state') !== expected || !verifier) {
+    clean();
+    throw new Error('This sign-in did not start in this tab. Reload and try again.');
+  }
+
+  const res = await fetch('/auth/token', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ code, codeVerifier: verifier }),
+  });
+  const body = await res.json().catch(() => ({}));
+  clean();
+  if (!res.ok) throw new Error(body.error || 'could not exchange the sign-in code for a token');
+  sessionStorage.setItem(TOKEN_KEY, body.accessToken);
+  return true;
+}
 
 /** Set while a freshly generated config has not been downloaded yet. */
 let undownloaded = null;
@@ -148,9 +259,23 @@ function download(text, filename) {
   URL.revokeObjectURL(url);
 }
 
-async function api(path, init) {
-  const res = await fetch(path, init);
+/** Raised for a 403 so the caller can say "not a member" rather than "sign in". */
+class Refused extends Error {}
+
+async function api(path, init = {}) {
+  const token = sessionStorage.getItem(TOKEN_KEY);
+  const res = await fetch(path, {
+    ...init,
+    headers: { ...(init.headers ?? {}), authorization: `Bearer ${token ?? ''}` },
+  });
   const body = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    // Expired or rejected: the token is worthless, so drop it rather than
+    // retrying with it forever.
+    sessionStorage.removeItem(TOKEN_KEY);
+    throw new Error(body.error || 'your session has expired');
+  }
+  if (res.status === 403) throw new Refused(body.error || 'you are not permitted to enrol');
   if (!res.ok) throw new Error(body.error || `${res.status} ${res.statusText}`);
   return body;
 }
@@ -199,7 +324,11 @@ function render(devices) {
 }
 
 async function refresh() {
-  const { devices } = await api('/api/me/devices');
+  const { person, devices } = await api('/api/me/devices');
+  $('who').textContent = `Signed in as ${person}. Enrol a device on the control-plane VPN.`;
+  $('add').hidden = false;
+  $('devices').hidden = false;
+  setAuthState('authenticated');
   render(devices);
 }
 
@@ -237,7 +366,36 @@ $('add').addEventListener('submit', async (event) => {
   }
 });
 
-refresh().catch((error) => showError(error.message));
+/**
+ * Sign in, then show the page.
+ *
+ * A 403 is a DEAD END on purpose: the person is signed in and simply not in the
+ * enrolment group, so sending them back to the idp would loop them through a
+ * login that can never change the answer.
+ */
+async function start() {
+  try {
+    await completeLogin();
+    if (!sessionStorage.getItem(TOKEN_KEY)) {
+      setAuthState('signing-in');
+      await beginLogin();
+      return;
+    }
+    await refresh();
+  } catch (error) {
+    if (error instanceof Refused) {
+      setAuthState('refused');
+      const refused = $('refused');
+      refused.textContent = error.message;
+      refused.hidden = false;
+      return;
+    }
+    setAuthState('error');
+    showError(error.message);
+  }
+}
+
+start();
 </script>
 </body>
 </html>

@@ -285,6 +285,15 @@ describe('wireguard-manager runs behind the idp on the private ingress', () => {
       await net.celilo(
         `module config set wireguard-manager allowed_ips '${JSON.stringify(['10.226.0.0/16'])}'`,
       );
+      // REQUIRED with no default and no generator (design wireguard-manager-app-oidc
+      // D7): `on_install` provisions the account the login gate signs in as, and
+      // an account whose password nothing knows cannot be signed in as. The
+      // deploy refuses without it rather than producing an unusable account.
+      // This suite never signs anybody in — that is
+      // `wireguard-manager-oidc.test.ts` — it just has to satisfy the secret.
+      await net.celilo(
+        "module secret set wireguard-manager smoketest_bot_password 'SmokeBot-private-suite-1!'",
+      );
       await net.celilo('module deploy wireguard-manager', 300_000);
 
       // on_install copies the tunnel's LIVE parameters into this module's own

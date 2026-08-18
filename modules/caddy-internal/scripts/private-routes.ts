@@ -108,24 +108,42 @@ function staticBlock(route: PrivateRoute): string[] {
   ];
 }
 
+/**
+ * The identity header a client must never be able to set.
+ *
+ * This ingress does NOT authenticate — it routes. A backend that believes
+ * `X-Forwarded-User` therefore believes whatever the client sent, and
+ * `wireguard-manager` shipped doing exactly that: anything able to reach this
+ * ingress could claim to be anyone, which by that module's D9 is
+ * fleet-administrator access. That module now verifies a signed token instead,
+ * so this line protects the NEXT backend written against the same assumption
+ * rather than the one that taught us (design wireguard-manager-app-oidc D6).
+ *
+ * Deliberately NOT an authenticating proxy: adding `forward_auth` to
+ * `private_web` is a capability change and is explicitly not bundled here (D4).
+ * Stripping costs one directive and closes the forgery.
+ */
+const STRIPPED_IDENTITY_HEADER = 'X-Forwarded-User';
+
+/** `reverse_proxy` plus the one thing a client is not allowed to say. */
+function proxyDirective(upstream: string): string[] {
+  return [`reverse_proxy ${upstream} {`, `    header_up -${STRIPPED_IDENTITY_HEADER}`, '}'];
+}
+
 function reverseProxyBlock(route: PrivateRoute): string[] {
   const upstream = `${route.target_host}:${route.target_port}`;
+  const proxy = proxyDirective(upstream).map((line) => `    ${line}`);
   if (route.path === '/') {
-    return [
-      `# ${route.slug} (${route.module_id}) reverse proxy`,
-      'handle {',
-      `    reverse_proxy ${upstream}`,
-      '}',
-    ];
+    return [`# ${route.slug} (${route.module_id}) reverse proxy`, 'handle {', ...proxy, '}'];
   }
   // Strip the mount prefix so the backend sees the path it was written for.
   return [
     `# ${route.slug} (${route.module_id}) reverse proxy`,
     `handle_path ${route.path}/* {`,
-    `    reverse_proxy ${upstream}`,
+    ...proxy,
     '}',
     `handle ${route.path} {`,
-    `    reverse_proxy ${upstream}`,
+    ...proxy,
     '}',
   ];
 }

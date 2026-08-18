@@ -12,6 +12,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   NUMERIC_LXC_CONFIG_KEYS,
   NUMERIC_QEMU_CONFIG_KEYS,
+  lxcReadBackConfig,
   qemuReadBackConfig,
   typeLxcConfig,
   typeQemuConfig,
@@ -148,5 +149,53 @@ describe('qemuReadBackConfig — Proxmox reads back differently than it is writt
     const back = qemuReadBackConfig({ ipconfig0: 'ip=10.0.0.5/24,gw=10.0.0.1' }, 9200);
 
     expect(back.ipconfig0).toBe('ip=10.0.0.5/24,gw=10.0.0.1');
+  });
+});
+
+describe('lxcReadBackConfig', () => {
+  /**
+   * The defect this exists for. An allocation request echoed back gives the
+   * provider a volume whose file component is the SIZE, and it fails the type
+   * assertion `mountpoint.0.file: expected type 'string', got unconvertible
+   * type 'int', value: '10'` — at PLAN time, after the guest already exists.
+   */
+  test('a mountpoint reads back as a volume reference, not an allocation request', () => {
+    const read = lxcReadBackConfig(
+      {
+        rootfs: 'local-lvm:20',
+        mp0: 'local-lvm:10,mp=/var/lib/authentik,backup=0',
+        hostname: 'auth',
+      },
+      201,
+    );
+    expect(read.mp0).toBe('local-lvm:vm-201-disk-1,size=10G,mp=/var/lib/authentik,backup=0');
+  });
+
+  test('the root volume is disk-0 and mountpoints follow it', () => {
+    // Written in the order a template happens to emit them; `rootfs` must still
+    // claim disk-0, because that is what Proxmox does.
+    const read = lxcReadBackConfig({ mp0: 'local-lvm:10', rootfs: 'local-lvm:20' }, 201);
+    expect(read.rootfs).toBe('local-lvm:vm-201-disk-0,size=20G');
+    expect(read.mp0).toBe('local-lvm:vm-201-disk-1,size=10G');
+  });
+
+  test('several mountpoints take successive disk indices', () => {
+    const read = lxcReadBackConfig(
+      { rootfs: 'local-lvm:8', mp0: 'local-lvm:10', mp1: 'local-lvm:5' },
+      7,
+    );
+    expect(read.mp0).toBe('local-lvm:vm-7-disk-1,size=10G');
+    expect(read.mp1).toBe('local-lvm:vm-7-disk-2,size=5G');
+  });
+
+  test('leaves a value that is already a volume reference alone', () => {
+    // A read-back fed back in — idempotent, so a refresh cannot renumber disks.
+    const once = lxcReadBackConfig({ rootfs: 'local-lvm:20' }, 201);
+    expect(lxcReadBackConfig(once, 201)).toEqual(once);
+  });
+
+  test('carries every non-disk key through untouched', () => {
+    const read = lxcReadBackConfig({ hostname: 'auth', memory: '4096', cores: '4' }, 201);
+    expect(read).toEqual({ hostname: 'auth', memory: '4096', cores: '4' });
   });
 });

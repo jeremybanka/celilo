@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: wireguard-manager
 name: WireGuard Client Manager
-version: 0.2.1
+version: 0.3.0
 description: >-
   Self-service enrolment for the control-plane VPN. An administrator signs in,
   their browser generates a keypair, and the app allocates an address and
@@ -17,11 +17,11 @@ requires:
     - name: control_plane_vpn
       version: 1.0.0
 
-    # Enrolment is authenticated, and the identity has to come from in front of
-    # the app — the app trusts an identity HEADER, which is only safe when
-    # something upstream sets it and strips a client-supplied one. D9: everyone
-    # who can enrol gains fleet-wide reach, so this is a real gate, not a login
-    # form for convenience.
+    # Enrolment is authenticated BY THE APP: it runs the OIDC authorization-code
+    # + PKCE flow itself and verifies the resulting access token against this
+    # provider's JWKS (design wireguard-manager-app-oidc D1/D5). D9: everyone who
+    # can enrol gains fleet-wide reach, so this is a real gate, not a login form
+    # for convenience.
     - name: idp
       version: 1.2.0
 
@@ -41,9 +41,9 @@ requires:
     storage: local-lvm
     # `app`, one tier behind the `dmz` ingress that fronts it — the same shape
     # authentik, forgejo and celilo-registry already have behind the public
-    # caddy (celilo#879). Nothing reaches this app directly; everything arrives
-    # through caddy-internal, which is what makes the identity header the app
-    # trusts trustworthy.
+    # caddy (celilo#879). The ingress routes; it does not authenticate, and the
+    # app no longer needs it to: every request carries a signature this app
+    # checks for itself.
     #
     # D11's requirement is unchanged and is a REACHABILITY one, not a placement
     # one: a device not yet on the VPN must be able to enrol, so caddy-internal
@@ -180,15 +180,19 @@ variables:
         Written by on_install from control_plane_vpn.getEndpoint() — it is the
         provider's reservation, not a value to set here.
 
-    - name: identity_header
+    # The idp's issuer origin, threaded from the idp capability's data block —
+    # forgejo's pattern (modules/forgejo/manifest.yml). on_install appends the
+    # application slug to it to get the per-application issuer this app verifies
+    # tokens against. Capability data is the root of the resolved object, so the
+    # path has no ".data" prefix.
+    - name: idp_auth_url
       type: string
       required: false
-      default: x-forwarded-user
-      source: user
+      source: capability
+      derive_from: $capability:idp.auth_url
       description: >-
-        The header the private reverse proxy sets to the authenticated user.
-        Named rather than assumed: getting it wrong means trusting a header a
-        client can set.
+        OIDC issuer origin, derived from the idp capability — typically
+        https://auth.<domain>.
 
   imports: []
 
@@ -218,6 +222,18 @@ secrets:
       type: string
       required: false
       description: "OIDC client_secret for the enrolment UI (provisioned on install)."
+      sensitive: true
+
+    # REQUIRED, and the deploy refuses without it. The e2e login gate signs a
+    # real account all the way in through authentik, so the account has to have
+    # a password somebody chose — an account provisioned with a blank or
+    # generated-and-discarded one is unusable, and the gate would then be
+    # "the page rendered", which is what this whole change exists to stop being
+    # enough (design D7).
+    - name: smoketest_bot_password
+      type: string
+      required: true
+      description: "Password for the smoketest_bot account the login gate signs in as."
       sensitive: true
 
 build:

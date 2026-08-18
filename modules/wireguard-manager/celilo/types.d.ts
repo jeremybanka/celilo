@@ -46,6 +46,6 @@ export type WireguardManagerConfig = {
   vpn_server_public_key?: string;
   /** The CIDR this app may allocate client addresses from (design D4). Written by on_install from control_plane_vpn.getEndpoint() — it is the provider's reservation, not a value to set here. */
   client_pool?: string;
-  /** The header the private reverse proxy sets to the authenticated user. Named rather than assumed: getting it wrong means trusting a header a client can set. */
-  identity_header: string;
+  /** OIDC issuer origin, derived from the idp capability — typically https://auth.<domain>. */
+  idp_auth_url?: string;
 };

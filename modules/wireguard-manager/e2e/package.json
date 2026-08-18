@@ -2,6 +2,10 @@
   "name": "wireguard-manager-e2e",
   "private": true,
   "dependencies": {
-    "@celilo/e2e": "workspace:*"
+    "@celilo/e2e": "workspace:*",
+    "playwright": "^1.45.0"
+  },
+  "scripts": {
+    "postinstall": "bunx playwright install chromium"
   }
 }

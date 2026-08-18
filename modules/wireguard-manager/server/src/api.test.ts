@@ -1,11 +1,27 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { type ApiDeps, handleRequest } from './api';
+import type { Identity } from './auth';
 import { DeviceStore } from './store';
 
 const TOKEN = 'reconcile-token-value';
-const IDENTITY = 'x-forwarded-user';
+const ADMIN_GROUP = 'vpn-administrators';
 const KEY_A = `${'A'.repeat(43)}=`;
 const KEY_B = `${'B'.repeat(43)}=`;
+
+/**
+ * Stands in for the JWKS verification, so these tests need no idp.
+ *
+ * The bearer is read as `<person>:<group>,<group>` — the point under test is
+ * what the API does with an identity, not how a signature is checked, which is
+ * auth.test.ts's job.
+ */
+async function fakeAuthenticate(req: Request): Promise<Identity | null> {
+  const match = /^Bearer\s+(.+)$/i.exec(req.headers.get('authorization') ?? '');
+  if (!match) return null;
+  const [person, groups = ADMIN_GROUP] = match[1].split(':');
+  if (person === 'invalid') return null;
+  return { person, groups: groups.split(',').filter(Boolean) };
+}
 
 let store: DeviceStore;
 let deps: ApiDeps;
@@ -18,7 +34,13 @@ beforeEach(() => {
     store,
     clientPool: '10.255.255.128/25',
     reconcileToken: TOKEN,
-    identityHeader: IDENTITY,
+    authenticate: fakeAuthenticate,
+    adminGroup: ADMIN_GROUP,
+    tunnel: {
+      endpoint: 'vpn.example.org:51820',
+      serverPublicKey: KEY_A,
+      allowedIps: ['10.226.0.0/16'],
+    },
     now: () => new Date('2026-08-16T12:00:00.000Z'),
     newId: () => `dev-${++ids}`,
   };
@@ -26,11 +48,15 @@ beforeEach(() => {
 
 afterEach(() => store.close());
 
-/** A request from an authenticated person, as the ingress would present it. */
+/** A request from a signed-in person, carrying the access token their tab holds. */
 function asPerson(person: string, path: string, init: RequestInit = {}): Request {
   return new Request(`http://app${path}`, {
     ...init,
-    headers: { [IDENTITY]: person, 'content-type': 'application/json', ...(init.headers ?? {}) },
+    headers: {
+      authorization: `Bearer ${person}`,
+      'content-type': 'application/json',
+      ...(init.headers ?? {}),
+    },
   });
 }
 
@@ -75,19 +101,60 @@ describe('a person', () => {
     await addDevice('someone-else', 'laptop', KEY_B);
 
     const res = await handleRequest(deps, asPerson('peba', '/api/me/devices'));
-    const body = (await res.json()) as { devices: { label: string }[] };
+    const body = (await res.json()) as { person: string; devices: { label: string }[] };
+    expect(body.person).toBe('peba');
     expect(body.devices.map((d) => d.label)).toEqual(['phone']);
   });
 
   /**
-   * The identity header is believed absolutely, so its ABSENCE must be refused
-   * rather than defaulted. An anonymous fallback on a surface that hands out
+   * No token, no access. An anonymous fallback on a surface that hands out
    * fleet-administrator access is the kind of default that gets relied on.
    */
-  test('is refused entirely without the identity header', async () => {
+  test('is refused entirely without a token', async () => {
     const res = await handleRequest(deps, new Request('http://app/api/me/devices'));
     expect(res.status).toBe(401);
-    expect(((await res.json()) as { error: string }).error).toContain(IDENTITY);
+  });
+
+  test('is refused when the token does not verify', async () => {
+    const res = await handleRequest(deps, asPerson('invalid', '/api/me/devices'));
+    expect(res.status).toBe(401);
+  });
+
+  /**
+   * D3, and the reason this app has a gate at all: the tunnel's client subnet
+   * is a registered trusted source, so enrolling grants fleet-wide reach.
+   * Signing in successfully is NOT enough — 403, and the message names the
+   * group so the person knows what to ask for.
+   */
+  test('refuses a verified person who is not in the enrolment group', async () => {
+    const res = await handleRequest(deps, asPerson('outsider:some-other-group', '/api/me/devices'));
+    expect(res.status).toBe(403);
+    expect(((await res.json()) as { error: string }).error).toContain(ADMIN_GROUP);
+  });
+
+  test('a non-member cannot enrol a device either', async () => {
+    const res = await handleRequest(
+      deps,
+      asPerson('outsider:some-other-group', '/api/me/devices', {
+        method: 'POST',
+        body: JSON.stringify({ label: 'laptop', publicKey: KEY_A }),
+      }),
+    );
+    expect(res.status).toBe(403);
+    expect(store.all()).toHaveLength(0);
+  });
+
+  test('serves the tunnel parameters to a member', async () => {
+    const res = await handleRequest(deps, asPerson('peba', '/api/me/tunnel'));
+    expect(res.status).toBe(200);
+    expect((await res.json()) as { endpoint: string }).toMatchObject({
+      endpoint: 'vpn.example.org:51820',
+    });
+  });
+
+  test('does not serve the tunnel parameters to a non-member', async () => {
+    const res = await handleRequest(deps, asPerson('outsider:some-other-group', '/api/me/tunnel'));
+    expect(res.status).toBe(403);
   });
 
   test('cannot register something that is not a public key', async () => {
@@ -247,7 +314,7 @@ describe('the reconcile', () => {
     expect(res.status).toBe(404);
   });
 
-  test('a person cannot reach the reconcile surface with their identity header', async () => {
+  test('a person cannot reach the reconcile surface with their own access token', async () => {
     const res = await handleRequest(deps, asPerson('peba', '/api/reconcile/devices'));
     expect(res.status).toBe(401);
   });

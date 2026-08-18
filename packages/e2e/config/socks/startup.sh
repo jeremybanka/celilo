@@ -34,6 +34,13 @@ esac
 ip route del default 2>/dev/null || true
 ip route add default via "$GATEWAY"
 
+# An explicit resolver from the caller wins over the vantage default. The proxy
+# is what resolves names for a SOCKS5 client — a browser hands it the hostname
+# and never resolves it itself — so a test driving a browser at a name only the
+# fleet's own resolver knows has to say so here. Modelling a real device: one
+# on the internal zone is handed the fleet's resolver, not a fixed stub.
+NAMESERVER="${NAMESERVER_OVERRIDE:-$NAMESERVER}"
+
 # Bypass docker's embedded resolver — point directly at the in-network
 # DNS so split-horizon and the namecheap simulator both behave correctly.
 echo "nameserver $NAMESERVER" > /etc/resolv.conf

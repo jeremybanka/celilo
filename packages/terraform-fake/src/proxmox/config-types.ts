@@ -55,6 +55,66 @@ export function typeLxcConfig(config: Record<string, string>): Record<string, st
   return typed;
 }
 
+/** LXC disk slots: the root volume and any additional mountpoints. */
+const LXC_DISK_SLOT = /^(rootfs|mp\d+)$/;
+
+/**
+ * Turn an LXC config as WRITTEN into the shape Proxmox reads BACK.
+ *
+ * The same asymmetry `qemuReadBackConfig` documents, and it bites harder here.
+ * A create sends an allocation REQUEST — `local-lvm:10` meaning "give me 10GB"
+ * — while a read returns a volume REFERENCE with an explicit size:
+ * `local-lvm:vm-201-disk-1,size=10G`. Echoing the request form back hands the
+ * provider a volume whose file component is `10`, and it does not report that
+ * as a bad value; it fails the type assertion:
+ *
+ *     Error: mountpoint.0.file: '' expected type 'string', got unconvertible
+ *            type 'int', value: '10'
+ *
+ * WHICH IS RAISED AT PLAN TIME, AFTER THE GUEST HAS BEEN CREATED. So the
+ * container exists and is running, `terraform state list` shows the resource,
+ * and the deploy still reports failure with no error text attached to the
+ * apply — a failure mode that reads as an infrastructure timeout and is not
+ * one. It was found by an authentik deploy through the container service:
+ * authentik is the first module in the tree to declare a `mountpoint`, and
+ * `rootfs` alone happens to survive the echo, so nothing had exercised it.
+ *
+ * Disk numbering follows Proxmox: the root volume is `disk-0` and each
+ * mountpoint takes the next index, in slot order.
+ */
+export function lxcReadBackConfig(
+  config: Record<string, string>,
+  vmid: number,
+): Record<string, string> {
+  const readBack: Record<string, string> = {};
+  // rootfs first regardless of insertion order, so `mp0` cannot claim disk-0.
+  const slots = Object.keys(config)
+    .filter((key) => LXC_DISK_SLOT.test(key))
+    .sort((a, b) => (a === 'rootfs' ? -1 : b === 'rootfs' ? 1 : a.localeCompare(b)));
+
+  let diskIndex = 0;
+  const volumes = new Map<string, string>();
+  for (const key of slots) {
+    const value = config[key] ?? '';
+    const [storage, ...rest] = value.split(',');
+    const [storageName, allocation] = (storage ?? '').split(':');
+    // A bare number is a size in GB; anything else is already a volume name and
+    // is left exactly as it is.
+    if (!storageName || !allocation || !/^\d+$/.test(allocation)) continue;
+    const volume = `${storageName}:vm-${vmid}-disk-${diskIndex}`;
+    diskIndex += 1;
+    volumes.set(
+      key,
+      [volume, `size=${allocation}G`, ...rest.filter((o) => o && !o.startsWith('size='))].join(','),
+    );
+  }
+
+  for (const [key, value] of Object.entries(config)) {
+    readBack[key] = volumes.get(key) ?? value;
+  }
+  return readBack;
+}
+
 /**
  * QEMU config keys the provider reads as NUMBERS.
  *

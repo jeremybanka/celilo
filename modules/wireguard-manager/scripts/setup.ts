@@ -45,6 +45,21 @@ const MANAGER_UNIT = 'wireguard-manager';
 const DISCOVERED_ENV_PATH = '/etc/wireguard-manager-discovered.env';
 /** Where the app reads the internal CA bundle it offers alongside a config (D10). */
 const CA_BUNDLE_PATH = '/var/lib/wireguard-manager/internal-ca.crt';
+/**
+ * Where the idp sends a browser back to. Must match `AUTH_CALLBACK` in
+ * `server/src/api.ts` — the app serves this path, and the idp refuses any
+ * redirect it was not registered with, so a drift between the two surfaces as
+ * `invalid redirect_uri` at login and nowhere earlier.
+ */
+const AUTH_CALLBACK_PATH = '/auth/callback';
+/**
+ * The account the e2e login gate signs in as (design D7).
+ *
+ * Real, not a fixture: the gate drives a browser all the way through authentik
+ * with this account's password, which is the only way to observe that a person
+ * can actually log in. It is a member of the enrolment group like anyone else.
+ */
+const SMOKE_USER = 'smoketest_bot';
 
 const CONVERGE_TIMEOUT_MS = 30_000;
 
@@ -95,6 +110,7 @@ function realPersistTunnelParameters(params: {
 
 export interface ManagerSetupDeps {
   config: WireguardManagerConfig;
+  secrets: Record<string, string>;
   systems: DeployedSystem[];
   logger: HookLogger;
   vpn: ControlPlaneVpnCapability;
@@ -117,6 +133,7 @@ export function managerFqdn(config: WireguardManagerConfig): string {
 export async function managerSetup(deps: ManagerSetupDeps): Promise<void> {
   const {
     config,
+    secrets,
     systems,
     logger,
     vpn,
@@ -151,16 +168,56 @@ export async function managerSetup(deps: ManagerSetupDeps): Promise<void> {
   // The group gate is therefore the whole access-control story for the fleet's
   // control plane, not a nicety — an ungated application would let anyone with
   // an account grant themselves administrator reach.
+  //
+  // The redirect URI is the app's OWN callback, because the app runs the flow
+  // itself now. It used to be `/outpost.goauthentik.io/callback` — an
+  // authenticating-proxy outpost that was never deployed, so the client pointed
+  // at a route nothing served.
   const oidc = await idp.create_oidc_client({
     client_name: OIDC_CLIENT_NAME,
-    redirect_uris: [`https://${managerFqdn(config)}/outpost.goauthentik.io/callback`],
+    redirect_uris: [`https://${managerFqdn(config)}${AUTH_CALLBACK_PATH}`],
     client_type: 'confidential',
     groups: [config.admin_group],
+    // `profile` carries preferred_username (who a device belongs to) and
+    // `groups` carries the enrolment gate. Neither is optional for this app.
     scopes: ['openid', 'profile', 'groups'],
   });
   await setSecret('oidc_client_id', oidc.client_id);
   await setSecret('oidc_client_secret', oidc.client_secret);
   logger.info(`Enrolment gated on the '${config.admin_group}' group`);
+
+  // The per-application issuer, which is what lands in the `iss` claim and what
+  // the app verifies against. `idp_auth_url` is the provider's ORIGIN; the
+  // application slug is only known here, from the call above.
+  if (!config.idp_auth_url) {
+    throw new Error(
+      'wireguard-manager: idp_auth_url is empty, so the app has no issuer to verify tokens against. It derives from $capability:idp.auth_url — check that the idp provider is deployed and its capability data carries auth_url.',
+    );
+  }
+  const issuer = `${config.idp_auth_url.replace(/\/$/, '')}/application/o/${oidc.application_slug}/`;
+
+  // D7: a real account, with a password somebody chose. Required rather than
+  // generated — an account whose password nothing knows cannot be signed in as,
+  // and the login gate would silently degrade to "the page rendered".
+  const smokePassword = secrets.smoketest_bot_password;
+  if (!smokePassword) {
+    throw new Error(
+      'wireguard-manager: the smoketest_bot_password secret is not set, so the account the login gate signs in as would be unusable. Set it with `celilo module secret set wireguard-manager smoketest_bot_password <value>`.',
+    );
+  }
+  const smokeUser = await idp.create_user({
+    username: SMOKE_USER,
+    email: `${SMOKE_USER}@${config.domain}`,
+    password: smokePassword,
+    // In the enrolment group like any other administrator: a gate that signs in
+    // an account exempt from the gate proves nothing about the gate.
+    groups: [config.admin_group],
+  });
+  logger.info(
+    smokeUser.created
+      ? `Created the ${SMOKE_USER} account in '${config.admin_group}'`
+      : `${SMOKE_USER} already exists — refreshed its group membership`,
+  );
 
   // --- 3. How it is reached --------------------------------------------
   // No dns_registrar call, no ACME, no port forward. registerReverseProxy
@@ -204,8 +261,10 @@ export async function managerSetup(deps: ManagerSetupDeps): Promise<void> {
     `VPN_ENDPOINT=${endpoint.endpoint}`,
     `VPN_SERVER_PUBLIC_KEY=${endpoint.serverPublicKey}`,
     `CLIENT_POOL=${endpoint.clientPool}`,
+    `OIDC_ISSUER=${issuer}`,
     `OIDC_CLIENT_ID=${oidc.client_id}`,
     `OIDC_CLIENT_SECRET=${oidc.client_secret}`,
+    `OIDC_REDIRECT_URI=https://${managerFqdn(config)}${AUTH_CALLBACK_PATH}`,
     '',
   ].join('\n');
 
@@ -268,9 +327,10 @@ export default defineHook<
 >({
   hook: 'on_install',
   requires: ['control_plane_vpn', 'idp', 'private_web'],
-  handler: async ({ config, systems, logger, capabilities }) =>
+  handler: async ({ config, secrets, systems, logger, capabilities }) =>
     managerSetup({
       config,
+      secrets,
       systems,
       logger,
       vpn: capabilities.control_plane_vpn,
