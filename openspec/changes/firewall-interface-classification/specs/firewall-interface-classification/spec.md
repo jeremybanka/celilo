@@ -76,11 +76,19 @@ An interface SHALL NOT be reported as `external` merely because celilo failed to
 - **THEN** every interface that is not publicly routable SHALL be `alien`
 - **AND** the converge SHALL refuse, because no baseline exists (see the onboarding requirement below)
 
-### Requirement: The default route SHALL leave through `internal` or `external`
+### Requirement: The default route SHALL leave through the configured upstream zone or `external`
 
-The interface carrying the firewall's default route SHALL classify as `internal` or `external`. Any other classification SHALL be a blocking finding naming the interface and the role it received.
+The interface carrying the firewall's default route SHALL classify as the
+provider's configured `upstream_zone` or as `external`. `upstream_zone` SHALL
+default to `internal` for existing deployments. Any other classification SHALL
+be a blocking finding naming the interface and the role it received.
 
-Those are the only two shapes celilo supports: a firewall that owns its WAN egresses through its own public leg, and a downstream firewall egresses via an upstream router on the internal segment. A default route anywhere else means the fleet's egress leaves through a segment celilo cannot describe.
+Those are the only two shapes celilo supports: a firewall that owns its WAN
+egresses through its own public leg, and a downstream firewall egresses via an
+upstream router on an explicitly named transit segment. A distinct `upstream`
+role allows protected `internal` workloads to remain behind the firewall instead
+of overloading `internal` as transit. A default route anywhere else means the
+fleet's egress leaves through a segment celilo cannot describe.
 
 This replaces an earlier requirement under which celilo self-acknowledged whatever interface happened to carry the default route, so that enforcement could not sever it. Stating the invariant directly is stronger: the default-route interface is now in a declared zone by definition, so it can never classify `alien`, so there is nothing for enforcement to sever.
 
@@ -89,9 +97,16 @@ This replaces an earlier requirement under which celilo self-acknowledged whatev
 - **WHEN** the interface carrying the default route classifies `external`
 - **THEN** the converge SHALL proceed
 
-#### Scenario: Default route on the internal leg
+#### Scenario: Default route on the configured upstream leg
 
-- **WHEN** the interface carrying the default route classifies `internal`
+- **WHEN** `upstream_zone` is `upstream`
+- **AND** the interface carrying the default route classifies `upstream`
+- **THEN** the converge SHALL proceed
+
+#### Scenario: Existing downstream configuration remains compatible
+
+- **WHEN** `upstream_zone` is omitted
+- **AND** the interface carrying the default route classifies `internal`
 - **THEN** the converge SHALL proceed
 
 #### Scenario: Default route on any other leg

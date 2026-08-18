@@ -273,7 +273,7 @@ This has already cost an outage. `downstream-egress-converge.test.ts` exists bec
 
 **Decision.** One implementation, in `@celilo/capabilities` beside the classifier, and the other two deleted outright. Not aliased, not re-exported from their old homes: an old name left in place is where the next divergence hides.
 
-## D11. The default route must leave through `internal` or `external`
+## D11. The default route must leave through the configured upstream zone or `external`
 
 **Problem.** celilo never stated where a firewall's default route is allowed to
 live. The old design worked around the consequences instead: it self-acknowledged
@@ -281,16 +281,18 @@ whatever interface happened to carry it, so that enforcement could not sever the
 uplink.
 
 **Decision.** State the invariant directly. The interface carrying the default
-route SHALL be classified `internal` or `external`. Anything else is a blocking
-finding.
+route SHALL be classified as the provider's configured `upstream_zone` or as
+`external`. `upstream_zone` defaults to `internal` for compatibility. Anything
+else is a blocking finding.
 
 Those are the only two shapes that exist:
 
 - **`external`** — the firewall owns the WAN and egresses through its own public
   leg. A VPS firewall, or a bridged modem with the Linux box doing PPPoE.
-- **`internal`** — the firewall is downstream and egresses via an upstream router
-  on the internal segment. This is celilo's own production shape: fw-main's
-  default route goes via greenwave.
+- **configured upstream zone** — the firewall is downstream and egresses via an
+  upstream router on that declared segment. A fleet may use the dedicated,
+  non-placement `upstream` role so protected `internal` workloads remain behind
+  the firewall; old fleets retain `internal` by default.
 
 A default route on any other interface means the fleet's egress leaves through a
 segment celilo does not understand, which is worth stopping for.

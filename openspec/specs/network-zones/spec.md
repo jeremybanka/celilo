@@ -12,18 +12,22 @@ deployments that violate that requirement at import/generation time.
 
 ### Requirement: Zone taxonomy
 
-Celilo SHALL define a fixed set of placement/security zones. The `NetworkZone`
-type SHALL be exactly one of: `internal`, `dmz`, `app`, `secure`, `secure-mgmt`,
-`external`.
+Celilo SHALL define a fixed set of network/security roles. The `NetworkZone`
+type SHALL be exactly one of: `upstream`, `internal`, `dmz`, `app`, `secure`,
+`secure-mgmt`, `external`, `control-plane-vpn`.
 
 The normative list is the `NETWORK_ZONES` array in `apps/celilo/src/db/schema.ts`,
 from which the `NetworkZone` type is derived. Any other enumeration — in code,
 spec, or prose — is a copy and SHALL be treated as subordinate to that array.
 
-- `internal` — a semi-trusted network behind the firewall (NAT outbound,
-  port-forward inbound), shielded from the uncontrolled `outside` internet. It MAY
-  host the internal DNS resolver and/or celilo-mgmt, but is defined by its firewall
-  posture, not by what it hosts.
+- `upstream` — private transit between a downstream celilo firewall and an
+  upstream router. It is classified and protected by firewall policy but is not
+  a workload placement or IPAM target; its address authority is the upstream
+  network.
+- `internal` — a protected general-purpose network behind the firewall (NAT
+  outbound, port-forward inbound), shielded from the uncontrolled `outside`
+  internet. It MAY host the internal DNS resolver and/or celilo-mgmt, but is
+  defined by its firewall posture, not by what it hosts.
 - `dmz` — public-facing services within the home/lab perimeter (e.g. the caddy
   reverse proxy).
 - `app` — internal application services not directly exposed to the internet,
@@ -38,6 +42,13 @@ spec, or prose — is a copy and SHALL be treated as subordinate to that array.
   in `internal`.
 - `external` — cloud/VPS hosts outside the home/lab perimeter. Deployable only once
   an external (VPS) service is configured.
+- `control-plane-vpn` — administrative remote-access clients. It is a classified
+  network whose addresses are assigned by the VPN terminator, not a workload
+  placement or IPAM target.
+
+`upstream`, `external`, and `control-plane-vpn` are non-allocatable because their
+address authority lies outside celilo IPAM. Only `external` is a workload
+placement role among those three.
 
 #### Scenario: External zone requires a VPS service
 
@@ -84,10 +95,9 @@ misconfiguration cannot reach deployment.
 
 ### Requirement: Zone roles are decoupled from literal addresses
 
-A zone SHALL be identified by its role (`internal` / `dmz` / `app` / `secure` /
-`external`), never by a hardcoded subnet or address. Concrete subnets are operator
-configuration and SHALL NOT be pinned to a zone role in specs, tests, or generated
-defaults.
+A zone SHALL be identified by its role, never by a hardcoded subnet or address.
+Concrete subnets are operator configuration and SHALL NOT be pinned to a zone
+role in specs, tests, or generated defaults.
 
 #### Scenario: Subnet is operator-supplied
 

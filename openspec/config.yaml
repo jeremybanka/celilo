@@ -16,11 +16,14 @@ context: |
     operator-pre-provisioned box in the machine pool) AND a container_service instance
     (LXC/VM celilo provisioned). `machine` is the NARROW pool sense; use `system` for
     the general "any deployment host" sense.
-  - zone: a placement/security zone — internal / dmz / app / secure / external.
-    NOT a DNS zone, NOT a VLAN per se.
-  - `internal` is overloaded THREE ways: (1) the `internal` placement zone
-    (semi-trusted network behind the firewall), (2) split-horizon "internal zone"
-    (a DNS view), (3) loose "behind the firewall". Always name which sense.
+  - zone: a named network/security role. Placement zones are internal / dmz / app /
+    secure / secure-mgmt / external; upstream transit and control-plane-vpn are
+    recognized network roles but are not workload placement targets. NOT a DNS
+    zone, NOT a VLAN per se.
+  - `internal` is overloaded THREE ways: (1) the protected `internal` placement
+    zone, (2) split-horizon "internal zone" (a DNS view), (3) loose "behind the
+    firewall". Always name which sense. Upstream transit is spelled `upstream`,
+    never overloaded onto `internal`.
   - Primitives celilo ALREADY provides (assume they exist — grep before proposing to
     build one): IPAM (IP/VMID allocation), secrets/vault, DNS (internal + registrar),
     firewall, capabilities (cross-module data), packaging, SQLite event bus.
