@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: authentik
 name: Authentik Identity Provider
-version: 1.3.0
+version: 1.3.1
 description: Authentik identity provider with OIDC support. Deploys via Docker Compose (server, worker, PostgreSQL, Redis). Provides idp capability for OIDC client management.
 
 requires:
@@ -39,6 +39,22 @@ provides:
 
 variables:
   owns:
+
+    # Auto-derived from requires.system.zone, and DECLARED because celilo
+    # refuses to write an undeclared config key. The terraform template reads
+    # these as $self:gateway / $self:vlan rather than naming a literal zone, so
+    # a future zone change carries the network with it (celilo#879, #260).
+    - name: gateway
+      type: string
+      required: false
+      description: Gateway IP address (auto-derived from zone configuration)
+      source: infrastructure
+
+    - name: vlan
+      type: integer
+      required: false
+      description: VLAN tag for network (auto-derived from zone configuration)
+      source: infrastructure
     - name: target_node
       type: string
       required: false

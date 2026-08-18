@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: vm-smoke
 name: VM Smoke Test
-version: 0.1.0
+version: 0.1.1
 description: >-
   Throwaway module that proves celilo's generic `type: vm` deploy path
   end-to-end (ISS-0129 step 1 / FORGEJO_BUILDER_VM.md D1). A minimal qemu VM
@@ -28,6 +28,22 @@ provides:
 
 variables:
   owns:
+
+    # Auto-derived from requires.system.zone, and DECLARED because celilo
+    # refuses to write an undeclared config key. The terraform template reads
+    # these as $self:gateway / $self:vlan rather than naming a literal zone, so
+    # a future zone change carries the network with it (celilo#879, #260).
+    - name: gateway
+      type: string
+      required: false
+      description: Gateway IP address (auto-derived from zone configuration)
+      source: infrastructure
+
+    - name: vlan
+      type: integer
+      required: false
+      description: VLAN tag for network (auto-derived from zone configuration)
+      source: infrastructure
     - name: target_node
       type: string
       required: false

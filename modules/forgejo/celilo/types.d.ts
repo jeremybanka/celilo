@@ -18,6 +18,10 @@
  */
 export type ForgejoConfig = {
   // Module-owned variables (from variables.owns)
+  /** Gateway IP address (auto-derived from zone configuration) */
+  gateway?: string;
+  /** VLAN tag for network (auto-derived from zone configuration) */
+  vlan?: number;
   /** Which module owns which CI runner, written by the `source_forge` capability when it issues a registration token.
 A registration token is per-SCOPE and rotating, so it cannot identify a consumer, and the runner registers ITSELF afterwards under a name the forge has no other way to attribute. Recording it here is what lets `on_consumer_removed` deregister exactly one module's runner instead of guessing (openspec/changes/consumer-removal-cleanup; celilo#632 will make this unnecessary by returning a revocable runner id at registration). */
   runner_registrations: unknown[];

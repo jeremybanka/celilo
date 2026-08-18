@@ -18,6 +18,10 @@
  */
 export type CaddyConfig = {
   // Module-owned variables (from variables.owns)
+  /** Gateway IP address (auto-derived from zone configuration) */
+  gateway?: string;
+  /** VLAN tag for network (auto-derived from zone configuration) */
+  vlan?: number;
   /** Proxmox node for VM/LXC deployment (auto-derived from container service, not needed for machine deployments) */
   target_node?: string;
   /** LXC template path (auto-derived from container service, not needed for machine deployments) */

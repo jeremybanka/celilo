@@ -18,6 +18,10 @@
  */
 export type ForgejoBuilderConfig = {
   // Module-owned variables (from variables.owns)
+  /** Gateway IP address (auto-derived from zone configuration) */
+  gateway?: string;
+  /** VLAN tag for network (auto-derived from zone configuration) */
+  vlan?: number;
   /** Proxmox node for VM deployment (auto-derived from container service) */
   target_node?: string;
   /** Cloud-init VM template to clone (auto-derived from the container service's vm_template). Built once per node — see reference/PROXMOX_VM_TEMPLATE.md. Required: deploying against a service with no VM template configured fails loudly. */

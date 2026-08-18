@@ -1,0 +1,144 @@
+/**
+ * The private ingress, provisioned the way production provisions it.
+ *
+ * `caddy-internal-private.test.ts` places every module on the MACHINE POOL, so
+ * celilo reports `Terraform skipped (using existing machine)` and the module's
+ * `terraform/main.tf.tpl` is never rendered. That suite passed 9/9 while the
+ * template was pinned to the wrong zone, and the defect reached production
+ * through it (celilo#879).
+ *
+ * This suite exists to make that class of bug observable. No machine is added
+ * for `dmz` — the absence is the point, because it forces placement onto the
+ * container service and runs Terraform for real.
+ *
+ * WHY THE GATEWAY IS THE ASSERTION. `packages/e2e/src/proxmox-provisioner.ts`
+ * attaches a guest to the rig network chosen by `zoneForGateway(net.gw)` —
+ * deliberately keyed off the RENDERED GATEWAY rather than the VLAN tag. So a
+ * template naming the wrong zone puts the container on that zone's network
+ * while IPAM addressed it for another: it has no route to its own gateway, SSH
+ * never answers, and the deploy dies in the SSH wait. That is precisely how it
+ * failed in production — `10.0.10.14/24` with `gw = 192.168.0.1` — so a
+ * reachability assertion here fails for the same reason and not by proxy.
+ *
+ * Both modules deployed here declare `dmz` and both had the defect:
+ * caddy-internal's manifest said dmz while its template said internal, and
+ * knot-unbound-internal carries the identical mismatch (found by the sweep in
+ * the same pass, never fired only because the fleet runs technitium instead).
+ */
+
+import { afterAll, describe, expect, test } from 'bun:test';
+import { PROXMOX_SIM_IP, ZONE_GATEWAYS, ZONE_SUBNETS, network, progress } from '@celilo/e2e';
+import type { NetworkHandle } from '@celilo/e2e/types';
+
+/** Flag/env only by design — never an interview question. Any value works. */
+const TOKEN_ID = 'celilo@pve!e2e';
+const TOKEN_SECRET = '00000000-0000-0000-0000-000000000000';
+const SERVICE = 'Proxmox E2E';
+
+/** The zone BOTH modules declare, and the one whose derivation is under test. */
+const ZONE = 'dmz';
+const DOMAIN = 'iamtheinternet.org';
+const FQDN = `vpn.${DOMAIN}`;
+const TSIG_KEY = 'Y2VsaWxvLWludGVybmFsLWRucy10ZXN0LWtleQ==';
+
+const dmzPrefix = (): string => ZONE_SUBNETS[ZONE].split('.').slice(0, 3).join('.');
+
+describe('caddy-internal provisioned through a container service', () => {
+  let net: NetworkHandle;
+
+  afterAll(async () => {
+    await net?.stop();
+  });
+
+  test('renders its own zone, and the provisioned host is reachable', async () => {
+    net = await network().managementZone('secure-mgmt').withProxmoxSim().start();
+
+    progress('staging interview answers', 'responder attached');
+    await net.respondWith({
+      interview: {
+        'service-add:proxmox.name': SERVICE,
+        'service-add:proxmox.zones': [ZONE],
+        'service-add:proxmox.ip_address': PROXMOX_SIM_IP,
+        'service-add:proxmox.port': '8006',
+        'service-add:proxmox.default_target_node': 'pve1',
+        'service-add:proxmox.storage': 'local-lvm',
+        'service-add:proxmox.lxc_template': 'ubuntu-22.04-standard_22.04-1_amd64.tar.zst',
+        'service-add:proxmox.vm_template_build': false,
+        'service-add:proxmox.vm_template_manual': '',
+      },
+    });
+
+    progress('adding the proxmox container service', 'service added');
+    await net.celilo(
+      `service add proxmox --api-token-id '${TOKEN_ID}' --api-token-secret '${TOKEN_SECRET}'`,
+      120_000,
+    );
+
+    // The zone's network config, from the rig's own address plan. The VLAN tag
+    // is the subnet's third octet, which is how the rig numbers its zones, so
+    // the two cannot drift. `$self:vlan` / `$self:gateway` resolve from these
+    // via the module's declared zone — the mechanism under test.
+    const subnet = ZONE_SUBNETS[ZONE];
+    const vlan = subnet.split('.')[2];
+    progress('configuring the zone network', 'zone configured');
+    await net.celilo('system config set network.bridge vmbr0', 60_000);
+    await net.celilo(`system config set network.${ZONE}.subnet "${subnet}"`, 60_000);
+    await net.celilo(`system config set network.${ZONE}.gateway "${ZONE_GATEWAYS[ZONE]}"`, 60_000);
+    await net.celilo(`system config set network.${ZONE}.vlan ${vlan}`, 60_000);
+
+    // The resolver first: caddy-internal's on_install THROWS without a
+    // dns_internal provider, so without this the deploy below would fail for a
+    // reason that has nothing to do with the template.
+    progress('deploying the internal resolver', 'resolver deployed');
+    await net.celilo('module import knot-unbound-internal --accept-aspects', 120_000);
+    await net.celilo(`module secret set knot-unbound-internal tsig_key ${TSIG_KEY}`, 60_000);
+    await net.celilo(`module config set knot-unbound-internal domain ${DOMAIN}`, 60_000);
+    await net.celilo('module deploy knot-unbound-internal', 600_000);
+
+    progress('deploying the private ingress', 'ingress deployed');
+    await net.celilo('module import caddy-internal', 120_000);
+    await net.celilo(`module config set caddy-internal hostnames '["${FQDN}"]'`, 60_000);
+    await net.celilo('module deploy caddy-internal', 600_000);
+
+    // --- what the machine-pool suite structurally cannot assert -------------
+
+    // 1. Placement is what the manifest declares, read LIVE from the simulator.
+    progress('checking placement', 'placed in dmz');
+    const status = await net.celilo('module status caddy-internal', 60_000);
+    expect(status.stdout).toContain(`zone ${ZONE}`);
+    expect(status.stdout).toMatch(/vmid \d+/);
+
+    // 2. The address IPAM allocated is inside the declared zone's subnet, and
+    //    reached the generated inventory.
+    progress('checking the allocated address', 'address is in dmz');
+    const hostVars = await net.exec(
+      'management',
+      'grep -rh "^target_ip:" /root/.local/share/celilo/modules/caddy-internal/generated',
+    );
+    const targetIp = hostVars.stdout.replace('target_ip:', '').trim();
+    expect(targetIp).toMatch(/^\d+\.\d+\.\d+\.\d+$/);
+    expect(targetIp.startsWith(dmzPrefix())).toBe(true);
+
+    // 3. THE GATE. The rendered gateway is the DECLARED zone's, not a literal
+    //    one. Read from the generated Terraform rather than inferred, so a
+    //    failure names the defect instead of a symptom.
+    progress('checking the rendered gateway follows the zone', 'template is zone-aware');
+    const rendered = await net.exec(
+      'management',
+      'grep -rh "gw " /root/.local/share/celilo/modules/caddy-internal/generated/terraform/main.tf',
+    );
+    expect(rendered.stdout).toContain(ZONE_GATEWAYS[ZONE]);
+
+    // 4. …and the consequence, which is what actually broke production: with
+    //    the wrong gateway the provisioner attaches the guest to another zone's
+    //    network and this SSH times out exactly as the real deploy did.
+    progress('checking the provisioned host is reachable', 'host answers over SSH');
+    const ssh = await net.exec(
+      'management',
+      `ssh -o StrictHostKeyChecking=no -o ConnectTimeout=10 root@${targetIp} 'hostname'`,
+    );
+    expect(ssh.stdout.trim()).toBeTruthy();
+
+    progress.done('the private ingress provisions into its declared zone and is reachable');
+  }, 1_800_000);
+});

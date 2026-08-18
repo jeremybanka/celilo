@@ -31,15 +31,19 @@ resource "proxmox_lxc" "caddy_internal" {
     size    = "${self:requires.system.disk}G"
   }
 
-  # The `internal` zone, where the devices this serves already are. A dmz
-  # placement would need the firewall's DNAT ingress to be reachable from the
-  # LAN at all, and installing one of those is what this module must never do.
+  # Zone-aware: vlan/gateway are auto-derived from this module's
+  # requires.system.zone (celilo#879 moved caddy-internal internal->dmz).
+  # Hardcoding a literal zone's network keys breaks silently on a zone change
+  # (#260) — and did: the manifest said dmz while these lines still said
+  # `network.internal.*`, so the container came up at a dmz address carrying the
+  # internal VLAN tag and a gateway in another subnet. It had no route to its
+  # own gateway, SSH never answered, and the deploy died 180s later.
   network {
     name   = "eth0"
     bridge = "$system:network.bridge"
-    tag    = $system:network.internal.vlan
+    tag    = $self:vlan
     ip     = "$infra:main.cidr"
-    gw     = "$system:network.internal.gateway"
+    gw     = "$self:gateway"
   }
 
   features {

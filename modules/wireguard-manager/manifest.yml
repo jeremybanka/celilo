@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: wireguard-manager
 name: WireGuard Client Manager
-version: 0.2.0
+version: 0.2.1
 description: >-
   Self-service enrolment for the control-plane VPN. An administrator signs in,
   their browser generates a keypair, and the app allocates an address and
@@ -64,6 +64,22 @@ variables:
       type: string
       required: false
       description: LXC template path (auto-derived from container service)
+      source: infrastructure
+
+    # Auto-derived from requires.system.zone, and DECLARED because celilo
+    # refuses to write an undeclared config key. The terraform template reads
+    # these as $self:gateway / $self:vlan rather than naming a literal zone, so
+    # a future zone change carries the network with it (celilo#879, #260).
+    - name: gateway
+      type: string
+      required: false
+      description: Gateway IP address (auto-derived from zone configuration)
+      source: infrastructure
+
+    - name: vlan
+      type: integer
+      required: false
+      description: VLAN tag for network (auto-derived from zone configuration)
       source: infrastructure
 
     - name: hostname

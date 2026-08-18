@@ -22,6 +22,10 @@ export type WireguardManagerConfig = {
   target_node?: string;
   /** LXC template path (auto-derived from container service) */
   lxc_template?: string;
+  /** Gateway IP address (auto-derived from zone configuration) */
+  gateway?: string;
+  /** VLAN tag for network (auto-derived from zone configuration) */
+  vlan?: number;
   /** Container hostname */
   hostname: string;
   /** The domain the enrolment UI is served under. Resolved by internal DNS only — no public record is ever published for it. */

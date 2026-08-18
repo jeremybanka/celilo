@@ -48,9 +48,9 @@ resource "proxmox_lxc" "forgejo" {
   network {
     name   = "eth0"
     bridge = "$system:network.bridge"
-    tag    = $system:network.app.vlan
+    tag    = $self:vlan
     ip     = "$infra:main.cidr"
-    gw     = "$system:network.app.gateway"
+    gw     = "$self:gateway"
   }
 
   features {
