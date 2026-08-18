@@ -33,6 +33,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
+import { resolveBrowser } from '@celilo/capabilities';
 import { defineEvents, openBus } from '@celilo/event-bus';
 import cliPkg from '../../../package.json' with { type: 'json' };
 import { getDbPath, getEventBusPath } from '../../config/paths';
@@ -279,6 +280,7 @@ function applyFix(drifted: DriftedDep[], cliRoot: string): string[] {
 function renderPrereqSection(): { lines: string[]; failingCount: number } {
   const checks = checkAllPrerequisites();
   const lines: string[] = [];
+  const browserFlavor = provisionedBrowserFlavor();
 
   lines.push('System prerequisites');
   // Right-pad column for alignment. Take the longest tool name +1
@@ -288,7 +290,16 @@ function renderPrereqSection(): { lines: string[]; failingCount: number } {
   for (const c of checks) {
     if (c.present && c.meetsMinimum) {
       const version = c.version ? c.version : `${ANSI.dim}(version unknown)${ANSI.reset}`;
-      lines.push(`  ${ANSI.green}✔${ANSI.reset} ${c.name.padEnd(nameCol)}  ${version}`);
+      // Flavour rides on the browser row because the ceiling it names is
+      // real — a headless-only build cannot run headed — and an operator
+      // reading doctor is the other party who benefits from that being
+      // legible rather than discovered by a launch failure. It cannot come
+      // from the check itself: a headless shell reports
+      // "Google Chrome for Testing <v>", the same string a full build
+      // prints, so only the descriptor knows which one is installed.
+      const flavor =
+        c.name === 'browser' && browserFlavor ? ` ${ANSI.dim}(${browserFlavor})${ANSI.reset}` : '';
+      lines.push(`  ${ANSI.green}✔${ANSI.reset} ${c.name.padEnd(nameCol)}  ${version}${flavor}`);
     } else if (c.present && !c.meetsMinimum) {
       // Present but below minimum (or version-parse failed with a minimum).
       const detail = c.version ? `${c.version} — below minimum required` : 'version unreadable';
@@ -304,6 +315,24 @@ function renderPrereqSection(): { lines: string[]; failingCount: number } {
   }
 
   return { lines, failingCount: failingPrerequisites(checks).length };
+}
+
+/**
+ * Which flavour of browser is provisioned, or null when none is (or the
+ * descriptor cannot be read). Never throws — a doctor row is not worth
+ * failing the whole report over.
+ *
+ * This reads the DESCRIPTOR while the prerequisite check RUNS the binary.
+ * Those answer different questions and both are wanted: executing it is
+ * what distinguishes a real install from a build directory with no binary
+ * in it, and only the descriptor records what was installed.
+ */
+function provisionedBrowserFlavor(): string | null {
+  try {
+    return resolveBrowser().flavor;
+  } catch {
+    return null;
+  }
 }
 
 /**
