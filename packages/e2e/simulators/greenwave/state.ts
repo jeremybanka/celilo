@@ -1,4 +1,4 @@
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import type { CgiObject, CgiParam, PortMapping, Session } from './types';
 
@@ -6,8 +6,31 @@ let validUsername = process.env.ROUTER_USERNAME || 'admin';
 let validPassword = process.env.ROUTER_PASSWORD || 'admin';
 const PUBLIC_IP = process.env.ROUTER_PUBLIC_IP || '203.0.113.100';
 
-// The network interface facing the ISP (isp-external network)
-const EXTERNAL_INTERFACE = process.env.EXTERNAL_INTERFACE || 'eth1';
+// Docker does not guarantee interface names follow compose network attachment
+// order. An explicit override is still useful for unusual simulator setups, but
+// the normal path discovers the interface that actually owns PUBLIC_IP.
+const EXTERNAL_INTERFACE_OVERRIDE = process.env.EXTERNAL_INTERFACE?.trim();
+
+export function parseInterfaceForAddress(output: string): string | null {
+  const match = output.match(/^\d+:\s+([^\s@]+)(?:@\S+)?\s+inet\s/m);
+  return match?.[1] ?? null;
+}
+
+function externalInterface(): string {
+  const interfaceName =
+    EXTERNAL_INTERFACE_OVERRIDE ||
+    parseInterfaceForAddress(
+      execFileSync('ip', ['-o', '-4', 'addr', 'show', 'to', `${PUBLIC_IP}/32`], {
+        encoding: 'utf8',
+        timeout: 5000,
+      }),
+    );
+
+  if (!interfaceName || !/^[a-zA-Z0-9_.:-]+$/.test(interfaceName)) {
+    throw new Error(`Could not determine a safe external interface for ${PUBLIC_IP}`);
+  }
+  return interfaceName;
+}
 
 /**
  * Vendor extension prefix for TR-181 parameters.
@@ -240,11 +263,12 @@ function applyIptablesRule(mapping: PortMapping): void {
   const extPort = mapping.externalPort;
   const intIp = mapping.internalClient;
   const intPort = mapping.internalPort;
+  const externalIface = externalInterface();
 
   function addRules(p: string) {
     // DNAT incoming traffic on external interface destined for our public IP
     execSync(
-      `iptables -t nat -A PREROUTING -i ${EXTERNAL_INTERFACE} -d ${PUBLIC_IP} -p ${p} --dport ${extPort} -j DNAT --to-destination ${intIp}:${intPort}`,
+      `iptables -t nat -A PREROUTING -i ${externalIface} -d ${PUBLIC_IP} -p ${p} --dport ${extPort} -j DNAT --to-destination ${intIp}:${intPort}`,
       { timeout: 5000 },
     );
     // Allow forwarded traffic

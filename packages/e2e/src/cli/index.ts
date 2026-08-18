@@ -20,7 +20,6 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { parse as parseYaml } from 'yaml';
 import { diagnose, formatHolderLine, formatReport } from '../doctor';
 import { readLastRun } from '../last-run';
 import {
@@ -35,44 +34,14 @@ import { runBuild } from './build';
 import { generateBashCompletion, generateZshCompletion, getCompletions } from './completion';
 import { findAllModules, findModulesWithMatchingTest } from './module-discovery';
 import { runScaffold } from './scaffold';
+import { detectTestDir, readManifestTestsDir } from './test-directory';
 
 const PKG_DIR = resolve(import.meta.dir, '../..');
 const BIN_DIR = join(PKG_DIR, 'bin');
-
-function readManifestTestsDir(manifestPath: string): string | undefined {
-  try {
-    const parsed = parseYaml(readFileSync(manifestPath, 'utf-8')) as {
-      e2e?: { tests_dir?: string };
-    };
-    return parsed?.e2e?.tests_dir;
-  } catch {
-    return undefined;
-  }
-}
-
-function detectTestDir(): { stateDir: string; testsPath: string } {
-  if (process.env.E2E_TEST_DIR) {
-    const stateDir = process.env.E2E_TEST_DIR;
-    return { stateDir, testsPath: join(stateDir, 'tests') };
-  }
-  const cwd = process.cwd();
-  const manifestPath = join(cwd, 'manifest.yml');
-  if (existsSync(manifestPath)) {
-    const testsDir = readManifestTestsDir(manifestPath);
-    if (testsDir) {
-      const testsPath = resolve(cwd, testsDir);
-      return { stateDir: dirname(testsPath), testsPath };
-    }
-  }
-  if (existsSync(join(cwd, 'tests'))) return { stateDir: cwd, testsPath: join(cwd, 'tests') };
-  // The repo's own top-level suite lives at e2e/tests/, which is what `list`
-  // enumerates. Without this, `cele2e list` shows a test that `cele2e run
-  // <name>` then cannot find — the run/list disagreement in #412.
-  if (existsSync(join(cwd, 'e2e', 'tests'))) {
-    return { stateDir: join(cwd, 'e2e'), testsPath: join(cwd, 'e2e', 'tests') };
-  }
-  return { stateDir: cwd, testsPath: join(cwd, 'tests') };
-}
+// The workspace ./cele2e wrapper changes directory to PKG_DIR before exec so
+// local source always wins over a global install. All user-relative discovery
+// must still begin at the directory where the operator invoked the wrapper.
+const INVOKE_CWD = resolve(process.env.E2E_INVOKE_CWD || process.cwd());
 
 /**
  * Resolve the repo root to scan for the full e2e suite (`run --all` / `list`).
@@ -85,7 +54,7 @@ function detectTestDir(): { stateDir: string; testsPath: string } {
  * full-regression command immune to the wrapper's internal cd (ISS-0013).
  */
 function resolveSuiteRoot(): string {
-  const start = resolve(process.env.E2E_INVOKE_CWD || process.cwd());
+  const start = INVOKE_CWD;
   let dir = start;
   for (;;) {
     if (existsSync(join(dir, 'modules'))) return dir;
@@ -225,7 +194,10 @@ Examples:
 }
 
 const [, , command, ...args] = process.argv;
-const { stateDir, testsPath: detectedTestsPath } = detectTestDir();
+const { stateDir, testsPath: detectedTestsPath } = detectTestDir(
+  INVOKE_CWD,
+  process.env.E2E_TEST_DIR,
+);
 
 // Handle --get-completions before routing (used by shell completion scripts)
 if (command === '--get-completions') {
@@ -281,10 +253,10 @@ switch (command) {
     // Check if any non-flag arg is a module path (has manifest.yml)
     const modulePath = args
       .filter((a) => !a.startsWith('--'))
-      .find((a) => existsSync(join(resolve(a), 'manifest.yml')));
+      .find((a) => existsSync(join(resolve(INVOKE_CWD, a), 'manifest.yml')));
 
     if (modulePath) {
-      const absModulePath = resolve(modulePath);
+      const absModulePath = resolve(INVOKE_CWD, modulePath);
       runScript(
         'e2e-run',
         args.filter((a) => a !== modulePath),
@@ -297,12 +269,12 @@ switch (command) {
 
     // If cwd is not a module, walk sibling modules so the user can invoke
     // `cele2e run` from infra/modules/ (or the repo root) without cd-ing in.
-    const cwdHasManifest = existsSync(join(process.cwd(), 'manifest.yml'));
+    const cwdHasManifest = existsSync(join(INVOKE_CWD, 'manifest.yml'));
     const positionals = args.filter((a) => !a.startsWith('--'));
 
     if (!cwdHasManifest) {
       if (positionals.length === 1) {
-        const matches = findModulesWithMatchingTest(process.cwd(), positionals[0]);
+        const matches = findModulesWithMatchingTest(INVOKE_CWD, positionals[0]);
         if (matches.length === 1) {
           runScript('e2e-run', args, {
             E2E_TEST_DIR: stateDir,
@@ -320,7 +292,7 @@ switch (command) {
           process.exit(1);
         }
       } else if (positionals.length === 0) {
-        const allModules = findAllModules(process.cwd());
+        const allModules = findAllModules(INVOKE_CWD);
         if (allModules.length > 0) {
           runScript('e2e-run', args, {
             E2E_TEST_DIR: stateDir,

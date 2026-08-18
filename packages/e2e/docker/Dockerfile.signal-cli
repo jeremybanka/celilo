@@ -16,16 +16,20 @@
 # Three facts learned by RUNNING this rather than reading about it:
 #   - signal-cli 0.14.6 ships class-file version 69, so it needs a Java 25 JRE.
 #     A 21 base dies at startup with UnsupportedClassVersionError.
-#   - it needs the native libsignal-client (signal_jni), shipped x86_64 only —
-#     as is the "Linux-native" build. Hence the amd64 pin.
-#   - extracting the tarball inside the amd64 stage fails under qemu on an
-#     arm64 host ("Cannot mkdir: Function not implemented"), so the fetch runs
-#     on the builder's own architecture and only the files cross over.
+#   - it needs the native libsignal-client (signal_jni), which upstream ships
+#     for x86_64 but not aarch64. build-infra stages our aarch64 .deb in the
+#     simulated apt pool, so this image extracts that native on arm64 and uses
+#     the JAR-bundled native on amd64.
+#   - target-platform RUN steps make an arm64 builder execute amd64 /bin/sh (or
+#     vice versa) and fail without binfmt emulation. All filesystem preparation
+#     therefore happens in the native fetch stage and is copied into the final
+#     target-platform image.
 
 ARG SIGNAL_CLI_VERSION=0.14.6
 
 FROM --platform=$BUILDPLATFORM debian:bookworm-slim AS fetch
 ARG SIGNAL_CLI_VERSION
+ARG TARGETARCH
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
@@ -44,13 +48,24 @@ RUN curl -fsSL \
     && mkdir -p /out/schemas \
     && tar -xzf /tmp/schemas.tar.gz -C /out/schemas
 
-FROM --platform=linux/amd64 eclipse-temurin:25-jre
+# The apt pool is staged before Docker builds begin. Extracting rather than
+# installing keeps the final stage free of target-architecture RUN steps.
+COPY .apt-repo-cache/pool /apt-pool
+RUN mkdir -p /out/rootfs/usr/lib /out/signal-data \
+    && if [ "${TARGETARCH}" = "arm64" ]; then \
+      deb="$(find /apt-pool -maxdepth 1 -name 'libsignal-jni_*_arm64.deb' -print -quit)"; \
+      test -n "${deb}"; \
+      dpkg-deb -x "${deb}" /out/rootfs; \
+    fi
+
+FROM eclipse-temurin:25-jre
 COPY --from=fetch /out/signal-cli /opt/signal-cli
 COPY --from=fetch /out/schemas /opt/signal-cli-schemas
+COPY --from=fetch /out/rootfs/ /
+COPY --from=fetch /out/signal-data/ /var/lib/signal-cli/
 
 ENV PATH="/opt/signal-cli/bin:${PATH}"
 ENV SIGNAL_CLI_DATA=/var/lib/signal-cli
-RUN mkdir -p "${SIGNAL_CLI_DATA}"
 
 EXPOSE 8080
 

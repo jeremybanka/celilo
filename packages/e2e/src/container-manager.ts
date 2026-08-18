@@ -710,12 +710,17 @@ function buildNetworkHandle(
       // the whole point is that celilo cannot attribute it.
       const netName = `${projectName}_alien-seg`;
       alienSegmentSubnet = opts.subnet;
-      run(`docker network create --driver bridge --subnet ${opts.subnet} ${netName}`, {
+      // This segment models an unmanaged local switch, not another path to the
+      // internet. Marking it internal prevents Docker from trying to install a
+      // second default gateway when it attaches the NIC. Recent Docker
+      // versions roll that failed attachment back completely; older versions
+      // sometimes left a half-attached interface behind.
+      run(`docker network create --driver bridge --internal --subnet ${opts.subnet} ${netName}`, {
         timeout: 20_000,
       });
 
       const assigned: Record<string, string> = {};
-      opts.containers.forEach((service, index) => {
+      for (const [index, service] of opts.containers.entries()) {
         // .2 upward: .1 is the bridge itself.
         const ip = opts.subnet.replace(/\.0\/\d+$/, `.${index + 2}`);
         const id = run(`docker compose -p ${projectName} -f ${COMPOSE_FILE} ps -q ${service}`, {
@@ -724,32 +729,23 @@ function buildNetworkHandle(
         });
         if (!id) throw new Error(`attachAlienSegment: no container for service '${service}'`);
 
-        // `docker network connect` EXITS NONZERO on a container that already has
-        // a default route — "failed to set gateway while updating gateway: file
-        // exists" — while attaching the interface perfectly well: the address
-        // lands, the veth is up, and traffic flows both ways. Every container in
-        // this topology routes through the firewall, so every attach hits it.
-        // `docker network inspect` is no help either; it lists no containers for
-        // this network whether the attach worked or not.
-        //
-        // So neither the exit code nor docker's own view can be believed, and
-        // the address on the box is the only trustworthy signal. Verified below
-        // rather than assumed — a half-completed attach really does leave an
-        // address behind with no working wire, which is precisely the state that
-        // would make a classification test pass for the wrong reason.
-        try {
-          run(`docker network connect --ip ${ip} ${netName} ${id}`, { timeout: 20_000 });
-        } catch {}
-
-        const check = dockerExec(projectName, composeDir, service, 'ip -o addr show scope global');
-        if (!check.stdout.includes(ip)) {
-          throw new Error(
-            `attachAlienSegment: '${service}' has no ${ip} after connecting to ${netName}:\n${check.stdout}`,
-          );
-        }
+        run(`docker network connect --ip ${ip} ${netName} ${id}`, { timeout: 20_000 });
+        await waitFor(
+          async () => {
+            const check = dockerExec(
+              projectName,
+              composeDir,
+              service,
+              'ip -o addr show scope global',
+            );
+            return check.stdout.includes(ip);
+          },
+          10_000,
+          `'${service}' to acquire ${ip} on ${netName}`,
+        );
         assigned[service] = ip;
         attachedToAlienSegment.add(service);
-      });
+      }
       return assigned;
     },
 
@@ -862,7 +858,11 @@ function buildNetworkHandle(
         try {
           run(
             `bun run ${JSON.stringify(celiloCliPath)} package ${JSON.stringify(absPath)} --output ${JSON.stringify(netappPath)}`,
-            { timeout: 60_000 },
+            // Packaging may execute a manifest build command. The packager
+            // itself permits five minutes for that command; keep the outer
+            // harness at the same ceiling so a valid cold Astro/bun build is
+            // not killed while its inner process is still making progress.
+            { timeout: 300_000 },
           );
         } catch (err) {
           throw new Error(`Failed to package module at ${absPath}: ${String(err)}`);
