@@ -109,6 +109,55 @@ describe('checkRenderedSet — egress without translation', () => {
   });
 });
 
+describe('checkRenderedSet — downstream uplink isolation', () => {
+  const LAN = '192.168.0.0/24';
+  const DOWNSTREAM_WITH_LAN: FirewallRenderState = {
+    ...HEALTHY,
+    egressIp: '192.168.0.254',
+    frontedSubnets: [LAN],
+    trustedSubnets: [MGMT, LAN],
+  };
+
+  test('a correctly ordered destination deny is silent', () => {
+    expect(check(DOWNSTREAM_WITH_LAN)).toEqual([]);
+  });
+
+  test('fires when one segmented tier lacks its uplink-network deny', () => {
+    const missing = TIERS[1].subnet;
+    const rendered = renderRuleset([], DOWNSTREAM_WITH_LAN).replace(
+      `-A FORWARD -s ${missing} -d ${LAN} -j DROP\n`,
+      '',
+    );
+    const finding = checkRenderedSet(rendered, DOWNSTREAM_WITH_LAN).find(
+      (candidate) => candidate.code === 'uplink-isolation-missing',
+    );
+    expect(finding?.severity).toBe('error');
+    expect(finding?.subnets).toEqual([missing]);
+  });
+
+  test('fires when the deny exists only after the broad egress allow', () => {
+    const tier = TIERS[0].subnet;
+    const deny = `-A FORWARD -s ${tier} -d ${LAN} -j DROP`;
+    const allow = '-A FORWARD -o vlan192 -j ACCEPT';
+    const rendered = renderRuleset([], DOWNSTREAM_WITH_LAN)
+      .replace(`${deny}\n`, '')
+      .replace(`${allow}\n`, `${allow}\n${deny}\n`);
+    const finding = checkRenderedSet(rendered, DOWNSTREAM_WITH_LAN).find(
+      (candidate) => candidate.code === 'uplink-isolation-missing',
+    );
+    expect(finding?.subnets).toEqual([tier]);
+  });
+
+  test('leaf firewalls do not require a private-uplink deny', () => {
+    const leaf = {
+      ...DOWNSTREAM_WITH_LAN,
+      externalIface: { name: 'eth0', ip: '203.0.113.100' },
+      egressIface: 'eth0',
+    };
+    expect(codes(leaf)).not.toContain('uplink-isolation-missing');
+  });
+});
+
 describe('checkRenderedSet — control-plane reachability', () => {
   test('fires when trustedSubnets omits the control plane (the other half of the outage)', () => {
     const state = { ...HEALTHY, trustedSubnets: ['192.168.0.0/24'] };

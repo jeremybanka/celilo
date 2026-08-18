@@ -16,13 +16,19 @@
  * correctly.
  */
 
-import { type FirewallRenderState, subnetsNeedingTranslation } from './ruleset-renderer';
+import {
+  type FirewallRenderState,
+  egressNetworkSubnet,
+  subnetsNeedingTranslation,
+} from './ruleset-renderer';
 
 export type FindingSeverity = 'error' | 'warning';
 
 export type FindingCode =
   /** A zone is permitted to egress but nothing translates its source. */
   | 'egress-without-translation'
+  /** A downstream zone can reach the private network carrying its default route. */
+  | 'uplink-isolation-missing'
   /** celilo's control plane cannot reach a zone it manages. */
   | 'control-plane-unreachable'
   /** celilo's control-plane network could not be determined at all. */
@@ -41,6 +47,11 @@ export interface RenderFinding {
 /** Does the rendered text contain this exact rule line? */
 function hasRule(rendered: string, rule: string): boolean {
   return rendered.split('\n').includes(rule);
+}
+
+/** Index of an exact rule line, or -1 when absent. */
+function ruleIndex(rendered: string, rule: string): number {
+  return rendered.split('\n').indexOf(rule);
 }
 
 /**
@@ -86,6 +97,39 @@ export function checkRenderedSet(rendered: string, state: FirewallRenderState): 
         message: `Egress is permitted out ${egressIface} for ${untranslated.join(', ')} but no POSTROUTING translation covers them — their traffic would leave with un-SNAT'd sources and never be answered, by the internet OR by a host on the LAN.`,
         subnets: untranslated,
       });
+    }
+  }
+
+  // --- A downstream egress leg is not an implicit trusted-LAN permission ---
+  // On a leaf firewall the egress interface is a real external edge. On a
+  // downstream firewall, however, that same interface also carries a private
+  // uplink network. A broad `-o <egress> ACCEPT` therefore needs destination
+  // denies before it, or every segmented tier can initiate into that private
+  // network while the ruleset still appears deny-by-default.
+  if (egressIface && !state.externalIface) {
+    const uplinkSubnet = egressNetworkSubnet(state);
+    const egressAllow = ruleIndex(rendered, `-A FORWARD -o ${egressIface} -j ACCEPT`);
+    if (uplinkSubnet && egressAllow >= 0) {
+      const trusted = new Set(state.trustedSubnets ?? []);
+      const exposed = tiers
+        .filter((tier) => tier.subnet !== uplinkSubnet && !trusted.has(tier.subnet))
+        .filter((tier) => {
+          const deny = ruleIndex(
+            rendered,
+            `-A FORWARD -s ${tier.subnet} -d ${uplinkSubnet} -j DROP`,
+          );
+          return deny < 0 || deny > egressAllow;
+        })
+        .map((tier) => tier.subnet);
+
+      if (exposed.length > 0) {
+        findings.push({
+          code: 'uplink-isolation-missing',
+          severity: 'error',
+          message: `The downstream egress allow on ${egressIface} precedes no destination deny protecting its private uplink network (${uplinkSubnet}) from ${exposed.join(', ')}. Those zones could initiate into the trusted uplink LAN.`,
+          subnets: exposed,
+        });
+      }
     }
   }
 
