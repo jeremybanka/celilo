@@ -1,0 +1,108 @@
+---
+- name: Require the primary DNS capability inputs
+  ansible.builtin.assert:
+    that:
+      - primary_ip | default('') | length > 0
+      - primary_knot_port | default(0) | int > 0
+      - domain | default('') | length > 0
+    fail_msg: knot-unbound-secondary requires a deployed dns_internal primary
+
+- name: Update apt cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Install Knot and Unbound
+  ansible.builtin.apt:
+    name:
+      - knot
+      - knot-dnsutils
+      - unbound
+      - dnsutils
+    state: present
+
+- name: Create Knot zone directory
+  ansible.builtin.file:
+    path: /var/lib/knot/zones
+    state: directory
+    owner: knot
+    group: knot
+    mode: "0750"
+
+- name: Compute replicated authoritative zone set
+  ansible.builtin.set_fact:
+    knot_zones: "{{ ([domain] + (managed_domains | default([]))) | unique }}"
+
+- name: Deploy secondary Knot configuration
+  ansible.builtin.template:
+    src: knot.conf.j2
+    dest: /etc/knot/knot.conf
+    owner: root
+    group: knot
+    mode: "0640"
+  notify: Restart knot
+
+- name: Validate Knot configuration
+  ansible.builtin.command: knotc conf-check
+  changed_when: false
+
+- name: Enable and start Knot
+  ansible.builtin.service:
+    name: knot
+    state: started
+    enabled: true
+
+- name: Ensure Unbound include directory exists
+  ansible.builtin.file:
+    path: /etc/unbound/unbound.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Seed reconciler-owned split-horizon view include
+  ansible.builtin.copy:
+    dest: /etc/unbound/unbound.conf.d/celilo-views.conf
+    content: |
+      # Managed by celilo — source-based split-horizon views.
+      # The primary dns_internal reconcile_views function rewrites this file.
+    owner: root
+    group: root
+    mode: "0644"
+    force: false
+
+- name: Deploy secondary Unbound configuration
+  ansible.builtin.template:
+    src: unbound.conf.j2
+    dest: /etc/unbound/unbound.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart unbound
+
+- name: Enable and start Unbound
+  ansible.builtin.service:
+    name: unbound
+    state: started
+    enabled: true
+
+- name: Flush handlers before health check
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for the first zone transfer
+  ansible.builtin.command:
+    cmd: kdig @127.0.0.1 -p 5353 {{ domain }}. SOA
+  register: knot_check
+  retries: 15
+  delay: 2
+  until: knot_check.rc == 0
+  changed_when: false
+
+- name: Wait for Unbound to answer the replicated zone
+  ansible.builtin.command:
+    cmd: kdig @127.0.0.1 {{ domain }}. SOA
+  register: unbound_check
+  retries: 10
+  delay: 2
+  until: unbound_check.rc == 0
+  changed_when: false

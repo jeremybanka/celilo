@@ -1,0 +1,37 @@
+server:
+  listen: [ "0.0.0.0@5353" ]
+  rundir: "/run/knot"
+  user: knot:knot
+
+log:
+  - target: syslog
+    any: info
+
+control:
+  listen: /run/knot/knot.sock
+
+database:
+  storage: /var/lib/knot
+
+remote:
+  - id: celilo-primary
+    address: {{ primary_ip | regex_replace('/.*', '') }}@{{ primary_knot_port }}
+
+acl:
+  - id: notify-from-primary
+    address: {{ primary_ip | regex_replace('/.*', '') }}
+    action: notify
+
+template:
+  - id: default
+    storage: /var/lib/knot/zones
+    file: "%s.zone"
+    zonefile-sync: 60
+    journal-content: all
+
+zone:
+{% for z in (knot_zones | default([domain])) %}
+  - domain: {{ z }}.
+    master: [ celilo-primary ]
+    acl: [ notify-from-primary ]
+{% endfor %}

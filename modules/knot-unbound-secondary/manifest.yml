@@ -1,0 +1,131 @@
+# yaml-language-server: $schema=../../schemas/module-manifest.schema.json
+celilo_contract: "1.0"
+id: knot-unbound-secondary
+name: Internal DNS Secondary (Knot + Unbound)
+version: 1.0.0
+description: >-
+  Independently hosted read-only secondary for knot-unbound-internal. Knot
+  transfers every managed zone from the primary; Unbound serves the same
+  split-horizon view file that the primary capability reconciles.
+
+requires:
+  system:
+    cpu: 1
+    memory: 256
+    disk: 5
+    storage: local-lvm
+    zone: internal
+
+optional:
+  capabilities:
+    # This is operationally required. It remains optional in the manifest
+    # until the framework stops conflating capability use with secret access;
+    # this module never reads the primary's TSIG update secret.
+    - name: dns_internal
+      version: 1.0.0
+    - name: firewall
+      version: 1.0.0
+
+variables:
+  owns:
+    - name: vmid
+      type: integer
+      required: false
+      description: Proxmox VM ID (auto-allocated by IPAM)
+      source: infrastructure
+
+    - name: target_node
+      type: string
+      required: false
+      description: Proxmox node for LXC deployment
+      source: infrastructure
+
+    - name: lxc_template
+      type: string
+      required: false
+      description: LXC template path
+      source: infrastructure
+
+    - name: target_ip
+      type: string
+      required: false
+      description: Native internal-zone address in CIDR form
+      source: infrastructure
+
+    - name: gateway
+      type: string
+      required: false
+      description: Internal-zone gateway
+      source: infrastructure
+
+    - name: vlan
+      type: integer
+      required: false
+      description: Internal-zone VLAN tag
+      source: infrastructure
+
+    - name: hostname
+      type: string
+      required: false
+      default: dns-int-secondary
+      description: Container hostname
+      source: user
+      pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+
+    - name: dmz_ingress_ip
+      type: string
+      required: true
+      description: Protected-zone address DNAT'd to this secondary's DNS ports
+      source: user
+      pattern: "^([0-9]{1,3}\\.){3}[0-9]{1,3}$"
+
+    - name: upstream_dns
+      type: string
+      required: false
+      default: "1.1.1.1"
+      description: Upstream recursive resolver for names outside managed zones
+      source: user
+
+    - name: primary_ip
+      type: string
+      required: false
+      description: Native protected-zone address of the authoritative primary
+      source: capability
+      derive_from: $capability:dns_internal.server.ip
+
+    - name: primary_knot_port
+      type: integer
+      required: false
+      description: Authoritative transfer port on the primary
+      source: capability
+      derive_from: $capability:dns_internal.dns.knot_port
+
+    - name: domain
+      type: string
+      required: false
+      description: Primary internal authoritative zone
+      source: capability
+      derive_from: $capability:dns_internal.dns.domain
+
+    - name: managed_domains
+      type: array
+      required: false
+      description: Additional authoritative zones replicated from the primary
+      source: capability
+      derive_from: $capability:dns_internal.dns.managed_domains
+
+  imports: []
+
+secrets:
+  declares: []
+
+hooks:
+  on_install:
+    script: ./scripts/on-install.ts
+    timeout: 30000
+  health_check:
+    script: ./scripts/health-check.ts
+    timeout: 15000
+
+ansible:
+  collections: []

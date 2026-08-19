@@ -1,0 +1,27 @@
+server:
+  interface: 127.0.0.1
+  interface: {{ target_ip | regex_replace('/.*', '') }}
+  port: 53
+  do-ip4: yes
+  do-udp: yes
+  do-tcp: yes
+  access-control: 0.0.0.0/0 allow
+  hide-identity: yes
+  hide-version: yes
+  do-not-query-localhost: no
+{% for z in (knot_zones | default([domain])) %}
+  local-zone: "{{ z }}." nodefault
+{% endfor %}
+
+{% for z in (knot_zones | default([domain])) %}
+stub-zone:
+  name: "{{ z }}."
+  stub-addr: 127.0.0.1@5353
+  stub-prime: no
+{% endfor %}
+
+forward-zone:
+  name: "."
+  forward-addr: {{ upstream_dns }}
+
+include: "/etc/unbound/unbound.conf.d/celilo-views.conf"
