@@ -90,7 +90,7 @@ async function redeployTunnel(): Promise<void> {
   await net.celilo('module deploy wireguard', 240_000);
 }
 
-describe('clients enrol and revoke through control_plane_vpn', () => {
+describe('clients enroll and revoke through control_plane_vpn', () => {
   afterAll(async () => {
     await net?.stop();
   });
@@ -166,8 +166,8 @@ describe('clients enrol and revoke through control_plane_vpn', () => {
     }
   }, 300_000);
 
-  // ── Stage 2 (task 7.1): a consumer enrols through the capability ──────────
-  test('stage 2: a consumer enrols a client and it reaches the box', async () => {
+  // ── Stage 2 (task 7.1): a consumer enrolls through the capability ──────────
+  test('stage 2: a consumer enrolls a client and it reaches the box', async () => {
     requireStage('tunnel');
 
     progress('deploying hello-vpn-alpha', 'alpha enrolled');
@@ -194,7 +194,7 @@ describe('clients enrol and revoke through control_plane_vpn', () => {
   }, 300_000);
 
   // ── Stage 3: a second consumer, so scoping can be checked at all ──────────
-  test('stage 3: a second consumer enrols without disturbing the first', async () => {
+  test('stage 3: a second consumer enrolls without disturbing the first', async () => {
     requireStage('tunnel');
 
     progress('deploying hello-vpn-beta', 'beta enrolled');
@@ -262,7 +262,7 @@ describe('clients enrol and revoke through control_plane_vpn', () => {
   test('stage 6: a consumer cannot revoke a peer the operator declared', async () => {
     requireStage('tunnel');
 
-    // Re-enrol alpha, then point it at the OPERATOR's key and remove it. Its
+    // Re-enroll alpha, then point it at the OPERATOR's key and remove it. Its
     // revoke hook asks the capability to revoke that key. The capability can
     // only reach what it registered, so the answer must be "not found" and the
     // operator's peer must survive — asserted rather than assumed, because this

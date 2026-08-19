@@ -7,7 +7,7 @@
  *                      hand out. Read LIVE via getEndpoint() and copied into
  *                      this module's own config so Ansible has something to
  *                      render.
- *   idp                who may enrol. D9: enrolment grants fleet-wide reach,
+ *   idp                who may enroll. D9: enrollment grants fleet-wide reach,
  *                      so the application is gated on an administrator group
  *                      rather than "any account that can sign in".
  *   private_web        how the UI is reached. Never public_web — see D10 and
@@ -57,7 +57,7 @@ const AUTH_CALLBACK_PATH = '/auth/callback';
  *
  * Real, not a fixture: the gate drives a browser all the way through authentik
  * with this account's password, which is the only way to observe that a person
- * can actually log in. It is a member of the enrolment group like anyone else.
+ * can actually log in. It is a member of the enrollment group like anyone else.
  */
 const SMOKE_USER = 'smoketest_bot';
 
@@ -125,7 +125,7 @@ export interface ManagerSetupDeps {
   run?: Runner;
 }
 
-/** The FQDN the enrolment UI is served on. Internal DNS only — never published. */
+/** The FQDN the enrollment UI is served on. Internal DNS only — never published. */
 export function managerFqdn(config: WireguardManagerConfig): string {
   return `${config.hostname}.${config.domain}`;
 }
@@ -162,7 +162,7 @@ export async function managerSetup(deps: ManagerSetupDeps): Promise<void> {
   });
   logger.info(`Tunnel at ${endpoint.endpoint}; this app may allocate from ${endpoint.clientPool}`);
 
-  // --- 2. Who may enrol ------------------------------------------------
+  // --- 2. Who may enroll ------------------------------------------------
   // D9, stated plainly: the tunnel's client subnet is a registered trusted
   // source, so every peer enrolled here can initiate into every managed zone.
   // The group gate is therefore the whole access-control story for the fleet's
@@ -179,12 +179,12 @@ export async function managerSetup(deps: ManagerSetupDeps): Promise<void> {
     client_type: 'confidential',
     groups: [config.admin_group],
     // `profile` carries preferred_username (who a device belongs to) and
-    // `groups` carries the enrolment gate. Neither is optional for this app.
+    // `groups` carries the enrollment gate. Neither is optional for this app.
     scopes: ['openid', 'profile', 'groups'],
   });
   await setSecret('oidc_client_id', oidc.client_id);
   await setSecret('oidc_client_secret', oidc.client_secret);
-  logger.info(`Enrolment gated on the '${config.admin_group}' group`);
+  logger.info(`Enrollment gated on the '${config.admin_group}' group`);
 
   // The per-application issuer, which is what lands in the `iss` claim and what
   // the app verifies against. `idp_auth_url` is the provider's ORIGIN; the
@@ -209,7 +209,7 @@ export async function managerSetup(deps: ManagerSetupDeps): Promise<void> {
     username: SMOKE_USER,
     email: `${SMOKE_USER}@${config.domain}`,
     password: smokePassword,
-    // In the enrolment group like any other administrator: a gate that signs in
+    // In the enrollment group like any other administrator: a gate that signs in
     // an account exempt from the gate proves nothing about the gate.
     groups: [config.admin_group],
   });
@@ -315,7 +315,7 @@ export async function managerSetup(deps: ManagerSetupDeps): Promise<void> {
   }
 
   logger.success(
-    `wireguard-manager ready at https://${managerFqdn(config)} — enrolment grants fleet-wide reach (D9)`,
+    `wireguard-manager ready at https://${managerFqdn(config)} — enrollment grants fleet-wide reach (D9)`,
   );
 }
 

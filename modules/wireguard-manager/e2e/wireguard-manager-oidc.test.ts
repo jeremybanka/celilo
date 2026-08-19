@@ -98,7 +98,7 @@ const SERVICE = 'Proxmox E2E';
 
 const AUTHENTIK_ADMIN = 'akadmin';
 const AUTHENTIK_ADMIN_PASSWORD = 'TestAdmin123!';
-/** Provisioned by the manager's own on_install (D7), in the enrolment group. */
+/** Provisioned by the manager's own on_install (D7), in the enrollment group. */
 const SMOKE_USER = 'smoketest_bot';
 /**
  * NOT a constant. celilo GENERATES this and stores it, so the suite reads it
@@ -125,7 +125,7 @@ const ALLOWED_IPS = [ZONE_SUBNETS.dmz, ZONE_SUBNETS.app];
 /** The manager's own listen port — the manifest default. */
 const APP_PORT = 3000;
 
-/** The LAN device that signs in, enrols, and then dials the tunnel. */
+/** The LAN device that signs in, enrolls, and then dials the tunnel. */
 const CLIENT = 'observer-internal';
 
 let net: NetworkHandle;
@@ -631,7 +631,7 @@ describe('wireguard-manager authenticates people itself', () => {
 
   // ── Stage 7 (D8, half one): a member logs ALL THE WAY in ─────────────────
   //
-  // RULE 7.6 — watched failing. Removing smoketest_bot from the enrolment group
+  // RULE 7.6 — watched failing. Removing smoketest_bot from the enrollment group
   // (`docker exec` into authentik's server container and detaching the user, or
   // deploying with `admin_group` set to a group the bot is not in) leaves the
   // login succeeding at authentik and the page landing on `refused` instead of
@@ -648,7 +648,7 @@ describe('wireguard-manager authenticates people itself', () => {
       try {
         const page = await ctx.newPage();
 
-        progress('opening the enrolment page', 'redirected to authentik');
+        progress('opening the enrollment page', 'redirected to authentik');
         await page.goto(`https://${MANAGER_FQDN}/`, { waitUntil: 'load', timeout: 60_000 });
 
         // The page's own JS starts the authorization-code + PKCE flow, so
@@ -680,7 +680,7 @@ describe('wireguard-manager authenticates people itself', () => {
         const who = await page.textContent('#who');
         expect(who).toContain(SMOKE_USER);
 
-        // Stage 9 enrols from this same signed-in page.
+        // Stage 9 enrolls from this same signed-in page.
         progress('enrolling a device from the UI', 'device enrolled');
         await page.fill('#label', 'e2e laptop');
         const download = await Promise.all([
@@ -697,7 +697,36 @@ describe('wireguard-manager authenticates people itself', () => {
         // The address came from the pool the tunnel reserved for this app.
         expect(clientConfig).toMatch(/Address = 10\.255\.255\.\d+\/32/);
 
-        progress.done('a member signed in and enrolled a device');
+        // ── Sign out ends the session AT THE IDP, not just in this tab ────
+        //
+        // Dropping the local token alone would look identical from inside the
+        // page and be worth nothing: authentik still holds its session cookie,
+        // so the next visitor on this browser is signed straight back in
+        // without a prompt. What makes the button real is `end_session_endpoint`
+        // surviving the whole chain — authentik publishes it in discovery, the
+        // app relays it through `/auth/config`, the page navigates to it. This
+        // asserts the end of that chain, which is the only end that can see all
+        // of it.
+        //
+        // RULE 7.6 — watched failing. Drop `end_session_endpoint` from the
+        // object `discover()` returns in `server/src/auth.ts` and the page
+        // takes its local-only fallback branch: it stays on the manager's own
+        // origin and the wait below times out.
+        progress('signing out', 'idp session ended');
+        expect(await page.locator('#signout').isHidden()).toBe(false);
+        await page.click('#signout', { timeout: 15_000 });
+
+        let landedOn = page.url();
+        for (let attempt = 0; attempt < 30 && landedOn.includes(MANAGER_FQDN); attempt += 1) {
+          await page.waitForTimeout(1_000);
+          landedOn = page.url();
+        }
+        // The idp's own host, reached by following the endpoint it published.
+        // Not asserted as `/end-session/` exactly: authentik forwards that to
+        // its invalidation flow, so the precise path is its business.
+        expect(landedOn).toContain(AUTH_FQDN);
+
+        progress.done('a member signed in, enrolled a device and signed out');
       } finally {
         await ctx.close();
       }
@@ -708,7 +737,7 @@ describe('wireguard-manager authenticates people itself', () => {
   //
   // A gate only ever seen passing has not been seen working. `akadmin` is a
   // real authentik account with a known password and no membership of the
-  // enrolment group, so it gets all the way to a VERIFIED token and is refused
+  // enrollment group, so it gets all the way to a VERIFIED token and is refused
   // by the app on the group claim — 403, not 401. That distinction is the
   // point: the refusal is an authorization decision the app made, not a failed
   // login.
@@ -750,7 +779,7 @@ describe('wireguard-manager authenticates people itself', () => {
         const refusal = await page.textContent('#refused');
         expect(refusal).toContain(ADMIN_GROUP);
 
-        // And there is nothing here to enrol WITH: the form and the device table
+        // And there is nothing here to enroll WITH: the form and the device table
         // are revealed by a successful `/api/me/devices`, which this person
         // never got. Asserted on the page rather than on the app's SQLite,
         // because the app ships with bun:sqlite and no `sqlite3` binary — a

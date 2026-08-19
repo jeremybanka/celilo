@@ -1,6 +1,6 @@
 # wireguard-manager
 
-Self-service enrolment for the control-plane VPN. An administrator opens the
+Self-service enrollment for the control-plane VPN. An administrator opens the
 page, their browser generates a WireGuard keypair, and the app allocates an
 address and registers the peer. They download a config and connect.
 
@@ -8,9 +8,9 @@ The private key is generated in the browser with WebCrypto and never leaves it.
 celilo never sees it, the app never stores it, and it is not recoverable — a lost
 key means enrolling a new device, not retrieving the old one.
 
-## Read this before you enrol anyone
+## Read this before you enroll anyone
 
-### Everyone you enrol becomes a fleet administrator
+### Everyone you enroll becomes a fleet administrator
 
 This is not a figure of speech and it is not configurable here.
 
@@ -29,11 +29,11 @@ access to the fleet. Treat it that way.
 If you want to give someone narrower access to one service, this is the wrong
 tool — put that service behind the idp and give them an account.
 
-### Enrolment only works from inside the fleet
+### Enrollment only works from inside the fleet
 
 A device that is not yet on the VPN cannot reach a manager that is only reachable
-over the VPN. Rather than open an internet-facing enrolment path — which would
-give back everything the private-only design buys — enrolment happens from
+over the VPN. Rather than open an internet-facing enrollment path — which would
+give back everything the private-only design buys — enrollment happens from
 inside.
 
 The app itself lives in `app`, one tier behind `caddy-internal` in `dmz`, and is
@@ -47,7 +47,7 @@ three are inside:
 - an administrator already on the VPN, whose client subnet is a registered
   trusted source.
 
-Practically: a new administrator enrols while physically on the network, or over
+Practically: a new administrator enrolls while physically on the network, or over
 an existing VPN session, and thereafter connects from anywhere. There is no
 remote bootstrap. This is a deliberate limitation, not a gap to be worked around
 by exposing the manager publicly.
@@ -116,7 +116,7 @@ Two refusals, and they mean different things:
 | you see | it means |
 |---|---|
 | the page bounces you to the idp | no token yet — sign in |
-| "requires membership of the '`<admin_group>`' group" | you signed in, and you are not in the enrolment group |
+| "requires membership of the '`<admin_group>`' group" | you signed in, and you are not in the enrollment group |
 
 Earlier releases instead trusted an `X-Forwarded-User` header set by an
 authenticating ingress. celilo has never had one, so the header was always
@@ -143,7 +143,7 @@ celilo module secret set wireguard-manager smoketest_bot_password '<a password>'
 account is what the e2e login gate signs in as — an account whose password
 nothing knows cannot be signed in as, and the gate would quietly degrade to "the
 page rendered", which is the exact failure this module already shipped once.
-It is a real member of the enrolment group, so treat its password as one.
+It is a real member of the enrollment group, so treat its password as one.
 
 `allowed_ips` is the list of managed zone CIDRs a client routes over the tunnel.
 It is required and has **no default on purpose**. The plausible default is
