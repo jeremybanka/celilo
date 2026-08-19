@@ -43,5 +43,5 @@ export type KnotUnboundSecondaryConfig = {
   /** Primary internal authoritative zone */
   domain?: string;
   /** Additional authoritative zones replicated from the primary */
-  managed_domains?: unknown[];
+  managed_domains: unknown[];
 };

@@ -26,6 +26,8 @@ export type IptablesConfig = {
   interface_baseline?: string;
   /** Last-known interface-to-zone assignments (comma-separated interface=zone pairs). Written by celilo so link-down interfaces retain their policy; not set by the operator. */
   interface_zone_map?: string;
+  /** Declared zone carrying this firewall's default route */
+  upstream_zone: string;
   /** Zones this firewall has interfaces on */
   zones: unknown[];
   /** Current NAT port mappings (managed by capability functions) */
