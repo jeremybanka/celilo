@@ -2,6 +2,7 @@ import { isIP } from 'node:net';
 import type { DnsmasqDhcpConfig } from '../celilo/types';
 
 export const MANAGED_CONFIG_PATH = '/etc/dnsmasq.d/celilo-internal.conf';
+export const RENDERED_CONFIG_PATH = '/var/lib/celilo/config-state/dnsmasq-internal.conf';
 
 export function ipv4ToNumber(address: string): number {
   if (isIP(address) !== 4) throw new Error(`Invalid IPv4 address: ${address}`);

@@ -25,7 +25,9 @@ describe('convergeDnsmasq', () => {
 
     expect(mock.calls).toHaveLength(1);
     expect(mock.calls[0].cmd).toContain('/etc/dnsmasq.d/celilo-internal.conf');
+    expect(mock.calls[0].cmd).toContain('/var/lib/celilo/config-state/dnsmasq-internal.conf');
     expect(mock.calls[0].cmd).toContain('dnsmasq --test --conf-file=');
+    expect(mock.calls[0].cmd).toContain('ln -sfn');
     expect(mock.calls[0].cmd).toContain('systemctl restart dnsmasq');
     expect(mock.calls[0].input).toContain('dhcp-range=10.77.20.100,10.77.20.199');
     expect(mock.calls[0].input).toContain('interface=enp3s0');
@@ -38,8 +40,17 @@ describe('convergeDnsmasq', () => {
     expect(() => convergeDnsmasq(config, mock.run)).toThrow('restart failed');
   });
 
-  test('keeps Celilo state outside the dnsmasq include directory', async () => {
-    const source = await Bun.file(new URL('./converge.ts', import.meta.url)).text();
-    expect(source).toContain("statePath: '/var/lib/celilo/config-state/dnsmasq-internal'");
+  test('keeps Celilo state outside the dnsmasq include directory', () => {
+    const mock = createMockRunner([
+      { match: /^ssh /, result: { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '' } },
+    ]);
+
+    convergeDnsmasq(config, mock.run);
+
+    const command = mock.calls[0].cmd;
+    expect(command).toContain('/var/lib/celilo/config-state/dnsmasq-internal.conf.celilo-bak');
+    expect(command).toContain('/var/lib/celilo/config-state/dnsmasq-internal.conf.celilo-prev');
+    expect(command).toContain('/etc/dnsmasq.d/celilo-internal.conf.celilo-bak');
+    expect(command).toContain('/etc/dnsmasq.d/celilo-internal.conf.celilo-prev');
   });
 });
