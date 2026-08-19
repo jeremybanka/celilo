@@ -51,6 +51,16 @@ An unparseable table declaration SHALL fail the check rather than be skipped: a
 gate must distinguish "nothing to check" from "could not check", because the same
 miss that a checker reports as a short count a gate fails OPEN on.
 
+#### Scenario: An untagged table fails
+
+- **WHEN** a new `sqliteTable` is added with no `@owner` tag
+- **THEN** the gate SHALL fail and name the table
+
+#### Scenario: A table tagged with an unknown capability fails
+
+- **WHEN** an `@owner capability:<name>` names something that is not a capability
+- **THEN** the gate SHALL fail
+
 ### Requirement: A ratcheting recurrence gate, not a one-time audit
 
 celilo SHALL carry a test that scans for module business in core against a
