@@ -800,12 +800,31 @@ describe('wireguard-manager authenticates people itself', () => {
     expect(appAddress.startsWith(ZONE_SUBNETS.app.split('.').slice(0, 3).join('.'))).toBe(true);
     await probe().assertUnreachable({ from: 'internalDevice', host: appAddress, port: APP_PORT });
 
-    // The peer the browser registered reaches the tunnel through the reconcile
-    // and the provider's next render — a registration is a RECORD until
-    // wireguard writes it out, which is the design's D6 shape.
+    // THE RECONCILE IS THE ONLY STEP. There is deliberately no
+    // `module deploy wireguard` here, and its absence is the assertion.
+    //
+    // This stage used to run one, and that is how celilo#928 shipped and
+    // survived: `registerClient` wrote the peer into celilo's config and
+    // nothing applied it, so an enrolled device showed as `active` while the
+    // interface had never heard of its key. The suite passed throughout, at
+    // full strength — a real tunnel, real packets — because the test performed
+    // by hand the step the product was missing, and a comment here rationalised
+    // that step as part of the design rather than as the gap it was.
+    //
+    // A gate that supplies the product's missing work cannot see it missing. So
+    // the reconcile stands alone: it is what the timer fires in production, and
+    // everything after this line must follow from it and nothing else.
+    //
+    // Run explicitly rather than waiting on `timer.tick.1m`, which is a matter
+    // of not spending 60s of the budget on a clock — the hook, its arguments
+    // and its effects are exactly what the tick would produce.
+    //
+    // RULE 7.6 — watched failing. Revert `applyThenPersist` in
+    // `modules/wireguard/scripts/control-plane-vpn-functions.ts` to a bare
+    // `persist()` and this stage fails at the `wg show` assertion below: the
+    // registration lands in `registered_peers` and never on the interface.
     progress('reconciling the new device onto the tunnel', 'peer provisioned');
     await net.celilo('module run-hook wireguard-manager reconcile_clients', 120_000);
-    await net.celilo('module deploy wireguard', 240_000);
 
     const clientAddress = /Address = (10\.255\.255\.\d+)/.exec(clientConfig)?.[1];
     expect(clientAddress).toBeTruthy();
