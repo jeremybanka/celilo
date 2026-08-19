@@ -266,6 +266,57 @@ describe('backfillModuleSystems', () => {
     });
   });
 
+  test('backfill records a local machine by its interface in the resolved zone', () => {
+    db.insert(machines)
+      .values({
+        id: 'm-local-bf',
+        hostname: 'celilo-mgr',
+        // Local-execution sentinel, not the machine's network identity.
+        ipAddress: '127.0.0.1',
+        sshUser: 'jem',
+        sshKeyEncrypted: JSON.stringify({ encryptedValue: '', iv: '', authTag: '' }),
+        hardware: { cpu_cores: 4, memory_mb: 8192, disk_gb: 64 },
+        zone: 'secure-mgmt',
+        interfaces: [
+          { name: 'en0', ipAddress: '192.168.0.32', zone: 'external' },
+          { name: 'ens18', ipAddress: '10.77.20.32', zone: 'secure-mgmt' },
+        ],
+      })
+      .run();
+    db.insert(modules)
+      .values({
+        id: 'celilo-mgmt',
+        name: 'celilo-mgmt',
+        version: '1.0.0',
+        manifestData: { requires: { system: { zone: 'internal' } } },
+        sourcePath: '/tmp/celilo-mgmt',
+        state: 'VERIFIED',
+      })
+      .run();
+    db.insert(moduleInfrastructure)
+      .values({
+        id: 'infra-celilo-mgmt-local',
+        moduleId: 'celilo-mgmt',
+        infrastructureType: 'machine',
+        machineId: 'm-local-bf',
+      })
+      .run();
+    db.insert(moduleConfigs)
+      .values({
+        moduleId: 'celilo-mgmt',
+        key: 'hostname',
+        value: 'celilo-mgr',
+        valueJson: '"celilo-mgr"',
+      })
+      .run();
+
+    expect(backfillModuleSystems(db)).toEqual(['celilo-mgmt']);
+    expect(getModuleSystems('celilo-mgmt', db)[0]).toMatchObject({
+      zone: 'secure-mgmt',
+      ipv4_address: '10.77.20.32',
+    });
+  });
+
   // The control-plane case. celilo-mgmt declares `internal` (it bootstraps before
   // any firewall exists) but in a segmented fleet the operator earmarks a box on
   // `secure-mgmt`. What gets RECORDED must be where the system actually is, since
@@ -316,6 +367,56 @@ describe('backfillModuleSystems', () => {
 
     expect(recorded[0]).toMatchObject({ zone: 'secure-mgmt', ipv4_address: '10.0.120.100' });
     expect(getModuleSystems('celilo-mgmt', db)[0]).toMatchObject({ zone: 'secure-mgmt' });
+  });
+
+  test('records a local machine by its interface in the resolved zone', async () => {
+    db.insert(machines)
+      .values({
+        id: 'm-local',
+        hostname: 'celilo-mgr',
+        // Local-execution sentinel, not the machine's network identity.
+        ipAddress: '127.0.0.1',
+        sshUser: 'jem',
+        sshKeyEncrypted: JSON.stringify({ encryptedValue: '', iv: '', authTag: '' }),
+        hardware: { cpu_cores: 4, memory_mb: 8192, disk_gb: 64 },
+        zone: 'secure-mgmt',
+        earmarkedModule: 'celilo-mgmt',
+        interfaces: [
+          { name: 'en0', ipAddress: '192.168.0.32', zone: 'external' },
+          { name: 'ens18', ipAddress: '10.77.20.32', zone: 'secure-mgmt' },
+        ],
+      })
+      .run();
+    db.insert(modules)
+      .values({
+        id: 'celilo-mgmt',
+        name: 'celilo-mgmt',
+        version: '1.0.0',
+        manifestData: { requires: { system: { zone: 'internal' } } },
+        sourcePath: '/tmp/celilo-mgmt',
+        state: 'VERIFIED',
+      })
+      .run();
+    db.insert(moduleConfigs)
+      .values({
+        moduleId: 'celilo-mgmt',
+        key: 'hostname',
+        value: 'celilo-mgr',
+        valueJson: '"celilo-mgr"',
+      })
+      .run();
+
+    const recorded = await recordDeployedSystemForModule(
+      'celilo-mgmt',
+      { requires: { system: { zone: 'internal' } } } as ModuleManifest,
+      { type: 'machine', machineId: 'm-local' },
+      db,
+    );
+
+    expect(recorded[0]).toMatchObject({
+      zone: 'secure-mgmt',
+      ipv4_address: '10.77.20.32',
+    });
   });
 
   test('skips an API-only module (no declared systems)', () => {

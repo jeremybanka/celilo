@@ -236,6 +236,35 @@ function asZone(value: string | null | undefined): NetworkZone | null {
     : null;
 }
 
+/** True for an IPv4 loopback address, including CIDR-form input. */
+function isLoopbackIpv4(value: string): boolean {
+  return stripCidr(value).startsWith('127.');
+}
+
+/**
+ * The machine pool uses 127.0.0.1 as a transport sentinel for the machine
+ * running celilo itself: it selects Ansible's local connection rather than
+ * SSH. That value is not the machine's network identity and must never leak
+ * into module_systems (and, downstream, internal DNS).
+ *
+ * For an ordinary machine, its primary address remains canonical. For the
+ * local sentinel, use the catalogued non-loopback interface in the system's
+ * resolved zone. Deliberately do not fall back to an arbitrary interface: a
+ * control plane can also have an upstream/Wi-Fi address, and publishing that
+ * would be a quieter version of the same identity bug.
+ */
+function resolveMachineIdentityAddress(
+  machine: typeof machines.$inferSelect | undefined,
+  zone: NetworkZone,
+): string | undefined {
+  if (!machine) return undefined;
+  if (!isLoopbackIpv4(machine.ipAddress)) return machine.ipAddress;
+
+  return machine.interfaces.find(
+    (iface) => asZone(iface.zone) === zone && !isLoopbackIpv4(iface.ipAddress),
+  )?.ipAddress;
+}
+
 /**
  * Resolve a module's deployed system(s) from the deploy state and persist them
  * to `module_systems`. Called during deploy after infrastructure variables are
@@ -265,14 +294,9 @@ export async function recordDeployedSystemForModule(
   // No hostname → not yet addressable. A modeled state, not an error.
   if (!hostname) return [];
 
-  // IP: the module's resolved target_ip, else ip.primary, else the assigned
-  // machine's own IP (machine-pool deploys where neither was written).
-  let ip = cfg('target_ip') ?? cfg('ip.primary');
   const machine = infrastructure?.machineId
     ? db.select().from(machines).where(eq(machines.id, infrastructure.machineId)).get()
     : undefined;
-  if (!ip) ip = machine?.ipAddress;
-  if (!ip) return [];
 
   // Single-system transition: take the first declared system's name + zone.
   const decl = declared[0];
@@ -288,6 +312,13 @@ export async function recordDeployedSystemForModule(
       `Cannot record deployed system for '${moduleId}': no resolvable network zone (checked requires.systems[].resources.zone and config.zone).`,
     );
   }
+
+  // IP: the module's resolved target_ip, else ip.primary, else the assigned
+  // machine's network identity. A local machine's 127.0.0.1 primary address is
+  // an execution-transport sentinel, so resolve its identity from the
+  // catalogued interface in the system's actual zone instead.
+  const ip = cfg('target_ip') ?? cfg('ip.primary') ?? resolveMachineIdentityAddress(machine, zone);
+  if (!ip) return [];
 
   const infraType = infrastructure?.type ?? 'machine';
   const vmidStr = cfg('vmid');
@@ -352,15 +383,9 @@ export function backfillModuleSystems(db: DbClient): string[] {
     const hostname = cfg('hostname');
     if (!hostname) continue;
 
-    // IP: resolved target_ip, else ip.primary, else the assigned machine's own
-    // IP (machine-pool deploy where neither was written). Mirrors
-    // recordDeployedSystemForModule. CIDR is stripped by upsertDeployedSystem.
-    let ip = cfg('target_ip') ?? cfg('ip.primary');
     const machine = infra.machineId
       ? db.select().from(machines).where(eq(machines.id, infra.machineId)).get()
       : undefined;
-    if (!ip) ip = machine?.ipAddress;
-    if (!ip) continue;
 
     const decl = declared[0];
     // Same precedence as recordDeployedSystemForModule: the machine a deploy
@@ -372,6 +397,13 @@ export function backfillModuleSystems(db: DbClient): string[] {
     // Can't address a system without a zone; skip rather than abort the whole
     // backfill (a re-deploy will record it properly).
     if (!zone) continue;
+
+    // Mirrors recordDeployedSystemForModule. For celilo's local machine,
+    // 127.0.0.1 is only a local-transport sentinel; the zone-matching
+    // catalogued interface is the deployed system's address.
+    const ip =
+      cfg('target_ip') ?? cfg('ip.primary') ?? resolveMachineIdentityAddress(machine, zone);
+    if (!ip) continue;
 
     const vmidStr = cfg('vmid');
     const vmid = vmidStr ? Number.parseInt(vmidStr, 10) : null;
