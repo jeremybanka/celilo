@@ -2,6 +2,6 @@
   "name": "wireguard-manager-celilo-hooks",
   "private": true,
   "dependencies": {
-    "@celilo/capabilities": "^2.1.0"
+    "@celilo/capabilities": "^2.2.0"
   }
 }

@@ -1,5 +1,43 @@
 # @celilo/capabilities
 
+## 2.2.0
+
+### Minor Changes
+
+- 70d5568: Add `list_peers` and `reconcile_peers` to `HOOK_NAMES`, with their contract and
+  manifest-schema entries. Additive: two new optional hook names modules may
+  declare. Unblocks celilo#929 (report what a tunnel actually carries) and
+  celilo#934 (converge it on a timer).
+- 02b602c: `waitFor` accepts a `timeoutMs` wall-clock budget alongside `attempts`.
+
+  A poll whose per-iteration cost varies — one SSH round trip per pending item,
+  say — makes `attempts × intervalMs` a poor proxy for elapsed time, and
+  overrunning can trip a hook's idle-timeout. With `timeoutMs` set the deadline is
+  the budget and the attempt cap stops being the binding constraint unless the
+  caller sets one. The deadline is checked after each poll, so a caller with an
+  already-spent budget still gets one real check rather than reporting a timeout
+  it never measured.
+
+  Unlocks converting caddy's hand-rolled ACME cert poll
+  (`modules/caddy/scripts/setup-network.ts`) to the primitive — that conversion
+  follows once this version is published, since modules run their bundled copy
+  (celilo#173).
+
+### Patch Changes
+
+- 09ed204: `HookDefinition` drops the dead `inputs?: string[]` / `outputs?: string[]` fields.
+
+  Hook inputs and outputs moved to the contract registry
+  (`apps/celilo/src/manifest/contracts/v1.ts`, keyed by `celilo_contract`) and the
+  executor resolves the signature at runtime; this declaration kept the fields
+  afterwards. No manifest in the repo sets either, and the only fields read off a
+  `HookDefinition` are `script` and `timeout`.
+
+  Patch rather than major despite being a type removal: the fields are optional
+  and provably unread, so no consumer can be setting one — and removing them is
+  what let `apps/celilo/src/hooks/types.ts` stop declaring its own second copy of
+  `HookDefinition`, `HookLogger` and `HookContext`.
+
 ## 2.1.0
 
 ### Minor Changes
