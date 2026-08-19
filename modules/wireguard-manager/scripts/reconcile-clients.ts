@@ -64,7 +64,7 @@ export async function reconcileClients(deps: ReconcileDeps): Promise<ReconcileOu
 
   // Spoken to directly rather than through the private reverse proxy: this is a
   // machine-to-machine call that must keep working while the ingress is being
-  // reconfigured, and routing it through the proxy would make every enrolment
+  // reconfigured, and routing it through the proxy would make every enrollment
   // depend on the proxy's health as well as the app's.
   const client = createClient({
     baseUrl: `http://${system.ipv4_address}:${config.app_port}`,
@@ -104,7 +104,7 @@ export async function reconcileClients(deps: ReconcileDeps): Promise<ReconcileOu
       logger.info(`Registered ${device.label} (${device.address})`);
     } catch (cause) {
       // One device's failure must not abandon the rest of the batch: a single
-      // bad address would otherwise block every other enrolment indefinitely.
+      // bad address would otherwise block every other enrollment indefinitely.
       const reason = cause instanceof Error ? cause.message : String(cause);
       await client.reportState(device.id, 'failed', reason);
       logger.warn(`Could not register ${device.label}: ${reason}`);

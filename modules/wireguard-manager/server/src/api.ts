@@ -21,7 +21,7 @@
  *
  * TWO refusals, and they are different facts:
  *   401  no verifiable token — sign in.
- *   403  a verified person who is not in the enrolment group. D3: membership
+ *   403  a verified person who is not in the enrollment group. D3: membership
  *        means fleet-wide reach, so this is the whole access-control story for
  *        the control plane rather than a convenience.
  */
@@ -60,7 +60,7 @@ export interface ApiDeps {
   reconcileToken: string;
   /** Verifies a person's bearer token. Injected so tests need no idp. */
   authenticate: Authenticator;
-  /** The idp group whose members may enrol (design D3). */
+  /** The idp group whose members may enroll (design D3). */
   adminGroup: string;
   /** Served at `/api/me/tunnel`. No secrets — all of it is public. */
   tunnel: TunnelParameters;

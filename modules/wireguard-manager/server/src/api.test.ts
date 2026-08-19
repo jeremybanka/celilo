@@ -126,13 +126,13 @@ describe('a person', () => {
    * Signing in successfully is NOT enough — 403, and the message names the
    * group so the person knows what to ask for.
    */
-  test('refuses a verified person who is not in the enrolment group', async () => {
+  test('refuses a verified person who is not in the enrollment group', async () => {
     const res = await handleRequest(deps, asPerson('outsider:some-other-group', '/api/me/devices'));
     expect(res.status).toBe(403);
     expect(((await res.json()) as { error: string }).error).toContain(ADMIN_GROUP);
   });
 
-  test('a non-member cannot enrol a device either', async () => {
+  test('a non-member cannot enroll a device either', async () => {
     const res = await handleRequest(
       deps,
       asPerson('outsider:some-other-group', '/api/me/devices', {

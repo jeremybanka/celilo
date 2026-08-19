@@ -20,7 +20,7 @@
  *   - a reconcile against an unreachable app revokes NOBODY (D6)
  *   - pausing the manager does not disturb the tunnel (D7)
  *
- * `control-plane-vpn-clients.test.ts` covers enrolment and revocation through
+ * `control-plane-vpn-clients.test.ts` covers enrollment and revocation through
  * the capability, which needs none of this fleet.
  */
 
@@ -210,7 +210,7 @@ describe('wireguard-manager runs behind the idp on the private ingress', () => {
       await net.celilo(`module config set wireguard client_pool ${CLIENT_POOL}`);
       await net.celilo('module deploy wireguard', 240_000);
 
-      // Enrol the client HERE, while the tunnel can still be re-rendered, and
+      // Enroll the client HERE, while the tunnel can still be re-rendered, and
       // not later where it is needed. Everything the firewall installs from apt
       // has to happen before the resolver deploys — see the stage ordering note
       // above and celilo#868.
@@ -382,7 +382,7 @@ describe('wireguard-manager runs behind the idp on the private ingress', () => {
     requireStage('manager');
 
     // D7: the manager is a control plane for the tunnel, not a dependency of it.
-    // An operator who pauses the manager — to stop enrolment, or because it is
+    // An operator who pauses the manager — to stop enrollment, or because it is
     // misbehaving — must not thereby cut off everyone already connected.
     progress('pausing the manager', 'tunnel unaffected');
     await net.celilo('module pause wireguard-manager', 180_000);

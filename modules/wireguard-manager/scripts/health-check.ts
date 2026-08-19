@@ -2,7 +2,7 @@
  * wireguard-manager — health_check.
  *
  * Answers the question an operator actually has, which is not "is the process
- * up" but "can someone enrol, and is what the app believes still what the
+ * up" but "can someone enroll, and is what the app believes still what the
  * tunnel carries". Those are different failures with different fixes, so they
  * are separate checks.
  *
@@ -42,7 +42,7 @@ export async function managerHealthCheck(deps: ManagerHealthDeps): Promise<Healt
         {
           name: 'system',
           status: 'fail',
-          message: 'No deployed system — there is nothing serving the enrolment UI.',
+          message: 'No deployed system — there is nothing serving the enrollment UI.',
         },
       ],
     };
@@ -50,14 +50,14 @@ export async function managerHealthCheck(deps: ManagerHealthDeps): Promise<Healt
 
   // 1. Can the app be reached AND does the reconcile credential still work?
   //    Folded into one check because they fail as one thing from an operator's
-  //    point of view: enrolments stop being provisioned either way.
+  //    point of view: enrollments stop being provisioned either way.
   const token = secrets.reconcile_token;
   if (!token) {
     checks.push({
       name: 'reconcile_token',
       status: 'fail',
       message:
-        'No `reconcile_token` secret. Enrolments will never be provisioned. Redeploy to regenerate it.',
+        'No `reconcile_token` secret. Enrollments will never be provisioned. Redeploy to regenerate it.',
     });
     return { status: 'unhealthy', checks };
   }
@@ -73,7 +73,7 @@ export async function managerHealthCheck(deps: ManagerHealthDeps): Promise<Healt
     checks.push({
       name: 'app_reachable',
       status: 'fail',
-      message: `The app did not answer: ${app.reason}. Nobody can enrol, and existing peers are unaffected.`,
+      message: `The app did not answer: ${app.reason}. Nobody can enroll, and existing peers are unaffected.`,
     });
     return { status: 'unhealthy', checks };
   }
@@ -114,7 +114,7 @@ export async function managerHealthCheck(deps: ManagerHealthDeps): Promise<Healt
     status: poolMatches ? 'pass' : 'fail',
     message: poolMatches
       ? `Allocating from ${endpoint.clientPool}`
-      : `The app allocates from ${config.client_pool} but the provider now reserves ${endpoint.clientPool}. Every new enrolment will be rejected. Re-run \`celilo module deploy wireguard-manager\` to pick up the current pool.`,
+      : `The app allocates from ${config.client_pool} but the provider now reserves ${endpoint.clientPool}. Every new enrollment will be rejected. Re-run \`celilo module deploy wireguard-manager\` to pick up the current pool.`,
   });
 
   const failed = checks.filter((c) => c.status === 'fail').length;

@@ -1,7 +1,7 @@
 /**
  * wireguard-manager — entry point.
  *
- * Serves the enrolment UI and the API in front of a SQLite device store.
+ * Serves the enrollment UI and the API in front of a SQLite device store.
  *
  * Every value below is required and none has a fallback. A default token would
  * be a shared secret published in a git repository; a default pool would
@@ -39,7 +39,7 @@ export interface ServerConfig {
   reconcileToken: string;
   /** How the app authenticates people (design D1/D5). */
   oidc: OidcConfig;
-  /** The idp group whose members may enrol (design D3). */
+  /** The idp group whose members may enroll (design D3). */
   adminGroup: string;
   /** Served to the browser so it can render the downloadable config. */
   endpoint: string;
