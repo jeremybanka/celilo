@@ -11,7 +11,14 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DEFAULTS } from './config';
-import { KNOWN_FLAGS, PROBING_RUNGS, QUICK_RUNGS, runReport, unknownFlags } from './index';
+import {
+  KNOWN_FLAGS,
+  PROBING_RUNGS,
+  QUICK_RUNGS,
+  runReport,
+  unknownFlags,
+  wantsWatch,
+} from './index';
 import { type FakeResponse, fakeRunner } from './test-support';
 
 const FIXTURES = join(import.meta.dir, '..', 'test-fixtures');
@@ -148,5 +155,41 @@ describe('unknown flags are an error, not silence', () => {
     // every minute while printing an unreadable menu.
     expect(unknownFlags(['--menubar'])).toEqual([]);
     expect(unknownFlags(['--quick'])).toEqual([]);
+  });
+});
+
+/**
+ * `watch` is the default, and the SwiftBar plugin is why that is delicate.
+ *
+ * The plugin runs `ws --menubar --quick` once a minute. If a report flag ever
+ * stopped exempting itself from the TUI, every tick would try to raise an Ink
+ * app against a pipe — and Ink without a TTY exits 0, so the menu would just
+ * quietly go wrong once a minute with nothing anywhere reporting it.
+ */
+describe('watch is the default mode', () => {
+  test('a bare `ws` wants the watch', () => {
+    expect(wantsWatch([])).toBe(true);
+  });
+
+  test('`ws watch` still wants the watch', () => {
+    expect(wantsWatch(['watch'])).toBe(true);
+  });
+
+  test('`ws report` opts back out to the static report', () => {
+    expect(wantsWatch(['report'])).toBe(false);
+  });
+
+  test('every report flag suppresses the TUI', () => {
+    for (const flag of ['--json', '--menubar', '--quick']) {
+      expect(wantsWatch([flag])).toBe(false);
+    }
+  });
+
+  test("the SwiftBar plugin's exact argv never opens the TUI", () => {
+    expect(wantsWatch(['--menubar', '--quick'])).toBe(false);
+  });
+
+  test('`report` is a known command, so it is not rejected as unknown', () => {
+    expect(unknownFlags(['report'])).toEqual([]);
   });
 });

@@ -58,14 +58,21 @@ not an error. Everything else is in the base OS.
 ## Use
 
 ```bash
-ws                # the report: what to fix first, and what it explains
+ws                # live TUI: ↑↓ move · space evidence · enter remediate · r re-probe
+ws report         # the static report: what to fix first, and what it explains
 ws --json         # complete structured findings
-ws watch          # live TUI: ↑↓ move · space evidence · enter remediate · r re-probe
 ws --quick        # local reads only: no probe leaves the host, ~0.2s
 ws --menubar      # SwiftBar plugin format (see Menu bar, below)
 ws undo           # reverse the most recent action
 ws remediate KEY  # run one finding's remediation, recording its inverse first
 ```
+
+**`ws` on its own opens the TUI**, because that is what gets run many times a
+day. `ws watch` still works and means the same thing. Anything that selects a
+non-interactive tier — `report`, `--json`, `--quick`, `--menubar` — gives the
+static output instead, and so does any run without a terminal. That last part
+is what makes the default safe for scripts and agents: Ink cannot open against
+a pipe, so a piped `ws` prints the report rather than failing.
 
 Exit code is `1` when any finding is a fault, `0` otherwise.
 
