@@ -6,70 +6,22 @@
  * (e.g., container_created triggers web automation for API key creation).
  */
 
-import type { DeployedSystem } from '@celilo/capabilities';
+import type { HookDefinition, HookResult as ModuleHookResult } from '@celilo/capabilities';
 
 /**
- * Hook definition from module manifest.
+ * `HookDefinition`, `HookLogger` and `HookContext` are re-exported from
+ * `@celilo/capabilities`, which owns them. All three were declared a second
+ * time here and the `HookLogger` copy said so in its own comment ("kept in
+ * sync") — a duplicate that announces it needs syncing is one that will
+ * eventually not be.
  *
- * Inputs and outputs are no longer carried by the manifest — they live in the
- * contract registry (see `apps/celilo/src/manifest/contracts/v1.ts`),
- * keyed by the manifest's `celilo_contract` version. The executor resolves
- * the signature at runtime.
+ * A second declaration of a shared shape does not fail loudly when it drifts:
+ * both sides keep compiling and the two meanings diverge silently. `HookName`
+ * was the same duplication and HAD already drifted — it was missing
+ * `reconcile_routes`, so caddy's reconcile hook was a hook the celilo side of
+ * the codebase did not believe in (celilo#821).
  */
-export interface HookDefinition {
-  /** Path to hook script relative to module directory */
-  script: string;
-  /** Total timeout in milliseconds (default: 60000) */
-  timeout?: number;
-  /** If true, hook needs interactive terminal (no FuelGauge wrapping) */
-  interactive?: boolean;
-}
-
-/**
- * Logger interface provided to hook scripts.
- *
- * Mirrors `HookLogger` in `@celilo/capabilities/types` — kept in sync so
- * concrete loggers we build here (createGaugeLogger, createConsoleLogger,
- * createCapturingLogger) satisfy both the in-process consumers and the
- * cross-package contract used by `wrapWithLogging`.
- */
-export interface HookLogger {
-  info(message: string): void;
-  warn(message: string): void;
-  error(message: string): void;
-  success(message: string): void;
-  /** Begin a logical span. Subsequent log calls nest under it visually. */
-  beginStep?(name: string): void;
-  /** End the current span (success). */
-  endStep?(name: string): void;
-  /** End the current span (failure) with an error message. */
-  failStep?(name: string, error: string): void;
-}
-
-/**
- * Context passed to hook scripts
- */
-export interface HookContext {
-  /** Module configuration values */
-  config: Record<string, unknown>;
-  /** Module secret values (decrypted) */
-  secrets: Record<string, string>;
-  /**
-   * The 0..N systems this module has deployed onto (openspec/specs/module-systems-addressing/spec.md).
-   * Always an array — no singular convenience, so the 0/1/N reality stays visible.
-   */
-  systems: DeployedSystem[];
-  /** Logger for reporting progress */
-  logger: HookLogger;
-  /** Run in debug mode (e.g., Playwright headless: false) */
-  debug: boolean;
-  /** Directory for saving screenshots on failure */
-  screenshotDir: string;
-  /** Capability function interfaces from provider modules (e.g., context.capabilities.dns_registrar) */
-  capabilities: Record<string, unknown>;
-  /** Dynamic inputs specified in manifest (e.g., vps_ip) */
-  [key: string]: unknown;
-}
+export type { HookDefinition, HookLogger, HookContext } from '@celilo/capabilities';
 
 /**
  * Surfaced by `invokeHook` when a capability call inside the hook threw
@@ -85,21 +37,15 @@ export interface MissingProviderInputDetails {
 }
 
 /**
- * Result returned from hook execution
+ * Result returned from hook execution.
+ *
+ * The shape a module's hook produces is `@celilo/capabilities`' `HookResult`;
+ * this adds the one field only the framework sets. A module never writes
+ * `missingProviderInput` — the executor sets it when a capability call throws
+ * `MissingProviderInputError` — so it belongs on the framework's view of the
+ * result rather than in the module-facing contract.
  */
-export interface HookResult {
-  success: boolean;
-  outputs: Record<string, unknown>;
-  error?: string;
-  /**
-   * Every file the hook wrote to its per-run artifact directory.
-   * All of them, not just the newest image: a screenshot without the
-   * DOM and the observed requests is the least useful third of a
-   * post-mortem.
-   */
-  artifactPaths?: string[];
-  /** Duration in milliseconds */
-  duration: number;
+export interface HookResult extends ModuleHookResult {
   /**
    * Set when the hook failed because a capability call needs the
    * framework to extend another module's config. Mutually exclusive

@@ -1,16 +1,37 @@
 ## Status
 
-**~80% done (16/20 implementation tasks fully done; 1 partial, 3 not-done).** Archive candidate: **NO**.
+**~85% done (17/20 implementation tasks fully done; 3 not-done).** Archive candidate: **NO**.
 Evidence:
 - Full primitive set lives on the Runner seam: `packages/capabilities/src/remote.ts` (probe:368, serviceCtl:168, streaming:65-113, applyRenderedConfig:266, runAppCommand(+Secret):189/211, waitFor:139, tail/grepLog:316/327).
 - Modules converted: iptables converge via `applyRenderedConfig`+`iptables-restore` (`modules/iptables/scripts/firewall-functions.ts:161-203`); authentik/forgejo backup-restore streaming; caddy/knot `applyRenderedConfig`.
-- Recurrence gate is a `bun test` scan, NOT Biome `noRestrictedImports` + a `.netapp` publish scan (`apps/celilo/src/policy/no-hand-built-ssh.test.ts`); `HookContext` is still duplicated (`packages/capabilities/src/types.ts:68` and `apps/celilo/src/hooks/types.ts:52`).
+- Recurrence gate is a `bun test` scan, NOT Biome `noRestrictedImports` + a `.netapp` publish scan (`apps/celilo/src/policy/no-hand-built-ssh.test.ts`). `HookContext` duplication is RESOLVED (task 1.1): `apps/celilo/src/hooks/types.ts` now re-exports from `@celilo/capabilities`.
 
 **Capabilities touched:** `module-remote-primitives`
 
 ## 1. Land the primitives on the Runner seam
 
-- [ ] 1.1 De-duplicate `HookContext` across `packages/capabilities/src/types.ts` and `apps/celilo/src/hooks/types.ts` — not done: still declared independently in both (`packages/capabilities/src/types.ts:68`, `apps/celilo/src/hooks/types.ts:52`), the latter's comment even says "kept in sync"
+- [x] 1.1 De-duplicate `HookContext` across `packages/capabilities/src/types.ts` and `apps/celilo/src/hooks/types.ts` — the latter's comment even said "kept in sync".
+
+  > **Scope was wider than the task title.** `HookContext` was one of FOUR
+  > interfaces declared twice, and only two of the four were mechanical:
+  >
+  > - `HookContext` and `HookLogger` — byte-identical apart from comment
+  >   wording. Re-exported from `@celilo/capabilities`; apps copies deleted.
+  > - `HookDefinition` — genuinely DIVERGENT, neither side a superset. The
+  >   capabilities copy still carried `inputs?: string[]` / `outputs?:
+  >   string[]` after those moved to the contract registry; no manifest set
+  >   them and no code read them (`definition.script` and `definition.timeout`
+  >   are the only reads, `executor.ts:488,546`). Deleted as dead (Rule 2.4),
+  >   which is what made the two declarations reconcile.
+  > - `HookResult` — apps is a strict superset via `missingProviderInput`,
+  >   which only the FRAMEWORK sets (the executor, when a capability call
+  >   throws `MissingProviderInputError`). Kept as
+  >   `interface HookResult extends ModuleHookResult`, so the module-facing
+  >   contract stays free of a field a module never writes.
+  >
+  > `HookDefinition.interactive` is dead on BOTH sides (never read outside
+  > tests) but was left alone — it is symmetric, so it does not block the
+  > dedup, and deleting it is a separate cleanup.
 - [x] 1.2 `probe(system, check)` — read-only health wrapper — done: `packages/capabilities/src/remote.ts:368` (systemd/http/command variants)
 - [x] 1.3 restart/reload service — DONE (superseded): unified as `serviceCtl(target, unit, action)` covering start/stop/restart/reload/enable/disable rather than separate `restartService`/`reloadService`, `packages/capabilities/src/remote.ts:168`
 - [x] 1.4 `fetchFile` / `pushFile` / `streamBackup` / `streamRestore` — binary streaming — done: `packages/capabilities/src/remote.ts:65,83,94,105`
