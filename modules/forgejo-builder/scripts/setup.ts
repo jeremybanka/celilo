@@ -36,6 +36,7 @@ import {
   runAppCommandWithSecret,
   serviceCtl,
   shellEscape,
+  tailLog,
 } from '@celilo/capabilities';
 import type {
   DeployedSystem,
@@ -74,12 +75,12 @@ const STALE_REGISTRATION_MARKERS = [
  * Report whether the forge is rejecting this runner's registration. The daemon
  * retries a rejected registration forever while systemd stays `active`, so we
  * scan the tail of its journal (a read-only on-box command via the
- * `runAppCommand` primitive) for a rejection marker rather than trust is-active.
+ * `tailLog` primitive) for a rejection marker rather than trust is-active.
  * Returns false (assume online) when no marker is found — the operator can still
  * force a re-register.
  */
 export function registrationIsStale(target: RemoteTarget, service: string, run: Runner): boolean {
-  const logs = runAppCommand(target, `journalctl -u ${service} --no-pager -n 200 2>/dev/null`, run);
+  const logs = tailLog({ target, unit: service, lines: 200, runner: run });
   const text = `${logs.stdout}\n${logs.stderr}`.toLowerCase();
   return STALE_REGISTRATION_MARKERS.some((marker) => text.includes(marker));
 }
@@ -165,6 +166,10 @@ export async function builderSetup(deps: BuilderSetupDeps): Promise<void> {
       // daemon first so it isn't holding the stale .runner open.
       logger.info(`Clearing stale registration (${RUNNER_STATE_FILE}) before re-registering`);
       serviceCtl(self, RUNNER_SERVICE, 'stop', run);
+      // escape-hatch: deleting a runtime state file has no primitive.
+      // `applyRenderedConfig` writes content and cannot remove, `probe` is
+      // read-only by construction, and this module's Ansible role owns
+      // install-time layout rather than a mid-hook re-registration reset.
       const reset = runAppCommand(self, `rm -f ${RUNNER_STATE_FILE}`, run);
       if (!reset.ok) {
         throw new Error(`Failed to clear ${RUNNER_STATE_FILE}: ${reset.stderr || reset.stdout}`);

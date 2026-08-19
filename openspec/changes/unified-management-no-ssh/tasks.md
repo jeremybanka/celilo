@@ -1,6 +1,6 @@
 ## Status
 
-**~85% done (17/20 implementation tasks fully done; 3 not-done).** Archive candidate: **NO**.
+**~90% done (18/20 implementation tasks fully done; 2 not-done).** Archive candidate: **NO**.
 Evidence:
 - Full primitive set lives on the Runner seam: `packages/capabilities/src/remote.ts` (probe:368, serviceCtl:168, streaming:65-113, applyRenderedConfig:266, runAppCommand(+Secret):189/211, waitFor:139, tail/grepLog:316/327).
 - Modules converted: iptables converge via `applyRenderedConfig`+`iptables-restore` (`modules/iptables/scripts/firewall-functions.ts:161-203`); authentik/forgejo backup-restore streaming; caddy/knot `applyRenderedConfig`.
@@ -53,7 +53,33 @@ Evidence:
 ## 3. Recurrence gate
 
 - [x] 3.1 Mechanical recurrence gate banning hand-built SSH in `modules/**/scripts/` — DONE (superseded): implemented as a `bun test` source scan, NOT Biome `noRestrictedImports`. Bans `StrictHostKeyChecking`, `ssh … root@` strings, and `ssh2` imports (`apps/celilo/src/policy/no-hand-built-ssh.test.ts:52-89`). NOTE gaps vs the task text: `node:child_process` and `net` are deliberately NOT banned (many `on_install` shell local `celilo` commands)
-- [ ] 3.2 `.netapp` publish-time static scan rejecting those imports, raw `ssh root@` strings, and uncommented `runAppCommand*` calls — not found: no publish-time scan in `apps/celilo/src/module/packaging/build.ts`; the test scan (3.1) runs at test time only and does not check for uncommented `runAppCommand*`
+- [x] 3.2 `.netapp` publish-time static scan rejecting those imports, raw `ssh root@` strings, and uncommented `runAppCommand*` calls.
+
+  > The rules moved OUT of the test file into `apps/celilo/src/policy/module-script-scan.ts`
+  > and both enforcement points now call it — the `bun test` gate (3.1) and
+  > `buildModule` in `apps/celilo/src/module/packaging/build.ts`. One definition
+  > deliberately: a duplicated scan rule that drifts is one that stops catching
+  > things, which looks exactly like a gate with nothing to catch.
+  >
+  > **The escape-hatch half had never been enforced anywhere, and 9 call sites
+  > across 7 modules had already skipped it.** Every one had a thoughtful comment
+  > about why the operation was needed and none said why raw exec was the only
+  > path. Three of the nine turned out not to need a justification at all,
+  > because a primitive already existed:
+  >
+  > - `forgejo-builder` + `forgejo-runner` `registrationIsStale` hand-rolled
+  >   `journalctl -u <svc> --no-pager -n 200`, which is exactly `tailLog`.
+  > - `caddy-internal`'s CA-certificate wait is a read-only "does the output
+  >   contain X" check, which is `probe`'s `command` kind.
+  >
+  > The remaining six are genuine and now carry justifications. Notably
+  > `modules/wireguard` ships no Ansible role at all (no `ansible/` dir), so its
+  > package-install call has no converge path to move to.
+  >
+  > Scans SOURCE `scripts/`, not the staged bundle: the bundle contains
+  > `@celilo/capabilities`, whose `remote.ts` builds the `ssh … root@` string
+  > these rules ban, so scanning it would fail every module in the fleet on the
+  > implementation of the primitives they were told to use.
 
 ## 4. Shipped primitives guide
 
