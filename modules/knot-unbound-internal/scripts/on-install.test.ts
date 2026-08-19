@@ -191,6 +191,24 @@ describe('knotOnInstall', () => {
     expect(dhcp.setCalls).toEqual(['setDns:10.0.10.5', 'setDomain:example.org']);
   });
 
+  test('hands DHCP the internal primary ingress and native secondary in order', async () => {
+    const dhcp = makeDhcp();
+    const config = {
+      ...baseConfig,
+      dns_ingress_ip: '10.77.20.10',
+      secondary_ip: '10.77.20.11',
+    } as KnotUnboundInternalConfig;
+
+    await knotOnInstall({
+      config,
+      systems: baseSystems,
+      logger: createSilentLogger(),
+      capabilities: { dhcp_server: dhcp },
+    });
+
+    expect(dhcp.setCalls[0]).toBe('setDns:10.77.20.10,10.77.20.11');
+  });
+
   test('skips setDomainName when domain missing', async () => {
     const dhcp = makeDhcp();
     const config = { ...baseConfig, domain: '' } as unknown as KnotUnboundInternalConfig;
@@ -221,6 +239,30 @@ describe('knotOnInstall', () => {
       'apply-config',
       'dns.primary=10.0.10.5',
       'dns.fallback=203.0.113.1',
+    ]);
+  });
+
+  test('configures the managed primary/fallback pair without reading or preserving public DNS', async () => {
+    const runCelilo = makeRunCelilo('203.0.113.1');
+    const config = {
+      ...baseConfig,
+      dns_ingress_ip: '10.77.20.10',
+      secondary_ip: '10.77.20.11',
+    } as KnotUnboundInternalConfig;
+    await knotOnInstall({
+      config,
+      systems: baseSystems,
+      logger: createSilentLogger(),
+      capabilities: {},
+      runCelilo,
+    });
+    expect(runCelilo.calls).toEqual([
+      [
+        'system',
+        'apply-config',
+        'dns.primary=10.77.20.10',
+        'dns.fallback=10.77.20.11',
+      ],
     ]);
   });
 

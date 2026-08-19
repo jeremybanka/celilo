@@ -22,6 +22,17 @@ acl:
   - id: celilo-update
     key: celilo-key
     action: update
+{% if secondary_ip | default('') | length > 0 %}
+  - id: celilo-secondary-transfer
+    address: {{ secondary_ip }}
+    action: transfer
+{% endif %}
+
+{% if secondary_ingress_ip | default('') | length > 0 %}
+remote:
+  - id: celilo-secondary
+    address: {{ secondary_ingress_ip }}@5353
+{% endif %}
 
 template:
   - id: default
@@ -35,5 +46,8 @@ zone:
 {% for z in (knot_zones | default([domain])) %}
   - domain: {{ z }}.
     file: {{ z }}.zone
-    acl: [ celilo-update ]
+    acl: [ celilo-update{% if secondary_ip | default('') | length > 0 %}, celilo-secondary-transfer{% endif %} ]
+{% if secondary_ingress_ip | default('') | length > 0 %}
+    notify: [ celilo-secondary ]
+{% endif %}
 {% endfor %}

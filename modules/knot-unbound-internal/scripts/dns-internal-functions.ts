@@ -65,6 +65,8 @@ export interface CreateKnotDnsInternalDeps {
    * default instead. Derived from network.<zone>.gateway.
    */
   gatewayIps?: string[];
+  /** Independently hosted Unbound secondary that receives the same view file. */
+  secondaryServerIp?: string;
   tsigKey: string;
   logger: HookLogger;
 }
@@ -87,7 +89,17 @@ export function deriveZone(host: string, zones: string[]): string | undefined {
 }
 
 export function createKnotDnsInternal(deps: CreateKnotDnsInternalDeps): DnsInternalCapability {
-  const { run, serverIp, zone, zones, zoneSubnets, gatewayIps, tsigKey, logger } = deps;
+  const {
+    run,
+    serverIp,
+    zone,
+    zones,
+    zoneSubnets,
+    gatewayIps,
+    secondaryServerIp,
+    tsigKey,
+    logger,
+  } = deps;
 
   // Full authoritative set: the primary `zone` plus any extra `zones`, deduped.
   const allZones = [...new Set([zone, ...(zones ?? [])].filter((z) => z.length > 0))];
@@ -151,19 +163,24 @@ export function createKnotDnsInternal(deps: CreateKnotDnsInternalDeps): DnsInter
       // config, reload (fall back to restart), and roll back on failure — all
       // owned by applyRenderedConfig. Replaces the base64+JSON.stringify SSH
       // script (the primitive ships content newline-safe via stdin).
-      const result = applyRenderedConfig({
-        target: { ipv4_address: serverIp },
-        path: VIEWS_INCLUDE_PATH,
-        content: config,
-        validate: 'unbound-checkconf',
-        apply: 'systemctl reload unbound 2>/dev/null || systemctl restart unbound',
-        runner: run,
-        timeoutMs: 15_000,
-      });
-      if (!result.ok) {
-        throw new Error(
-          `Unbound view reconcile failed on ${serverIp}: ${result.stderr || result.stdout || 'unknown'}`,
-        );
+      const targets = [serverIp, secondaryServerIp].filter(
+        (ip): ip is string => typeof ip === 'string' && ip.length > 0,
+      );
+      for (const targetIp of targets) {
+        const result = applyRenderedConfig({
+          target: { ipv4_address: targetIp },
+          path: VIEWS_INCLUDE_PATH,
+          content: config,
+          validate: 'unbound-checkconf',
+          apply: 'systemctl reload unbound 2>/dev/null || systemctl restart unbound',
+          runner: run,
+          timeoutMs: 15_000,
+        });
+        if (!result.ok) {
+          throw new Error(
+            `Unbound view reconcile failed on ${targetIp}: ${result.stderr || result.stdout || 'unknown'}`,
+          );
+        }
       }
     },
   };
@@ -220,6 +237,7 @@ export default defineCapabilityFunction<
       zones,
       zoneSubnets,
       gatewayIps,
+      secondaryServerIp: config.secondary_ip,
       tsigKey: secrets.tsig_key,
       logger,
     });

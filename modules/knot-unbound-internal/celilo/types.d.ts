@@ -44,6 +44,10 @@ export type KnotUnboundInternalConfig = {
   secure_gateway?: string;
   /** Dedicated internal-subnet ingress IP DNAT'd to this resolver's :53 (IPAM-allocated) */
   dns_ingress_ip?: string;
+  /** Native address of the read-only secondary resolver, used by internal clients and zone transfers */
+  secondary_ip?: string;
+  /** Protected-zone ingress address DNAT'd to the secondary resolver */
+  secondary_ingress_ip?: string;
   /** Container hostname */
   hostname: string;
   /** DNS zone this internal resolver is authoritative for. The

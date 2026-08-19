@@ -2,11 +2,10 @@
  * dns-internal on_install hook
  *
  * On deploy this internal resolver becomes the fleet's primary DNS:
- *   1. Repoint the system `dns.primary` at this server (the previously
- *      discovered upstream becomes `dns.fallback`) — the dns_internal
- *      handoff, openspec/specs/progressive-zone-disclosure/spec.md D7. (The base-module
- *      aspect separately rewrites each fleet system's /etc/resolv.conf;
- *      this updates the system-config source of truth.)
+ *   1. Repoint the system `dns.primary` at this server's internal ingress and,
+ *      when configured, `dns.fallback` at the independently hosted secondary.
+ *      Public resolvers remain bootstrap-only instead of becoming a bypass for
+ *      internal names when the primary is unavailable.
  *   2. If a dhcp_server capability is available, configure it to hand
  *      out this server's IP to DHCP clients.
  *
@@ -58,11 +57,23 @@ export function parseConfigGetValue(stdout: string, key: string): string | undef
  * here shouldn't abort the deploy (the resolver still works; the aspect
  * fan-out handles fleet /etc/resolv.conf independently).
  */
-function repointDnsPrimary(
-  serverIp: string,
+function repointDnsResolvers(
+  primaryIp: string,
+  secondaryIp: string | undefined,
   runCelilo: (args: string[]) => string,
   logger: HookLogger,
 ): void {
+  if (secondaryIp) {
+    runCelilo([
+      'system',
+      'apply-config',
+      `dns.primary=${primaryIp}`,
+      `dns.fallback=${secondaryIp}`,
+    ]);
+    logger.success(`DNS resolvers configured: primary ${primaryIp}, secondary ${secondaryIp}`);
+    return;
+  }
+
   let priorPrimary: string | undefined;
   try {
     priorPrimary = parseConfigGetValue(
@@ -73,14 +84,14 @@ function repointDnsPrimary(
     // dns.primary not set yet — nothing to demote.
   }
 
-  const args = ['system', 'apply-config', `dns.primary=${serverIp}`];
-  const demote = priorPrimary && priorPrimary !== serverIp;
+  const args = ['system', 'apply-config', `dns.primary=${primaryIp}`];
+  const demote = priorPrimary && priorPrimary !== primaryIp;
   if (demote) {
     args.push(`dns.fallback=${priorPrimary}`);
   }
   runCelilo(args);
   logger.success(
-    `dns.primary repointed at internal resolver ${serverIp}${demote ? ` (fallback ${priorPrimary})` : ''}`,
+    `dns.primary repointed at internal resolver ${primaryIp}${demote ? ` (fallback ${priorPrimary})` : ''}`,
   );
 }
 
@@ -94,13 +105,17 @@ export async function knotOnInstall(deps: KnotOnInstallDeps): Promise<void> {
     return;
   }
 
+  const dnsIngressIp = config.dns_ingress_ip;
+  const primaryClientIp = dnsIngressIp || containerIp;
+  const secondaryClientIp = config.secondary_ip;
+
   // DNS handoff (runs regardless of whether a dhcp_server is present).
   if (runCelilo) {
     try {
-      repointDnsPrimary(containerIp, runCelilo, logger);
+      repointDnsResolvers(primaryClientIp, secondaryClientIp, runCelilo, logger);
     } catch (err) {
       logger.warn(
-        `Failed to repoint dns.primary at ${containerIp}: ${err instanceof Error ? err.message : String(err)}`,
+        `Failed to configure system DNS resolvers: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
   }
@@ -112,7 +127,6 @@ export async function knotOnInstall(deps: KnotOnInstallDeps): Promise<void> {
   // this resolver's :53. DNS needs both UDP and TCP. The DNAT preserves the
   // client source, so an `internal` query is seen as 192.168.x → no protected
   // view → natIp default; protected zones reach the resolver's dmz IP directly.
-  const dnsIngressIp = config.dns_ingress_ip;
   const firewall = capabilities.firewall;
   if (firewall && dnsIngressIp) {
     logger.info(`Exposing DNS :53 on dedicated ingress ${dnsIngressIp} → ${containerIp}`);
@@ -142,9 +156,11 @@ export async function knotOnInstall(deps: KnotOnInstallDeps): Promise<void> {
   // the `internal` LAN and can't route into the protected 10-net, so they reach
   // this dmz resolver via the firewall DNS-ingress DNAT. Falls back to the
   // resolver's own IP when no ingress is configured (no firewall).
-  const dhcpDnsServer = dnsIngressIp || containerIp;
-  logger.info(`Configuring DHCP server to hand out ${dhcpDnsServer} as DNS...`);
-  await dhcp.setDnsServers([dhcpDnsServer]);
+  const dhcpDnsServers = [primaryClientIp, secondaryClientIp].filter(
+    (ip): ip is string => typeof ip === 'string' && ip.length > 0,
+  );
+  logger.info(`Configuring DHCP server to hand out ${dhcpDnsServers.join(', ')} as DNS...`);
+  await dhcp.setDnsServers(dhcpDnsServers);
   logger.success(`DHCP DNS updated: ${(await dhcp.getDnsServers()).join(', ')}`);
 
   const domain = config.domain;

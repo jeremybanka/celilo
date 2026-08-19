@@ -18,12 +18,16 @@
 # at knot_server_ip (its dmz IP). The `internal` zone can't route into the 10-net,
 # so it must use the firewall's dedicated DNS-ingress DNAT (dns_ingress_ip).
 # Falls back to knot_server_ip when no DNS-ingress IP exists (no firewall).
-- name: Select the resolver address for this system's zone
+- name: Select the resolver addresses for this system's zone
   ansible.builtin.set_fact:
-    dns_client_target: >-
+    dns_client_primary: >-
       {{ dns_ingress_ip
          if (target_zone == 'internal' and (dns_ingress_ip | default('')) | length > 0)
          else knot_server_ip }}
+    dns_client_secondary: >-
+      {{ secondary_server_ip
+         if target_zone == 'internal'
+         else (secondary_ingress_ip | default('')) }}
 
 - name: Write /etc/resolv.conf pointing at the internal resolver
   ansible.builtin.copy:
@@ -31,7 +35,10 @@
     content: |
       # Managed by celilo's base-module aspect from knot-unbound-internal.
       # Do not edit by hand — the next aspect fan-out will overwrite.
-      nameserver {{ dns_client_target }}
+      nameserver {{ dns_client_primary }}
+      {% if (dns_client_secondary | default('')) | length > 0 %}
+      nameserver {{ dns_client_secondary }}
+      {% endif %}
     owner: root
     group: root
     mode: '0644'

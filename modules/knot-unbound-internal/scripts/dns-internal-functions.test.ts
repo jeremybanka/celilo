@@ -96,6 +96,29 @@ describe('createKnotDnsInternal.reconcileViews', () => {
     expect(config).toContain('name: "dmz-view"');
     expect(config).not.toContain('300 IN A');
   });
+
+  test('converges the identical view file on the primary and secondary', async () => {
+    const runner = createMockRunner([
+      { match: 'ssh', result: { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '' } },
+      { match: 'ssh', result: { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '' } },
+    ]);
+    const cap = createKnotDnsInternal({
+      run: runner.run,
+      serverIp: '10.77.30.10',
+      secondaryServerIp: '10.77.20.11',
+      zone: 'home.arpa',
+      zoneSubnets,
+      tsigKey: 'SEKRET==',
+      logger: createSilentLogger(),
+    });
+
+    await cap.reconcileViews?.([{ host: 'nubs.home.arpa', ip: '10.77.30.51' }]);
+
+    expect(runner.calls).toHaveLength(2);
+    expect(runner.calls[0].cmd).toContain('root@10.77.30.10');
+    expect(runner.calls[1].cmd).toContain('root@10.77.20.11');
+    expect(runner.calls[1].input).toBe(runner.calls[0].input);
+  });
 });
 
 function makeDeps(responses: Parameters<typeof createMockRunner>[0]) {

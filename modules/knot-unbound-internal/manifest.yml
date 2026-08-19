@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: knot-unbound-internal
 name: Internal DNS Resolver (Knot + Unbound)
-version: 1.0.2
+version: 1.1.0
 description: Internal split-horizon DNS using Knot (authoritative) and Unbound (recursive). Lighter-weight alternative to Technitium — no .NET runtime, plain apt packages.
 
 requires:
@@ -43,11 +43,16 @@ provides:
       data:
         server:
           ip: $infra:main.ipv4_address
+          internal_ip: $self:dns_ingress_ip
           hostname: $self:hostname
+        secondary:
+          ip: $self:secondary_ip
+          dmz_ip: $self:secondary_ingress_ip
         dns:
           port: 53
           knot_port: 5353
           domain: $self:domain
+          managed_domains: $self:managed_domains
       functions:
         - register_record
         - delete_record
@@ -164,6 +169,20 @@ variables:
       description: Dedicated internal-subnet ingress IP DNAT'd to this resolver's :53 (IPAM-allocated)
       source: infrastructure
 
+    - name: secondary_ip
+      type: string
+      required: false
+      description: Native address of the read-only secondary resolver, used by internal clients and zone transfers
+      source: user
+      pattern: "^([0-9]{1,3}\\.){3}[0-9]{1,3}$"
+
+    - name: secondary_ingress_ip
+      type: string
+      required: false
+      description: Protected-zone ingress address DNAT'd to the secondary resolver
+      source: user
+      pattern: "^([0-9]{1,3}\\.){3}[0-9]{1,3}$"
+
     - name: hostname
       type: string
       required: false
@@ -247,6 +266,10 @@ base_module_aspect:
     # into the 10-net, so they use the firewall DNS-ingress DNAT. Empty when no
     # firewall fronts the resolver — the role then falls back to knot_server_ip.
     dns_ingress_ip: $self:dns_ingress_ip
+    # The secondary lives on `internal`; internal systems use its native address,
+    # while protected systems use the firewall's dmz ingress DNAT.
+    secondary_server_ip: $self:secondary_ip
+    secondary_ingress_ip: $self:secondary_ingress_ip
 
 # Event-driven internal-DNS auto-registration (openspec/specs/internal-dns-split-horizon/spec.md D5,
 # openspec/specs/event-driven-hook-subscriptions/spec.md). As a dns_internal provider, this resolver
