@@ -72,13 +72,50 @@ export function sshArgs(identityFile: string, dest: string): string[] {
   ];
 }
 
+/**
+ * ssh children this process has open, so exiting doesn't abandon them (celilo#921).
+ *
+ * Node does not kill spawned children when it exits, and the MCP server is
+ * restarted freely by Claude Code's MCP subsystem. Every restart therefore
+ * orphaned whatever ssh clients were in flight: they reparent to init, keep
+ * their sockets ESTABLISHED, and keep an `api-serve` resident on the far end.
+ * 656 of them accumulated on one machine and threw celilo-mgr into MaxStartups
+ * throttling — an SSH lockout of the control plane.
+ */
+const liveSshChildren = new Set<ChildProcess>();
+let reaperInstalled = false;
+
+function reapOnExit(proc: ChildProcess): ChildProcess {
+  liveSshChildren.add(proc);
+  proc.once('exit', () => liveSshChildren.delete(proc));
+  if (!reaperInstalled) {
+    reaperInstalled = true;
+    const killAll = () => {
+      for (const child of liveSshChildren) child.kill();
+    };
+    process.once('exit', killAll);
+    // Installing a signal handler suppresses node's default termination, so
+    // these have to exit for us — reaping and then staying alive would be a
+    // worse leak than the one we are fixing.
+    for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+      process.once(signal, () => {
+        killAll();
+        process.exit(128 + (signal === 'SIGINT' ? 2 : 15));
+      });
+    }
+  }
+  return proc;
+}
+
 /** Build a `runRemoteClient` transport factory that selects a principal by key. */
 export function sshTransportWith(identityFile: string): (dest: string) => RemoteTransport {
   return (dest: string) =>
     childProcessTransport(
-      spawn('ssh', sshArgs(identityFile, dest), {
-        stdio: ['pipe', 'pipe', 'inherit'],
-      }),
+      reapOnExit(
+        spawn('ssh', sshArgs(identityFile, dest), {
+          stdio: ['pipe', 'pipe', 'inherit'],
+        }),
+      ),
     );
 }
 

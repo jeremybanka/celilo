@@ -306,20 +306,42 @@ async function buildFromServer(config: Config): Promise<ServerHandle> {
   return createServer(config, { registry, state });
 }
 
+/**
+ * Run `poll` on an interval, one at a time (celilo#921).
+ *
+ * The one-at-a-time part is load-bearing, not tidiness. A healthy poll round
+ * trip is ~8s, but a loaded server pushes it past REFRESH_MS — and an unguarded
+ * interval then stacks a second ssh connection on the first, a third on those,
+ * each holding an `api-serve` resident on the far end. That is a positive
+ * feedback loop: more connections make the server slower, which stacks more
+ * connections. It ended in an SSH lockout of celilo-mgr.
+ *
+ * unref so the timer never keeps the process alive on its own. Exported so the
+ * no-accumulation property is testable without a server.
+ */
+export function startRefreshLoop(poll: () => Promise<unknown>, intervalMs = REFRESH_MS) {
+  let polling = false;
+  const timer = setInterval(() => {
+    if (polling) return;
+    polling = true;
+    poll()
+      .catch(() => {})
+      .finally(() => {
+        polling = false;
+      });
+  }, intervalMs);
+  timer.unref?.();
+  return timer;
+}
+
 /** Load config and run the stdio server (the default `celilo-mcp` entry). */
 export async function startServer(): Promise<void> {
   const config = loadConfig();
   const { server, refresh } = await buildFromServer(config);
 
   // Periodically re-detect the configured set so a live session's surface tracks
-  // the fleet (Joe adds Proxmox → celilo_proxmox_* appears). unref so the timer
-  // never keeps the process alive on its own.
-  const timer = setInterval(() => {
-    fetchFleetState(config)
-      .then(refresh)
-      .catch(() => {});
-  }, REFRESH_MS);
-  timer.unref?.();
+  // the fleet (Joe adds Proxmox → celilo_proxmox_* appears).
+  startRefreshLoop(() => fetchFleetState(config).then(refresh));
 
   process.stderr.write(`[celilo-mcp] ready — server=${remoteDest(config)}\n`);
   await server.connect(new StdioServerTransport());
