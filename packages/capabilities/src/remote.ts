@@ -171,8 +171,19 @@ export function installAuthorizedKey(
 }
 
 export interface WaitForOptions {
-  /** Max number of polls before giving up. Default 30. */
+  /**
+   * Max number of polls before giving up. Default 30 — or unbounded when
+   * `timeoutMs` is set, since a deadline is then the budget and an attempt cap
+   * would silently cut the wait short of it.
+   */
   attempts?: number;
+  /**
+   * Wall-clock budget for the whole wait. Use when the caller's limit is TIME
+   * rather than a poll count — a per-poll cost that varies (each poll here may
+   * make several SSH round trips) makes `attempts × intervalMs` a poor proxy
+   * for elapsed time, and overrunning can trip a hook's idle-timeout.
+   */
+  timeoutMs?: number;
   /** Delay between polls, in ms. Default 5000. */
   intervalMs?: number;
   /**
@@ -184,11 +195,11 @@ export interface WaitForOptions {
 }
 
 /**
- * Poll an async predicate until it returns true or the attempts are exhausted.
- * A combinator over the other primitives — `waitFor` itself never touches the
- * remote; pass a thunk that wraps `probe` (or `runAppCommand`):
+ * Poll an async predicate until it returns true, the attempts are exhausted, or
+ * `timeoutMs` elapses. A combinator over the other primitives — `waitFor`
+ * itself never touches the remote; pass a thunk that wraps a primitive:
  *
- *   await waitFor(() => probe(sys, { kind: 'http', url }, run).healthy,
+ *   await waitFor(() => probe(sys, { kind: 'systemd', unit }, run).healthy,
  *                 { onAttempt: (n) => logger.info(`waiting… ${n * 5}s`) });
  *
  * Checks the predicate first (an already-ready condition returns at once), then
@@ -198,11 +209,15 @@ export async function waitFor(
   predicate: () => boolean | Promise<boolean>,
   opts: WaitForOptions = {},
 ): Promise<boolean> {
-  const attempts = opts.attempts ?? 30;
   const intervalMs = opts.intervalMs ?? 5000;
+  const deadline = opts.timeoutMs === undefined ? undefined : Date.now() + opts.timeoutMs;
+  const attempts = opts.attempts ?? (deadline === undefined ? 30 : Number.MAX_SAFE_INTEGER);
   for (let i = 0; i < attempts; i++) {
     if (await predicate()) return true;
     opts.onAttempt?.(i + 1);
+    // Checked AFTER the poll, so a caller with a tiny budget still gets one
+    // real check rather than giving up having observed nothing.
+    if (deadline !== undefined && Date.now() >= deadline) return false;
     if (i < attempts - 1) {
       await new Promise((resolve) => setTimeout(resolve, intervalMs));
     }

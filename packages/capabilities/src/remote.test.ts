@@ -348,6 +348,42 @@ describe('waitFor', () => {
     expect(ok).toBe(false);
     expect(n).toBe(3); // exactly `attempts` checks
   });
+
+  test('timeoutMs bounds the wait by wall clock, not by poll count', async () => {
+    let n = 0;
+    const started = Date.now();
+    const ok = await waitFor(
+      () => {
+        n++;
+        return false;
+      },
+      // No `attempts`: the deadline is the whole budget. Without a wall-clock
+      // bound this would poll the default 30 times.
+      { intervalMs: 5, timeoutMs: 40 },
+    );
+    expect(ok).toBe(false);
+    expect(Date.now() - started).toBeLessThan(400);
+    expect(n).toBeGreaterThan(0);
+    expect(n).toBeLessThan(30);
+  });
+
+  test('a budget already spent still gets one real check', async () => {
+    // caddy passes acmeTimeoutMs: 1 in its tests to mean "poll once, then the
+    // budget is gone". A deadline checked BEFORE the poll would observe
+    // nothing at all and report a timeout it never measured.
+    let n = 0;
+    const ok = await waitFor(
+      () => {
+        n++;
+        return false;
+      },
+      // Zero rather than one millisecond so the assertion is about the
+      // ordering of the check, not about the clock.
+      { intervalMs: 0, timeoutMs: 0 },
+    );
+    expect(ok).toBe(false);
+    expect(n).toBe(1);
+  });
 });
 
 describe('probe', () => {
