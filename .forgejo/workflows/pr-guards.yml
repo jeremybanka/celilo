@@ -1,5 +1,5 @@
-# Two cheap invariants that CI can hold and review cannot. Both defend against
-# failures that MERGE CLEANLY and produce no error anywhere — the class you only
+# Cheap invariants that CI can hold and review cannot. Each defends against a
+# failure that MERGES CLEANLY and produces no error anywhere — the class you only
 # find weeks later, in production, from the symptom.
 #
 # Read-only, secret-free, host-mode `native` runner (same as changeset-check.yml).
@@ -112,3 +112,39 @@ jobs:
           fi
           [ "${fail}" -eq 0 ] || exit 1
           echo "Migration journal OK: ${count} entries, idx 0..${max}, ${sql} .sql files."
+
+  # `openspec validate --all` checks every change and spec under openspec/. It
+  # ran nowhere, so failures accumulated unseen: three changes had no specs/
+  # delta at all and the suite had been red for weeks with nobody looking.
+  #
+  # openspec is not a repo dependency — it is a global install on the operator's
+  # Mac and appears in no package.json — so the job fetches it at run time.
+  # PINNED, and the package name matters: the bare `openspec` name on npm is an
+  # unrelated empty 0.0.0 package, so an unpinned or misnamed install would run
+  # something that is not this tool. An unpinned version would also let an
+  # upstream release turn this repo's CI red with no commit of ours.
+  openspec-validate:
+    runs-on: native
+    steps:
+      - name: Checkout PR head (git-native, token auth)
+        env:
+          TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          host="${GITHUB_SERVER_URL#http*://}"
+          git init -q .
+          git remote add origin "https://token:${TOKEN}@${host}/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth 1 origin "${HEAD_SHA}"
+          git checkout -q "${HEAD_SHA}"
+
+      - name: Materialize toolchain (mise -> bun on PATH)
+        run: |
+          set -eu
+          mise install --yes
+          dirname "$(mise which bun)" >> "$GITHUB_PATH"
+
+      - name: Every openspec change and spec validates
+        run: |
+          set -eu
+          bunx @fission-ai/openspec@1.7.0 validate --all
