@@ -48,10 +48,29 @@ function writeSpy() {
   };
 }
 
-function vpn(overrides: Partial<WireguardConfig> = {}) {
+/**
+ * Registering reaches the BOX now, not just celilo's config (celilo#928), so the
+ * runner has to answer the two commands that carries: the body write and the
+ * `wg syncconf` that activates it. `failApply` makes the second one fail, which
+ * is how the rollback path is exercised.
+ */
+function vpn(overrides: Partial<WireguardConfig> = {}, opts: { failApply?: boolean } = {}) {
   const spy = writeSpy();
-  const { run } = createMockRunner([
+  // ORDER AND SPECIFICITY BOTH MATTER. `buildApplyTunnelCommand` splices the
+  // body file into the live config, so its command ALSO contains the body path —
+  // a `celilo-body` matcher listed first swallows the activation command and
+  // hands it the write's success, which makes `failApply` silently do nothing.
+  // Match the activation on `wg syncconf`, which only it carries, and list it
+  // first.
+  const { run, calls } = createMockRunner([
     { match: 'wg show wg0 public-key', result: { ok: true, stdout: SERVER_KEY, stderr: '' } },
+    {
+      match: 'wg syncconf',
+      result: opts.failApply
+        ? { ok: false, stdout: '', stderr: 'wg: Unable to modify interface' }
+        : { ok: true, stdout: 'CELILO_WG_SYNCED', stderr: '' },
+    },
+    { match: 'celilo-body', result: { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '' } },
   ]);
   const cap = createControlPlaneVpn({
     config: { ...config, ...overrides },
@@ -60,7 +79,18 @@ function vpn(overrides: Partial<WireguardConfig> = {}) {
     writeRegisteredPeers: spy.writeRegisteredPeers,
     now: () => new Date('2026-08-16T12:00:00.000Z'),
   });
-  return { cap, spy };
+  /**
+   * The tunnel body most recently pushed to the host, as rendered. Identified by
+   * carrying stdin — `applyRenderedConfig` streams the content in, and it is the
+   * only one of the two commands that does.
+   */
+  const renderedBody = (): string => {
+    const writes = calls.filter((c) => (c.input ?? '').length > 0);
+    return writes[writes.length - 1]?.input ?? '';
+  };
+  /** True once the interface has been told to pick the new config up. */
+  const applied = (): boolean => calls.some((c) => c.cmd.includes('wg syncconf'));
+  return { cap, spy, calls, renderedBody, applied };
 }
 
 describe('registerClient', () => {
@@ -263,5 +293,93 @@ describe('getEndpoint', () => {
       writeRegisteredPeers: () => {},
     });
     await expect(cap.getEndpoint()).rejects.toThrow(/could not read wg0's public key/);
+  });
+});
+
+/**
+ * celilo#928. Registration used to write celilo's config and stop there, on the
+ * reasoning that the next deploy would render it out — and nothing runs that
+ * deploy. A device enrolled through the self-service UI showed as `active` while
+ * the interface had never heard of its key; revocation was worse, leaving access
+ * in place indefinitely against a design promising a one-minute window.
+ *
+ * These assert on what reached the HOST, not on what was persisted, because the
+ * whole defect was the gap between those two.
+ */
+describe('a registration reaches the tunnel, not just celilo config', () => {
+  test('the new peer is rendered onto the interface and activated', async () => {
+    const { cap, renderedBody, applied } = vpn();
+    await cap.registerClient({
+      publicKey: CLIENT_A,
+      address: '10.255.255.130',
+      label: 'peba phone',
+    });
+
+    expect(renderedBody()).toContain(CLIENT_A);
+    expect(renderedBody()).toContain('10.255.255.130/32');
+    expect(applied()).toBe(true);
+  });
+
+  /**
+   * The catastrophic case. Rendering only `registered_peers` would strip the
+   * operator's own peers off the interface — and on THIS module that is the
+   * reach used to repair the box, so it takes away the means of recovery.
+   */
+  test("the operator's own peers survive an enrolment", async () => {
+    const { cap, renderedBody } = vpn();
+    await cap.registerClient({
+      publicKey: CLIENT_A,
+      address: '10.255.255.130',
+      label: 'peba phone',
+    });
+
+    expect(renderedBody()).toContain(OPERATOR_PEER.public_key);
+    expect(renderedBody()).toContain(OPERATOR_PEER.allowed_ips);
+  });
+
+  test('a revocation removes the peer from the interface', async () => {
+    const { cap, renderedBody } = vpn({
+      registered_peers: [
+        { name: 'old phone', public_key: CLIENT_A, allowed_ips: '10.255.255.130/32' },
+      ],
+    });
+    await cap.revokeClient({ publicKey: CLIENT_A });
+
+    expect(renderedBody()).not.toContain(CLIENT_A);
+    expect(renderedBody()).toContain(OPERATOR_PEER.public_key);
+  });
+
+  /**
+   * Ordering, and why it is not stylistic. `planReconcile` sends only what is
+   * missing, so a peer persisted before a failed apply is never retried — the
+   * next tick reads it as done and the drift is permanent. Persisting only what
+   * reached the interface keeps the failure retryable.
+   */
+  test('an apply that fails persists nothing, so the next tick retries', async () => {
+    const { cap, spy } = vpn({}, { failApply: true });
+
+    await expect(
+      cap.registerClient({ publicKey: CLIENT_A, address: '10.255.255.130', label: 'peba phone' }),
+    ).rejects.toThrow(/could not apply wg0/);
+
+    expect(spy.written).toHaveLength(0);
+  });
+
+  test('a revocation whose apply fails keeps the client, rather than losing it', async () => {
+    const { cap, spy } = vpn(
+      {
+        registered_peers: [
+          { name: 'old phone', public_key: CLIENT_A, allowed_ips: '10.255.255.130/32' },
+        ],
+      },
+      { failApply: true },
+    );
+
+    await expect(cap.revokeClient({ publicKey: CLIENT_A })).rejects.toThrow(/could not apply wg0/);
+
+    expect(spy.written).toHaveLength(0);
+    // Still in the in-memory set, so the next tick re-attempts the revocation
+    // rather than reporting a device removed that still has access.
+    expect(await cap.listClients()).toHaveLength(1);
   });
 });
