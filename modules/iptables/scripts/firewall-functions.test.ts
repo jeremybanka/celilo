@@ -147,6 +147,14 @@ function fwMock(extIface = ipAddrShowExternal, box: BoxRulesets = {}) {
       },
     },
     { match: 'iptables-restore', result: { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '' } },
+    {
+      match: 'iptables-managed-addresses.sh',
+      result: { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '' },
+    },
+    {
+      match: 'celilo-iptables-addresses.service',
+      result: { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '' },
+    },
     // Isolating an interface that appeared after the baseline (§8.7). Present in
     // the base mock so a test that does NOT expect one fails on the assertion
     // rather than on an unmatched command.
@@ -290,6 +298,9 @@ describe('firewall converge — managed address placement', () => {
 
     expect(calls.some((c) => c.cmd.includes('ip addr add 10.77.20.253/32 dev eth2'))).toBe(true);
     expect(calls.some((c) => c.cmd.includes('ip addr add 10.77.20.253/32 dev eth0'))).toBe(false);
+    const reconciler = calls.find((c) => c.cmd.includes('iptables-managed-addresses.sh'))?.input;
+    expect(reconciler).toContain('10.77.20.253 eth2');
+    expect(reconciler).not.toContain('10.77.20.253 eth0');
   });
 });
 
@@ -538,6 +549,8 @@ describe('firewall converge — listExposedServices + dry run', () => {
     );
     expect(calls.some((c) => c.cmd.includes('iptables-restore'))).toBe(false);
     expect(calls.some((c) => c.cmd.includes('ip addr add'))).toBe(false);
+    expect(calls.some((c) => c.cmd.includes('iptables-managed-addresses.sh'))).toBe(false);
+    expect(calls.some((c) => c.cmd.includes('celilo-iptables-addresses.service'))).toBe(false);
     expect(logs.some((l) => l.includes('[DRY RUN]'))).toBe(true);
   });
 });

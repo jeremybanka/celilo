@@ -19,7 +19,8 @@
  * which the `on_consumer_removed` hook calls.
  *
  * All remote work goes through the remote-ops primitives (no hand-built SSH):
- * applyRenderedConfig for the ruleset, runAppCommand for interface reads/assigns.
+ * applyRenderedConfig for the ruleset and managed-address reconciler,
+ * runAppCommand for interface reads and immediate runtime assignments.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -51,6 +52,7 @@ import {
   parseInterfaceAddress,
   parseInterfaceFromAddrShow,
 } from './iptables-rules';
+import { type ManagedAddress, persistManagedAddresses } from './managed-addresses';
 import {
   type RenderFinding,
   blockingFindings,
@@ -214,9 +216,9 @@ function detectEgressIface(run: Runner, firewallIp: string): string | null {
 }
 
 /**
- * Assign an IP (/32) to the firewall's own interface so it's a reachable ingress
- * (the natIp and any dedicated ingress IPs). Runtime state, not reboot-persistent
- * (matches the pre-converge behaviour); idempotent (an existing address just errors).
+ * Assign an IP (/32) immediately and return its resolved physical leg. The
+ * complete returned set is also rendered into a boot-time reconciler by the
+ * caller, so rules.v4 and the addresses those rules target survive together.
  */
 function ensureIpAssigned(
   run: Runner,
@@ -225,8 +227,8 @@ function ensureIpAssigned(
   label: string,
   log: (m: string) => void,
   preferredIface?: string,
-): void {
-  if (!ip) return;
+): ManagedAddress | null {
+  if (!ip) return null;
   const target = { ipv4_address: firewallIp };
   let iface = preferredIface;
   if (!iface) {
@@ -239,12 +241,12 @@ function ensureIpAssigned(
     });
     if (!ifaceResult.ok) {
       log(`Warning: could not ensure ${label} ${ip}: ${ifaceResult.stderr || ifaceResult.stdout}`);
-      return;
+      return null;
     }
     iface = parseInterfaceFromAddrShow(ifaceResult.stdout) ?? undefined;
     if (!iface) {
       log(`Warning: could not find interface for ${firewallIp}`);
-      return;
+      return null;
     }
   }
   // escape-hatch: `ip addr add` — see above.
@@ -253,6 +255,7 @@ function ensureIpAssigned(
   });
   if (addResult.ok) log(`${label} ${ip} added to ${iface}`);
   else log(`${label} ${ip} already on ${iface}`);
+  return { ip, iface };
 }
 
 function reportFindings(findings: RenderFinding[], log: (m: string) => void): void {
@@ -387,11 +390,16 @@ export function converge(
 ): void {
   const { recordBaseline, recordInterfaceZoneMap, emitInterfaceDisabled } = hooks;
   // Assign the shared natIp + every dedicated ingress IP to the firewall's NIC so
-  // the DNAT'd addresses are reachable (ISS-0098 / ISS-0156). Runtime, additive.
+  // the DNAT'd addresses are reachable (ISS-0098 / ISS-0156), then render that
+  // complete set into a systemd boot-time reconciler. The runtime add preserves
+  // the established no-gap behaviour; the reconciler supplies reboot persistence
+  // and removes aliases that disappear from the port-forward registry.
   // A dry run must remain read-only: adding an address can change routing and
   // service reachability even when the ruleset itself is never applied.
+  const managedAddresses: ManagedAddress[] = [];
+  let managedAddressResolutionComplete = true;
   if (!config.dryRun) {
-    ensureIpAssigned(
+    const natAddress = ensureIpAssigned(
       run,
       config.firewallIp,
       config.natIp,
@@ -399,10 +407,12 @@ export function converge(
       log,
       interfaceForManagedIp(config.natIp, config.declaredZones, config.interfaceZoneMap),
     );
+    if (natAddress) managedAddresses.push(natAddress);
+    else if (config.natIp) managedAddressResolutionComplete = false;
     for (const ingressIp of new Set(
       forwards.map((f) => f.ingressIp).filter((ip): ip is string => !!ip),
     )) {
-      ensureIpAssigned(
+      const ingressAddress = ensureIpAssigned(
         run,
         config.firewallIp,
         ingressIp,
@@ -410,6 +420,8 @@ export function converge(
         log,
         interfaceForManagedIp(ingressIp, config.declaredZones, config.interfaceZoneMap),
       );
+      if (ingressAddress) managedAddresses.push(ingressAddress);
+      else managedAddressResolutionComplete = false;
     }
   }
 
@@ -546,6 +558,17 @@ export function converge(
     throw new Error(`firewall converge failed: ${result.stderr || result.stdout || 'unknown'}`);
   }
   log(`Converged ${forwards.length} port-forward(s) via iptables-restore`);
+
+  // Persist aliases only after the matching ruleset has passed every safety
+  // check and applied successfully. Removing a stale alias before a refused or
+  // rolled-back ruleset could strand a still-live DNAT rule. An empty complete
+  // set is meaningful: it withdraws aliases retained from an earlier render.
+  if (managedAddressResolutionComplete) {
+    persistManagedAddresses(run, config.firewallIp, managedAddresses);
+    log(`Persisted ${managedAddresses.length} managed ingress address(es) for boot reconciliation`);
+  } else {
+    log('Warning: skipped managed-address persistence because an interface could not be resolved');
+  }
 
   // ORDER IS LOAD-BEARING: rules first, link second, and only now (D6).
   //

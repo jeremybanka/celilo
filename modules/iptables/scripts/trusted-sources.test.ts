@@ -96,6 +96,14 @@ function fwMock() {
       result: { ok: true, stdout: 'default via 203.0.113.1 dev eth1', stderr: '' },
     },
     { match: 'iptables-restore', result: { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '' } },
+    {
+      match: 'iptables-managed-addresses.sh',
+      result: { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '' },
+    },
+    {
+      match: 'celilo-iptables-addresses.service',
+      result: { ok: true, stdout: 'CELILO_APPLY_OK', stderr: '' },
+    },
   ]);
 }
 
