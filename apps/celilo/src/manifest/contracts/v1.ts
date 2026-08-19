@@ -262,6 +262,24 @@ export const V1_HOOKS: ContractHooks = {
     outputs: {},
   },
   /**
+   * Report what a tunnel/interface is ACTUALLY carrying, diffed against what
+   * celilo's config says it should carry.
+   *
+   * Deliberately a read of the live thing rather than of celilo's own record.
+   * celilo#928 was exactly a divergence between the two — a device present in
+   * config, rendered as active by a UI, and absent from the interface — and
+   * diagnosing it needed a screenshot and a root SSH because nothing celilo
+   * offered could tell the two apart. A hook that reported the record would
+   * have reproduced the misleading signal rather than exposing it.
+   *
+   * No structured outputs: it reports through the logger, so an operator and an
+   * agent read the same thing.
+   */
+  list_peers: {
+    inputs: {},
+    outputs: {},
+  },
+  /**
    * Build-bus upstream publish hook. The executor passes the
    * PublishEvent fields as env vars (CELILO_EVENT_PAYLOAD,
    * CELILO_EVENT_PACKAGE_NAME, etc.) rather than as named inputs
