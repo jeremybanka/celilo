@@ -691,7 +691,7 @@ describe('applyDeclarativeDerivations', () => {
       expect(context.selfConfig.primary_domain).toBeUndefined();
     });
 
-    test('skips non-string types (handled by config interview instead)', () => {
+    test('derives scalar numeric values from capability data', () => {
       const manifest: ModuleManifest = {
         celilo_contract: '1.0',
         id: 'test-module',
@@ -703,10 +703,10 @@ describe('applyDeclarativeDerivations', () => {
           owns: [
             {
               name: 'port',
-              type: 'number',
+              type: 'integer',
               required: false,
-              source: 'user',
-              derive_from: '$system:port',
+              source: 'capability',
+              derive_from: '$capability:dns_internal.dns.knot_port',
             },
           ],
           imports: [],
@@ -716,16 +716,55 @@ describe('applyDeclarativeDerivations', () => {
       const context: ResolutionContext = {
         moduleId: 'test-module',
         selfConfig: {},
-        systemConfig: { port: '8080' },
+        systemConfig: {},
         systemSecrets: {},
         secrets: {},
-        capabilities: {},
+        capabilities: {
+          dns_internal: { dns: { knot_port: 5353 } },
+        },
       };
 
       applyDeclarativeDerivations(manifest, context);
 
-      // Non-string variable is skipped — port remains unset
-      expect(context.selfConfig.port).toBeUndefined();
+      expect(context.selfConfig.port).toBe('5353');
+    });
+
+    test('continues to skip structured derivations', () => {
+      const manifest: ModuleManifest = {
+        celilo_contract: '1.0',
+        id: 'test-module',
+        name: 'Test Module',
+        version: '1.0.0',
+        requires: { capabilities: [] },
+        provides: { capabilities: [] },
+        variables: {
+          owns: [
+            {
+              name: 'domains',
+              type: 'array',
+              required: false,
+              source: 'capability',
+              derive_from: '$capability:dns_internal.dns.managed_domains',
+            },
+          ],
+          imports: [],
+        },
+      };
+
+      const context: ResolutionContext = {
+        moduleId: 'test-module',
+        selfConfig: {},
+        systemConfig: {},
+        systemSecrets: {},
+        secrets: {},
+        capabilities: {
+          dns_internal: { dns: { managed_domains: ['home.arpa'] } },
+        },
+      };
+
+      applyDeclarativeDerivations(manifest, context);
+
+      expect(context.selfConfig.domains).toBeUndefined();
     });
   });
 

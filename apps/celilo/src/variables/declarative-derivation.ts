@@ -186,10 +186,12 @@ export function applyDeclarativeDerivations(
       continue;
     }
 
-    // Declarative derivation only resolves string template expressions.
-    // Non-string types (arrays, objects) with derive_from are handled by
-    // the config interview system instead.
-    if (variable.type !== 'string') {
+    // Declarative derivation resolves scalar template expressions. Numeric and
+    // boolean values flow through this resolution context as their string form
+    // and recover their declared type at the module-config / inventory boundary.
+    // Structured arrays and objects still belong to the typed config path: a
+    // template substitution would collapse them to a lossy string.
+    if (variable.type === 'array' || variable.type === 'object') {
       continue;
     }
 
