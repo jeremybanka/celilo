@@ -23,7 +23,7 @@
  * Two audiences, two answers, one record.
  */
 
-import { defineHook, execRunner, runAppCommand, waitFor } from '@celilo/capabilities';
+import { defineHook, execRunner, probe, waitFor } from '@celilo/capabilities';
 import type {
   DeployedSystem,
   DnsInternalCapability,
@@ -136,11 +136,18 @@ export async function caddyInternalSetup(deps: CaddyInternalSetupDeps): Promise<
   // a file the provider owns. The provider promises the certificate, so the
   // provider waits for it. There is no ACME here, so the wait is seconds, not
   // the 90 caddy budgets for a challenge.
+  //
+  // A read-only check, so it is `probe`'s `command` kind rather than the
+  // raw-exec escape hatch: the primitive already expresses "run this and tell
+  // me whether the output contains X", which is the whole of what this needs.
   const caReady = await waitFor(
     () =>
-      runAppCommand({ ipv4_address: systemIp }, CA_ROOT_COMMAND, run, {
-        timeoutMs: 10_000,
-      }).stdout.includes('BEGIN CERTIFICATE'),
+      probe(
+        { ipv4_address: systemIp },
+        { kind: 'command', command: CA_ROOT_COMMAND, expectStdoutIncludes: 'BEGIN CERTIFICATE' },
+        run,
+        { timeoutMs: 10_000 },
+      ).healthy,
     {
       attempts: 10,
       intervalMs: 3_000,

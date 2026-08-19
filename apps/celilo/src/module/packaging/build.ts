@@ -6,6 +6,7 @@ import { basename, join, relative } from 'node:path';
 import { create as tarCreate } from 'tar';
 import { parse as parseYaml } from 'yaml';
 import { log } from '../../cli/prompts';
+import { formatViolations, scanModuleDirectory } from '../../policy/module-script-scan';
 import { validateModuleDirectory } from '../import';
 import { computeFileChecksum } from './checksum';
 import { includeNodeModulesPath } from './package-rules';
@@ -173,6 +174,34 @@ export async function buildModule(options: ModuleBuildOptions): Promise<ModuleBu
   const dirError = validateModuleDirectory(sourceDir);
   if (dirError) {
     return { success: false, error: dirError };
+  }
+
+  // Refuse to package a module whose hook scripts hand-build SSH or take the
+  // raw-exec escape hatch without justifying it
+  // (openspec/changes/unified-management-no-ssh/proposal.md).
+  //
+  // The same rules run as a `bun test` gate over this repo's modules. This is
+  // the enforcement point that catches what that one cannot: a module built
+  // outside CI. `bun run publish` is a documented escape hatch for when the
+  // runners are down and it runs no tests, and a module authored outside this
+  // repo never passes through the suite at all — in both cases packaging is the
+  // last place anything looks at the code before it becomes an artifact the
+  // fleet installs.
+  //
+  // Scans the SOURCE scripts, before staging: it fails in under a second rather
+  // than after a `bun pm pack` and a full module build, and the staged copy
+  // bundles `@celilo/capabilities` — whose `remote.ts` builds the very
+  // `ssh … root@` string these rules exist to keep out of module code — so
+  // scanning the bundle would fail every module in the fleet on the
+  // implementation of the primitives they were told to use.
+  const policyViolations = scanModuleDirectory(sourceDir);
+  if (policyViolations.length > 0) {
+    return {
+      success: false,
+      error: `Refusing to package ${basename(sourceDir)}: module script policy violations.\n${formatViolations(
+        policyViolations,
+      )}\n\nSee apps/celilo/MODULE_PRIMITIVES.md.`,
+    };
   }
 
   // Copy source to a temp dir for building. Strategy:

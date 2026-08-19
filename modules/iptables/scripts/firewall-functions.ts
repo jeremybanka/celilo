@@ -452,6 +452,10 @@ export function converge(
   // rather than fail-open. Owning the box's network configuration is a far
   // larger surface than this change should take.
   for (const iface of assessment?.toDisable ?? []) {
+    // escape-hatch: interface link state is runtime state with no primitive and
+    // no desired-state home. `applyRenderedConfig` owns the ruleset (applied and
+    // persisted above) — link up/down is deliberately NOT reboot-persistent, and
+    // making it so would mean owning the box's network configuration.
     const down = runAppCommand(
       { ipv4_address: config.firewallIp },
       `ip link set ${iface.name} down`,

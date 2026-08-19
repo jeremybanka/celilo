@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: wireguard
 name: WireGuard Admin VPN
-version: 0.7.1
+version: 0.7.2
 description: >-
   Owns the admin WireGuard tunnel — interface, listen port and peers become
   module config instead of hand-maintained state on the firewall. The client

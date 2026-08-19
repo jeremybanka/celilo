@@ -166,6 +166,10 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
   // module used to refuse in `validate_config` rather than install — telling the
   // operator to go and install wireguard by hand on a remote box, using the
   // access this deploy exists to give them.
+  // escape-hatch: this module ships NO Ansible role (modules/wireguard has only
+  // celilo/, e2e/, scripts/ — no ansible/), so there is no converge path to put a
+  // package install on. wireguard targets a host the operator already owns, and
+  // installing wireguard-tools is a precondition for `wg genkey` below.
   const toolsResult = runAppCommand(target, buildEnsureToolsCommand(), run, {
     timeoutMs: INSTALL_TIMEOUT_MS,
   });
@@ -205,6 +209,11 @@ export async function wireguardInstall(deps: WireguardInstallDeps): Promise<{ su
   // answer. Treating that as "no peers on the box" would, on the adoption
   // deploy, render an empty peer set over a live tunnel and disconnect every
   // client — so it throws instead.
+  // escape-hatch: the command's STDOUT is the payload — `parsePeerBlocks` reads
+  // the live interface config out of it. `probe`'s command kind reports health,
+  // not data (its `detail` is human-readable text and is trimmed), and wireguard
+  // has no API to ask. `fetchFile` would land it in a local temp file only to be
+  // read straight back.
   const onBoxResult = runAppCommand(target, buildReadPeersCommand(config.interface), run, {
     timeoutMs: SSH_TIMEOUT_MS,
   });

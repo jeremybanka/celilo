@@ -70,6 +70,10 @@ export async function caddyTeardown(deps: CaddyTeardownDeps): Promise<void> {
     // served 404s from directories that no longer existed. Either way the
     // consumers' route rows survive (they belong to the consumers), and the
     // provider-redeploy republish fan-out refills the roots.
+    // escape-hatch: teardown REMOVES files, which no primitive does —
+    // `applyRenderedConfig` writes content, and there is no caddy HTTP API for
+    // deleting its config and certificate store. Ansible is not available on the
+    // uninstall path: the role that placed these files is not run to unplace them.
     const clean = runAppCommand(
       system,
       'rm -rf /etc/caddy/Caddyfile /var/lib/caddy/.local/share/caddy/certificates /srv/www 2>/dev/null; true',

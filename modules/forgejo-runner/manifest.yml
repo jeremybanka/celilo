@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: forgejo-runner
 name: Forgejo Runner
-version: 0.3.1
+version: 0.3.2
 description: >-
   Self-hosted Forgejo Actions runner (host-mode) for celilo CI. Phase B of
   openspec/specs/forgejo-runner/spec.md. Consumes the forgejo server's source_forge capability to
