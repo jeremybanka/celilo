@@ -364,6 +364,8 @@ const LIFECYCLE_HOOK_SCHEMAS = {
   refresh_registrations: LifecycleHookSchema.optional(),
   reassert_dhcp_dns: LifecycleHookSchema.optional(),
   reconcile_clients: LifecycleHookSchema.optional(),
+  list_peers: LifecycleHookSchema.optional(),
+  reconcile_peers: LifecycleHookSchema.optional(),
 } satisfies Record<HookName, z.ZodTypeAny>;
 
 /**
