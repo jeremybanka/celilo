@@ -106,13 +106,20 @@ export interface HookResult {
 }
 
 /**
- * Hook definition from module manifest
+ * Hook definition from module manifest.
+ *
+ * Inputs and outputs are NOT carried here — they live in the contract registry
+ * (`apps/celilo/src/manifest/contracts/v1.ts`), keyed by the manifest's
+ * `celilo_contract` version, and the executor resolves the signature at
+ * runtime. This declaration kept `inputs`/`outputs` fields after that move; no
+ * manifest set them and no code read them.
  */
 export interface HookDefinition {
+  /** Path to hook script relative to module directory */
   script: string;
+  /** Total timeout in milliseconds (default: 60000) */
   timeout?: number;
-  inputs?: string[];
-  outputs?: string[];
+  /** If true, hook needs interactive terminal (no FuelGauge wrapping) */
   interactive?: boolean;
 }
 
