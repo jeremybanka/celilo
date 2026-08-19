@@ -10,6 +10,7 @@
 
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { DbClient } from '../db/client';
+import { deallocateForModule } from '../ipam/auto-allocator';
 import type { ModuleManifest } from '../manifest/schema';
 import { getModuleConfigValue } from '../services/module-config';
 import { setupTestDatabase } from '../test-utils/database';
@@ -39,6 +40,22 @@ const wantsWebIngress = {
 const storedIp = (moduleId: string, variable = 'dns_ingress_ip'): string | undefined => {
   const value = getModuleConfigValue(moduleId, variable, db)?.value;
   return typeof value === 'string' ? value : undefined;
+};
+
+/** Reservation reasons currently held, so a test can assert one is GONE. */
+const reservedReasons = (): string[] =>
+  (db.$client.prepare('SELECT reason FROM ip_reservations').all() as Array<{ reason: string }>).map(
+    (r) => r.reason,
+  );
+
+/**
+ * What `module remove` does to a module's IPAM state. Removal also drops the
+ * module row, which cascades the stored config value away — the tests below
+ * clear it by hand so a "reinstall" starts from the same state a real one does.
+ */
+const removeModule = async (moduleId: string): Promise<void> => {
+  await deallocateForModule(moduleId, db);
+  db.$client.prepare('DELETE FROM module_configs WHERE module_id = ?').run(moduleId);
 };
 
 beforeEach(async () => {
@@ -135,5 +152,96 @@ describe('ensureIngressIps', () => {
 
     expect(result.success).toBe(true);
     expect(storedIp('caddy-internal', 'ingress_ip')).toMatch(/^10\.226\.1\.\d+$/);
+  });
+});
+
+/**
+ * The release half (celilo#892). `ensureIngressIps` reserved the address and
+ * nothing ever gave it back, so every install/remove cycle permanently burned
+ * one address from the internal static range — silently, and with no way to
+ * tell the dead row from the live one, since both carry the same reason.
+ *
+ * On celilo-mgr this left 192.168.0.153 and .154 both reading
+ * `ingress:caddy-internal:ingress_ip`, only one of them real.
+ */
+describe('releasing ingress IPs on module removal', () => {
+  test('removing a module releases its ingress reservation', async () => {
+    await ensureIngressIps('technitium', wantsIngress, db);
+    expect(reservedReasons()).toContain('ingress:technitium:dns_ingress_ip');
+
+    await removeModule('technitium');
+
+    expect(reservedReasons()).not.toContain('ingress:technitium:dns_ingress_ip');
+  });
+
+  test('a reinstall REUSES the address instead of advancing to the next one', async () => {
+    // The user-visible symptom: without the release, the range walks forward
+    // one address per install/remove cycle until it runs out.
+    await ensureIngressIps('technitium', wantsIngress, db);
+    const first = storedIp('technitium');
+
+    await removeModule('technitium');
+    await ensureIngressIps('technitium', wantsIngress, db);
+
+    expect(storedIp('technitium')).toBe(first);
+  });
+
+  test('the exclusion count returns to its pre-install value', async () => {
+    const before = reservedReasons().length;
+
+    await ensureIngressIps('caddy-internal', wantsWebIngress, db);
+    expect(reservedReasons().length).toBe(before + 1);
+
+    await removeModule('caddy-internal');
+
+    expect(reservedReasons().length).toBe(before);
+  });
+
+  test('releases the LEGACY `dns-ingress:<module>` reason too', async () => {
+    // Written before celilo#879 generalized the reason format. celilo-mgr holds
+    // one of these right now, so a fix matching only the current format leaves
+    // the installed base leaking.
+    db.$client
+      .prepare('INSERT INTO ip_reservations (ip_start, zone, reason) VALUES (?, ?, ?)')
+      .run('10.226.1.42', 'internal', 'dns-ingress:technitium');
+
+    await removeModule('technitium');
+
+    expect(reservedReasons()).not.toContain('dns-ingress:technitium');
+  });
+
+  test('releases a module holding BOTH formats at once', async () => {
+    // An upgraded installation: the legacy row from before celilo#879 plus a
+    // current one written since. Releasing only one still leaks.
+    await ensureIngressIps('technitium', wantsIngress, db);
+    db.$client
+      .prepare('INSERT INTO ip_reservations (ip_start, zone, reason) VALUES (?, ?, ?)')
+      .run('10.226.1.42', 'internal', 'dns-ingress:technitium');
+
+    await removeModule('technitium');
+
+    expect(reservedReasons()).toEqual([]);
+  });
+
+  test("leaves OTHER modules' reservations alone", async () => {
+    await ensureIngressIps('technitium', wantsIngress, db);
+    await ensureIngressIps('knot-unbound-internal', wantsIngress, db);
+
+    await removeModule('technitium');
+
+    expect(reservedReasons()).toEqual(['ingress:knot-unbound-internal:dns_ingress_ip']);
+  });
+
+  test('releases even when the module has no zone-IP allocation', async () => {
+    // `deallocateForModule` returns early when there is no `ip_allocations`
+    // row, which is the normal case for a module deployed onto a machine
+    // rather than a celilo-provisioned container. Releasing after that early
+    // return would skip exactly the modules that leak.
+    await ensureIngressIps('caddy-internal', wantsWebIngress, db);
+
+    const hadAllocation = await deallocateForModule('caddy-internal', db);
+
+    expect(hadAllocation).toBe(false);
+    expect(reservedReasons()).toEqual([]);
   });
 });

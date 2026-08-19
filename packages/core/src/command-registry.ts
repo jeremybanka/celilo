@@ -1439,6 +1439,20 @@ export const COMMANDS: CommandDef[] = [
               },
             ],
           },
+          {
+            name: 'edit',
+            description: "Change an existing exclusion's reason in place",
+            args: [{ name: 'ip', description: 'IP address of the exclusion to edit' }],
+            flags: [
+              { name: 'reason', description: 'New exclusion reason', takesValue: true },
+              {
+                name: 'zone',
+                description: 'Network zone (auto-detected from IP)',
+                takesValue: true,
+                valueHint: 'internal dmz app secure',
+              },
+            ],
+          },
           { name: 'list-exclusions', description: 'List all IP exclusions' },
         ],
       },

@@ -7,6 +7,16 @@ there during a run SHALL be collected by the framework and carried on the run's
 result, so that an operator reading an alert can reach them without re-running
 the check.
 
+Carrying them on the result is necessary and NOT sufficient. They SHALL also
+reach the field the alerting projection reads, so that they appear on the alert
+itself. A change that collects artifacts and stops at the result looks complete
+and delivers nothing: the operator's entry point is the alert, and the alert is
+built from a narrower projection than the result.
+
+Artifacts SHALL be carried on the branch where the hook itself FAILED, not only
+where it reported failing items. That is where they matter most — the hook died,
+so there are no named checks to explain why.
+
 ALL files written during the run SHALL be collected, not only the most recent
 image. A screenshot without the page content and the observed requests is a
 fraction of a post-mortem.
@@ -20,7 +30,14 @@ watching, and is therefore the one where a discarded artifact costs the most.
 - **WHEN** a health check running on its schedule writes a screenshot, the page
   content and a request log to its artifact directory, then reports a failing item
 - **THEN** the paths to all three SHALL appear on the run's result
-- **AND** SHALL be reachable from the resulting alert
+- **AND** SHALL appear on the alert raised for the failing item, not merely on the
+  result object
+
+#### Scenario: The hook itself fails and artifacts exist
+
+- **WHEN** a health check hook fails to complete, having already written artifacts
+- **THEN** those artifacts SHALL still be carried and reachable
+- **AND** this SHALL hold even though the run reports no individual check items
 
 #### Scenario: A check writes nothing
 
