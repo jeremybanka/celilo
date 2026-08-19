@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
+import { eq } from 'drizzle-orm';
 import { type DbClient, createDbClient } from '../db/client';
 import { capabilities, moduleConfigs, modules, systemConfig } from '../db/schema';
 import { buildResolutionContext } from './context';
@@ -47,7 +48,10 @@ describe('lxc_nameserver composition', () => {
     }
   });
 
-  function registerInternalDns(ip: string): void {
+  function registerInternalDns(
+    ip: string,
+    extra: Record<string, unknown> = {},
+  ): void {
     db.insert(modules)
       .values({
         id: 'dns-provider',
@@ -62,7 +66,7 @@ describe('lxc_nameserver composition', () => {
         moduleId: 'dns-provider',
         capabilityName: 'dns_internal',
         version: '1.0.0',
-        data: { server: { ip } },
+        data: { server: { ip }, ...extra },
       })
       .run();
   }
@@ -82,5 +86,27 @@ describe('lxc_nameserver composition', () => {
     registerInternalDns('10.0.20.30');
     const ctx = await buildResolutionContext('consumer', db);
     expect(ctx.selfConfig.lxc_nameserver).toBe('10.0.20.30 1.1.1.1 1.0.0.1 8.8.8.8');
+  });
+
+  test('protected-zone LXC uses primary dmz address and secondary dmz ingress only', async () => {
+    registerInternalDns('10.77.30.10/24', {
+      server: { ip: '10.77.30.10/24', internal_ip: '10.77.20.10' },
+      secondary: { ip: '10.77.20.11', dmz_ip: '10.77.30.11' },
+    });
+    const ctx = await buildResolutionContext('consumer', db);
+    expect(ctx.selfConfig.lxc_nameserver).toBe('10.77.30.10 10.77.30.11');
+  });
+
+  test('internal-zone LXC uses internal primary ingress and secondary native address only', async () => {
+    db.update(modules)
+      .set({ manifestData: { requires: { system: { zone: 'internal' } } } })
+      .where(eq(modules.id, 'consumer'))
+      .run();
+    registerInternalDns('10.77.30.10/24', {
+      server: { ip: '10.77.30.10/24', internal_ip: '10.77.20.10' },
+      secondary: { ip: '10.77.20.11', dmz_ip: '10.77.30.11' },
+    });
+    const ctx = await buildResolutionContext('consumer', db);
+    expect(ctx.selfConfig.lxc_nameserver).toBe('10.77.20.10 10.77.20.11');
   });
 });

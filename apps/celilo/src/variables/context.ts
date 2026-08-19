@@ -565,11 +565,10 @@ async function assembleResolutionContext(
   }
 
   // LXC nameserver list (openspec/specs/lxc-dns-at-birth/spec.md). Proxmox's `nameserver` is a
-  // space-separated primary/secondary list. Compose it so every celilo-built
-  // LXC boots with a working resolver — before Ansible's apt update, and
-  // independent of which Proxmox node it lands on (the nodes' DNS defaults
-  // diverge): the internal dns_internal resolver first (it recurses, so it
-  // also answers external names), then the public resolvers as fallback.
+  // space-separated primary/secondary list. A HA dns_internal provider
+  // advertises zone-routable primary + secondary endpoints; use only those so
+  // a primary outage does not bypass internal authority through public DNS.
+  // Legacy providers with only server.ip retain the old public-fallback list.
   // Bootstrap (no dns_internal provider registered yet — e.g. the DNS module's
   // own LXC) → public only, so apt still works. Injected as
   // $self:lxc_nameserver, mirroring how inventory.* are auto-derived; the
@@ -585,16 +584,38 @@ async function assembleResolutionContext(
         }
       }
     }
-    const dnsInternal = capabilitiesMap.dns_internal as { server?: { ip?: unknown } } | undefined;
-    // The dns_internal capability advertises the provider's address, which may
-    // carry a CIDR suffix (technitium's server.ip resolves from target_ip,
-    // e.g. "192.168.0.151/24"). A nameserver must be a bare IP — strip it.
-    const rawInternalIp =
-      typeof dnsInternal?.server?.ip === 'string' ? dnsInternal.server.ip : undefined;
-    const internalIp = rawInternalIp ? rawInternalIp.split('/')[0] : undefined;
-    const nameservers = internalIp ? [internalIp, ...publicDns] : publicDns;
-    if (nameservers.length > 0) {
-      selfConfig.lxc_nameserver = nameservers.join(' ');
+    const dnsInternal = capabilitiesMap.dns_internal as
+      | {
+          server?: { ip?: unknown; internal_ip?: unknown };
+          secondary?: { ip?: unknown; dmz_ip?: unknown };
+        }
+      | undefined;
+    const targetZone = module?.manifestData
+      ? getSingularSystemSpec(module.manifestData as ModuleManifest)?.zone
+      : undefined;
+    const pickIp = (value: unknown): string | undefined =>
+      typeof value === 'string' && value.length > 0 ? value.split('/')[0] : undefined;
+    const primaryIp = pickIp(
+      targetZone === 'internal'
+        ? (dnsInternal?.server?.internal_ip ?? dnsInternal?.server?.ip)
+        : dnsInternal?.server?.ip,
+    );
+    const secondaryIp = pickIp(
+      targetZone === 'internal' ? dnsInternal?.secondary?.ip : dnsInternal?.secondary?.dmz_ip,
+    );
+    const advertisesManagedPair =
+      dnsInternal?.server?.internal_ip !== undefined || dnsInternal?.secondary !== undefined;
+    const managedDns = [primaryIp, secondaryIp].filter(
+      (ip): ip is string => typeof ip === 'string' && ip.length > 0,
+    );
+    const nameservers = advertisesManagedPair
+      ? managedDns
+      : primaryIp
+        ? [primaryIp, ...publicDns]
+        : publicDns;
+    const uniqueNameservers = [...new Set(nameservers)];
+    if (uniqueNameservers.length > 0) {
+      selfConfig.lxc_nameserver = uniqueNameservers.join(' ');
     }
   }
 
