@@ -23,7 +23,7 @@ questions.
 > something first needs it, and deploys stay headless because the question is
 > asked over the bus and answerable by whatever responder is attached. The only
 > thing that moved is WHO answers it. See
-> [openspec/changes/networks-are-declared-not-written/specs/network-declaration/spec.md](../../changes/networks-are-declared-not-written/specs/network-declaration/spec.md).
+> [openspec/specs/network-declaration/spec.md](../network-declaration/spec.md).
 
 ## Requirements
 
