@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: knot-unbound-secondary
 name: Internal DNS Secondary (Knot + Unbound)
-version: 1.0.0
+version: 1.0.1
 description: >-
   Independently hosted read-only secondary for knot-unbound-internal. Knot
   transfers every managed zone from the primary; Unbound serves the same
@@ -110,6 +110,7 @@ variables:
     - name: managed_domains
       type: array
       required: false
+      default: []
       description: Additional authoritative zones replicated from the primary
       source: capability
       derive_from: $capability:dns_internal.dns.managed_domains
