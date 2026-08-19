@@ -39,9 +39,15 @@ export interface OidcEndpoints {
   authorization_endpoint: string;
   token_endpoint: string;
   jwks_uri: string;
+  /**
+   * RP-initiated logout. OPTIONAL because it is optional in the spec — a
+   * provider that omits it leaves the page with a local sign-out only, which
+   * the page says out loud rather than pretending otherwise.
+   */
+  end_session_endpoint?: string;
 }
 
-/** An authenticated caller. `groups` drives the D3 enrolment gate. */
+/** An authenticated caller. `groups` drives the D3 enrollment gate. */
 export interface Identity {
   person: string;
   groups: string[];
@@ -77,6 +83,7 @@ export async function discover(
     authorization_endpoint: document.authorization_endpoint,
     token_endpoint: document.token_endpoint,
     jwks_uri: document.jwks_uri,
+    end_session_endpoint: document.end_session_endpoint,
   };
 }
 
@@ -101,7 +108,7 @@ export function identityFrom(payload: JWTPayload): Identity {
   // nothing" would report a configuration fault as an ordinary refusal.
   if (!Array.isArray(raw)) {
     throw new Error(
-      'the token carries no `groups` claim, so membership of the enrolment group cannot be checked. The OIDC client needs the `groups` scope.',
+      'the token carries no `groups` claim, so membership of the enrollment group cannot be checked. The OIDC client needs the `groups` scope.',
     );
   }
   return { person, groups: raw.filter((g): g is string => typeof g === 'string') };
@@ -122,6 +129,8 @@ export interface LoginConfig {
   clientId: string;
   redirectUri: string;
   scope: string;
+  /** Absent when the provider published no `end_session_endpoint`. */
+  endSessionEndpoint?: string;
 }
 
 /**
@@ -169,12 +178,13 @@ export function createOidcRuntime(
 
   return {
     async loginConfig(): Promise<LoginConfig> {
-      const { authorization_endpoint } = await endpoints();
+      const { authorization_endpoint, end_session_endpoint } = await endpoints();
       return {
         authorizationEndpoint: authorization_endpoint,
         clientId: config.clientId,
         redirectUri: config.redirectUri,
         scope: SCOPE,
+        endSessionEndpoint: end_session_endpoint,
       };
     },
 

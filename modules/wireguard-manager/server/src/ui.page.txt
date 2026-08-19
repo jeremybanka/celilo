@@ -35,6 +35,7 @@
   */
   [hidden] { display: none !important; }
   main { max-width: 46rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+  .head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
   h1 { font-size: 1.35rem; font-weight: 600; margin: 0 0 .25rem; }
   .sub { color: #9a9a9a; margin: 0 0 2rem; }
   .warn { border-left: 2px solid #b58900; padding: .6rem .9rem; margin: 0 0 2rem; color: #d8d0bc; }
@@ -61,14 +62,17 @@
 </head>
 <body data-auth-state="starting">
 <main>
-  <h1>VPN devices</h1>
-  <p class="sub" id="who">Enrol a device on the control-plane VPN.</p>
+  <div class="head">
+    <h1>VPN devices</h1>
+    <button type="button" id="signout" hidden>Sign out</button>
+  </div>
+  <p class="sub" id="who">Enroll a device on the control-plane VPN.</p>
 
   <p class="warn">
     A device enrolled here can reach every managed zone. Its configuration
     contains a private key that is generated in this browser and shown to you
     once — it is never sent to the server and cannot be recovered. If you lose
-    it, revoke the device and enrol a new one.
+    it, revoke the device and enroll a new one.
   </p>
 
   <p class="err" id="error" hidden></p>
@@ -275,7 +279,7 @@ async function api(path, init = {}) {
     sessionStorage.removeItem(TOKEN_KEY);
     throw new Error(body.error || 'your session has expired');
   }
-  if (res.status === 403) throw new Refused(body.error || 'you are not permitted to enrol');
+  if (res.status === 403) throw new Refused(body.error || 'you are not permitted to enroll');
   if (!res.ok) throw new Error(body.error || `${res.status} ${res.statusText}`);
   return body;
 }
@@ -325,12 +329,45 @@ function render(devices) {
 
 async function refresh() {
   const { person, devices } = await api('/api/me/devices');
-  $('who').textContent = `Signed in as ${person}. Enrol a device on the control-plane VPN.`;
+  $('who').textContent = `Signed in as ${person}. Enroll a device on the control-plane VPN.`;
   $('add').hidden = false;
   $('devices').hidden = false;
+  $('signout').hidden = false;
   setAuthState('authenticated');
   render(devices);
 }
+
+/**
+ * Sign out of the IDP, not just out of this tab.
+ *
+ * Dropping the token on its own would be theatre: `start()` immediately begins
+ * a new login, the provider still holds its session cookie, and the person is
+ * silently signed back in before the page has finished repainting. So the local
+ * token goes first and then we hand off to RP-initiated logout, which is the
+ * only step that actually ends the session behind the button.
+ *
+ * `end_session_endpoint` is optional in the spec. If the provider did not
+ * publish one there is nothing this page can do about its session, and saying
+ * so is better than a button that looks like it worked.
+ */
+async function signOut() {
+  sessionStorage.removeItem(TOKEN_KEY);
+  $('add').hidden = true;
+  $('devices').hidden = true;
+  $('empty').hidden = true;
+  $('signout').hidden = true;
+  setAuthState('signed-out');
+
+  const config = await fetch('/auth/config').then((r) => r.json()).catch(() => ({}));
+  if (config.endSessionEndpoint) {
+    location.assign(config.endSessionEndpoint);
+    return;
+  }
+  $('who').textContent =
+    'Signed out of this app. Your identity provider session is still open, so reloading will sign you straight back in.';
+}
+
+$('signout').addEventListener('click', signOut);
 
 $('add').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -370,7 +407,7 @@ $('add').addEventListener('submit', async (event) => {
  * Sign in, then show the page.
  *
  * A 403 is a DEAD END on purpose: the person is signed in and simply not in the
- * enrolment group, so sending them back to the idp would loop them through a
+ * enrollment group, so sending them back to the idp would loop them through a
  * login that can never change the answer.
  */
 async function start() {

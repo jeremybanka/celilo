@@ -63,6 +63,24 @@ describe('discover', () => {
     });
     expect(discover(ISSUER, impl)).rejects.toThrow(/jwks_uri/);
   });
+
+  /**
+   * The sign-out button degrades to a local token wipe without this, and a
+   * local wipe is indistinguishable from a working logout until someone
+   * reloads and finds themselves still signed in.
+   */
+  test('carries `end_session_endpoint` through, so sign-out can end the idp session', async () => {
+    const endSession = `${ISSUER}end-session/`;
+    const { impl } = stubFetch({
+      [DISCOVERY_URL]: { body: { ...ENDPOINTS, end_session_endpoint: endSession } },
+    });
+    expect((await discover(ISSUER, impl)).end_session_endpoint).toBe(endSession);
+  });
+
+  test('a provider that publishes no `end_session_endpoint` is not an error', async () => {
+    const { impl } = stubFetch({ [DISCOVERY_URL]: { body: ENDPOINTS } });
+    expect((await discover(ISSUER, impl)).end_session_endpoint).toBeUndefined();
+  });
 });
 
 describe('identityFrom', () => {
@@ -164,6 +182,16 @@ describe('createOidcRuntime', () => {
       redirectUri: CONFIG.redirectUri,
       scope: 'openid profile groups',
     });
+  });
+
+  /** What the page's sign-out button reads to decide it can end the session. */
+  test('publishes the logout endpoint to the page when the provider has one', async () => {
+    const endSession = `${ISSUER}end-session/`;
+    const { impl } = stubFetch({
+      [DISCOVERY_URL]: { body: { ...ENDPOINTS, end_session_endpoint: endSession } },
+    });
+    const login = await createOidcRuntime(CONFIG, impl).loginConfig();
+    expect(login.endSessionEndpoint).toBe(endSession);
   });
 
   /**

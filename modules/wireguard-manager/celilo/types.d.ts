@@ -5,7 +5,7 @@
 /**
  * Configuration shape for the WireGuard Client Manager module.
  *
- * Self-service enrolment for the control-plane VPN. An administrator signs in, their browser generates a keypair, and the app allocates an address and registers the peer through the control_plane_vpn capability. The private key is generated in the browser and never leaves it.
+ * Self-service enrollment for the control-plane VPN. An administrator signs in, their browser generates a keypair, and the app allocates an address and registers the peer through the control_plane_vpn capability. The private key is generated in the browser and never leaves it.
  *
  * Fields are derived from `variables.owns` and `variables.imports` in the
  * module manifest. Optional fields (marked with `?`) correspond to variables
@@ -28,13 +28,13 @@ export type WireguardManagerConfig = {
   vlan?: number;
   /** Container hostname */
   hostname: string;
-  /** The domain the enrolment UI is served under. Resolved by internal DNS only — no public record is ever published for it. */
+  /** The domain the enrollment UI is served under. Resolved by internal DNS only — no public record is ever published for it. */
   domain: string;
-  /** Port the enrolment app listens on behind the private reverse proxy */
+  /** Port the enrollment app listens on behind the private reverse proxy */
   app_port: number;
   /** The managed zone CIDRs a client routes over the tunnel, as a list. Never 0.0.0.0/0 — see the README. */
   allowed_ips: unknown[];
-  /** The idp group permitted to enrol. Membership grants fleet-wide reach — see the README before adding anyone. */
+  /** The idp group permitted to enroll. Membership grants fleet-wide reach — see the README before adding anyone. */
   admin_group: string;
   /** Resolver a connected client should use. Leave unset to keep the client's own resolver. */
   vpn_dns?: string;
