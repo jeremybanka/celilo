@@ -91,6 +91,8 @@ function tunnelName(state: SystemState, iface: WgInterface): string {
  */
 export function overlayFindings(state: SystemState): Finding[] {
   const findings: Finding[] = [overlayStatusFinding(state), ...routeClaimFindings(state)];
+  const storm = dnsStormFinding(state);
+  if (storm) findings.push(storm);
   const connected = state.connections.filter((c) => c.state === 'Connected');
   const inspected = new Set<string>();
 
@@ -224,6 +226,66 @@ export function overlayStatusFinding(state: SystemState): Finding {
     severity: 'info',
     title: `VPN is UP: ${described}`,
     detail: `${all.length} tunnel(s) connected.${dnsNote}`,
+  });
+}
+
+/**
+ * The `wg-quick` DNS re-application storm.
+ *
+ * On macOS, a `wg-quick` tunnel whose config carries a `DNS =` line backgrounds
+ * a monitor daemon that calls `set_dns` on every route event AND re-arms itself
+ * on a two-second timer (`sleep 2 && kill -ALRM`) for as long as the tunnel is
+ * up. `set_dns` walks EVERY network service and runs four `networksetup`
+ * invocations against each: two to read the current value, two to write the
+ * tunnel's. Nothing converges it; the timer just keeps going.
+ *
+ * Measured on this machine 2026-08-19: 114 `networksetup` processes in 10
+ * seconds against 5 services, sustained for 5h31m, which pinned `airportd` at
+ * 66.7% CPU, `configd` at 11.3% and `opendirectoryd` at 5.3%. Wi-Fi is one of
+ * the services it rewrites, which is why the Wi-Fi daemon is implicated in what
+ * looks like a DNS problem. Suspending the monitor took all three to ~0.
+ *
+ * DETECTED FROM STATE ALREADY READ, deliberately. The direct signal is a
+ * `networksetup` process descended from the `wg-quick` monitor, but those live
+ * tens of milliseconds, so catching one reliably means sampling `ps` repeatedly
+ * and the quick tier's whole budget is ~0.2s. The structural signature costs
+ * nothing: `set_dns` writes the SAME resolver to EVERY service, including ones
+ * with no relation to the tunnel, and no other mechanism does that.
+ *
+ * ponytail: inferred from uniformity, not observed directly. If a false
+ * positive ever shows up (an operator who really did set one resolver on every
+ * service by hand), confirm it with a `ps` for a `networksetup` descendant of
+ * the monitor — but only once this has already fired, so the cost stays off the
+ * common path.
+ */
+export function dnsStormFinding(state: SystemState): Finding | null {
+  if (state.wgQuickTunnels.length === 0) return null;
+
+  // Services with no device are not real interfaces and `set_dns` skips them.
+  const services = state.services.filter((svc) => svc.device !== '');
+  // With one service, "every service agrees" is vacuous and proves nothing.
+  if (services.length < 2) return null;
+
+  const resolvers = services.map((svc) => (state.configuredDns.get(svc.name) ?? []).join(', '));
+  const imposed = resolvers[0];
+  if (imposed === undefined || imposed === '') return null;
+  if (!resolvers.every((r) => r === imposed)) return null;
+
+  // Four `networksetup` execs per service per pass: -getdnsservers,
+  // -getsearchdomains, -setdnsservers, -setsearchdomains.
+  const perPass = services.length * 4;
+  const perMinute = perPass * 30;
+  const tunnels = state.wgQuickTunnels;
+  const blame =
+    tunnels.length === 1 ? `"${tunnels[0]}"` : `one of ${tunnels.map((t) => `"${t}"`).join(', ')}`;
+
+  return finding({
+    rung: RUNG,
+    key: findingKey(RUNG, 'dns', 'storm'),
+    severity: 'warn',
+    title: `${blame} is re-applying DNS to every network service, ~30x a minute`,
+    detail: `All ${services.length} network services carry the identical resolver ${imposed}, which is the signature of wg-quick's DNS monitor rather than of configuration. While the tunnel is up it re-runs that write every ~2 seconds forever: about ${perPass} networksetup processes per pass, ~${perMinute} per minute, each one a SystemConfiguration write. That is what keeps airportd, configd and opendirectoryd busy, and it is why a hand-set resolver will not stick. Wi-Fi is one of the services it rewrites, so the Wi-Fi daemon looks implicated in what presents as a DNS problem.`,
+    remediation: `The durable fix is to drop the DNS line from the tunnel's config and put the split-horizon names in /etc/resolver instead (one file per domain, e.g. /etc/resolver/example.net containing "nameserver ${imposed.split(',')[0]}"). That resolves those names over the tunnel with no monitor, no networksetup and no ongoing CPU, and it cannot take the rest of DNS down with it. To stop the storm right now without dropping the tunnel or losing its routes: suspend the monitor with "sudo kill -STOP <pid of wg-quick up ${tunnels[0]}>", reversible with -CONT. Do not use kill -9: the monitor holds the only copy of your pre-tunnel resolvers and its exit trap is what restores them.`,
   });
 }
 

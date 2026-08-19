@@ -19,7 +19,13 @@ import { Deadline } from '../exec';
 import type { Finding } from '../findings';
 import { type SystemState, readSystemState } from '../state';
 import { type FakeResponse, fakeRunner } from '../test-support';
-import { blindSpotCause, egressIdentityFinding, overlayFindings, overlayRung } from './overlay';
+import {
+  blindSpotCause,
+  dnsStormFinding,
+  egressIdentityFinding,
+  overlayFindings,
+  overlayRung,
+} from './overlay';
 import { resolutionRung, scopeByNameserver } from './resolution';
 import { dhcpDivergenceFindings, effectiveResolvers, overlayPrecedenceFindings } from './resolver';
 
@@ -43,14 +49,15 @@ async function fixtureState(
   wgNames: Record<string, string> = {},
   tunnels: string[] = [],
 ): Promise<SystemState> {
-  return readSystemState(
-    fakeRunner(BASE_COMMANDS),
-    Deadline.in(10_000),
-    () => ({ names: new Map(Object.entries(wgNames)), tunnels }),
+  return readSystemState(fakeRunner(BASE_COMMANDS), Deadline.in(10_000), {
+    readWgNames: () => ({ names: new Map(Object.entries(wgNames)), tunnels }),
     // Pinned: otherwise the result depends on whether the helper happens to be
     // installed on the machine running the tests.
-    () => 'absent',
-  );
+    checkTheHelper: () => 'absent',
+    // Pinned for the same reason: the machine running the tests may have real
+    // resolver overrides, and a fixture that reads them is not a fixture.
+    readEtcResolver: () => [],
+  });
 }
 
 const titles = (findings: Finding[]): string => findings.map((f) => f.title).join('\n');
@@ -704,5 +711,134 @@ describe('the wg-show helper path', () => {
     const cause = blindSpotCause(denied);
     expect(cause.remediation).toContain('/etc/sudoers.d/wellspring');
     expect(cause.remediation).not.toContain('install-helper');
+  });
+});
+
+/**
+ * The wg-quick DNS re-application storm.
+ *
+ * The founding observation for this one: `wg-quick up wg-local` ran for 5h31m
+ * re-applying its resolver to all 5 network services every ~2 seconds, which
+ * held airportd at 66.7% CPU and load average at 122. Wellspring had started
+ * that tunnel itself and said nothing about it for the whole 5h31m, because the
+ * behaviour was a footnote on the status finding rather than a finding.
+ */
+describe('overlay rung — the DNS storm', () => {
+  /**
+   * State with a chosen resolver per service.
+   *
+   * Built key-by-key rather than by spreading BASE_COMMANDS, because
+   * `fakeRunner` matches the FIRST key that is a substring of the command:
+   * a per-service override appended after the catch-all `-getdnsservers`
+   * would never be reached, and the test would silently measure the
+   * catch-all instead of what it names.
+   */
+  async function stateWithResolvers(
+    perService: Record<string, string>,
+    tunnels: string[] = ['wg-local'],
+  ): Promise<SystemState> {
+    const table: Record<string, FakeResponse> = {};
+    for (const [service, resolver] of Object.entries(perService)) {
+      table[`-getdnsservers ${service}`] = { stdout: `${resolver}\n` };
+    }
+    table['-getdnsservers'] = { stdout: "There aren't any DNS Servers set on that service.\n" };
+    for (const [k, v] of Object.entries(BASE_COMMANDS)) {
+      if (!k.startsWith('-getdnsservers')) table[k] = v;
+    }
+    return readSystemState(fakeRunner(table), Deadline.in(10_000), {
+      readWgNames: () => ({ names: new Map(), tunnels }),
+      checkTheHelper: () => 'absent',
+      readEtcResolver: () => [],
+    });
+  }
+
+  /** Every service reporting the SAME resolver: what `set_dns` produces. */
+  const stormState = (tunnels: string[] = ['wg-local']): Promise<SystemState> =>
+    stateWithResolvers(
+      { 'USB-C LAN': '10.0.10.13', 'Thunderbolt Bridge': '10.0.10.13', 'Wi-Fi': '10.0.10.13' },
+      tunnels,
+    );
+
+  test('uniform resolvers plus a wg-quick tunnel is reported as the storm', async () => {
+    const storm = dnsStormFinding(await stormState());
+    expect(storm).not.toBeNull();
+    expect(storm?.severity).toBe('warn');
+    expect(storm?.title).toContain('wg-local');
+    expect(storm?.title).toContain('every network service');
+  });
+
+  test('it names the cost, because the cost is the whole point', async () => {
+    const storm = dnsStormFinding(await stormState());
+    // Four networksetup execs per service per pass, every ~2s.
+    expect(storm?.detail).toContain('networksetup');
+    expect(storm?.detail).toContain('per minute');
+    expect(storm?.detail).toContain('airportd');
+  });
+
+  test('the remediation is /etc/resolver, and warns off kill -9', async () => {
+    const storm = dnsStormFinding(await stormState());
+    expect(storm?.remediation).toContain('/etc/resolver');
+    expect(storm?.remediation).toContain('kill -STOP');
+    expect(storm?.remediation).toContain('Do not use kill -9');
+  });
+
+  test('it is observational — wellspring does not act on it', async () => {
+    // Bringing the tunnel down cuts the operator's route to the fleet, and an
+    // over-eager overlay rung is what started this whole incident.
+    expect((await dnsStormFinding(await stormState()))?.actionable).toBe(false);
+  });
+
+  test('no wg-quick tunnel means no storm, however uniform the resolvers', async () => {
+    expect(dnsStormFinding(await stormState([]))).toBeNull();
+  });
+
+  test('resolvers that DISAGREE are configuration, not the storm', async () => {
+    // The real discriminator. `set_dns` writes one value to every service, so
+    // a service that differs proves nobody is broadcasting. This case needs the
+    // FIRST service to carry a resolver — otherwise the empty-guard returns
+    // first and the uniformity check is never reached, which is exactly how
+    // this test escaped the first time it was written.
+    const mixed = await stateWithResolvers({
+      'USB-C LAN': '10.0.10.13',
+      'Thunderbolt Bridge': '10.0.10.13',
+      'Wi-Fi': '192.168.0.151',
+    });
+    expect(dnsStormFinding(mixed)).toBeNull();
+  });
+
+  test('a machine with ONE service cannot trip it', async () => {
+    // With a single service "every service agrees" is vacuously true, so the
+    // uniformity signal carries no information and a laptop with only Wi-Fi
+    // plus any wg-quick tunnel would be reported as storming. Uniformity is
+    // evidence only when there was something for it to disagree with.
+    const table: Record<string, FakeResponse> = {
+      '-getdnsservers': { stdout: '10.0.10.13\n' },
+      ...Object.fromEntries(
+        Object.entries(BASE_COMMANDS).filter(([k]) => !k.startsWith('-getdnsservers')),
+      ),
+      '-listnetworkserviceorder': {
+        stdout:
+          'An asterisk (*) denotes that a network service is disabled.\n' +
+          '(1) Wi-Fi\n(Hardware Port: Wi-Fi, Device: en0)\n\n',
+      },
+    };
+    const single = await readSystemState(fakeRunner(table), Deadline.in(10_000), {
+      readWgNames: () => ({ names: new Map(), tunnels: ['wg-local'] }),
+      checkTheHelper: () => 'absent',
+      readEtcResolver: () => [],
+    });
+    expect(single.services.filter((svc) => svc.device !== '')).toHaveLength(1);
+    expect(dnsStormFinding(single)).toBeNull();
+  });
+
+  test('the ordinary fixture machine does NOT trip it', async () => {
+    // Wi-Fi alone carries a resolver there. Uniformity is the signal, and a
+    // check that fires on a healthy machine is worse than no check.
+    expect(dnsStormFinding(await fixtureState({}, ['wg-local']))).toBeNull();
+  });
+
+  test('the storm reaches the assembled rung, not just its own function', async () => {
+    const keys = overlayFindings(await stormState()).map((f) => f.key);
+    expect(keys).toContain('overlay:dns/check:storm');
   });
 });

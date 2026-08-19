@@ -162,8 +162,13 @@ export function WatchTui({ evaluate = runReport }: WatchProps = {}): ReactElemen
       return;
     }
     // esc while probing: cut the budget short. Pending probes clamp to zero and
-    // return immediately, in-flight ones were already bounded, and the report
-    // still assembles from whatever completed — abandoned cleanly, not killed.
+    // in-flight ones are killed through the deadline's abort signal, so the
+    // report assembles from whatever completed.
+    //
+    // The in-flight half used to be missing, and this comment used to claim
+    // they "were already bounded" — true, but bounded by the timeout they were
+    // handed when they spawned, not by the esc. So esc did nothing at all to
+    // the slow probe you pressed it for.
     if (key.escape && running) {
       deadlineRef.current?.expire();
       setSkipped(true);

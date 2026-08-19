@@ -109,9 +109,19 @@ export interface ReportOptions {
 export async function runReport(options: ReportOptions | number = {}): Promise<Report> {
   const opts: ReportOptions = typeof options === 'number' ? { budgetMs: options } : options;
   const config = opts.config ?? loadConfig().config;
-  const run = opts.run ?? systemRun;
   const quick = opts.quick === true;
   const deadline = opts.deadline ?? Deadline.in(opts.budgetMs ?? config.runBudgetMs);
+  /**
+   * Bound to the deadline HERE, once, rather than threaded through every probe.
+   *
+   * The rungs call `run` about twenty times and each one already computes its
+   * own `deadline.clamp(...)`, so passing the signal at each call site would be
+   * twenty edits and twenty chances to forget one — and a probe that forgot
+   * would be the wedged probe `esc` cannot interrupt. Wrapping at the single
+   * point where `run` and `deadline` first meet makes it impossible to miss.
+   */
+  const baseRun = opts.run ?? systemRun;
+  const run: CommandRunner = (argv, timeoutMs) => baseRun(argv, timeoutMs, deadline.signal);
   const notify = opts.onProgress ?? (() => {});
 
   /** Announce a rung, run it, announce it finished. */
@@ -125,7 +135,7 @@ export async function runReport(options: ReportOptions | number = {}): Promise<R
   };
 
   notify({ rung: 'reading system state', phase: 'start' });
-  const state = await readSystemState(run, deadline, undefined, undefined, undefined, !quick);
+  const state = await readSystemState(run, deadline, { useHelper: !quick });
   notify({ rung: 'reading system state', phase: 'done' });
   const deps = {
     run,
@@ -298,7 +308,32 @@ function render(report: Report): string {
  * install doing the wrong thing at cost, with nothing anywhere saying so.
  */
 export const KNOWN_FLAGS = ['--json', '--quick', '--menubar', '--commit'] as const;
-export const KNOWN_COMMANDS = ['watch', 'undo', 'remediate', 'install-helper'] as const;
+export const KNOWN_COMMANDS = ['watch', 'report', 'undo', 'remediate', 'install-helper'] as const;
+
+/**
+ * Flags that select a NON-INTERACTIVE tier, and so must never open the TUI.
+ *
+ * This list is why `watch` can be the default at all. The SwiftBar plugin runs
+ * `ws --menubar --quick` every single minute; if the default flipped without
+ * these being exempt, every tick would try to raise an Ink app against a pipe.
+ */
+export const REPORT_FLAGS = ['--json', '--menubar', '--quick'] as const;
+
+/**
+ * PURE — does this argv want the interactive watch?
+ *
+ * `watch` is the DEFAULT: it is what the operator runs many times a day, and
+ * making them type it was pure friction. Nothing is lost by flipping it,
+ * because the TUI already refuses to open without a terminal, so an agent or a
+ * pipe gets the static report whatever it asks for.
+ *
+ * Consulted only after `undo`/`remediate`/`install-helper` have run and exited,
+ * so the remaining choice is watch or report.
+ */
+export function wantsWatch(argv: readonly string[]): boolean {
+  if (argv.includes('report')) return false;
+  return !argv.some((arg) => (REPORT_FLAGS as readonly string[]).includes(arg));
+}
 
 /** PURE — the unrecognised flags in an argv, if any. */
 export function unknownFlags(argv: readonly string[]): string[] {
@@ -411,18 +446,22 @@ if (import.meta.main) {
     process.exit(result.ok ? 0 : 1);
   }
 
-  if (process.argv.includes('watch')) {
+  if (wantsWatch(process.argv.slice(2))) {
     // Ink needs a TTY for raw-mode input. Piped or redirected, it throws a
     // stack trace and exits 0 — a failure that looks like success. Fall back
     // to the static report, which is the same evaluation anyway.
-    if (!process.stdin.isTTY) {
-      process.stderr.write(
-        'ws watch needs an interactive terminal; printing the static report instead.\n',
-      );
-    } else {
+    if (process.stdin.isTTY) {
       const { renderWatch } = await import('./watch');
       await renderWatch();
       process.exit(0);
+    }
+    // Only NAME the fallback when the TUI was asked for by name. Now that a
+    // bare `ws` means watch, warning on every non-TTY run would put a line of
+    // stderr in front of every agent and every pipe, for the ordinary case.
+    if (process.argv.includes('watch')) {
+      process.stderr.write(
+        'ws watch needs an interactive terminal; printing the static report instead.\n',
+      );
     }
   }
 

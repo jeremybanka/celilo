@@ -81,6 +81,14 @@ export interface SystemState {
    */
   wgConfigured: string[];
   /**
+   * `/etc/resolver/*` — the per-domain resolver overrides, as WRITTEN.
+   *
+   * Deliberately separate from `dns`, which is what macOS is ACTUALLY using.
+   * A file here that does not appear there is the interesting case: the
+   * operator configured something and it is not in effect.
+   */
+  etcResolver: EtcResolver[];
+  /**
    * Whether the privileged helper is usable, and why not when it is not.
    *
    * Needed because "wg show was denied" has three different remediations
@@ -219,19 +227,106 @@ export function defaultHelperStatus(): SystemState['helperStatus'] {
   return guard.reason.includes('not installed') ? 'absent' : 'unsafe';
 }
 
+/**
+ * Where macOS looks for per-domain resolver overrides. `man 5 resolver`.
+ *
+ * Each FILE is named after a domain and names the resolver for that domain and
+ * its subdomains. It is the static, zero-cost way to get split-horizon
+ * resolution — no monitor, no `networksetup`, nothing re-applied on a timer.
+ */
+export const ETC_RESOLVER_DIR = '/etc/resolver';
+
+export interface EtcResolver {
+  /** The FILENAME, which is the domain the file scopes. */
+  domain: string;
+  /** `nameserver` lines, in file order. */
+  nameservers: string[];
+  /**
+   * Listable but not readable.
+   *
+   * Kept distinct from "no nameservers": one means we could not look, the
+   * other means we looked and the file declares none. Reporting the first as
+   * the second would accuse a working override of being broken.
+   */
+  unreadable: boolean;
+}
+
+/**
+ * PURE — the nameservers a resolver file declares.
+ *
+ * The format is one directive per line. Only `nameserver` matters here;
+ * `port`, `timeout` and `search_order` are read by macOS and ignored by us.
+ * Comments start with `#`.
+ */
+export function parseResolverFile(contents: string): string[] {
+  const nameservers: string[] = [];
+  for (const line of contents.split('\n')) {
+    const trimmed = line.trim();
+    if (trimmed === '' || trimmed.startsWith('#')) continue;
+    const [key, value] = trimmed.split(/\s+/, 2);
+    if (key === 'nameserver' && value) nameservers.push(value);
+  }
+  return nameservers;
+}
+
+/** I/O — read the per-domain resolver overrides. Absent directory: empty. */
+export function readEtcResolverDir(dir: string = ETC_RESOLVER_DIR): EtcResolver[] {
+  let entries: string[];
+  try {
+    entries = readdirSync(dir);
+  } catch {
+    // The overwhelmingly common case: no overrides have ever been configured.
+    return [];
+  }
+  return entries.sort().map((domain) => {
+    try {
+      return {
+        domain,
+        nameservers: parseResolverFile(readFileSync(join(dir, domain), 'utf-8')),
+        unreadable: false,
+      };
+    } catch {
+      return { domain, nameservers: [], unreadable: true };
+    }
+  });
+}
+
+/**
+ * The seams `readSystemState` allows a caller to replace.
+ *
+ * An options object rather than trailing positionals: there are five of them,
+ * and the sole production call site had already degenerated to
+ * `readSystemState(run, deadline, undefined, undefined, undefined, !quick)`,
+ * where the meaning of the last argument is unrecoverable without opening this
+ * file (Rule 10.2).
+ */
+export interface StateSeams {
+  readWgNames?: () => WgQuickRuntime;
+  /**
+   * Injected for the same reason as the wg names: a test whose result depends
+   * on whether the helper happens to be installed on the machine running it is
+   * not a test of anything. Two of them started passing/failing by accident the
+   * moment the helper landed on the operator's box.
+   */
+  checkTheHelper?: () => SystemState['helperStatus'];
+  listConfigured?: () => string[];
+  readEtcResolver?: () => EtcResolver[];
+  /** False on the quick tier: no `sudo`, at the cost of the handshake. */
+  useHelper?: boolean;
+}
+
 export async function readSystemState(
   run: CommandRunner,
   deadline: Deadline,
-  readWgNames: () => WgQuickRuntime = readWgQuickNames,
-  // Injected for the same reason as the wg names: a test whose result depends
-  // on whether the helper happens to be installed on the machine running it is
-  // not a test of anything. Two of them started passing/failing by accident the
-  // moment the helper landed on the operator's box.
-  checkTheHelper: () => SystemState['helperStatus'] = defaultHelperStatus,
-  listConfigured: () => string[] = readConfiguredTunnels,
-  /** False on the quick tier: no `sudo`, at the cost of the handshake. */
-  useHelper = true,
+  seams: StateSeams = {},
 ): Promise<SystemState> {
+  const {
+    readWgNames = readWgQuickNames,
+    checkTheHelper = defaultHelperStatus,
+    listConfigured = readConfiguredTunnels,
+    readEtcResolver = readEtcResolverDir,
+    useHelper = true,
+  } = seams;
   const read = (argv: readonly string[]) => run(argv, deadline.clamp(READ_TIMEOUT_MS));
 
   const [ncList, dnsOut, routesOut, serviceOrder, wgDirect] = await Promise.all([
@@ -309,6 +404,7 @@ export async function readSystemState(
     wgNames: wgQuick.names,
     wgQuickTunnels: wgQuick.tunnels,
     wgConfigured: listConfigured(),
+    etcResolver: readEtcResolver(),
     interfaces,
   };
 }
