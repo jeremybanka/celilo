@@ -400,11 +400,12 @@ gates" above)
   - **Decide whether `cele2e build-infra` is needed before each run.** Given what's changed since the last build, decide whether to rebuild — reference the build-infra trigger list earlier in this file (search for "Changes that require `cele2e build-infra`"). Default to **rebuild-required** if uncertain — a wasted ~30s rebuild is cheaper than a misleading test failure or a wedged simulator (running a test against stale images is the classic trap). `cele2e build-infra && cele2e run <test>` chains fine (build-infra fails loudly and short-circuits the run).
   - **When a run finishes, report it.** Read the structured payload from `celilo events tail --limit 5 | grep -A 8 "e2e.run.completed.<runid>"` (total/passed/failed/durationMs). `events tail` emits plain JSON, so `| jq '.[] | select(.type | startswith("e2e.run.completed")) | .payload'` works too. End your turn with user-facing text naming pass/fail counts and the next step. The runner also prints a `Full logs:` line pointing at `results/<timestamp>/`.
   - For diagnostics, run with `--keep` to keep the network up. The run-lock is held in a **`kept` state** afterwards, so a subsequent `cele2e run` refuses (exit 3, "held by a kept stack") rather than wiping your network — clear it with `cele2e release` (lock only) or `cele2e down` (tear down + release) when done. Iterate against the kept stack with `cele2e run --reuse`.
-  - **⚠️ The rig runs the CLI FROM THE WORKING TREE — you cannot get a "before"
-    baseline by running the suite before you write the fix.** `bun` executes the
-    checkout's TypeScript, so a suite that starts before your edits and reaches
-    its assertions after them measures the FIX. Nothing in the output says which
-    happened, and the run reads as a clean baseline either way.
+  - **⚠️ The rig runs the CLI FROM THE WORKING TREE — an edit that lands WHILE a
+    run is in flight silently rewrites what that run measured.** `bun` executes
+    the checkout's TypeScript, so each stage sees whatever is on disk when the
+    stage executes, not when the run started. A suite that starts before your
+    edits and reaches its assertions after them measures the FIX. Nothing in the
+    output says which happened, and the run reads as a clean baseline either way.
 
     This matters specifically for Rule 7.6 — watching a new gate FAIL is the
     whole point of writing it, and this silently converts that into watching it
@@ -412,9 +413,26 @@ gates" above)
     implementation edit reported the new-system direction working, because by
     the time its fourth stage ran, it was.
 
-    **"I ran the suite before writing the fix" is not "the suite ran against
-    code without the fix."** To get a real baseline, run it from a SEPARATE
-    worktree at `origin/main` carrying only the new test file:
+    **The hazard is the OVERLAP, not the worktree.** Serialise the two and one
+    worktree is fine. This is the primary recipe:
+
+    1. Write ONLY the new test. Commit it alone.
+    2. Take the lock, `build-infra` if the trigger list calls for it, and run to
+       completion. **Make no edit of any kind until the run returns.**
+    3. Confirm the red is the ASSERTION — not a compile error, a missing fixture
+       value, or a stage-one setup failure. A staged suite reports a stage-one
+       fixture error as N failures when it is one defect, so read the FIRST
+       failure (see the `requireStage` note above). `--keep` the stack and probe
+       it rather than re-firing; a red for the wrong reason reads exactly like a
+       real baseline.
+    4. Write the fix. Commit.
+    5. Run again. Expect green. Release the lock.
+
+    **"I ran the suite before writing the fix" is still not "the suite ran
+    against code without the fix"** — that only holds if you made no edit while
+    it ran. If your tree ALREADY carries the fix, serialising cannot help and
+    you need the fallback: a SEPARATE worktree at `origin/main` carrying only
+    the new test file.
 
     ```bash
     git worktree add --detach ~/.herdr/worktrees/celilo/<name>-baseline origin/main
@@ -424,8 +442,10 @@ gates" above)
     ```
 
     Keep it under `~` (Docker file sharing, see the macOS note below), and
-    `git worktree remove --force` it when done. Same family as the foot-guns
-    above: evidence that looked complete and was not.
+    `git worktree remove --force` it when done. It costs a full `bun run setup`
+    and a second checkout on top of the same two runs, which is why it is the
+    fallback and not the default. Same family as the foot-guns above: evidence
+    that looked complete and was not.
 
   - **Debug against the keep'd stack, not a re-fire. EXHAUST THE LIVE SYSTEM FIRST.** A full e2e re-run is 5-10 minutes; iterating probes (Playwright selectors, `docker exec`, curl, ssh) against the keep'd containers is seconds. **Re-firing without high confidence is the single biggest time-waster in this loop** — typically multiple re-fires across a session, each ~6 minutes. So the rule:
     1. **Pre-fire bar:** before EVERY re-fire, you should be able to articulate: "I expect this run to be green because I've verified X, Y, Z on the live stack." If you can't, you're not ready to re-fire — keep probing. "I think this should work" is not enough; "I reproduced the exact failing operation against the keep'd stack and it now succeeds" is enough.
@@ -1857,7 +1877,6 @@ The exception is scoped, and these still require asking:
 - Publish config, and hand-edited `package.json` version fields. (The semver
   LEVEL in a `.changeset/` entry is not on this list — choose it yourself from
   what changed, and state the choice.)
-- **Merging.** Approval to commit is not approval to land; see Rule 9.1/9.2.
 
 Absent an approved change, the default stands: ask first.
 
