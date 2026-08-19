@@ -29,6 +29,7 @@
 
 import { execFileSync } from 'node:child_process';
 import {
+  applyRenderedConfig,
   defineCapabilityFunction,
   execRunner,
   isInSubnet,
@@ -46,7 +47,14 @@ import type {
   Runner,
 } from '@celilo/capabilities';
 import type { WireguardConfig } from '../celilo/types';
-import { type WireguardPeer, parseDeclaredPeers } from './wireguard-config';
+import {
+  type WireguardPeer,
+  bodyPath,
+  buildApplyTunnelCommand,
+  parseDeclaredPeers,
+  planPeers,
+  renderTunnelBody,
+} from './wireguard-config';
 
 const SSH_TIMEOUT_MS = 30_000;
 
@@ -128,6 +136,109 @@ export function createControlPlaneVpn(deps: ControlPlaneVpnDeps) {
 
   const persist = (): void => writeRegisteredPeers(registered);
 
+  /**
+   * Put the current peer set ONTO THE TUNNEL.
+   *
+   * Registration used to be a write to celilo's own config and nothing else, on
+   * the reasoning that the next deploy would render it out. Nothing runs that
+   * deploy: enrolment is driven by a timer, deploys are driven by an operator,
+   * and the two never met. So a device enrolled through the self-service UI sat
+   * in `registered_peers` reported as `active` while the interface had never
+   * heard of its key, and a REVOKED device kept its access indefinitely —
+   * against a design (D12) whose whole point is a one-minute revocation window.
+   * celilo#928.
+   *
+   * The render goes through `planPeers` + `renderTunnelBody` + the same
+   * `buildApplyTunnelCommand` a deploy uses, deliberately: two apply paths that
+   * compose the peer set differently is how the box and the record start
+   * disagreeing. In particular the operator's `peers` are rendered here too —
+   * emitting only `registered_peers` would strip an operator's own peer off the
+   * interface, which on THIS module means cutting the reach used to repair it.
+   *
+   * `wg syncconf` underneath, so established sessions survive: adding a device
+   * must not drop everyone else's tunnel.
+   */
+  const applyToTunnel = (): void => {
+    const plan = planPeers({
+      declared: parseDeclaredPeers(config.peers),
+      // Never the claiming path: `registered` is always a concrete array here,
+      // and adopting whatever the box happens to be running is a deploy-time
+      // import, not something an enrolment should decide.
+      registered,
+      onBox: [],
+    });
+    if (plan.status !== 'plan') {
+      throw new Error(
+        `control_plane_vpn: cannot render ${config.interface}'s peers (${plan.status}).`,
+      );
+    }
+
+    // Same guard `on_install` applies, for the same reason: `client_subnet` is
+    // DERIVED from the control-plane-vpn network declaration, so an unset value
+    // means the declaration is gone — and rendering a tunnel body without an
+    // address would produce a config wg-quick rejects, on a live interface.
+    if (!config.client_subnet) {
+      throw new Error(
+        'control_plane_vpn: client_subnet is unset, so the tunnel body cannot be rendered. It is read from the control-plane-vpn network declaration — check `celilo system config get network.control-plane-vpn.subnet`.',
+      );
+    }
+
+    const target = { ipv4_address: config.host_ip };
+    const body = applyRenderedConfig({
+      target,
+      path: bodyPath(config.interface),
+      content: renderTunnelBody({
+        interface: config.interface,
+        listen_port: config.listen_port,
+        client_subnet: config.client_subnet,
+        server_address: config.server_address,
+        post_up: (config.post_up ?? []) as string[],
+        post_down: (config.post_down ?? []) as string[],
+        peers: plan.render,
+      }),
+      validate: 'test -s {path}',
+      apply: 'true',
+      runner: run,
+      timeoutMs: SSH_TIMEOUT_MS,
+    });
+    if (!body.ok) {
+      throw new Error(
+        `control_plane_vpn: could not write ${config.interface}'s peers to ${config.host_ip}: ${body.stderr || body.stdout}`,
+      );
+    }
+
+    // escape-hatch: activating a wireguard interface is neither a service action
+    // nor a desired-state converge celilo models; wg-quick/wg own it.
+    const applied = runAppCommand(target, buildApplyTunnelCommand(config.interface), run, {
+      timeoutMs: SSH_TIMEOUT_MS,
+    });
+    if (!applied.ok) {
+      throw new Error(
+        `control_plane_vpn: could not apply ${config.interface} on ${config.host_ip}: ${applied.stderr || applied.stdout}`,
+      );
+    }
+  };
+
+  /**
+   * Apply BEFORE persisting, and undo the in-memory change if the apply fails.
+   *
+   * Ordering is load-bearing rather than stylistic. `planReconcile` sends only
+   * what is missing (`toRegister` skips anything already in `registered_peers`),
+   * so a peer persisted before a failed apply is never retried: the next tick
+   * sees it as done and the drift is permanent. Persisting only what reached the
+   * interface keeps the record a statement about the tunnel rather than about
+   * an intention, and leaves a failure retryable on the next tick.
+   */
+  const applyThenPersist = (rollback: () => void): void => {
+    try {
+      applyToTunnel();
+    } catch (error) {
+      rollback();
+      throw error;
+    }
+    persist();
+  };
+
   return {
     async registerClient(request: RegisterClientRequest): Promise<RegisterClientResult> {
       const pool = requirePool(config);
@@ -173,8 +284,12 @@ export function createControlPlaneVpn(deps: ControlPlaneVpnDeps) {
         allowed_ips: allowedIps,
         registered_at: now().toISOString(),
       });
-      persist();
-      logger.info(`control_plane_vpn: registered '${request.label}' at ${allowedIps}`);
+      applyThenPersist(() => {
+        registered.pop();
+      });
+      logger.info(
+        `control_plane_vpn: registered '${request.label}' at ${allowedIps} and applied it to ${config.interface}`,
+      );
       return { created: true };
     },
 
@@ -187,8 +302,12 @@ export function createControlPlaneVpn(deps: ControlPlaneVpnDeps) {
         return { revoked: false };
       }
       const [removed] = registered.splice(index, 1);
-      persist();
-      logger.info(`control_plane_vpn: revoked '${removed.name}' (${removed.allowed_ips})`);
+      applyThenPersist(() => {
+        registered.splice(index, 0, removed);
+      });
+      logger.info(
+        `control_plane_vpn: revoked '${removed.name}' (${removed.allowed_ips}) and removed it from ${config.interface}`,
+      );
       return { revoked: true };
     },
 
