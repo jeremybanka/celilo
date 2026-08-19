@@ -1886,5 +1886,5 @@ ask-first list and should not have been: both are reversible, neither touches
 holding them was real — agents finished work, correctly declined to publish it,
 and their panes died with the branch unpushed and the reasoning unrecorded, so
 the next person found a local branch and no PR explaining it. Push early and
-open the PR; that is what makes the work visible. Merging is still the
-operator's call, and Rule 9.4 (never push a red gate) is unchanged.
+open the PR; that is what makes the work visible. Rule 9.4 (never push a red
+gate) is unchanged.
