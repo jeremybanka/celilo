@@ -1384,6 +1384,48 @@ Forgejo issue directly rather than discussing whether/how to track it.
 
 Celilo's role is to **generate** complete Infrastructure-as-Code projects (Terraform, Ansible) that match industry-standard structures. Celilo orchestrates; it does not replace tool-native systems.
 
+### ⚠️ CELILO GENERATES SECRETS. A HUMAN NEVER INVENTS ONE.
+
+**celilo is the fleet's password generator and manager wherever it can be.** A
+module that needs a credential DECLARES it and lets celilo mint it; it does not
+ask an operator to think one up.
+
+```yaml
+secrets:
+  declares:
+    - name: smoketest_bot_password
+      type: string
+      required: true
+      sensitive: true
+      generate:              # <- celilo generates AND STORES it
+        method: random       #    'random' or 'gpg'
+        length: 32
+```
+
+Read one back with **`celilo module secret get <module-id> <key>`** — it exists,
+it decrypts, and it is how anything (an operator, a hook, an e2e fixture) that
+needs the value obtains it. `celilo module secret set` is for the genuine
+exceptions below, not the default.
+
+**Why this is a rule and not a preference.** A human-invented credential is one
+more secret to think of, to get wrong, to write down somewhere, and to reuse
+from somewhere else. A generated one is strong by construction and already in
+the encrypted store. The operator's standing instruction: *"I never want to
+generate passwords."*
+
+**The premise that gets this wrong:** "a generated password nothing knows makes
+the account unusable, so the operator must supply it." Generated is only
+unusable when it is also DISCARDED. celilo stores it, so it is retrievable, so
+generate it. `wireguard-manager`'s `smoketest_bot_password` shipped as
+operator-supplied on exactly that reasoning and was corrected.
+
+**The real exceptions**, where `secret set` is right:
+- a credential issued by SOMEBODY ELSE — an ISP router login, a registrar API
+  password, a Namecheap DDNS password. celilo cannot mint what it does not own.
+- a value that must MATCH something outside the fleet.
+
+If neither applies, declare `generate:`.
+
 ### Universal Infrastructure Abstraction
 
 **CRITICAL:** NO module should be hardcoded to use only container services OR only machines. ALL modules use the same infrastructure selection algorithm:

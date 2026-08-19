@@ -609,6 +609,7 @@ Subcommands:
   config unset <id> <key>              Remove an override; follow the manifest again
 
   secret set <id> <key> <value>        Set encrypted module secret
+  secret get <id> <key>                Get a decrypted module secret value
   secret list <id>                     List module secrets
 
   show-config <id>                     Show all config including auto-derived values

@@ -2082,6 +2082,39 @@ admin_email: {{{ $self:config.admin_email }}}
 
 ## Secrets
 
+### ⚠️ celilo generates them. A human never invents one.
+
+**Default to `generate:`.** celilo is the fleet's password generator and manager
+wherever it can be, and it both mints AND STORES the value:
+
+```yaml
+secrets:
+  declares:
+    - name: smoketest_bot_password
+      type: string
+      required: true
+      sensitive: true
+      generate:
+        method: random     # 'random' or 'gpg'
+        length: 32
+```
+
+Read it back with **`celilo module secret get <module-id> <key>`**. That is how
+an operator, a hook, or an e2e fixture obtains the value — nobody needs to have
+chosen it.
+
+**`celilo module secret set` is for the exceptions**, not the default:
+- a credential somebody ELSE issued — an ISP router login, a registrar API
+  password. celilo cannot mint what it does not own.
+- a value that must MATCH something outside the fleet.
+
+**The trap:** *"a generated password nothing knows makes the account unusable,
+so the operator must supply it."* Generated is only unusable when it is also
+DISCARDED, and celilo does not discard it. `wireguard-manager`'s
+`smoketest_bot_password` shipped as operator-supplied on exactly that reasoning
+and was corrected — its e2e now reads the generated value back and signs in with
+it, which proves both halves.
+
 ### Schema Definition
 
 **schema/secrets.json**:

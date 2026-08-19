@@ -126,6 +126,13 @@ Workflow to make a module "Just Work" the first time it deploys:
 Rules baked into celilo you must respect (the resources explain each):
 - Modules never import from the celilo backend — only \`@celilo/capabilities\`.
 - Module hooks never hand-build SSH — use the remote-ops primitives.
+- **celilo GENERATES secrets; a human never invents one.** Declare
+  \`generate: { method: random, length: 32 }\` on the secret and celilo mints AND
+  STORES it; read it back with \`celilo module secret get <module-id> <key>\`.
+  Reserve \`secret set\` for a credential somebody ELSE issued (an ISP router
+  login, a registrar password) or one that must match something off-fleet.
+  "A generated password nothing knows is unusable" is the trap — generated is
+  only unusable when it is also DISCARDED, and celilo does not discard it.
 - Sizing is infra state, not module config; requires.system is the MINIMUM.
 - Identifiers are kebab-case; users never see UUIDs.
 - Versioning: bump \`manifest.yml#version\` for a content change; the \`+N\` suffix is

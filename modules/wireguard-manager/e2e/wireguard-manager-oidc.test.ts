@@ -100,7 +100,13 @@ const AUTHENTIK_ADMIN = 'akadmin';
 const AUTHENTIK_ADMIN_PASSWORD = 'TestAdmin123!';
 /** Provisioned by the manager's own on_install (D7), in the enrolment group. */
 const SMOKE_USER = 'smoketest_bot';
-const SMOKE_PASSWORD = 'SmokeBot-e2e-8823!';
+/**
+ * NOT a constant. celilo GENERATES this and stores it, so the suite reads it
+ * back rather than choosing one — which is the point: an operator never invents
+ * a password, and the fixture must not either. Filled in at stage 5 from
+ * `celilo module secret get`.
+ */
+let smokePassword = '';
 const ADMIN_GROUP = 'vpn-administrators';
 
 const VPN_SUBNET = '10.255.255.0/24';
@@ -525,13 +531,33 @@ describe('wireguard-manager authenticates people itself', () => {
       await net.celilo(
         `module config set wireguard-manager allowed_ips '${JSON.stringify(ALLOWED_IPS)}'`,
       );
-      // REQUIRED and deliberately un-generated (D7): an account whose password
-      // nothing knows cannot be signed in as, and the login gate below would
-      // silently degrade to "the page rendered".
-      await net.celilo(
-        `module secret set wireguard-manager smoketest_bot_password '${SMOKE_PASSWORD}'`,
-      );
+      // NOTHING SETS smoketest_bot_password. celilo generates it at import
+      // (manifest `generate: random`) and stores it encrypted, which is the
+      // standing rule — celilo is the fleet's password generator and manager
+      // wherever it can be, and an operator never invents one.
+      //
+      // D7 originally called for an operator-supplied secret on the reasoning
+      // that a generated password nothing knows makes the account unusable.
+      // That premise was wrong: generated is only unusable when it is also
+      // DISCARDED. This one is stored and readable, which the next few lines
+      // demonstrate by signing in with it.
       await net.celilo('module deploy wireguard-manager', 900_000);
+
+      // Read the generated password back. This is the fixture doing what an
+      // operator would do, through the documented surface, and it means the
+      // login stage below proves BOTH halves of the rule: celilo generated a
+      // usable credential, and celilo can hand it back.
+      progress('reading the generated smoke password', 'password retrieved');
+      const secret = await net.celilo(
+        'module secret get wireguard-manager smoketest_bot_password',
+        60_000,
+      );
+      smokePassword = secret.stdout.trim().split('\n').pop()?.trim() ?? '';
+      // Asserted rather than trusted: an empty read here would surface as
+      // authentik rejecting a blank password, which reads as a broken login
+      // rather than a broken secret store.
+      expect(smokePassword.length).toBeGreaterThan(16);
+      expect(smokePassword).not.toContain(' ');
 
       // on_install copies the tunnel's LIVE parameters into this module's own
       // config; without them the app serves configs that connect to nothing.
@@ -629,7 +655,7 @@ describe('wireguard-manager authenticates people itself', () => {
         // arriving at authentik is already evidence: nothing else redirects here.
         progress(`signing in as ${SMOKE_USER}`, 'credentials accepted');
         try {
-          await signIn(page, SMOKE_USER, SMOKE_PASSWORD);
+          await signIn(page, SMOKE_USER, smokePassword);
         } catch (err) {
           await diagnose(page, 'wgm-login-signin');
           throw err;
