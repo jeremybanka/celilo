@@ -11,6 +11,19 @@
  * refer to that document's sections 1-4 — read the row before changing a line
  * here.
  *
+ * **Every debt entry names the issue tracking its removal.** The audit is a
+ * ruling; the issues are the work. If you are here because the gate went red,
+ * the issue in the entry's `why` is where the fix belongs:
+ *
+ *   #937  the hardcoded well-known registry + its duplicate zone table
+ *   #938  the loader's capName branches, CAPABILITY_MODULE_MAP, isFirewallModule
+ *   #939  the four provider-domain tables
+ *   #940  the Caddyfile generator + interface classification in the shared package
+ *   #941  core shelling iptables-save
+ *   #943  the three capability-named CLI verbs
+ *   #944  core shelling wg pubkey
+ *   #945  three core primitives gated on one capability (generalise, don't move)
+ *
  * Two kinds of entry live here and they must not be confused:
  *
  *   - **Debt** — the default. It is here because it is wrong and not yet fixed.
@@ -25,6 +38,9 @@
  * each belongs to. Scan A asserts the tagged set EQUALS this map — not that it
  * is empty. These four exist today (audit T1, T2, T3, T6) and Phase 1 migrates
  * nothing; an assertion that core holds none would be red the day it landed.
+ *
+ * Tracked by #939. Migrating them keeps the ownership CLAIM in core — dropping
+ * it is the mistake that made `dns_registration_consumers` necessary (#626).
  */
 export const CAPABILITY_OWNED_TABLES: Readonly<Record<string, string>> = {
   web_routes: 'public_web',
@@ -68,25 +84,25 @@ export const CAPABILITY_NAME_BASELINE: readonly CapabilityNameRow[] = [
     file: 'apps/celilo/src/capabilities/well-known.ts',
     capability: 'dhcp_server',
     count: 1,
-    why: 'X1 — hardcoded canonical hostnames, required zones and literal ports; Phase 2',
+    why: 'X1 — hardcoded canonical hostnames, required zones and literal ports; Phase 2 (#937)',
   },
   {
     file: 'apps/celilo/src/capabilities/well-known.ts',
     capability: 'dns_internal',
     count: 1,
-    why: 'X1 — hardcoded canonical hostnames, required zones and literal ports; Phase 2',
+    why: 'X1 — hardcoded canonical hostnames, required zones and literal ports; Phase 2 (#937)',
   },
   {
     file: 'apps/celilo/src/capabilities/well-known.ts',
     capability: 'dns_registrar',
     count: 1,
-    why: 'X1 — hardcoded canonical hostnames, required zones and literal ports; Phase 2',
+    why: 'X1 — hardcoded canonical hostnames, required zones and literal ports; Phase 2 (#937)',
   },
   {
     file: 'apps/celilo/src/capabilities/well-known.ts',
     capability: 'public_web',
     count: 1,
-    why: 'X1 — hardcoded canonical hostnames, required zones and literal ports; Phase 2',
+    why: 'X1 — hardcoded canonical hostnames, required zones and literal ports; Phase 2 (#937)',
   },
   {
     file: 'apps/celilo/src/cli/commands/notify-config.ts',
@@ -98,91 +114,91 @@ export const CAPABILITY_NAME_BASELINE: readonly CapabilityNameRow[] = [
     file: 'apps/celilo/src/cli/commands/token.ts',
     capability: 'idp',
     count: 1,
-    why: 'X7 — a top-level CLI verb backed by the idp capability; Phase 5',
+    why: 'X7 — a top-level CLI verb backed by the idp capability; Phase 5 (#943)',
   },
   {
     file: 'apps/celilo/src/cli/completion.ts',
     capability: 'firewall',
     count: 3,
-    why: 'X6 — tab completion for the capability-named CLI verbs; falls out with X6',
+    why: 'X6 — tab completion for the capability-named CLI verbs; falls out with X6 (#943)',
   },
   {
     file: 'apps/celilo/src/cli/index.ts',
     capability: 'firewall',
     count: 2,
-    why: 'X5/X6/X7 — the command tree wiring the capability-named CLI verbs; Phase 5',
+    why: 'X5/X6/X7 — the command tree wiring the capability-named CLI verbs; Phase 5 (#943)',
   },
   {
     file: 'apps/celilo/src/hooks/capability-loader.ts',
     capability: 'control_plane_vpn',
     count: 1,
-    why: 'L1-L12 — core branches on the capability NAME; becomes a provider declaration in Phase 3',
+    why: 'L1-L12 — core branches on the capability NAME; becomes a provider declaration in Phase 3 (#938)',
   },
   {
     file: 'apps/celilo/src/hooks/capability-loader.ts',
     capability: 'dhcp_server',
     count: 1,
-    why: 'L1-L12 — core branches on the capability NAME; becomes a provider declaration in Phase 3',
+    why: 'L1-L12 — core branches on the capability NAME; becomes a provider declaration in Phase 3 (#938)',
   },
   {
     file: 'apps/celilo/src/hooks/capability-loader.ts',
     capability: 'dns_internal',
     count: 3,
-    why: 'L1-L12 — core branches on the capability NAME; becomes a provider declaration in Phase 3',
+    why: 'L1-L12 — core branches on the capability NAME; becomes a provider declaration in Phase 3 (#938)',
   },
   {
     file: 'apps/celilo/src/hooks/capability-loader.ts',
     capability: 'dns_registrar',
     count: 4,
-    why: 'L1-L12 — core branches on the capability NAME; becomes a provider declaration in Phase 3',
+    why: 'L1-L12 — core branches on the capability NAME; becomes a provider declaration in Phase 3 (#938)',
   },
   {
     file: 'apps/celilo/src/hooks/capability-loader.ts',
     capability: 'external_web',
     count: 1,
-    why: 'L1-L12 — core branches on the capability NAME; becomes a provider declaration in Phase 3',
+    why: 'L1-L12 — core branches on the capability NAME; becomes a provider declaration in Phase 3 (#938)',
   },
   {
     file: 'apps/celilo/src/hooks/capability-loader.ts',
     capability: 'firewall',
     count: 12,
-    why: 'L1-L12 — core branches on the capability NAME; becomes a provider declaration in Phase 3',
+    why: 'L1-L12 — core branches on the capability NAME; becomes a provider declaration in Phase 3 (#938)',
   },
   {
     file: 'apps/celilo/src/hooks/capability-loader.ts',
     capability: 'idp',
     count: 1,
-    why: 'L1-L12 — core branches on the capability NAME; becomes a provider declaration in Phase 3',
+    why: 'L1-L12 — core branches on the capability NAME; becomes a provider declaration in Phase 3 (#938)',
   },
   {
     file: 'apps/celilo/src/hooks/capability-loader.ts',
     capability: 'notification',
     count: 1,
-    why: 'L1-L12 — core branches on the capability NAME; becomes a provider declaration in Phase 3',
+    why: 'L1-L12 — core branches on the capability NAME; becomes a provider declaration in Phase 3 (#938)',
   },
   {
     file: 'apps/celilo/src/hooks/capability-loader.ts',
     capability: 'private_web',
     count: 1,
-    why: 'L1-L12 — core branches on the capability NAME; becomes a provider declaration in Phase 3',
+    why: 'L1-L12 — core branches on the capability NAME; becomes a provider declaration in Phase 3 (#938)',
   },
   {
     file: 'apps/celilo/src/hooks/capability-loader.ts',
     capability: 'public_web',
     count: 8,
-    why: 'L1-L12 — core branches on the capability NAME; becomes a provider declaration in Phase 3',
+    why: 'L1-L12 — core branches on the capability NAME; becomes a provider declaration in Phase 3 (#938)',
   },
   {
     file: 'apps/celilo/src/hooks/capability-loader.ts',
     capability: 'registry_publish',
     count: 1,
-    why: 'L1-L12 — core branches on the capability NAME; becomes a provider declaration in Phase 3',
+    why: 'L1-L12 — core branches on the capability NAME; becomes a provider declaration in Phase 3 (#938)',
   },
   {
     file: 'apps/celilo/src/hooks/capability-loader.ts',
     capability: 'source_forge',
     count: 1,
-    why: 'L1-L12 — core branches on the capability NAME; becomes a provider declaration in Phase 3',
+    why: 'L1-L12 — core branches on the capability NAME; becomes a provider declaration in Phase 3 (#938)',
   },
   {
     file: 'apps/celilo/src/manifest/validate.ts',
@@ -212,49 +228,49 @@ export const CAPABILITY_NAME_BASELINE: readonly CapabilityNameRow[] = [
     file: 'apps/celilo/src/services/dns-provider-backfill.ts',
     capability: 'dns_internal',
     count: 2,
-    why: 'S3 — the generic event-replay half is core; the dns_internal gate is not',
+    why: 'S3 — the generic event-replay half is core; the dns_internal gate is not (#945)',
   },
   {
     file: 'apps/celilo/src/services/firewall-reach.ts',
     capability: 'firewall',
     count: 1,
-    why: 'S8 — core shells iptables-save at a remote box and parses the output',
+    why: 'S8 — core shells iptables-save at a remote box and parses the output (#941)',
   },
   {
     file: 'apps/celilo/src/services/infrastructure-selector.ts',
     capability: 'firewall',
     count: 1,
-    why: 'S15 — isFirewallModule hardcodes a placement rule the manifest should declare',
+    why: 'S15 — isFirewallModule hardcodes a placement rule the manifest should declare (#938)',
   },
   {
     file: 'apps/celilo/src/services/module-deploy.ts',
     capability: 'firewall',
     count: 2,
-    why: "S16 — two more copies of S15's decision; fixing S15 removes all three",
+    why: "S16 — two more copies of S15's decision; fixing S15 removes all three (#938)",
   },
   {
     file: 'apps/celilo/src/services/public-web-republish.ts',
     capability: 'public_web',
     count: 1,
-    why: "S2 — encodes caddy's redeploy behaviour; generalise to a provider-declared re-assert signal",
+    why: "S2 — encodes caddy's redeploy behaviour; generalise to a provider-declared re-assert signal (#945)",
   },
   {
     file: 'apps/celilo/src/services/zone-policy.ts',
     capability: 'public_web',
     count: 1,
-    why: 'S13 — ZONE_REQUIREMENTS, a second hand-maintained copy of well-known.ts; Phase 2',
+    why: 'S13 — ZONE_REQUIREMENTS, a second hand-maintained copy of well-known.ts; Phase 2 (#937)',
   },
   {
     file: 'apps/celilo/src/templates/generator.ts',
     capability: 'dns_internal',
     count: 1,
-    why: 'X4 — declaration-driven and the model for the rest; only the error string names the capability',
+    why: 'X4 — declaration-driven and the model for the rest; only the error string names the capability (#945)',
   },
   {
     file: 'apps/celilo/src/variables/context.ts',
     capability: 'dns_internal',
     count: 1,
-    why: 'X3 — reaches capabilitiesMap.dns_internal by name; should read a declared field (X4 is the model)',
+    why: 'X3 — reaches capabilitiesMap.dns_internal by name; should read a declared field (X4 is the model) (#945)',
   },
   {
     file: 'packages/capabilities/src/capability-contract.ts',
@@ -344,13 +360,13 @@ export const CAPABILITY_NAME_BASELINE: readonly CapabilityNameRow[] = [
     file: 'packages/capabilities/src/public-web.ts',
     capability: 'public_web',
     count: 1,
-    why: "X8 — generateCaddyfile renders caddy's complete config from the shared package; Phase 5",
+    why: "X8 — generateCaddyfile renders caddy's complete config from the shared package; Phase 5 (#940)",
   },
   {
     file: 'packages/capabilities/src/utils.ts',
     capability: 'public_web',
     count: 3,
-    why: 'X8 — shared helpers that name the capability they serve; moves with X8 in Phase 5',
+    why: 'X8 — shared helpers that name the capability they serve; moves with X8 in Phase 5 (#940)',
   },
 ];
 
@@ -368,17 +384,17 @@ export const SERVICE_FILENAME_BASELINE: readonly ServiceFilenameRow[] = [
   {
     file: 'apps/celilo/src/services/dns-internal-records.ts',
     capability: 'dns_internal',
-    why: 'S5 — the store for T6; moves with the table in Phase 4',
+    why: 'S5 — the store for T6; moves with the table in Phase 4 (#939)',
   },
   {
     file: 'apps/celilo/src/services/firewall-reach.ts',
     capability: 'firewall',
-    why: 'S8 — core reaching into one provider implementation',
+    why: 'S8 — core reaching into one provider implementation (#941)',
   },
   {
     file: 'apps/celilo/src/services/public-web-republish.ts',
     capability: 'public_web',
-    why: "S2 — named for one provider's redeploy behaviour",
+    why: "S2 — named for one provider's redeploy behaviour (#945)",
   },
 ];
 
@@ -387,18 +403,18 @@ export const PROVIDER_LITERAL_BASELINE: readonly ProviderLiteralRow[] = [
     file: 'apps/celilo/src/secrets/generators.ts',
     literal: 'wg pubkey',
     count: 1,
-    why: 'X11 — core shells `wg pubkey` to derive a key, and tells the operator to brew install wireguard-tools',
+    why: 'X11 — core shells `wg pubkey` to derive a key, and tells the operator to brew install wireguard-tools (#944)',
   },
   {
     file: 'apps/celilo/src/services/firewall-reach.ts',
     literal: 'iptables-save',
     count: 1,
-    why: "S8 — core parses a firewall's live ruleset; implementation-specific, not merely capability-specific",
+    why: "S8 — core parses a firewall's live ruleset; implementation-specific, not merely capability-specific (#941)",
   },
   {
     file: 'packages/capabilities/src/public-web.ts',
     literal: '/srv/www',
     count: 4,
-    why: "X8 — the Caddyfile generator knows caddy's on-disk asset layout",
+    why: "X8 — the Caddyfile generator knows caddy's on-disk asset layout (#940)",
   },
 ];
