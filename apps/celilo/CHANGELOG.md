@@ -1,5 +1,65 @@
 # @celilo/cli
 
+## 1.3.0
+
+### Minor Changes
+
+- 764b558: Base-module aspects now reach systems created after their provider deployed (celilo#902)
+
+  A base-module aspect fanned out to every applicable system that existed at the moment the
+  providing module deployed, and to nothing afterwards. A system provisioned later was never
+  enumerated, never asked to run the role, and never reported as missing it. For
+  `knot-unbound-internal`'s `dns-client-config` that meant every module deployed after the
+  internal resolver kept its boot-time `/etc/resolv.conf` and could not resolve any
+  fleet-internal name — silently, with a green deploy on top. `technitium` carried the same
+  shape.
+
+  - `reconcileAspectsForSystems` applies every approved aspect covering a new system's zone,
+    called from the deploy between the SSH wait and Ansible (so a module's playbook and
+    `on_install` see a correctly configured host) and from `machine add`.
+  - Eligibility is `applicable_zones` plus operator approval. An aspect's `triggers` list is
+    deliberately not consulted, so no manifest changes and no re-approval are needed, and
+    correct convergence is not opt-in per module.
+  - An inbound aspect failure fails the deploy that created the system — deliberately the
+    opposite of a provider-side fan-out, which still converges forward. Nothing is rolled
+    back; re-running the deploy converges on the same system.
+  - `celilo module pause <provider>` skips its aspect, the escape hatch for a wedged one.
+  - New `celilo system doctor --deep [--fix]` verifies aspect coverage by evaluating each
+    role against its entitled hosts in Ansible check mode, reporting applied / missing / not
+    measurable. No new tables and no migration: the entitled set is derived from the code
+    that performs the fan-out, and coverage is measured on the host rather than read from a
+    stored claim.
+
+- e7d0ee4: Release ingress-IP reservations when a module is removed, and add `celilo ipam ip edit`.
+
+  `ensureIngressIps` reserved an `internal`-subnet address at generate time and
+  nothing released it at removal, so every install/remove cycle permanently burned
+  one address from the static range — silently (celilo#892). `deallocateForModule`
+  now releases them, in BOTH reason formats: the current
+  `ingress:<module>:<variable>` and the pre-celilo#879 `dns-ingress:<module>` that
+  existing installations still hold. A reinstall after a remove now reuses the same
+  address instead of walking forward.
+
+  `celilo ipam ip edit <ip> --reason <reason> [--zone <zone>]` changes an
+  exclusion's reason in place. The include-then-exclude alternative drops the row
+  for a moment and can race an allocation into the address it was holding.
+
+### Patch Changes
+
+- 77a56d4: `celilo module secret get` is now documented in `celilo module --help` and
+  offered by tab completion. The command already existed and worked; it was simply
+  undiscoverable, which is why a module shipped asking an operator to invent a
+  password that celilo could have generated and handed back.
+
+  The module-authoring MCP server's rule list now states the same thing to anyone
+  building a module: celilo generates secrets, a human never invents one. Declare
+  `generate:` and read the value back with `module secret get`; reserve
+  `secret set` for a credential somebody else issued or one that must match
+  something off-fleet.
+
+- Updated dependencies [e7d0ee4]
+  - @celilo/core@0.9.0
+
 ## 1.2.0
 
 ### Minor Changes
