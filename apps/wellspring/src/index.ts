@@ -135,7 +135,7 @@ export async function runReport(options: ReportOptions | number = {}): Promise<R
   };
 
   notify({ rung: 'reading system state', phase: 'start' });
-  const state = await readSystemState(run, deadline, undefined, undefined, undefined, !quick);
+  const state = await readSystemState(run, deadline, { useHelper: !quick });
   notify({ rung: 'reading system state', phase: 'done' });
   const deps = {
     run,

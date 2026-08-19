@@ -235,10 +235,114 @@ export function overlayPrecedenceFindings(state: SystemState): Finding[] {
   return findings;
 }
 
+/**
+ * `/etc/resolver/*` — the per-domain resolver overrides, as written and as
+ * actually in effect.
+ *
+ * This is a canonical macOS facility (`man 5 resolver`) and the cheap way to
+ * get split-horizon resolution: a file named after a domain, naming the
+ * resolver for it. Unlike a tunnel's `DNS =` line it costs nothing ongoing —
+ * there is no monitor and nothing re-applied on a timer.
+ *
+ * It is reported because it is easy to FORGET. Six files in /etc quietly
+ * shaping every lookup, written months ago, are exactly the kind of
+ * configuration nobody remembers and nothing surfaces. `scutil --dns` does
+ * show the resulting resolvers, but it shows them indistinguishably from a
+ * VPN's supplemental ones, so it answers "what is scoped" without ever
+ * answering "and which of these did I write".
+ *
+ * The second half is the part worth having. A file existing is not evidence
+ * that macOS is using it: a malformed line, or a resolver that outranks it,
+ * leaves the file sitting there looking authoritative and doing nothing. So
+ * each declared domain is checked against what `scutil --dns` actually reports.
+ */
+export function etcResolverFindings(state: SystemState): Finding[] {
+  if (state.etcResolver.length === 0) return [];
+
+  /** Every domain macOS reports a resolver for, to the nameservers serving it. */
+  const inEffect = new Map<string, string[]>();
+  for (const resolver of [...state.dns.resolvers, ...state.dns.scoped]) {
+    for (const domain of scopingDomains(resolver)) {
+      inEffect.set(domain, [...(inEffect.get(domain) ?? []), ...resolver.nameservers]);
+    }
+  }
+
+  const findings: Finding[] = [
+    finding({
+      rung: RUNG,
+      key: findingKey(RUNG, 'etc-resolver', 'declared'),
+      severity: 'info',
+      title: `${state.etcResolver.length} per-domain resolver override(s) in /etc/resolver`,
+      detail: state.etcResolver
+        .map((entry) =>
+          entry.unreadable
+            ? `${entry.domain}: unreadable`
+            : `${entry.domain} -> ${entry.nameservers.join(', ') || 'no nameserver declared'}`,
+        )
+        .join(' · '),
+    }),
+  ];
+
+  for (const entry of state.etcResolver) {
+    // Listable but not readable: we cannot say whether it is right, and saying
+    // nothing would read as saying it is fine.
+    if (entry.unreadable) continue;
+
+    if (entry.nameservers.length === 0) {
+      findings.push(
+        finding({
+          rung: RUNG,
+          key: findingKey(RUNG, entry.domain, 'override-empty'),
+          severity: 'warn',
+          title: `/etc/resolver/${entry.domain} declares no nameserver`,
+          detail:
+            'The file exists, so it looks configured, but it names no resolver and therefore changes nothing. Each line is a directive; the one that matters here is "nameserver <address>".',
+          remediation: `Put a line reading "nameserver <address>" in /etc/resolver/${entry.domain}, or delete the file if the override is no longer wanted.`,
+        }),
+      );
+      continue;
+    }
+
+    const serving = inEffect.get(entry.domain);
+    if (serving === undefined) {
+      findings.push(
+        finding({
+          rung: RUNG,
+          key: findingKey(RUNG, entry.domain, 'override-inert'),
+          severity: 'warn',
+          title: `/etc/resolver/${entry.domain} is not in effect`,
+          detail: `The file names ${entry.nameservers.join(', ')}, but scutil --dns reports no resolver scoped to ${entry.domain} at all. The file is being written and not read: queries for that domain are going wherever the default resolver sends them.`,
+          remediation: `Check the file is named exactly "${entry.domain}" with no .conf suffix, and that it is readable by all. A resolver file is picked up without a restart, so one that has never taken effect is malformed rather than merely stale.`,
+        }),
+      );
+      continue;
+    }
+
+    // Scoped, but by somebody else's nameserver: the override lost a
+    // precedence contest rather than failing to load, which is a different
+    // fault with a different fix.
+    if (!entry.nameservers.some((ns) => serving.includes(ns))) {
+      findings.push(
+        finding({
+          rung: RUNG,
+          key: findingKey(RUNG, entry.domain, 'override-displaced'),
+          severity: 'warn',
+          title: `/etc/resolver/${entry.domain} is displaced`,
+          detail: `The file names ${entry.nameservers.join(', ')}, but ${entry.domain} is actually being served by ${serving.join(', ')}. Something else claimed the same domain at a winning order — most often a VPN's supplemental resolver.`,
+          remediation: `Compare the "order" values in scutil --dns for ${entry.domain}: lower wins. If a tunnel is imposing the other resolver, that tunnel's configuration is what to change, not this file.`,
+        }),
+      );
+    }
+  }
+
+  return findings;
+}
+
 export function resolverRung(state: SystemState): Finding[] {
   return [
     ...precedenceFinding(state),
     ...dhcpDivergenceFindings(state),
     ...overlayPrecedenceFindings(state),
+    ...etcResolverFindings(state),
   ];
 }

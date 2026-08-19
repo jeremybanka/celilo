@@ -42,6 +42,7 @@ function stateWith(over: Partial<SystemState>): SystemState {
     wgNames: new Map(),
     wgQuickTunnels: [],
     wgConfigured: [],
+    etcResolver: [],
     helperStatus: 'absent',
     wgHelperSkipped: false,
     interfaces: new Map(),

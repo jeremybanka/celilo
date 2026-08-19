@@ -49,14 +49,15 @@ async function fixtureState(
   wgNames: Record<string, string> = {},
   tunnels: string[] = [],
 ): Promise<SystemState> {
-  return readSystemState(
-    fakeRunner(BASE_COMMANDS),
-    Deadline.in(10_000),
-    () => ({ names: new Map(Object.entries(wgNames)), tunnels }),
+  return readSystemState(fakeRunner(BASE_COMMANDS), Deadline.in(10_000), {
+    readWgNames: () => ({ names: new Map(Object.entries(wgNames)), tunnels }),
     // Pinned: otherwise the result depends on whether the helper happens to be
     // installed on the machine running the tests.
-    () => 'absent',
-  );
+    checkTheHelper: () => 'absent',
+    // Pinned for the same reason: the machine running the tests may have real
+    // resolver overrides, and a fixture that reads them is not a fixture.
+    readEtcResolver: () => [],
+  });
 }
 
 const titles = (findings: Finding[]): string => findings.map((f) => f.title).join('\n');
@@ -744,12 +745,11 @@ describe('overlay rung — the DNS storm', () => {
     for (const [k, v] of Object.entries(BASE_COMMANDS)) {
       if (!k.startsWith('-getdnsservers')) table[k] = v;
     }
-    return readSystemState(
-      fakeRunner(table),
-      Deadline.in(10_000),
-      () => ({ names: new Map(), tunnels }),
-      () => 'absent',
-    );
+    return readSystemState(fakeRunner(table), Deadline.in(10_000), {
+      readWgNames: () => ({ names: new Map(), tunnels }),
+      checkTheHelper: () => 'absent',
+      readEtcResolver: () => [],
+    });
   }
 
   /** Every service reporting the SAME resolver: what `set_dns` produces. */
@@ -822,12 +822,11 @@ describe('overlay rung — the DNS storm', () => {
           '(1) Wi-Fi\n(Hardware Port: Wi-Fi, Device: en0)\n\n',
       },
     };
-    const single = await readSystemState(
-      fakeRunner(table),
-      Deadline.in(10_000),
-      () => ({ names: new Map(), tunnels: ['wg-local'] }),
-      () => 'absent',
-    );
+    const single = await readSystemState(fakeRunner(table), Deadline.in(10_000), {
+      readWgNames: () => ({ names: new Map(), tunnels: ['wg-local'] }),
+      checkTheHelper: () => 'absent',
+      readEtcResolver: () => [],
+    });
     expect(single.services.filter((svc) => svc.device !== '')).toHaveLength(1);
     expect(dnsStormFinding(single)).toBeNull();
   });
