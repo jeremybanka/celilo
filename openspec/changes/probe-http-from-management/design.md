@@ -139,6 +139,9 @@ flipping execution to the management server while callers still pass
 whenever anything happens to be listening, meaningless, and silent. Strictly
 worse than the bug being fixed.
 
+<!-- how do you distinguish between http and https? -->
+
+
 ```ts
 export interface HttpProbe {
   /** TCP port the app listens on, on the target system. */
