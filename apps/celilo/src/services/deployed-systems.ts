@@ -253,7 +253,7 @@ function isLoopbackIpv4(value: string): boolean {
  * control plane can also have an upstream/Wi-Fi address, and publishing that
  * would be a quieter version of the same identity bug.
  */
-function resolveMachineIdentityAddress(
+export function resolveMachineIdentityAddress(
   machine: typeof machines.$inferSelect | undefined,
   zone: NetworkZone,
 ): string | undefined {

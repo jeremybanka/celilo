@@ -7,6 +7,7 @@ import {
   capabilities,
   containerServices,
   ipAllocations,
+  machines,
   moduleConfigs,
   moduleInfrastructure,
   moduleSystems,
@@ -193,6 +194,68 @@ describe('Variable Context', () => {
   });
 
   describe('buildResolutionContext', () => {
+    test('records a local machine by its interface identity instead of its transport sentinel', async () => {
+      db.insert(modules)
+        .values({
+          id: 'celilo-mgmt',
+          name: 'Celilo Management',
+          version: '1.0.0',
+          sourcePath: '/test/celilo-mgmt',
+          manifestData: {
+            id: 'celilo-mgmt',
+            name: 'Celilo Management',
+            version: '1.0.0',
+            requires: { system: { zone: 'internal' } },
+          },
+        })
+        .run();
+      db.insert(moduleConfigs)
+        .values({
+          moduleId: 'celilo-mgmt',
+          key: 'hostname',
+          value: 'celilo-mgr',
+          valueJson: '"celilo-mgr"',
+        })
+        .run();
+      db.insert(machines)
+        .values({
+          id: 'local-manager',
+          hostname: 'celilo-mgr',
+          ipAddress: '127.0.0.1',
+          sshUser: 'jem',
+          sshKeyEncrypted: JSON.stringify({ encryptedValue: '', iv: '', authTag: '' }),
+          hardware: { cpu_cores: 4, memory_mb: 8192, disk_gb: 64 },
+          zone: 'internal',
+          earmarkedModule: 'celilo-mgmt',
+          interfaces: [
+            { name: 'ens18', ipAddress: '10.77.20.32', zone: 'internal' },
+            { name: 'wlan0', ipAddress: '192.168.0.32', zone: 'upstream' },
+          ],
+        })
+        .run();
+      db.insert(moduleInfrastructure)
+        .values({
+          id: 'infra-celilo-mgmt',
+          moduleId: 'celilo-mgmt',
+          infrastructureType: 'machine',
+          machineId: 'local-manager',
+        })
+        .run();
+
+      await buildResolutionContext('celilo-mgmt', db);
+
+      const system = db
+        .select()
+        .from(moduleSystems)
+        .where(eq(moduleSystems.moduleId, 'celilo-mgmt'))
+        .get();
+      expect(system).toMatchObject({
+        hostname: 'celilo-mgr',
+        ipv4Address: '10.77.20.32',
+        zone: 'internal',
+      });
+    });
+
     test('should build context with module configs', async () => {
       // Insert module first (for foreign key)
       db.$client.run(

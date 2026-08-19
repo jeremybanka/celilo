@@ -19,6 +19,7 @@ import { allocateResources, getAllocation } from '../ipam/allocator';
 import { type ModuleManifest, getDeclaredSystems, getSingularSystemSpec } from '../manifest/schema';
 import { decryptSecret } from '../secrets/encryption';
 import { getOrCreateMasterKey } from '../secrets/master-key';
+import { resolveMachineIdentityAddress } from '../services/deployed-systems';
 import { upsertModuleConfig } from '../services/module-config';
 import { resolveComputedFields } from './computed/evaluate';
 import { containsComputedMarker } from './computed/marker';
@@ -419,10 +420,17 @@ async function assembleResolutionContext(
             `Machine '${infraSelection.machineId}' for module '${moduleId}' has no ipAddress`,
           );
         }
+        const deployedZone = machineRow.zone ?? zone;
+        const machineIdentity = resolveMachineIdentityAddress(machineRow, deployedZone);
+        if (!machineIdentity) {
+          throw new Error(
+            `Machine '${infraSelection.machineId}' for module '${moduleId}' has no non-loopback interface in zone '${deployedZone}'`,
+          );
+        }
         upsertDeployedSystem(db, moduleId, {
           name: decl.name,
           hostname,
-          ipv4Address: machineRow.ipAddress,
+          ipv4Address: machineIdentity,
           // The machine's own zone, matching recordDeployedSystemForModule and
           // backfillModuleSystems. This is the THIRD place that decides a
           // deployed system's zone, and it ran last — so while the other two
@@ -430,7 +438,7 @@ async function assembleResolutionContext(
           // manifest's, and the control plane stayed recorded as `internal`.
           // `requires.system.zone` is the minimum used to SELECT a host; the
           // machine we selected is where the system actually is.
-          zone: machineRow.zone ?? zone,
+          zone: deployedZone,
           infraType: 'machine',
           machineId: infraSelection.machineId,
         });
