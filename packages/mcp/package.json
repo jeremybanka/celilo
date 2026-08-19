@@ -1,6 +1,6 @@
 {
   "name": "@celilo/mcp",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Celilo MCP service — drives a remote celilo server over the typed SSH API (@celilo/core runRemoteClient) via the Model Context Protocol. Dual read-only / read-write principals; tool surface derived from the server's live command registry.",
   "type": "module",
   "main": "./dist/celilo-mcp.mjs",
