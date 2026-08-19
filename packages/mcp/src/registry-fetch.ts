@@ -16,7 +16,18 @@
 import type { CommandDef, RemoteTransport } from '@celilo/core';
 import { z } from 'zod';
 import { type Config, remoteDest } from './config';
-import { runRemoteCapture } from './transport';
+import { runRemoteCapture, sshTransportWith } from './transport';
+
+/**
+ * How long a background read may hold a connection before we hang up (celilo#921).
+ *
+ * These two reads are polls, not work an operator is waiting on, so they get a
+ * deadline that a deploy could never tolerate. Without one, a server that stops
+ * answering leaves an ssh client parked on it forever — and since the refresh
+ * loop now runs one poll at a time, a single parked poll would also silently
+ * end all further refreshing. A healthy round trip measures ~8s.
+ */
+const READ_TIMEOUT_MS = 30_000;
 
 /** Zod mirror of `@celilo/core`'s `CommandDef` (lazy — recursive subcommands). */
 const FlagDefSchema = z.object({
@@ -70,7 +81,24 @@ async function readJson(config: Config, argv: string[], opts: FetchOpts): Promis
       'No read-only key configured. Run `celilo-mcp auth setup` and grant celilo-mcp-ro on the server.',
     );
   }
-  const result = await runRemoteCapture(remoteDest(config), argv, config.roKeyPath, opts);
+  // Hold the transport so the deadline has something to hang up on: killing it
+  // ends the stream, which unwinds the round trip instead of parking on it.
+  const open = opts.openTransport ?? sshTransportWith(config.roKeyPath);
+  let transport: RemoteTransport | undefined;
+  const deadline = setTimeout(() => transport?.kill(), READ_TIMEOUT_MS);
+
+  let result: Awaited<ReturnType<typeof runRemoteCapture>>;
+  try {
+    result = await runRemoteCapture(remoteDest(config), argv, config.roKeyPath, {
+      openTransport: (dest) => {
+        transport = open(dest);
+        return transport;
+      },
+    });
+  } finally {
+    clearTimeout(deadline);
+  }
+
   if (!result.success) {
     throw new Error(
       `\`celilo ${argv.join(' ')}\` failed (exit ${result.exitCode}): ${result.output}`,
