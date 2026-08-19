@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   buildAddUpdateLine,
+  buildDeleteRrsetUpdateLine,
   buildDeleteUpdateLine,
   buildNsupdateCommand,
   buildNsupdateScript,
@@ -45,6 +46,14 @@ describe('buildDeleteUpdateLine', () => {
   test('omits TTL', () => {
     expect(buildDeleteUpdateLine({ host: 'www.example.org', type: 'A', value: '1.2.3.4' })).toBe(
       'update delete www.example.org. A 1.2.3.4',
+    );
+  });
+});
+
+describe('buildDeleteRrsetUpdateLine', () => {
+  test('deletes every current value for the host and type', () => {
+    expect(buildDeleteRrsetUpdateLine({ host: 'www.example.org', type: 'A' })).toBe(
+      'update delete www.example.org. A',
     );
   });
 });

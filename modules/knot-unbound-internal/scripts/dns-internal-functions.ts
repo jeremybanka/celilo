@@ -15,6 +15,7 @@ import type { DnsInternalCapability, HookLogger, Runner } from '@celilo/capabili
 import type { KnotUnboundInternalConfig } from '../celilo/types';
 import {
   buildAddUpdateLine,
+  buildDeleteRrsetUpdateLine,
   buildDeleteUpdateLine,
   buildNsupdateCommand,
   buildNsupdateScript,
@@ -137,7 +138,12 @@ export function createKnotDnsInternal(deps: CreateKnotDnsInternalDeps): DnsInter
       logger.info(
         `Registering ${request.type} ${fqdn(request.host)} → ${request.value} in zone ${targetZone}`,
       );
-      execNsupdate(targetZone, [buildAddUpdateLine(request)]);
+      // `registerRecord` is a convergence operation, not an append operation.
+      // Delete the existing host/type RRset before adding the desired value so
+      // an address change cannot leave both the old and new answers behind.
+      // Both updates are sent in one RFC 2136 transaction, so Knot applies the
+      // replacement atomically.
+      execNsupdate(targetZone, [buildDeleteRrsetUpdateLine(request), buildAddUpdateLine(request)]);
     },
 
     async deleteRecord(request) {

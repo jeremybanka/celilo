@@ -52,6 +52,11 @@ export function buildDeleteUpdateLine(request: {
   return `update delete ${fqdn(request.host)} ${request.type} ${request.value}`;
 }
 
+/** Delete the complete host/type RRset, irrespective of its current values. */
+export function buildDeleteRrsetUpdateLine(request: { host: string; type: string }): string {
+  return `update delete ${fqdn(request.host)} ${request.type}`;
+}
+
 /** The shell command invoking nsupdate with the given TSIG key. */
 export function buildNsupdateCommand(opts: { keyName: string; keySecret: string }): string {
   return `nsupdate -y hmac-sha256:${opts.keyName}:${opts.keySecret}`;

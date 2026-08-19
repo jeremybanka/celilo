@@ -146,7 +146,7 @@ describe('createKnotDnsInternal.registerRecord', () => {
     expect(runner.calls[0].cmd).toBe('nsupdate -y hmac-sha256:celilo-key:SEKRET==');
   });
 
-  test('sends a well-formed add-update script over stdin', async () => {
+  test('atomically replaces the existing host/type RRset before adding the desired value', async () => {
     const { cap, runner } = makeDeps([
       { match: 'nsupdate', result: { ok: true, stdout: '', stderr: '' } },
     ]);
@@ -157,6 +157,7 @@ describe('createKnotDnsInternal.registerRecord', () => {
       [
         'server 10.0.10.5 5353',
         'zone example.org.',
+        'update delete www.example.org. A',
         'update add www.example.org. 300 A 1.2.3.4',
         'send',
         '',
