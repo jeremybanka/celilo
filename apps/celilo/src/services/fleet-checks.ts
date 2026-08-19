@@ -502,6 +502,8 @@ interface CapabilityRef {
   variable: string;
   capability: string;
   path: string;
+  /** A manifest default makes an absent/broken optional derivation safe. */
+  hasFallback: boolean;
 }
 
 export type CapabilityDerivationReason = 'no-provider' | 'empty-value' | 'unresolved-ref';
@@ -531,7 +533,12 @@ function parseCapabilityRefs(manifest: ModuleManifest): CapabilityRef[] {
     const re = /\$\{?capability:([\w-]+)\.([\w.]+)/g;
     let m: RegExpExecArray | null = re.exec(v.derive_from);
     while (m !== null) {
-      refs.push({ variable: v.name, capability: m[1], path: m[2] });
+      refs.push({
+        variable: v.name,
+        capability: m[1],
+        path: m[2],
+        hasFallback: Object.prototype.hasOwnProperty.call(v, 'default'),
+      });
       m = re.exec(v.derive_from);
     }
   }
@@ -578,15 +585,18 @@ export function findBrokenCapabilityDerivations(
     };
     const data = capabilities[ref.capability];
     if (!data) {
+      if (ref.hasFallback) continue;
       problems.push({ ...base, reason: 'no-provider' });
       continue;
     }
     const value = getNested(data, ref.path);
     if (value === undefined || value === null || value === '') {
+      if (ref.hasFallback) continue;
       problems.push({ ...base, reason: 'empty-value' });
       continue;
     }
     if (typeof value === 'string' && UNRESOLVED_REF.test(value)) {
+      if (ref.hasFallback) continue;
       problems.push({ ...base, reason: 'unresolved-ref', value });
     }
   }

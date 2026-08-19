@@ -650,6 +650,32 @@ describe('findBrokenCapabilityDerivations (shared predicate)', () => {
     expect(problems).toHaveLength(0);
   });
 
+  it('accepts a broken optional derivation when the manifest declares a fallback', () => {
+    const withFallback = baseManifest({
+      id: 'secondary-dns',
+      variables: {
+        owns: [
+          {
+            name: 'managed_domains',
+            type: 'array',
+            required: false,
+            default: [],
+            source: 'capability',
+            derive_from: '$capability:dns_internal.dns.managed_domains',
+          },
+        ],
+        imports: [],
+      },
+    });
+
+    expect(findBrokenCapabilityDerivations('secondary-dns', withFallback, {})).toEqual([]);
+    expect(
+      findBrokenCapabilityDerivations('secondary-dns', withFallback, {
+        dns_internal: { dns: { managed_domains: '$self:managed_domains' } },
+      }),
+    ).toEqual([]);
+  });
+
   it('walks dotted paths', () => {
     const m = baseManifest({
       id: 'consumer',
