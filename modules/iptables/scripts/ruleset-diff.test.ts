@@ -44,6 +44,16 @@ describe('parseRuleset', () => {
       parseRuleset(`*filter\n${rendered}\nCOMMIT`),
     );
   });
+
+  test('normalises implicit host masks and redundant protocol match modules', () => {
+    const saved =
+      '-A PREROUTING -d 10.77.20.10/32 -p tcp -m tcp --dport 53 -j DNAT --to-destination 10.77.30.10:53';
+    const rendered =
+      '-A PREROUTING -d 10.77.20.10 -p tcp --dport 53 -j DNAT --to-destination 10.77.30.10:53';
+    expect(parseRuleset(`*nat\n${saved}\nCOMMIT`)).toEqual(
+      parseRuleset(`*nat\n${rendered}\nCOMMIT`),
+    );
+  });
 });
 
 describe('diffRuleset', () => {
@@ -98,6 +108,29 @@ describe('driftAgainstLive', () => {
 
   test('is empty when the live table matches what is persisted', () => {
     expect(driftAgainstLive(ruleset([MASQ]), ruleset([MASQ]))).toEqual([]);
+  });
+
+  test('does not report iptables-save canonicalisation as live-only drift', () => {
+    const persisted = [
+      '*nat',
+      '-A PREROUTING -d 10.77.20.10 -p tcp --dport 53 -j DNAT --to-destination 10.77.30.10:53',
+      'COMMIT',
+      '*filter',
+      '-A INPUT -i enp5s0 -p tcp --dport 22 -j DROP',
+      '-A FORWARD -d 10.77.20.11 -p udp --dport 53 -j ACCEPT',
+      'COMMIT',
+    ].join('\n');
+    const live = [
+      '*nat',
+      '-A PREROUTING -d 10.77.20.10/32 -p tcp -m tcp --dport 53 -j DNAT --to-destination 10.77.30.10:53',
+      'COMMIT',
+      '*filter',
+      '-A INPUT -i enp5s0 -p tcp -m tcp --dport 22 -j DROP',
+      '-A FORWARD -d 10.77.20.11/32 -p udp -m udp --dport 53 -j ACCEPT',
+      'COMMIT',
+    ].join('\n');
+
+    expect(driftAgainstLive(persisted, live)).toEqual([]);
   });
 });
 

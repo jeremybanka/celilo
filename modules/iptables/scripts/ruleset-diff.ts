@@ -28,8 +28,12 @@ export type RuleSpec = string;
 /**
  * Normalise one rule line so a rule written by `iptables-save` compares equal to
  * the same rule rendered by celilo: drop packet/byte counters, collapse
- * whitespace, and sort the comma lists in `--state`/`--ctstate` (the kernel
- * reports `RELATED,ESTABLISHED` where the renderer writes the other order).
+ * whitespace, sort the comma lists in `--state`/`--ctstate` (the kernel
+ * reports `RELATED,ESTABLISHED` where the renderer writes the other order),
+ * and erase two harmless `iptables-save` canonicalisations:
+ *
+ * - an IPv4 host selector is emitted with its implicit `/32` suffix;
+ * - `-p tcp|udp` is emitted with the corresponding, redundant match module.
  */
 function normaliseRule(line: string): string {
   return line
@@ -37,6 +41,14 @@ function normaliseRule(line: string): string {
     .replace(
       /(--c?state)\s+(\S+)/g,
       (_, flag, list) => `${flag} ${list.split(',').sort().join(',')}`,
+    )
+    .replace(
+      /(^|\s)(-s|--source|-d|--destination)\s+((?:\d{1,3}\.){3}\d{1,3})(?:\/32)?(?=\s|$)/g,
+      (_, prefix, flag, address) => `${prefix}${flag} ${address}`,
+    )
+    .replace(
+      /(^|\s)(-p|--protocol)\s+(tcp|udp)\s+-m\s+\3(?=\s|$)/g,
+      (_, prefix, flag, protocol) => `${prefix}${flag} ${protocol}`,
     )
     .replace(/\s+/g, ' ')
     .trim();
