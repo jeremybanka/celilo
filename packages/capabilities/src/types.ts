@@ -158,6 +158,7 @@ export const HOOK_NAMES = [
   'reassert_dhcp_dns',
   'reconcile_clients',
   'list_peers',
+  'reconcile_peers',
 ] as const;
 
 export type HookName = (typeof HOOK_NAMES)[number];

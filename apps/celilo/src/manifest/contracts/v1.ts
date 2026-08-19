@@ -280,6 +280,23 @@ export const V1_HOOKS: ContractHooks = {
     outputs: {},
   },
   /**
+   * Re-assert a module's desired peer set onto the thing carrying it, on a
+   * timer, without an operator.
+   *
+   * The counterpart to applying on change: apply-on-change bounds latency, this
+   * bounds how long ANY divergence can persist — including drift nobody
+   * predicted (a hand-edit on the box, an apply that failed, a record written
+   * before the applying code existed). celilo#934, where the module could
+   * already SEE the drift in `health_check` and had nowhere to act on it.
+   *
+   * A converge that changes nothing must be silent, so the log stays a record
+   * of things happening.
+   */
+  reconcile_peers: {
+    inputs: {},
+    outputs: {},
+  },
+  /**
    * Build-bus upstream publish hook. The executor passes the
    * PublishEvent fields as env vars (CELILO_EVENT_PAYLOAD,
    * CELILO_EVENT_PACKAGE_NAME, etc.) rather than as named inputs

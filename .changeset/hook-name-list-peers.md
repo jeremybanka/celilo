@@ -3,6 +3,7 @@
 "@celilo/cli": minor
 ---
 
-Add `list_peers` to `HOOK_NAMES`, with its contract and manifest-schema entries.
-Additive: a new optional hook name modules may declare. Unblocks celilo#929, the
-`wireguard` hook that reports what a tunnel is actually carrying.
+Add `list_peers` and `reconcile_peers` to `HOOK_NAMES`, with their contract and
+manifest-schema entries. Additive: two new optional hook names modules may
+declare. Unblocks celilo#929 (report what a tunnel actually carries) and
+celilo#934 (converge it on a timer).
