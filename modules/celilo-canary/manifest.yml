@@ -1,0 +1,87 @@
+# yaml-language-server: $schema=../../schemas/module-manifest.schema.json
+celilo_contract: "1.0"
+id: celilo-canary
+name: Celilo Canary
+version: 0.1.0
+version_source:
+  kind: changeset
+description: >-
+  A small, persistent fleet canary. Celilo provisions an nginx LXC in the DMZ,
+  checks it through the standard probe primitive, and publishes it only through
+  the fleet-only private_web ingress.
+
+requires:
+  capabilities:
+    - name: private_web
+      version: 1.0.0
+  system:
+    cpu: 1
+    memory: 512
+    disk: 8
+    storage: local-lvm
+    zone: dmz
+
+provides:
+  capabilities: []
+
+variables:
+  owns:
+    - name: target_node
+      type: string
+      required: false
+      description: Proxmox node for LXC deployment (auto-derived)
+      source: infrastructure
+
+    - name: lxc_template
+      type: string
+      required: false
+      description: LXC template path (auto-derived)
+      source: infrastructure
+
+    - name: gateway
+      type: string
+      required: false
+      description: Gateway address (auto-derived from the selected zone)
+      source: infrastructure
+
+    - name: vlan
+      type: integer
+      required: false
+      description: VLAN tag (auto-derived from the selected zone)
+      source: infrastructure
+
+    - name: hostname
+      type: string
+      required: false
+      description: Linux hostname for the canary container
+      source: user
+      pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+      default: celilo-canary
+
+    - name: listen_port
+      type: integer
+      required: false
+      description: HTTP port nginx listens on inside the container
+      source: user
+      default: 8080
+
+    - name: route_path
+      type: string
+      required: false
+      description: Path registered with the fleet-only private_web ingress
+      source: user
+      pattern: "^/[a-z0-9][a-z0-9/_-]*$"
+      default: /canary
+
+  imports: []
+
+secrets:
+  declares: []
+
+hooks:
+  on_install:
+    script: ./scripts/setup.ts
+    timeout: 60000
+  health_check:
+    script: ./scripts/health-check.ts
+    timeout: 30000

@@ -1,0 +1,17 @@
+server {
+    listen {{ canary_port }} default_server;
+    listen [::]:{{ canary_port }} default_server;
+    server_name _;
+
+    root /srv/celilo-canary;
+
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

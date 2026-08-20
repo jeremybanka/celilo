@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Celilo canary</title>
+    <style>
+      :root { color-scheme: dark; font-family: ui-monospace, monospace; }
+      body { max-width: 48rem; margin: 12vh auto; padding: 2rem; background: #101713; color: #d9f4df; }
+      main { border: 1px solid #517d5d; border-radius: 1rem; padding: 2rem; background: #16231a; }
+      strong { color: #8ee6a4; }
+      code { color: #b8d9ff; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Celilo canary</h1>
+      <p><strong>healthy</strong> — this page is served by a Celilo-managed DMZ container.</p>
+      <p>Host: <code>{{ inventory_hostname }}</code></p>
+    </main>
+  </body>
+</html>
