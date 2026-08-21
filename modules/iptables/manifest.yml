@@ -2,7 +2,7 @@
 celilo_contract: "1.0"
 id: iptables
 name: iptables Firewall
-version: 3.1.2
+version: 3.2.0
 description: Manages iptables firewall rules and NAT. Provides firewall capability for cross-VLAN port exposure with recursive upstream delegation.
 
 provides:
@@ -67,6 +67,12 @@ variables:
       description: "Declared zone carrying this firewall's default route"
       source: user
       default: internal
+    - name: upstream_access_rules
+      type: array
+      required: false
+      description: "Tuple-scoped access from known downstream networks to services on the otherwise isolated upstream transit network"
+      source: user
+      default: []
     - name: zones
       type: array
       required: true

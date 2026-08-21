@@ -71,6 +71,7 @@ export function createFirewall(config, store, upstreamFirewall, logger) {
         localRulesCreated: true,
         originalIp: opts.internalIp,
         upstreamZone: config.upstreamZone,
+        upstreamAccessRules: config.upstreamAccessRules,
       };
     },
     unexposeService: async () => {},
@@ -183,6 +184,19 @@ describe('Firewall Chain Building', () => {
     upsertModuleConfig(db, 'iptables', 'firewall_ip', '192.168.0.254');
     upsertModuleConfig(db, 'iptables', 'nat_ip', '192.168.0.253');
     upsertModuleConfig(db, 'iptables', 'upstream_zone', 'upstream');
+    upsertModuleConfig(
+      db,
+      'iptables',
+      'upstream_access_rules',
+      JSON.stringify([
+        {
+          source: '10.77.20.32/32',
+          destination: '192.168.0.1/32',
+          protocol: 'TCP',
+          port: 443,
+        },
+      ]),
+    );
 
     const result = await loadCapabilityFunctions('test-consumer', db, noopLogger);
     expect(result.firewall).toBeTruthy();
@@ -199,6 +213,7 @@ describe('Firewall Chain Building', () => {
         localRulesCreated: boolean;
         originalIp: string;
         upstreamZone: string;
+        upstreamAccessRules: unknown;
       }>;
     };
 
@@ -211,6 +226,9 @@ describe('Firewall Chain Building', () => {
     // External IP came from greenwave (leaf)
     expect(exposed.externalIp).toBe('203.0.113.10');
     expect(exposed.upstreamZone).toBe('upstream');
+    expect(exposed.upstreamAccessRules).toBe(
+      '[{"source":"10.77.20.32/32","destination":"192.168.0.1/32","protocol":"TCP","port":443}]',
+    );
     // NAT IP is iptables' NAT address
     expect(exposed.natIp).toBe('192.168.0.253');
     // iptables created local rules

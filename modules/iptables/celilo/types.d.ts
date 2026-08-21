@@ -28,6 +28,8 @@ export type IptablesConfig = {
   interface_zone_map?: string;
   /** Declared zone carrying this firewall's default route */
   upstream_zone: string;
+  /** Tuple-scoped access from known downstream networks to services on the otherwise isolated upstream transit network */
+  upstream_access_rules: unknown[];
   /** Zones this firewall has interfaces on */
   zones: unknown[];
   /** Current NAT port mappings (managed by capability functions) */

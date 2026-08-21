@@ -30,6 +30,20 @@ describe('parseZones', () => {
 });
 
 describe('iptablesValidateConfig', () => {
+  test('rejects malformed upstream access before contacting the firewall', async () => {
+    const { run } = createMockRunner([]);
+    const config = {
+      ...baseConfig,
+      upstream_access_rules: [
+        { source: '10.77.20.32/32', destination: '192.168.0.1/32', protocol: 'TCP', port: 0 },
+      ],
+    } as unknown as IptablesConfig;
+
+    await expect(
+      iptablesValidateConfig({ run, config, logger: createSilentLogger() }),
+    ).rejects.toThrow(/port must be an integer from 1 to 65535/);
+  });
+
   test('throws when zones are empty', async () => {
     const { run } = createMockRunner([]);
     const config = { ...baseConfig, zones: [] } as unknown as IptablesConfig;

@@ -67,6 +67,7 @@ import {
   snapshotCommand,
 } from './ruleset-diff';
 import { type FirewallRenderState, renderRuleset } from './ruleset-renderer';
+import { parseUpstreamAccessRules, validateUpstreamAccessPolicy } from './upstream-access';
 
 export interface FirewallConfig {
   firewallIp: string;
@@ -142,6 +143,8 @@ export interface FirewallConfig {
    * place.
    */
   force?: boolean;
+  /** Tuple-scoped exceptions from known downstream networks into the upstream transit network. */
+  upstreamAccessRules?: unknown;
 }
 
 export interface ExposeServiceOpts {
@@ -482,6 +485,15 @@ export function converge(
   const upstreamSubnet = (config.declaredZones ?? []).find(
     ({ zone }) => zone === (config.upstreamZone ?? 'internal'),
   )?.subnet;
+  const upstreamAccessRules = parseUpstreamAccessRules(config.upstreamAccessRules);
+  validateUpstreamAccessPolicy(upstreamAccessRules, upstreamSubnet, [
+    ...new Set([
+      ...(config.frontedSubnets ?? []),
+      ...(config.zoneTiers ?? []).map((tier) => tier.subnet),
+      ...(config.trustedSubnets ?? []),
+      ...(config.controlPlaneSubnet ? [config.controlPlaneSubnet] : []),
+    ]),
+  ]);
   // Zone classification already tells us which physical leg carries each
   // declared network. The ordered tier list is celilo's definition of the
   // segmented data plane; internal and secure-mgmt are intentionally absent.
@@ -514,6 +526,7 @@ export function converge(
     egressIp,
     upstreamSubnet,
     frontedSubnets: config.frontedSubnets,
+    upstreamAccessRules,
     disabledIfaces: assessment?.toDisable.map((i) => i.name) ?? [],
     sshRestrictedIfaces,
   };

@@ -676,6 +676,7 @@ function buildCapabilityInterface(
           trustedSubnets: zones?.trustedSubnets ?? [],
           controlPlaneSubnet: zones?.controlPlaneSubnet,
           frontedSubnets: zones?.frontedSubnets ?? [],
+          upstreamAccessRules: config.upstream_access_rules,
           interfaceBaseline: parseInterfaceBaseline(config.interface_baseline),
           interfaceZoneMap:
             typeof config.interface_zone_map === 'string' ? config.interface_zone_map : undefined,
@@ -1192,6 +1193,7 @@ async function buildFirewallChain(
         trustedSubnets: zones.trustedSubnets,
         controlPlaneSubnet: zones.controlPlaneSubnet,
         frontedSubnets: zones.frontedSubnets,
+        upstreamAccessRules: provConfig.upstream_access_rules,
         // The recorded baseline (D12), from this firewall's own module config.
         // Absent means the box has never converged cleanly, so an interface
         // celilo cannot attribute refuses rather than being disabled.

@@ -8,6 +8,7 @@
 import { defineHook, execRunner, probe } from '@celilo/capabilities';
 import type { HookLogger, Runner } from '@celilo/capabilities';
 import type { IptablesConfig } from '../celilo/types';
+import { parseUpstreamAccessRules } from './upstream-access';
 
 export interface ValidateConfigDeps {
   run: Runner;
@@ -32,6 +33,7 @@ export async function iptablesValidateConfig(deps: ValidateConfigDeps): Promise<
   const firewallIp = config.firewall_ip;
   const natIp = config.nat_ip;
   const zones = parseZones(config.zones);
+  parseUpstreamAccessRules(config.upstream_access_rules);
 
   if (zones.length === 0) {
     throw new Error('No zones configured.');

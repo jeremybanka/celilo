@@ -164,6 +164,41 @@ describe('renderRuleset — egress translation (openspec/changes/firewall-conver
     expect(out.indexOf(deny)).toBeLessThan(out.indexOf('-A FORWARD -o vlan192 -j ACCEPT'));
   });
 
+  test('downstream: a tuple-scoped upstream exception precedes the broad isolation deny', () => {
+    const lan = '192.168.0.0/24';
+    const internal = '10.77.20.0/24';
+    const allow = '-A FORWARD -s 10.77.20.32/32 -d 192.168.0.1/32 -p tcp --dport 443 -j ACCEPT';
+    const deny = `-A FORWARD -s ${internal} -d ${lan} -j DROP`;
+    const out = renderRuleset([], {
+      ...DOWNSTREAM,
+      egressIp: '192.168.0.35',
+      upstreamSubnet: lan,
+      frontedSubnets: [internal],
+      upstreamAccessRules: [
+        {
+          source: '10.77.20.32/32',
+          destination: '192.168.0.1/32',
+          protocol: 'TCP',
+          port: 443,
+        },
+      ],
+    });
+
+    expect(out).toContain(allow);
+    expect(out.indexOf(allow)).toBeLessThan(out.indexOf(deny));
+    expect(out).not.toContain(`-A FORWARD -s ${internal} -d ${lan} -j ACCEPT`);
+  });
+
+  test('downstream: no configured exception leaves upstream isolation unchanged', () => {
+    const out = renderRuleset([], {
+      ...DOWNSTREAM,
+      egressIp: '192.168.0.35',
+      upstreamSubnet: '192.168.0.0/24',
+      frontedSubnets: ['10.77.20.0/24'],
+    });
+    expect(out).not.toMatch(/-d 192\.168\.0\.1\/32 .*--dport 443 -j ACCEPT/);
+  });
+
   test('downstream: translation is SCOPED to the zone subnets, never a blanket MASQUERADE', () => {
     // A blanket `-o <uplink> -j MASQUERADE` would also rewrite LAN-to-LAN
     // traffic crossing the firewall (D1).

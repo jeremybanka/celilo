@@ -54,6 +54,39 @@
         "control-plane-vpn"
       ]
     },
+    "upstream_access_rules": {
+      "type": "array",
+      "title": "Upstream access rules",
+      "description": "Narrow exceptions from known downstream networks to specific services on the isolated upstream transit network",
+      "default": [],
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["source", "destination", "protocol", "port"],
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "Source IPv4 CIDR within a Celilo-managed downstream network"
+          },
+          "destination": {
+            "type": "string",
+            "description": "Destination IPv4 CIDR within the declared upstream network"
+          },
+          "protocol": {
+            "type": "string",
+            "enum": ["TCP", "UDP", "tcp", "udp"]
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      }
+    },
     "interface_baseline": {
       "type": "string",
       "title": "Interface baseline",

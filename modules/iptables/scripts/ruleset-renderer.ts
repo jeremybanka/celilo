@@ -23,6 +23,7 @@ import {
   buildForwardArgs,
   subnetContains,
 } from './iptables-rules';
+import type { UpstreamAccessRule } from './upstream-access';
 
 export type { PortForward };
 
@@ -155,6 +156,8 @@ export interface FirewallRenderState {
    * loader because neither lives behind this firewall.
    */
   frontedSubnets?: string[];
+  /** Explicit, tuple-scoped exceptions through the otherwise isolated upstream boundary. */
+  upstreamAccessRules?: readonly UpstreamAccessRule[];
 }
 
 /** Every subnet the renderer can identify, in stable operator-derived order. */
@@ -283,6 +286,16 @@ export function renderRuleset(forwards: PortForward[], state: FirewallRenderStat
   ];
 
   const tiers = state.zoneTiers ?? [];
+
+  // Deliberate, tuple-scoped access to a service on the upstream transit
+  // network. These rules MUST precede the broad protected-subnet → upstream
+  // deny below. Their config is validated against both declared boundaries
+  // before this renderer is called; the default remains no exceptions.
+  for (const rule of state.upstreamAccessRules ?? []) {
+    forwardLines.push(
+      `-A FORWARD -s ${rule.source} -d ${rule.destination} -p ${rule.protocol.toLowerCase()} --dport ${rule.port} -j ACCEPT`,
+    );
+  }
 
   // Egress: zones may initiate out to the internet — permitted via the egress
   // (default-route) interface. On a leaf that's the external iface; on a
